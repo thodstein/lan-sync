@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
 
 import 'app.dart';
 import 'core/auth/auth_service.dart';
@@ -16,6 +17,7 @@ import 'core/database/app_database.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart';
 import 'core/updates/update_service.dart';
+import 'core/utils/native_bridge.dart';
 import 'network/diagnostics/network_diagnostics_service.dart';
 import 'network/discovery/discovery_service.dart';
 import 'network/pairing/pairing_service.dart';
@@ -112,6 +114,17 @@ Future<AppServices> _bootstrapLanSync() async {
     db: db,
     crypto: crypto,
     secretStore: secretStore,
+    // На ПК Vault автоматически сохраняет зашифрованную копию .lsyncvault
+    // в системную подпапку [КорневаяПапка]/Vault/.
+    backupDirectoryProvider: isWindows
+        ? () async {
+            final root = await scanner.resolveRootFolderPath();
+            if (root.trim().isEmpty) {
+              return null;
+            }
+            return Directory(p.join(root, 'Vault'));
+          }
+        : null,
   );
   final contacts = ContactsSyncService(db: db, scanner: scanner);
   final clipboard = LanClipboardService(db: db);
@@ -208,15 +221,45 @@ Future<AppServices> _bootstrapLanSync() async {
     await backgroundService.initialize();
     await backgroundService.start();
     await shareListener.start();
+    EnginePhase? lastAlertPhase;
+    DateTime lastAlertAt = DateTime.fromMillisecondsSinceEpoch(0);
     engine.stateStream.listen((snapshot) {
       final peerText =
           snapshot.peerName == null ? '' : ' · ${snapshot.peerName}';
+      final isPausedByCondition =
+          snapshot.phase == EnginePhase.waitingForCharge ||
+          snapshot.phase == EnginePhase.lowDisk;
+      final reason = snapshot.pauseReason;
       unawaited(
         backgroundService.updateNotification(
           title: 'LAN Sync — ${snapshot.phase.label}',
-          text: 'LAN Sync активен$peerText',
+          text: isPausedByCondition && reason != null
+              ? reason
+              : 'LAN Sync активен$peerText',
         ),
       );
+      if (isPausedByCondition) {
+        // Отдельное системное уведомление о паузе по батарее / нехватке места
+        // (с защитой от повторного спама при периодических автопроверках).
+        final now = DateTime.now();
+        final isNewPhase = lastAlertPhase != snapshot.phase;
+        final stale = now.difference(lastAlertAt) > const Duration(minutes: 10);
+        if (isNewPhase || stale) {
+          lastAlertPhase = snapshot.phase;
+          lastAlertAt = now;
+          unawaited(
+            NativeBridge.showSystemNotification(
+              title: snapshot.phase == EnginePhase.waitingForCharge
+                  ? 'Синхронизация приостановлена'
+                  : 'Синхронизация остановлена',
+              body: reason ?? 'Причина: ${snapshot.phase.label}',
+            ),
+          );
+        }
+      } else if (snapshot.phase == EnginePhase.syncing ||
+          snapshot.phase == EnginePhase.scanning) {
+        lastAlertPhase = snapshot.phase;
+      }
     });
   }
 

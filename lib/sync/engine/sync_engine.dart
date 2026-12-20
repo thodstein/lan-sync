@@ -444,6 +444,26 @@ class SyncEngine {
       }
     }
 
+    // Ранняя проверка заряда батареи: не запускаем сканирование/подключение,
+    // если устройство на низком заряде и не подключено к питанию.
+    try {
+      final preSettings = await _db.getSettings();
+      final preGate = await _evaluateBatteryGate(preSettings);
+      if (preGate.pauseAll) {
+        _emit(_snapshot.copyWith(
+          phase: EnginePhase.waitingForCharge,
+          pauseReason: preGate.message,
+          currentFile: null,
+          currentCategory: null,
+          speedBytesPerSecond: 0,
+          paused: _paused,
+        ));
+        return;
+      }
+    } catch (_) {
+      // Если настройки/батарея недоступны — продолжаем обычный сценарий.
+    }
+
     _emit(_snapshot.copyWith(
       phase: EnginePhase.scanning,
       currentFile: null,
@@ -1182,11 +1202,23 @@ class SyncEngine {
       if (receiveRules.isEmpty) {
         continue;
       }
-      final rule = receiveRules.first;
-      final direction = SyncDirectionX.parse(rule.direction);
+      // Для категории может быть несколько правил (произвольные папки):
+      // удаления применяем, если они включены хотя бы у одного принимающего
+      // правила; целевой путь — по первому правилу с заданной подпапкой назначения.
+      final allowDeletions =
+          receiveRules.any((candidate) => candidate.syncDeletions);
+      final isBidirectional = receiveRules.any(
+        (candidate) =>
+            SyncDirectionX.parse(candidate.direction) ==
+            SyncDirection.bidirectional,
+      );
+      final rule = receiveRules.firstWhere(
+        (candidate) => candidate.targetSubpath.trim().isNotEmpty,
+        orElse: () => receiveRules.first,
+      );
 
       if (entry.deleted) {
-        if (!rule.syncDeletions) {
+        if (!allowDeletions) {
           continue;
         }
         if (!handledShas.add('del|${category.name}|${entry.sha256}')) {
@@ -1242,7 +1274,7 @@ class SyncEngine {
       for (final row in sameNameRows) {
         final last = row.lastSyncedAt;
         if (last == null) {
-          if (direction == SyncDirection.bidirectional) {
+          if (isBidirectional) {
             conflictRow = row;
           } else {
             overwriteRow = row;
@@ -1256,7 +1288,7 @@ class SyncEngine {
             .toUtc()
             .isAfter(last.toUtc().subtract(const Duration(seconds: 1)));
         if (localChanged && remoteChanged) {
-          if (direction == SyncDirection.bidirectional) {
+          if (isBidirectional) {
             conflictRow = row;
           } else {
             overwriteRow = row;
@@ -1264,7 +1296,7 @@ class SyncEngine {
           break;
         }
         if (localChanged && !remoteChanged) {
-          if (direction == SyncDirection.bidirectional) {
+          if (isBidirectional) {
             localWins = true;
           } else {
             overwriteRow = row;
@@ -1276,7 +1308,7 @@ class SyncEngine {
           break;
         }
         // Оба файла не менялись с последней синхронизации, но хеши различны.
-        if (direction == SyncDirection.bidirectional) {
+        if (isBidirectional) {
           conflictRow = row;
         } else {
           overwriteRow = row;

@@ -119,6 +119,43 @@ class NativeBridge {
     return bytes ~/ (1024 * 1024);
   }
 
+  /// Нативный выбор папки на Android (ACTION_OPEN_DOCUMENT_TREE) с возвратом
+  /// реального пути файловой системы. `null` — пользователь отменил выбор.
+  static Future<String?> pickDirectory() async {
+    if (!isAndroid) {
+      return null;
+    }
+    try {
+      return await channel.invokeMethod<String>('pickDirectory');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Показывает системное уведомление Android (канал «важные события»).
+  static Future<bool> showSystemNotification({
+    required String title,
+    required String body,
+    int id = 48721,
+  }) async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'showNotification',
+        <String, dynamic>{'title': title, 'body': body, 'id': id},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Запускает системный установщик APK на Android (обновление поверх старой версии).
   ///
   /// Возвращает статус: `started`, `permission_required`, `unsupported` или `error: …`.

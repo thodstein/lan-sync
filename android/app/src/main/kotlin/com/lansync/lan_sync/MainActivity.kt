@@ -1,5 +1,10 @@
 package com.lansync.lan_sync
 
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -7,6 +12,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
@@ -28,6 +34,7 @@ import java.io.File
  */
 class MainActivity : FlutterFragmentActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var pendingDirectoryResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -43,6 +50,8 @@ class MainActivity : FlutterFragmentActivity() {
                 "isSecureFlagEnabled" -> result.success(isSecureFlagEnabled())
                 "getFreeSpace" -> getFreeSpace(call, result)
                 "installApk" -> installApk(call, result)
+                "pickDirectory" -> pickDirectory(result)
+                "showNotification" -> showNotification(call, result)
                 else -> result.notImplemented()
             }
         }
@@ -240,8 +249,142 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Выбор произвольной папки через SAF (ACTION_OPEN_DOCUMENT_TREE) с
+    // преобразованием document tree в реальный путь файловой системы
+    // ---------------------------------------------------------------------
+
+    private fun pickDirectory(result: MethodChannel.Result) {
+        if (pendingDirectoryResult != null) {
+            result.error("BUSY", "Диалог выбора папки уже открыт", null)
+            return
+        }
+        pendingDirectoryResult = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            startActivityForResult(intent, REQUEST_PICK_DIRECTORY)
+        } catch (error: Exception) {
+            pendingDirectoryResult = null
+            result.error(
+                "PICK_DIRECTORY_ERROR",
+                "Не удалось открыть выбор папки: ${error.message}",
+                null
+            )
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_DIRECTORY) {
+            return
+        }
+        val callback = pendingDirectoryResult ?: return
+        pendingDirectoryResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            callback.success(null)
+            return
+        }
+        try {
+            val path = treeUriToFilesystemPath(uri)
+            if (path == null) {
+                callback.error(
+                    "UNSUPPORTED_TREE",
+                    "Не удалось определить путь выбранной папки. Выберите папку во внутренней памяти устройства (например, Documents, Download или DCIM).",
+                    null
+                )
+            } else {
+                callback.success(path)
+            }
+        } catch (error: Exception) {
+            callback.error(
+                "PICK_DIRECTORY_ERROR",
+                "Не удалось определить путь папки: ${error.message}",
+                null
+            )
+        }
+    }
+
+    private fun treeUriToFilesystemPath(uri: Uri): String? {
+        val docId = try {
+            DocumentsContract.getTreeDocumentId(uri)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val parts = docId.split(":", limit = 2)
+        val volume = parts[0]
+        val relative = if (parts.size > 1) parts[1] else ""
+        val base = when (volume) {
+            "primary", "home" -> Environment.getExternalStorageDirectory().absolutePath
+            else -> "/storage/$volume"
+        }
+        val candidate = if (relative.isEmpty()) base else "$base/$relative"
+        val file = File(candidate)
+        return if (file.exists() && file.isDirectory) file.absolutePath else null
+    }
+
+    // ---------------------------------------------------------------------
+    // Системные уведомления Android: пауза по батарее / нехватка места и т.п.
+    // ---------------------------------------------------------------------
+
+    private fun showNotification(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            val title = call.argument<String>("title") ?: "LAN Sync"
+            val body = call.argument<String>("body") ?: ""
+            val id = call.argument<Int>("id") ?: NOTIFICATION_ID
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (manager.getNotificationChannel(NOTIFICATION_CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        NOTIFICATION_CHANNEL_ID,
+                        "LAN Sync — важные события",
+                        NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        description = "Пауза синхронизации по заряду батареи или нехватке места на диске"
+                    }
+                    manager.createNotificationChannel(channel)
+                }
+            }
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            manager.notify(id, notification)
+            result.success(true)
+        } catch (error: Exception) {
+            result.error(
+                "NOTIFICATION_ERROR",
+                "Не удалось показать уведомление: ${error.message}",
+                null
+            )
+        }
+    }
+
     companion object {
         private const val CHANNEL_NAME = "lan_sync/native"
         private const val MULTICAST_LOCK_TAG = "lan_sync_multicast_lock"
+        private const val REQUEST_PICK_DIRECTORY = 4101
+        private const val NOTIFICATION_CHANNEL_ID = "lan_sync_alerts"
+        private const val NOTIFICATION_ID = 48721
     }
 }

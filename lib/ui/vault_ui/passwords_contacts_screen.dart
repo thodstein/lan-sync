@@ -93,6 +93,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   bool _recoveryConfirmed = false;
   bool _hasRecoveryKey = false;
   bool _busy = false;
+  VaultBackupInfo? _backupInfo;
 
   @override
   void initState() {
@@ -113,11 +114,13 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     final initialized = await services.vault.isInitialized();
     final confirmed = await services.vault.isRecoveryKeyConfirmed();
     final hasKey = await services.vault.hasRecoveryKey();
+    final backupInfo = await services.vault.getAutomaticBackupStatus();
     if (mounted) {
       setState(() {
         _initialized = initialized;
         _recoveryConfirmed = confirmed;
         _hasRecoveryKey = hasKey;
+        _backupInfo = backupInfo;
         _statusLoaded = true;
       });
     }
@@ -513,6 +516,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
         notes: form.notes,
       );
       _snack(entry == null ? 'Пароль сохранён в Vault (AES-256-GCM).' : 'Запись обновлена.');
+      await _refreshStatus();
     } on VaultException catch (error) {
       await _showMessage('Ошибка сохранения', error.message);
     } catch (error) {
@@ -557,6 +561,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
     try {
       await ref.read(appServicesProvider).vault.deleteEntry(entry.id);
+      await _refreshStatus();
       _snack('Запись удалена.');
     } on VaultException catch (error) {
       await _showMessage('Ошибка удаления', error.message);
@@ -766,6 +771,31 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                 'Копирование пароля кладёт его в буфер обмена с автоочисткой (по умолчанию 30 с). Экспорт и импорт требуют повторного подтверждения личности (биометрия или PIN).',
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
+              if (_backupInfo != null && _backupInfo!.configured) ...<Widget>[
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(
+                      Icons.backup_outlined,
+                      size: 16,
+                      color: _backupInfo!.exists ? scheme.primary : scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _backupInfo!.exists
+                            ? 'Авторезервная копия Vault на ПК: ${_backupInfo!.filePath} · обновлена ${formatDateTime(_backupInfo!.updatedAt)}'
+                            : 'Авторезервная копия Vault на ПК: ${_backupInfo!.filePath} (будет создана автоматически после сохранения Recovery Key и изменений Vault)',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: _backupInfo!.exists ? scheme.primary : scheme.onSurfaceVariant,
+                          fontWeight: _backupInfo!.exists ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

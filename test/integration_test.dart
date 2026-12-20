@@ -1,0 +1,332 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart' hide EnginePhase;
+import 'package:lan_sync/core/crypto/crypto_service.dart';
+import 'package:lan_sync/core/crypto/secret_store.dart';
+import 'package:lan_sync/core/database/app_database.dart';
+import 'package:lan_sync/core/models/enums.dart';
+import 'package:lan_sync/network/discovery/discovery_service.dart';
+import 'package:lan_sync/network/transport/file_transfer.dart';
+import 'package:lan_sync/network/transport/peer_lookup.dart';
+import 'package:lan_sync/network/transport/secure_connection.dart';
+import 'package:lan_sync/network/transport/transport_client.dart';
+import 'package:lan_sync/network/transport/transport_server.dart';
+import 'package:lan_sync/sync/engine/sync_engine.dart';
+import 'package:lan_sync/sync/scanner/file_scanner.dart';
+import 'package:lan_sync/vault/passwords/password_vault_service.dart';
+import 'package:path/path.dart' as p;
+
+Future<int> _freePort() async {
+  final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final port = socket.port;
+  await socket.close();
+  return port;
+}
+
+void main() {
+  test('рукопожатие, RPC, докачка файла и синхронизация Vault по loopback', () async {
+    final tempDir = await Directory.systemTemp.createTemp('lansync_it_transport_');
+    final dbA = AppDatabase(NativeDatabase.memory());
+    final dbB = AppDatabase(NativeDatabase.memory());
+    final storeA = InMemorySecretStore();
+    final storeB = InMemorySecretStore();
+    final cryptoA = CryptoService(secretStore: storeA);
+    final cryptoB = CryptoService(secretStore: storeB);
+    final idA = await cryptoA.loadOrCreateIdentity();
+    final idB = await cryptoB.loadOrCreateIdentity();
+    final port = await _freePort();
+
+    final server = TransportServer(
+      crypto: cryptoA,
+      localName: 'PC',
+      localPlatform: 'windows',
+      lookupPairedPeer: (deviceId) => lookupPairedPeer(dbA, deviceId),
+      onPairChannel: (_) async {},
+      port: port,
+    );
+    SecureConnection? clientConn;
+    SecureConnection? serverConn;
+    try {
+      await dbA.upsertPairedDevice(
+        name: 'Phone',
+        platform: 'android',
+        publicKey: idB.ed25519PublicKeyBase64,
+        lastIp: '127.0.0.1',
+        port: port,
+      );
+      await dbB.upsertPairedDevice(
+        name: 'PC',
+        platform: 'windows',
+        publicKey: idA.ed25519PublicKeyBase64,
+        lastIp: '127.0.0.1',
+        port: port,
+      );
+      await server.start();
+      final serverConnFuture = server.connections.first;
+      final client = TransportClient(
+        crypto: cryptoB,
+        localName: 'Phone',
+        localPlatform: 'android',
+        lookupPairedPeer: (deviceId) => lookupPairedPeer(dbB, deviceId),
+      );
+      clientConn = await client.connect(
+        host: '127.0.0.1',
+        port: port,
+        expectedDeviceId: idA.deviceId,
+      );
+      serverConn = await serverConnFuture.timeout(const Duration(seconds: 5));
+      expect(clientConn.peer?.deviceId, idA.deviceId);
+      expect(serverConn.peer?.deviceId, idB.deviceId);
+
+      // RPC поверх AES-256-GCM сессии.
+      serverConn.registerMethodHandler('echo', (params) async {
+        return <String, dynamic>{'echo': params['value']};
+      });
+      final echo = await clientConn.request('echo', params: <String, dynamic>{'value': 'ping'});
+      expect(echo['echo'], 'ping');
+
+      // Потоковая передача чанками с докачкой из .part.
+      final sourceBytes = List<int>.generate(200 * 1024 + 123, (i) => (i * 31 + 7) % 256);
+      final sourceFile = File(p.join(tempDir.path, 'source.bin'));
+      await sourceFile.writeAsBytes(sourceBytes);
+      final sha = await cryptoA.sha256File(sourceFile.path);
+      const chunkSize = 64 * 1024;
+      serverConn.registerMethodHandler('file_pull', (params) async {
+        return FileTransferSender.sendFile(
+          connection: serverConn!,
+          transferId: '${params['transferId']}',
+          file: sourceFile,
+          remoteRelativePath: '${params['relativePath']}',
+          category: fileCategoryFromWire('${params['category']}'),
+          sha256: sha,
+          size: sourceBytes.length,
+          startOffset: (params['offset'] as num?)?.toInt() ?? 0,
+          chunkSize: chunkSize,
+        );
+      });
+      final targetPath = p.join(tempDir.path, 'received.bin');
+      final partFile = File('$targetPath.part');
+      await partFile.writeAsBytes(sourceBytes.sublist(0, chunkSize + 100));
+      final received = await FileTransferReceiver.receive(
+        connection: clientConn,
+        crypto: cryptoB,
+        transferId: 'it-transfer-1',
+        remoteRelativePath: 'videos/source.bin',
+        category: FileCategory.videos,
+        expectedSha256: sha,
+        expectedSize: sourceBytes.length,
+        targetAbsolutePath: targetPath,
+        chunkSize: chunkSize,
+      );
+      expect(received.resumedFromOffset, chunkSize);
+      expect(await File(targetPath).readAsBytes(), equals(sourceBytes));
+      expect(await partFile.exists(), isFalse);
+
+      // Синхронизация Vault с разными мастер-ключами и авторезервной копией на ПК.
+      final backupDir = Directory(p.join(tempDir.path, 'VaultBackup'));
+      final vaultA = PasswordVaultService(
+        db: dbA,
+        crypto: cryptoA,
+        secretStore: storeA,
+        recoveryIterations: 2000,
+        clock: () => DateTime.utc(2026, 12, 21, 5, 0),
+        backupDirectoryProvider: () async => backupDir,
+      );
+      final vaultB = PasswordVaultService(
+        db: dbB,
+        crypto: cryptoB,
+        secretStore: storeB,
+        recoveryIterations: 2000,
+        clock: () => DateTime.utc(2026, 12, 21, 5, 1),
+      );
+      await vaultA.createVault();
+      await vaultB.createVault();
+      final entryA = await vaultA.saveEntry(title: 'SiteA', username: 'ua', password: 'Pa55word!A');
+      final entryB = await vaultB.saveEntry(title: 'SiteB', username: 'ub', password: 'Pa55word!B');
+      await vaultA.waitForAutoBackup();
+      final backupFile = File(p.join(backupDir.path, PasswordVaultService.automaticBackupFileName));
+      expect(await backupFile.exists(), isTrue);
+      final backupStatus = await vaultA.getAutomaticBackupStatus();
+      expect(backupStatus.exists, isTrue);
+      expect(backupStatus.updatedAt, isNotNull);
+      expect(await backupFile.readAsString(), contains('lsyncvault'));
+
+      serverConn.registerMethodHandler('vault_snapshot', (params) => vaultA.handleSnapshotRequest(params));
+      serverConn.registerMethodHandler('vault_apply', (params) => vaultA.handleApplyRequest(params));
+      await vaultB.syncWithConnection(clientConn, canSend: true, canReceive: true);
+      await vaultA.waitForAutoBackup();
+
+      final entriesA = await vaultA.searchEntries();
+      final entriesB = await vaultB.searchEntries();
+      expect(entriesA.map((e) => e.title).toSet(), <String>{'SiteA', 'SiteB'});
+      expect(entriesB.map((e) => e.title).toSet(), <String>{'SiteA', 'SiteB'});
+      for (final vault in <PasswordVaultService>[vaultA, vaultB]) {
+        expect(await vault.revealPassword(entryA.id), 'Pa55word!A');
+        expect(await vault.revealPassword(entryB.id), 'Pa55word!B');
+      }
+      vaultA.dispose();
+      vaultB.dispose();
+    } finally {
+      await clientConn?.close();
+      await server.stop();
+      await dbA.close();
+      await dbB.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('движок синхронизации: телефон -> ПК, раскладка [Категория]/[ГГГГ]/[ММ] и FileIndex', () async {
+    final tempDir = await Directory.systemTemp.createTemp('lansync_it_engine_');
+    final rootA = Directory(p.join(tempDir.path, 'pc_root'));
+    final rootB = Directory(p.join(tempDir.path, 'phone_root'));
+    await rootA.create(recursive: true);
+    await rootB.create(recursive: true);
+    final sourceFile = File(p.join(rootB.path, 'Docs', 'report.pdf'));
+    await sourceFile.parent.create(recursive: true);
+    final sourceBytes = utf8.encode('%PDF-1.4 LAN Sync integration test');
+    await sourceFile.writeAsBytes(sourceBytes);
+
+    final dbA = AppDatabase(NativeDatabase.memory());
+    final dbB = AppDatabase(NativeDatabase.memory());
+    final cryptoA = CryptoService(secretStore: InMemorySecretStore());
+    final cryptoB = CryptoService(secretStore: InMemorySecretStore());
+    final idA = await cryptoA.loadOrCreateIdentity();
+    final idB = await cryptoB.loadOrCreateIdentity();
+    final portA = await _freePort();
+    final portB = await _freePort();
+
+    TransportServer? serverA;
+    TransportServer? serverB;
+    SyncEngine? engineA;
+    SyncEngine? engineB;
+    try {
+      for (final db in <AppDatabase>[dbA, dbB]) {
+        await db.setKv(KvKeys.rootFolderPath, identical(db, dbA) ? rootA.path : rootB.path);
+        for (final category in FileCategory.values) {
+          if (!category.isFileCategory) {
+            continue;
+          }
+          await db.setCategoryRule(
+            category,
+            enabled: category == FileCategory.documents,
+            direction: SyncDirection.phoneToPc.name,
+          );
+        }
+        await db.setCategoryRule(FileCategory.contacts, enabled: false);
+        await db.setCategoryRule(FileCategory.passwords, enabled: false);
+      }
+      await dbA.upsertPairedDevice(
+        name: 'Phone',
+        platform: 'android',
+        publicKey: idB.ed25519PublicKeyBase64,
+        lastIp: '127.0.0.1',
+        port: portB,
+      );
+      await dbB.upsertPairedDevice(
+        name: 'PC',
+        platform: 'windows',
+        publicKey: idA.ed25519PublicKeyBase64,
+        lastIp: '127.0.0.1',
+        port: portA,
+      );
+
+      final scannerA = FileScanner(db: dbA, crypto: cryptoA, isAndroidOverride: false, isWindowsOverride: true);
+      final scannerB = FileScanner(db: dbB, crypto: cryptoB, isAndroidOverride: false, isWindowsOverride: true);
+      final discoveryA = DiscoveryService(db: dbA, crypto: cryptoA, localName: 'PC', localPlatform: 'windows', port: portA);
+      final discoveryB = DiscoveryService(db: dbB, crypto: cryptoB, localName: 'Phone', localPlatform: 'android', port: portB);
+      serverA = TransportServer(
+        crypto: cryptoA,
+        localName: 'PC',
+        localPlatform: 'windows',
+        lookupPairedPeer: (deviceId) => lookupPairedPeer(dbA, deviceId),
+        onPairChannel: (_) async {},
+        port: portA,
+      );
+      serverB = TransportServer(
+        crypto: cryptoB,
+        localName: 'Phone',
+        localPlatform: 'android',
+        lookupPairedPeer: (deviceId) => lookupPairedPeer(dbB, deviceId),
+        onPairChannel: (_) async {},
+        port: portB,
+      );
+      final clientA = TransportClient(
+        crypto: cryptoA,
+        localName: 'PC',
+        localPlatform: 'windows',
+        lookupPairedPeer: (deviceId) => lookupPairedPeer(dbA, deviceId),
+      );
+      final clientB = TransportClient(
+        crypto: cryptoB,
+        localName: 'Phone',
+        localPlatform: 'android',
+        lookupPairedPeer: (deviceId) => lookupPairedPeer(dbB, deviceId),
+      );
+      engineA = SyncEngine(
+        db: dbA,
+        crypto: cryptoA,
+        scanner: scannerA,
+        server: serverA,
+        client: clientA,
+        discovery: discoveryA,
+        localName: 'PC',
+        localPlatform: 'windows',
+        localIsPcOverride: true,
+      );
+      engineB = SyncEngine(
+        db: dbB,
+        crypto: cryptoB,
+        scanner: scannerB,
+        server: serverB,
+        client: clientB,
+        discovery: discoveryB,
+        localName: 'Phone',
+        localPlatform: 'android',
+        localIsPcOverride: false,
+      );
+
+      final scanB = await scannerB.scan();
+      expect(scanB.added, 1, reason: scanB.errors.join('; '));
+      await serverB.start();
+      await engineA.initialize();
+      await engineB.initialize();
+
+      // ПК (PC) подключается к телефону (Phone) и забирает манифест/файлы (phoneToPc).
+      await engineA.syncNow(manualHost: '127.0.0.1', manualPort: portB);
+      expect(engineA.snapshot.phase, EnginePhase.idle, reason: engineA.snapshot.lastError);
+      expect(engineA.snapshot.lastError, isNull);
+
+      final receivedFiles = <File>[];
+      await for (final entity in rootA.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          receivedFiles.add(entity);
+        }
+      }
+      expect(receivedFiles, hasLength(1));
+      final receivedFile = receivedFiles.single;
+      final relative = p.relative(receivedFile.path, from: rootA.path).replaceAll('\\', '/');
+      expect(RegExp(r'^documents/\d{4}/\d{2}/report\.pdf$').hasMatch(relative), isTrue, reason: relative);
+      expect(await receivedFile.readAsBytes(), equals(sourceBytes));
+
+      final indexRows = await dbA.getAllIndexEntries();
+      expect(indexRows.where((row) => row.category == 'documents' && row.syncState == 'synced'), hasLength(1));
+      expect(indexRows.where((row) => row.sha256.isNotEmpty), isNotEmpty);
+      final logs = await dbA.getLogs(limit: 50);
+      expect(logs.any((entry) => entry.status == SyncLogStatus.success.name && entry.message.contains('Синхронизация завершена')), isTrue);
+    } finally {
+      await engineA?.dispose();
+      await engineB?.dispose();
+      await serverA?.dispose();
+      await serverB?.dispose();
+      await dbA.close();
+      await dbB.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  });
+}

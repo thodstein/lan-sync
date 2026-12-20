@@ -3,10 +3,12 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:path/path.dart' as p;
 
 import '../../core/crypto/crypto_service.dart';
 import '../../core/crypto/secret_store.dart';
@@ -86,6 +88,23 @@ class PasswordHealthReport {
     final problemEntries = (weakEntries + reusedEntries).clamp(0, totalEntries);
     return ((totalEntries - problemEntries) / totalEntries).clamp(0.0, 1.0).toDouble();
   }
+}
+
+/// Статус автоматической резервной копии Vault на ПК.
+class VaultBackupInfo {
+  const VaultBackupInfo({
+    this.directoryPath,
+    this.filePath,
+    this.exists = false,
+    this.updatedAt,
+  });
+
+  final String? directoryPath;
+  final String? filePath;
+  final bool exists;
+  final DateTime? updatedAt;
+
+  bool get configured => filePath != null && filePath!.isNotEmpty;
 }
 
 /// Разбор CSV (RFC 4180): поддерживает кавычки, запятые и переводы строк в полях.
@@ -184,11 +203,16 @@ class PasswordVaultService {
     ClipboardPort clipboard = const SystemClipboardPort(),
     DateTime Function()? clock,
     this.recoveryIterations = 100000,
+    Future<Directory?> Function()? backupDirectoryProvider,
   })  : _db = db,
         _crypto = crypto,
         _store = secretStore,
         _clipboard = clipboard,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _backupDirectoryProvider = backupDirectoryProvider;
+
+  /// Имя автоматической резервной копии в системной подпапке [КорневаяПапка]/Vault.
+  static const String automaticBackupFileName = 'lan_sync_backup.lsyncvault';
 
   static const String _masterKeyKey = 'vault.master.key.v1';
   static const String _recoverySaltKey = 'vault.recovery.salt.v1';
@@ -204,9 +228,16 @@ class PasswordVaultService {
   final ClipboardPort _clipboard;
   final DateTime Function() _clock;
   final int recoveryIterations;
+  final Future<Directory?> Function()? _backupDirectoryProvider;
 
   Uint8List? _cachedMasterKey;
   Timer? _clipboardClearTimer;
+  bool _backupRunning = false;
+  bool _backupDirty = false;
+  String? _lastBackupPath;
+
+  /// Путь последней созданной автоматической резервной копии.
+  String? get lastAutomaticBackupPath => _lastBackupPath;
 
   // ---------------------------------------------------------------------------
   // Мастер-ключ и Recovery Key
@@ -288,6 +319,7 @@ class PasswordVaultService {
       fileName: 'Vault',
       message: 'Создано хранилище паролей; сгенерирован ключ восстановления (Recovery Key).',
     );
+    _scheduleAutoBackup();
     return VaultInitResult(
       recoveryKey: recoveryKey,
       fingerprint: _fingerprint(master),
@@ -318,12 +350,14 @@ class PasswordVaultService {
       fileName: 'Vault',
       message: 'Сгенерирован новый ключ восстановления (Recovery Key).',
     );
+    _scheduleAutoBackup();
     return recoveryKey;
   }
 
   /// Пользователь подтвердил, что сохранил ключ восстановления.
   Future<void> confirmRecoveryKeySaved() async {
     await _store.write(_recoveryConfirmedKey, 'true');
+    _scheduleAutoBackup();
   }
 
   /// Подтверждён ли ключ восстановления.
@@ -383,6 +417,7 @@ class PasswordVaultService {
       fileName: 'Vault',
       message: 'Доступ к хранилищу паролей восстановлен по Recovery Key.',
     );
+    _scheduleAutoBackup();
   }
 
   // ---------------------------------------------------------------------------
@@ -485,6 +520,7 @@ class PasswordVaultService {
       );
       await _db.upsertPasswordEntry(_entryToCompanion(entry));
       await _touchVaultUpdatedAt(now);
+      _scheduleAutoBackup();
       return entry;
     }
     final existing = await _db.getPasswordEntry(id);
@@ -503,6 +539,7 @@ class PasswordVaultService {
     );
     await _db.upsertPasswordEntry(_entryToCompanion(updated));
     await _touchVaultUpdatedAt(now);
+    _scheduleAutoBackup();
     return updated;
   }
 
@@ -516,6 +553,7 @@ class PasswordVaultService {
     final tombstone = existing.copyWith(isDeleted: true, updatedAt: now);
     await _db.upsertPasswordEntry(_entryToCompanion(tombstone));
     await _touchVaultUpdatedAt(now);
+    _scheduleAutoBackup();
   }
 
   /// Расшифровывает пароль записи (только для отображения/копирования после re-auth).
@@ -629,6 +667,7 @@ class PasswordVaultService {
         fileName: 'CSV',
         message: 'Импортировано записей паролей из CSV: ${newEntries.length}.',
       );
+      _scheduleAutoBackup();
     }
     return newEntries.length;
   }
@@ -751,6 +790,7 @@ class PasswordVaultService {
       fileName: '.lsyncvault',
       message: 'Хранилище восстановлено из .lsyncvault по Recovery Key (активных записей: $activeCount).',
     );
+    _scheduleAutoBackup();
     return VaultRestoreResult(
       restoredEntries: activeCount,
       totalEntries: entries.length,
@@ -830,6 +870,131 @@ class PasswordVaultService {
   }
 
   // ---------------------------------------------------------------------------
+  // Автоматическая резервная копия .lsyncvault на ПК: [КорневаяПапка]/Vault/
+  // ---------------------------------------------------------------------------
+
+  void _scheduleAutoBackup() {
+    if (_backupDirectoryProvider == null) {
+      return;
+    }
+    _backupDirty = true;
+    if (!_backupRunning) {
+      unawaited(_runAutoBackupLoop());
+    }
+  }
+
+  Future<void> _runAutoBackupLoop() async {
+    if (_backupRunning) {
+      return;
+    }
+    _backupRunning = true;
+    try {
+      while (_backupDirty) {
+        _backupDirty = false;
+        await writeAutomaticBackup();
+      }
+    } finally {
+      _backupRunning = false;
+    }
+  }
+
+  /// Дожидается завершения фоновой автоматической резервной копии (для тестов/синхронизации).
+  Future<void> waitForAutoBackup() async {
+    while (_backupRunning) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
+  /// Записывает актуальную зашифрованную копию .lsyncvault в системную подпапку
+  /// Vault корневой папки ПК. Возвращает путь к файлу или null, если автобэкап
+  /// не настроен/невозможен (нет мастер-ключа или локальной обёртки Recovery Key).
+  Future<String?> writeAutomaticBackup() async {
+    final provider = _backupDirectoryProvider;
+    if (provider == null) {
+      return null;
+    }
+    try {
+      if (!await isInitialized() || !await hasRecoveryKey()) {
+        return null;
+      }
+      final dir = await provider();
+      if (dir == null) {
+        return null;
+      }
+      final content = await exportVaultFile(deviceName: 'LAN Sync PC');
+      await dir.create(recursive: true);
+      final target = File(p.join(dir.path, automaticBackupFileName));
+      final tmp = File('${target.path}.tmp');
+      await tmp.writeAsString(content, flush: true);
+      try {
+        if (await target.exists()) {
+          await target.delete();
+        }
+        await tmp.rename(target.path);
+      } on FileSystemException {
+        await tmp.copy(target.path);
+        await tmp.delete();
+      }
+      _lastBackupPath = target.path;
+      await _db.setKv(
+        KvKeys.vaultBackupUpdatedAt,
+        '${_clock().toUtc().millisecondsSinceEpoch}',
+      );
+      await _log(
+        fileName: automaticBackupFileName,
+        message: 'Автоматическая резервная копия Vault обновлена: ${target.path}',
+      );
+      return target.path;
+    } catch (error) {
+      try {
+        await _log(
+          fileName: automaticBackupFileName,
+          message: 'Не удалось создать автоматическую резервную копию Vault: $error',
+        );
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  /// Статус автоматической резервной копии Vault для UI (только на ПК).
+  Future<VaultBackupInfo> getAutomaticBackupStatus() async {
+    final provider = _backupDirectoryProvider;
+    if (provider == null) {
+      return const VaultBackupInfo();
+    }
+    try {
+      final dir = await provider();
+      if (dir == null) {
+        return const VaultBackupInfo();
+      }
+      final file = File(p.join(dir.path, automaticBackupFileName));
+      final exists = await file.exists();
+      DateTime? updatedAt;
+      if (exists) {
+        try {
+          updatedAt = (await file.stat()).modified.toUtc();
+        } catch (_) {
+          updatedAt = null;
+        }
+      }
+      if (updatedAt == null) {
+        final ms = int.tryParse(await _db.getKv(KvKeys.vaultBackupUpdatedAt) ?? '');
+        if (ms != null) {
+          updatedAt = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+        }
+      }
+      return VaultBackupInfo(
+        directoryPath: dir.path,
+        filePath: file.path,
+        exists: exists,
+        updatedAt: updatedAt,
+      );
+    } catch (_) {
+      return const VaultBackupInfo();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Синхронизация Vault между сопряжёнными устройствами (E2EE-канал)
   // ---------------------------------------------------------------------------
 
@@ -901,6 +1066,7 @@ class PasswordVaultService {
     final incomingUpdatedAt = (params['updatedAt'] as num?)?.toInt() ?? 0;
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
     await _writeVaultUpdatedAtMs(math.max(incomingUpdatedAt, nowMs));
+    _scheduleAutoBackup();
     return <String, dynamic>{
       'applied': true,
       'count': merged.length,
@@ -1015,6 +1181,7 @@ class PasswordVaultService {
         timeout: const Duration(seconds: 25),
       );
     }
+    _scheduleAutoBackup();
   }
 
   Future<void> _adoptRemoteSnapshot(Map<String, dynamic> remote) async {
@@ -1048,6 +1215,7 @@ class PasswordVaultService {
       message:
           'Хранилище паролей подключено к общему Vault сопряжённого устройства (записей: ${entries.where((e) => !e.isDeleted).length}).',
     );
+    _scheduleAutoBackup();
   }
 
   Future<List<PasswordEntry>> _mergeAcrossKeys({

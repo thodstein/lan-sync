@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/auth/auth_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
+import '../../core/utils/native_bridge.dart';
 import '../providers.dart';
 import 'trash_dialog.dart';
 
@@ -89,6 +90,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     String? dialogTitle,
     String? initialDirectory,
   }) async {
+    // На Android используется нативный ACTION_OPEN_DOCUMENT_TREE с преобразованием
+    // SAF document tree в реальный путь файловой системы (см. MainActivity.pickDirectory).
+    if (NativeBridge.isAndroid) {
+      return NativeBridge.pickDirectory();
+    }
     final directory = await FilePicker.pickDirectory(
       dialogTitle: dialogTitle,
       initialDirectory: initialDirectory,
@@ -561,29 +567,104 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             for (final rule in customRules)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.folder_outlined),
-                title: Text(rule.sourcePath),
-                subtitle: Text(
-                  '${fileCategoryFromWire(rule.category).label}'
-                  '${rule.targetSubpath.trim().isEmpty ? '' : ' → ${rule.targetSubpath}'}'
-                  ' · ${SyncDirectionX.parse(rule.direction).label}',
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Switch(
-                      value: rule.enabled,
-                      onChanged: (value) => services.db.updateRule(
-                        rule.id,
-                        SyncRulesCompanion(enabled: Value(value)),
-                      ),
+                    Row(
+                      children: <Widget>[
+                        const Icon(Icons.folder_outlined, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                rule.sourcePath,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '${fileCategoryFromWire(rule.category).label}'
+                                '${rule.targetSubpath.trim().isEmpty ? '' : ' → ${rule.targetSubpath}'}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: rule.enabled,
+                          onChanged: (value) => services.db.updateRule(
+                            rule.id,
+                            SyncRulesCompanion(enabled: Value(value)),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Удалить папку из синхронизации',
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: () => services.db.deleteRule(rule.id),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: 'Удалить папку из синхронизации',
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () => services.db.deleteRule(rule.id),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text('Направление:', style: theme.textTheme.bodySmall),
+                            const SizedBox(width: 8),
+                            DropdownButton<SyncDirection>(
+                              value: SyncDirectionX.parse(rule.direction),
+                              isDense: true,
+                              items: <DropdownMenuItem<SyncDirection>>[
+                                for (final direction in SyncDirection.values)
+                                  DropdownMenuItem<SyncDirection>(
+                                    value: direction,
+                                    child: Text(direction.label),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  services.db.updateRule(
+                                    rule.id,
+                                    SyncRulesCompanion(direction: Value(value.name)),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Switch(
+                              value: rule.syncDeletions,
+                              onChanged: (value) => services.db.updateRule(
+                                rule.id,
+                                SyncRulesCompanion(syncDeletions: Value(value)),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Синхронизировать удаления',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ],
                 ),
