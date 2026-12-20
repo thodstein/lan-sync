@@ -4,7 +4,7 @@ library;
 import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../core/auth/auth_service.dart';
 import '../../core/database/app_database.dart';

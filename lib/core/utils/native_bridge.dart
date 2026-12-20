@@ -200,6 +200,37 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
     return false;
   }
 
+  /// Выдан ли доступ к прослушиванию уведомлений (Android).
+  static Future<bool> isNotificationListenerEnabled() async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'isNotificationListenerEnabled',
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Открывает системный экран «Доступ к уведомлениям» (Android).
+  static Future<void> openNotificationListenerSettings() async {
+    if (!isAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('openNotificationListenerSettings');
+    } on MissingPluginException {
+      // Канал недоступен в тестовой среде.
+    } on PlatformException {
+      // Настройки недоступны.
+    }
+  }
+
   static String _encodePowerShellCommand(String script) {
     final bytes = <int>[];
     for (final unit in script.codeUnits) {

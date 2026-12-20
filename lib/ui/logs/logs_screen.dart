@@ -1,11 +1,16 @@
 /// Экран «Журнал»: история операций с фильтрами по категориям и статусам.
 library;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
+import '../../core/updates/update_service.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 
@@ -40,6 +45,67 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
     );
     if (confirmed == true) {
       await ref.read(appServicesProvider).db.clearLogs();
+    }
+  }
+
+  Future<void> _exportDiagnostics() async {
+    final services = ref.read(appServicesProvider);
+    final buffer = StringBuffer()
+      ..writeln('LAN Sync — диагностический отчёт')
+      ..writeln('Версия: ${AppVersion.display}')
+      ..writeln('Устройство: ${services.deviceName} (${services.deviceId})')
+      ..writeln('Платформа: ${services.isAndroid ? 'Android' : 'Windows'}')
+      ..writeln('Сформирован: ${formatDateTime(DateTime.now())}')
+      ..writeln();
+    try {
+      final report = await services.diagnostics.runDiagnostics();
+      buffer
+        ..writeln('=== ДИАГНОСТИКА СЕТИ ===')
+        ..writeln(report.summary)
+        ..writeln('Сформирован: ${formatDateTime(report.generatedAt)}');
+      for (final item in report.items) {
+        buffer
+          ..writeln('- [${item.level.name}] ${item.title}: ${item.details}')
+          ..writeln('  Подсказка: ${item.hint ?? '—'}');
+      }
+    } catch (error) {
+      buffer.writeln('Диагностика сети недоступна: $error');
+    }
+    buffer
+      ..writeln()
+      ..writeln('=== ЖУРНАЛ ОПЕРАЦИЙ ===');
+    final logs = await services.db.getLogs(limit: 2000);
+    for (final entry in logs) {
+      buffer.writeln(
+        '${entry.timestamp.toIso8601String()} [${entry.status}] '
+        '(${entry.category}/${entry.direction}) ${entry.fileName}: ${entry.message}',
+      );
+    }
+    buffer.writeln();
+    buffer.writeln('Секреты, пароли, мастер-ключи и содержимое буфера обмена в отчёт не включаются.');
+    try {
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .replaceAll('.', '-')
+          .substring(0, 19);
+      final uri = await FilePicker.saveFile(
+        dialogTitle: 'Сохранить диагностический отчёт LAN Sync',
+        fileName: 'lan_sync_diagnostics_$stamp.txt',
+        bytes: Uint8List.fromList(utf8.encode(buffer.toString())),
+        mimeType: 'text/plain',
+      );
+      if (uri != null && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('Диагностика экспортирована: $uri')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('Не удалось сохранить диагностику: $error')));
+      }
     }
   }
 
@@ -115,6 +181,11 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                     _statusFilter = value;
                   });
                 },
+              ),
+              OutlinedButton.icon(
+                onPressed: _exportDiagnostics,
+                icon: const Icon(Icons.file_download_outlined),
+                label: const Text('Экспорт диагностики'),
               ),
               OutlinedButton.icon(
                 onPressed: _clearLogs,

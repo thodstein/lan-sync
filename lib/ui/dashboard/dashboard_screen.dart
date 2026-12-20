@@ -4,7 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
@@ -15,6 +15,7 @@ import '../settings/update_section.dart';
 import '../ui_formatters.dart';
 import 'cleanup_candidates_dialog.dart';
 import 'duplicates_dialog.dart';
+import 'remote_browser_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -77,7 +78,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _syncNow() async {
     final services = ref.read(appServicesProvider);
     // Запуск без блокировки UI: прогресс и ошибки приходят через stateStream.
-    unawaited(services.engine.syncNow());
+    unawaited(services.engine.syncAllPeers());
   }
 
   Future<void> _sendClipboardText() async {
@@ -274,6 +275,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         _buildStatusCard(context, theme, snapshot),
         _buildLimitsCard(context, theme, settings, snapshot),
         _buildClipboardCard(context, theme, settings),
+        _buildRemoteBrowserCard(context, theme),
         if (services.isAndroid)
           _buildCleanerCard(context, theme)
         else
@@ -637,6 +639,47 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               value: _autoReceive,
               onChanged: _toggleAutoReceive,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemoteBrowserCard(BuildContext context, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.folder_shared_outlined, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Удалённый проводник',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Просматривайте файлы на сопряжённом устройстве (фото, видео, документы) и скачивайте выбранные по требованию через E2EE-канал — без полной синхронизации. Докачка поддерживается.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => const RemoteBrowserDialog(),
+                    ),
+                    icon: const Icon(Icons.folder_open_rounded),
+                    label: const Text('Открыть проводник устройства'),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

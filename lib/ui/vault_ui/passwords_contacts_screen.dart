@@ -1,12 +1,13 @@
 /// Экран «Пароли и контакты»: Vault (AES-256-GCM), CSV/.lsyncvault и контакты.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
@@ -14,6 +15,7 @@ import '../../core/models/contact_models.dart';
 import '../../vault/contacts/contacts_sync_service.dart';
 import '../../vault/passwords/password_generator.dart';
 import '../../vault/passwords/password_vault_service.dart';
+import '../../vault/passwords/totp.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 import '../widgets/reauth_dialog.dart';
@@ -52,15 +54,16 @@ class _PasswordsContactsScreenState extends ConsumerState<PasswordsContactsScree
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Column(
         children: <Widget>[
           Material(
             color: Theme.of(context).colorScheme.surface,
-            child: const TabBar(
+            child: TabBar(
               tabs: <Widget>[
-                Tab(icon: Icon(Icons.key_rounded), text: 'Пароли (Vault)'),
-                Tab(icon: Icon(Icons.contacts_rounded), text: 'Контакты'),
+                Tab(icon: const Icon(Icons.key_rounded), text: context.tr('Пароли (Vault)')),
+                Tab(icon: const Icon(Icons.password_rounded), text: context.tr('TOTP')),
+                Tab(icon: const Icon(Icons.contacts_rounded), text: context.tr('Контакты')),
               ],
             ),
           ),
@@ -68,6 +71,7 @@ class _PasswordsContactsScreenState extends ConsumerState<PasswordsContactsScree
             child: TabBarView(
               children: <Widget>[
                 _PasswordsTab(),
+                _TotpTab(),
                 _ContactsTab(),
               ],
             ),
@@ -88,6 +92,8 @@ class _PasswordsTab extends ConsumerStatefulWidget {
 class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  String? _selectedCategory;
+  bool _favoritesOnly = false;
   bool _statusLoaded = false;
   bool _initialized = false;
   bool _recoveryConfirmed = false;
@@ -469,7 +475,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       await _refreshStatus();
       _snack(
         'Хранилище восстановлено из .lsyncvault: активных записей ${result.restoredEntries} '
-        '(всего с tombstones: ${result.totalEntries}).',
+        '(всего с tombstones: ${result.totalEntries}), TOTP-записей: ${result.totpRestored}.',
       );
     } on VaultException catch (error) {
       await _showMessage('Не удалось восстановить хранилище', error.message);
@@ -485,6 +491,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
     var initialPassword = '';
     if (entry != null) {
+      // Просмотр/редактирование существующего пароля требует повторного подтверждения.
+      final ok = await _reauth('Подтвердите личность, чтобы открыть и изменить пароль');
+      if (!ok || !mounted) {
+        return;
+      }
       try {
         initialPassword = await ref.read(appServicesProvider).vault.revealPassword(entry.id);
       } on VaultException catch (error) {
@@ -514,6 +525,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
         password: form.password,
         url: form.url,
         notes: form.notes,
+        category: form.category,
+        tags: form.tags,
+        isFavorite: form.isFavorite,
       );
       _snack(entry == null ? 'Пароль сохранён в Vault (AES-256-GCM).' : 'Запись обновлена.');
       await _refreshStatus();
@@ -525,6 +539,10 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   }
 
   Future<void> _copyPassword(PasswordEntry entry) async {
+    final ok = await _reauth('Подтвердите личность для копирования пароля');
+    if (!ok || !mounted) {
+      return;
+    }
     try {
       final seconds = await ref.read(appServicesProvider).vault.copyPassword(entry.id);
       _snack('Пароль скопирован. Буфер обмена очистится через $seconds с.');
@@ -532,6 +550,88 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       await _showMessage('Не удалось скопировать пароль', error.message);
     } catch (error) {
       _snack('Не удалось скопировать пароль: $error');
+    }
+  }
+
+  Future<void> _toggleFavorite(PasswordEntry entry) async {
+    try {
+      await ref.read(appServicesProvider).vault.setFavorite(entry.id, !entry.isFavorite);
+    } on VaultException catch (error) {
+      await _showMessage('Не удалось изменить избранное', error.message);
+    } catch (error) {
+      _snack('Не удалось изменить избранное: $error');
+    }
+  }
+
+  Future<void> _showHistory(PasswordEntry entry) async {
+    final ok = await _reauth('Подтвердите личность для просмотра истории паролей');
+    if (!ok || !mounted) {
+      return;
+    }
+    try {
+      final vault = ref.read(appServicesProvider).vault;
+      final history = await vault.revealPasswordHistory(entry.id);
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            icon: const Icon(Icons.history_rounded),
+            title: Text('История паролей: ${entry.title.isEmpty ? 'Без названия' : entry.title}'),
+            content: SizedBox(
+              width: 480,
+              height: 360,
+              child: history.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Старых паролей пока нет. История появится после первой смены пароля.',
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: history.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final item = history[index];
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.password_rounded),
+                          title: SelectableText(
+                            item.password.isEmpty ? '—' : item.password,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text('Заменён: ${formatDateTime(item.changedAt)}'),
+                          trailing: IconButton(
+                            tooltip: 'Скопировать',
+                            icon: const Icon(Icons.copy_rounded),
+                            onPressed: () async {
+                              final seconds = await vault.copySecret(item.password);
+                              if (mounted) {
+                                _snack('Старый пароль скопирован. Очистка через $seconds с.');
+                              }
+                            },
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            actions: <Widget>[
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Закрыть'),
+              ),
+            ],
+          );
+        },
+      );
+    } on VaultException catch (error) {
+      await _showMessage('Не удалось загрузить историю', error.message);
+    } catch (error) {
+      await _showMessage('Не удалось загрузить историю', '$error');
     }
   }
 
@@ -831,67 +931,905 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   ),
                 );
               }
-              return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                itemCount: entries.length,
-                itemBuilder: (context, index) {
-                  final entry = entries[index];
-                  final title = entry.title.isEmpty ? 'Без названия' : entry.title;
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: CircleAvatar(child: Text(_initialOf(title))),
-                      title: Text(title),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          if (entry.username.isNotEmpty) Text(entry.username),
-                          if (entry.url.isNotEmpty)
-                            Text(
-                              entry.url,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary),
+              final categories = <String>{
+                for (final entry in entries)
+                  if (entry.category.trim().isNotEmpty) entry.category.trim(),
+                ?_selectedCategory,
+              }.toList()
+                ..sort();
+              final hasFavorites = entries.any((entry) => entry.isFavorite);
+              final visible = entries
+                  .where(
+                    (entry) =>
+                        (!_favoritesOnly || entry.isFavorite) &&
+                        (_selectedCategory == null ||
+                            entry.category.trim() == _selectedCategory),
+                  )
+                  .toList()
+                ..sort((a, b) {
+                  if (a.isFavorite != b.isFavorite) {
+                    return a.isFavorite ? -1 : 1;
+                  }
+                  return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+                });
+              return Column(
+                children: <Widget>[
+                  if (categories.isNotEmpty || hasFavorites)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: <Widget>[
+                            ChoiceChip(
+                              label: const Text('Все'),
+                              selected: _selectedCategory == null && !_favoritesOnly,
+                              onSelected: (_) => setState(() {
+                                _selectedCategory = null;
+                                _favoritesOnly = false;
+                              }),
                             ),
-                          if (entry.notes.isNotEmpty)
-                            Text(
-                              entry.notes,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          Text(
-                            'Обновлено: ${formatDateTime(entry.updatedAt)}',
-                            style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          IconButton(
-                            tooltip: 'Скопировать пароль (буфер очистится автоматически)',
-                            icon: const Icon(Icons.copy_rounded),
-                            onPressed: () => _copyPassword(entry),
-                          ),
-                          IconButton(
-                            tooltip: 'Изменить',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: () => _openEditor(entry),
-                          ),
-                          IconButton(
-                            tooltip: 'Удалить',
-                            icon: const Icon(Icons.delete_outline_rounded),
-                            onPressed: () => _deleteEntry(entry),
-                          ),
-                        ],
+                            if (hasFavorites) ...<Widget>[
+                              const SizedBox(width: 8),
+                              FilterChip(
+                                avatar: Icon(
+                                  Icons.star_rounded,
+                                  size: 18,
+                                  color: _favoritesOnly
+                                      ? scheme.onSecondaryContainer
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                label: const Text('Избранное'),
+                                selected: _favoritesOnly,
+                                onSelected: (value) => setState(() {
+                                  _favoritesOnly = value;
+                                }),
+                              ),
+                            ],
+                            for (final category in categories) ...<Widget>[
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                label: Text(category),
+                                selected: _selectedCategory == category,
+                                onSelected: (selected) => setState(() {
+                                  _selectedCategory = selected ? category : null;
+                                }),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
-                  );
-                },
+                  Expanded(
+                    child: visible.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Нет записей по выбранному фильтру. Снимите фильтр «Избранное» или выберите категорию «Все».',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                            itemCount: visible.length,
+                            itemBuilder: (context, index) {
+                              final entry = visible[index];
+                              final title = entry.title.isEmpty ? 'Без названия' : entry.title;
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: ListTile(
+                                  leading: CircleAvatar(child: Text(_initialOf(title))),
+                                  title: Text(title),
+                                  subtitle: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      if (entry.username.isNotEmpty) Text(entry.username),
+                                      if (entry.url.isNotEmpty)
+                                        Text(
+                                          entry.url,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary),
+                                        ),
+                                      if (entry.category.isNotEmpty || entry.tags.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 3),
+                                          child: Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
+                                            children: <Widget>[
+                                              if (entry.category.isNotEmpty)
+                                                Chip(
+                                                  visualDensity: VisualDensity.compact,
+                                                  materialTapTargetSize:
+                                                      MaterialTapTargetSize.shrinkWrap,
+                                                  label: Text(entry.category),
+                                                  labelStyle: theme.textTheme.labelSmall,
+                                                  padding: EdgeInsets.zero,
+                                                ),
+                                              if (entry.tags.isNotEmpty)
+                                                Text(
+                                                  '#${entry.tags.replaceAll(', ', ' #')}',
+                                                  style: theme.textTheme.labelSmall?.copyWith(
+                                                    color: scheme.primary,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (entry.notes.isNotEmpty)
+                                        Text(
+                                          entry.notes,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                      Text(
+                                        'Обновлено: ${formatDateTime(entry.updatedAt)}',
+                                        style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                                      ),
+                                    ],
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      IconButton(
+                                        tooltip: entry.isFavorite
+                                            ? 'Убрать из избранного'
+                                            : 'В избранное',
+                                        icon: Icon(
+                                          entry.isFavorite
+                                              ? Icons.star_rounded
+                                              : Icons.star_border_rounded,
+                                          color: entry.isFavorite
+                                              ? Colors.amber.shade700
+                                              : scheme.onSurfaceVariant,
+                                        ),
+                                        onPressed: () => _toggleFavorite(entry),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Скопировать пароль (буфер очистится автоматически)',
+                                        icon: const Icon(Icons.copy_rounded),
+                                        onPressed: () => _copyPassword(entry),
+                                      ),
+                                      PopupMenuButton<String>(
+                                        tooltip: 'Действия',
+                                        onSelected: (action) {
+                                          switch (action) {
+                                            case 'edit':
+                                              unawaited(_openEditor(entry));
+                                            case 'history':
+                                              unawaited(_showHistory(entry));
+                                            case 'delete':
+                                              unawaited(_deleteEntry(entry));
+                                          }
+                                        },
+                                        itemBuilder: (menuContext) => const <PopupMenuEntry<String>>[
+                                          PopupMenuItem<String>(
+                                            value: 'edit',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: Icon(Icons.edit_outlined),
+                                              title: Text('Изменить'),
+                                            ),
+                                          ),
+                                          PopupMenuItem<String>(
+                                            value: 'history',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: Icon(Icons.history_rounded),
+                                              title: Text('История паролей'),
+                                            ),
+                                          ),
+                                          PopupMenuItem<String>(
+                                            value: 'delete',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: Icon(Icons.delete_outline_rounded),
+                                              title: Text('Удалить'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               );
             },
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TotpFormData {
+  const _TotpFormData({
+    required this.issuer,
+    required this.account,
+    required this.secret,
+  });
+
+  final String issuer;
+  final String account;
+  final String secret;
+}
+
+class _TotpEditDialog extends StatefulWidget {
+  const _TotpEditDialog({this.item, this.initialSecret = ''});
+
+  final TotpItem? item;
+  final String initialSecret;
+
+  @override
+  State<_TotpEditDialog> createState() => _TotpEditDialogState();
+}
+
+class _TotpEditDialogState extends State<_TotpEditDialog> {
+  late final TextEditingController _issuerController;
+  late final TextEditingController _accountController;
+  late final TextEditingController _secretController;
+  bool _obscure = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _issuerController = TextEditingController(text: widget.item?.issuer ?? '');
+    _accountController = TextEditingController(text: widget.item?.account ?? '');
+    _secretController = TextEditingController(text: widget.initialSecret);
+  }
+
+  @override
+  void dispose() {
+    _issuerController.dispose();
+    _accountController.dispose();
+    _secretController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final secret = _secretController.text.trim();
+    if (secret.isEmpty) {
+      setState(() => _error = 'Введите Base32-секрет (например, JBSWY3DPEHPK3PXP)');
+      return;
+    }
+    if (_issuerController.text.trim().isEmpty && _accountController.text.trim().isEmpty) {
+      setState(() => _error = 'Укажите сервис (issuer) или аккаунт');
+      return;
+    }
+    Navigator.of(context).pop(
+      _TotpFormData(
+        issuer: _issuerController.text.trim(),
+        account: _accountController.text.trim(),
+        secret: secret,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      icon: const Icon(Icons.password_rounded),
+      title: Text(widget.item == null ? 'Добавить TOTP' : 'Изменить TOTP'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              TextField(
+                controller: _issuerController,
+                autofocus: widget.item == null,
+                decoration: const InputDecoration(
+                  labelText: 'Сервис (issuer)',
+                  hintText: 'GitHub, Google, Банк…',
+                  prefixIcon: Icon(Icons.business_outlined),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _accountController,
+                decoration: const InputDecoration(
+                  labelText: 'Аккаунт (email / логин)',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _secretController,
+                obscureText: _obscure,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Секрет (Base32)',
+                  hintText: 'JBSWY3DPEHPK3PXP',
+                  prefixIcon: const Icon(Icons.key_rounded),
+                  suffixIcon: IconButton(
+                    tooltip: _obscure ? 'Показать' : 'Скрыть',
+                    icon: Icon(
+                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Поддерживается TOTP (RFC 6238, SHA-1, 6 цифр, период 30 с). Секрет шифруется AES-256-GCM мастер-ключом Vault и синхронизируется между устройствами.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (_error != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton.icon(
+          onPressed: _submit,
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TotpTab extends ConsumerStatefulWidget {
+  const _TotpTab();
+
+  @override
+  ConsumerState<_TotpTab> createState() => _TotpTabState();
+}
+
+class _TotpTabState extends ConsumerState<_TotpTab> {
+  Timer? _timer;
+  List<TotpItem> _items = const <TotpItem>[];
+  bool _loading = true;
+  bool _busy = false;
+  bool _vaultReady = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_load());
+    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _items.isNotEmpty) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final vault = ref.read(appServicesProvider).vault;
+      final ready = await vault.isInitialized();
+      if (!ready) {
+        if (mounted) {
+          setState(() {
+            _vaultReady = false;
+            _items = const <TotpItem>[];
+          });
+        }
+        return;
+      }
+      final items = await vault.listTotpItems();
+      if (mounted) {
+        setState(() {
+          _vaultReady = true;
+          _items = items;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = '$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<bool> _reauth(String reason) {
+    return requireReauth(context, ref, reason: reason);
+  }
+
+  Future<void> _addManual() async {
+    if (_busy) {
+      return;
+    }
+    final ok = await _reauth('Подтвердите личность, чтобы добавить TOTP-запись');
+    if (!ok || !mounted) {
+      return;
+    }
+    final form = await showDialog<_TotpFormData>(
+      context: context,
+      builder: (dialogContext) => const _TotpEditDialog(),
+    );
+    if (form == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(appServicesProvider).vault.saveTotpItem(
+            issuer: form.issuer,
+            account: form.account,
+            secret: form.secret,
+          );
+      await _load();
+      _snack('TOTP-запись сохранена в Vault (секрет зашифрован AES-256-GCM).');
+    } on VaultException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось сохранить TOTP: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _edit(TotpItem item) async {
+    if (_busy) {
+      return;
+    }
+    final ok = await _reauth('Подтвердите личность, чтобы изменить TOTP-запись');
+    if (!ok || !mounted) {
+      return;
+    }
+    final form = await showDialog<_TotpFormData>(
+      context: context,
+      builder: (dialogContext) => _TotpEditDialog(
+        item: item,
+        initialSecret: item.secret,
+      ),
+    );
+    if (form == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(appServicesProvider).vault.saveTotpItem(
+            id: item.id,
+            issuer: form.issuer,
+            account: form.account,
+            secret: form.secret,
+          );
+      await _load();
+      _snack('TOTP-запись обновлена.');
+    } on VaultException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось обновить TOTP: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _importUri() async {
+    if (_busy) {
+      return;
+    }
+    final ok = await _reauth('Подтвердите личность, чтобы импортировать TOTP по ссылке');
+    if (!ok || !mounted) {
+      return;
+    }
+    final controller = TextEditingController();
+    final uri = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Импорт из ссылки otpauth://'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'Вставьте ссылку вида otpauth://totp/Сервис:account?secret=BASE32&issuer=Сервис — '
+                'сервис, аккаунт и секрет определятся автоматически.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 3,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Ссылка otpauth://',
+                  prefixIcon: Icon(Icons.link_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Импортировать'),
+          ),
+        ],
+      ),
+    );
+    if (uri == null || uri.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final item = await ref.read(appServicesProvider).vault.importOtpAuthUri(uri);
+      await _load();
+      _snack('TOTP добавлен: ${item.title}');
+    } on VaultException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось импортировать TOTP: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _delete(TotpItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Удалить TOTP «${item.title}»?'),
+        content: const Text(
+          'Запись будет помечена удалённой (tombstone) и удалится на сопряжённых устройствах при следующей синхронизации.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    try {
+      await ref.read(appServicesProvider).vault.deleteTotpItem(item.id);
+      await _load();
+      _snack('TOTP-запись удалена.');
+    } on VaultException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось удалить TOTP: $error');
+    }
+  }
+
+  Future<void> _copyCode(TotpItem item) async {
+    try {
+      final code = TotpGenerator.current(item.secret).code;
+      final seconds = await ref.read(appServicesProvider).vault.copySecret(code);
+      _snack('Код TOTP скопирован. Буфер обмена очистится через $seconds с.');
+    } on TotpException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось скопировать код: $error');
+    }
+  }
+
+  Widget _buildTotpCard(ThemeData theme, TotpItem item) {
+    final scheme = theme.colorScheme;
+    TotpCode? code;
+    try {
+      code = TotpGenerator.current(item.secret);
+    } on TotpException {
+      code = null;
+    }
+    final remaining = code?.remainingSeconds ?? 0;
+    final progress = code == null ? 0.0 : (1.0 - code.progress).clamp(0.0, 1.0);
+    final expiring = remaining <= 5;
+    return Card(
+      key: ValueKey<String>(item.id),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                CircleAvatar(
+                  backgroundColor: scheme.primaryContainer,
+                  child: Icon(Icons.security_rounded, color: scheme.onPrimaryContainer),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        item.title,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      if (item.account.isNotEmpty)
+                        Text(
+                          item.account,
+                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Скопировать код',
+                  icon: const Icon(Icons.copy_rounded),
+                  onPressed: () => _copyCode(item),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Действия',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'edit':
+                        unawaited(_edit(item));
+                      case 'delete':
+                        unawaited(_delete(item));
+                    }
+                  },
+                  itemBuilder: (menuContext) => const <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      value: 'edit',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.edit_outlined),
+                        title: Text('Изменить'),
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.delete_outline_rounded),
+                        title: Text('Удалить'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                SelectableText(
+                  code == null ? '— — — — — —' : TotpGenerator.formatCode(code.code),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 3,
+                    color: expiring ? scheme.error : scheme.primary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '$remaining с',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: expiring ? scheme.error : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 6,
+                color: expiring ? scheme.error : scheme.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.error_outline_rounded, size: 48, color: scheme.error),
+              const SizedBox(height: 10),
+              Text('Не удалось загрузить TOTP-записи: $_error', textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Повторить'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (!_vaultReady) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      CircleAvatar(
+                        backgroundColor: scheme.primaryContainer,
+                        child: Icon(Icons.password_rounded, color: scheme.onPrimaryContainer),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'TOTP-аутентификатор',
+                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Сначала создайте хранилище паролей во вкладке «Пароли (Vault)» или восстановите его из .lsyncvault — '
+                    'затем здесь можно будет добавлять одноразовые коды TOTP (RFC 6238) с шифрованием AES-256-GCM.',
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _load,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Проверить снова'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.password_rounded, color: scheme.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'TOTP-аутентификатор',
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Одноразовые 6-значные коды (RFC 6238: HMAC-SHA1, период 30 с) обновляются каждую секунду. '
+                  'Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами. '
+                  'Записи: ${_items.length}.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _addManual,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Добавить TOTP'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _importUri,
+                      icon: const Icon(Icons.link_rounded),
+                      label: const Text('Импорт из ссылки otpauth://'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _load,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Обновить'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_items.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: <Widget>[
+                  Icon(Icons.key_off_rounded, size: 46, color: scheme.onSurfaceVariant),
+                  const SizedBox(height: 10),
+                  Text(
+                    'TOTP-записей пока нет. Нажмите «Добавить TOTP» или импортируйте ссылку otpauth:// из сервиса.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          for (final item in _items) _buildTotpCard(theme, item),
+        const SizedBox(height: 6),
+        Text(
+          'Пароли и TOTP защищены AES-256-GCM и мастер-ключом Vault. Копирование кода кладёт его в буфер обмена с автоочисткой.',
+          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
     );
@@ -1317,6 +2255,9 @@ class _PasswordFormData {
     required this.password,
     required this.url,
     required this.notes,
+    required this.category,
+    required this.tags,
+    required this.isFavorite,
   });
 
   final String title;
@@ -1324,6 +2265,9 @@ class _PasswordFormData {
   final String password;
   final String url;
   final String notes;
+  final String category;
+  final String tags;
+  final bool isFavorite;
 }
 
 class _PasswordEditDialog extends StatefulWidget {
@@ -1342,10 +2286,13 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
   late final TextEditingController _passwordController;
   late final TextEditingController _urlController;
   late final TextEditingController _notesController;
+  late final TextEditingController _categoryController;
+  late final TextEditingController _tagsController;
   late final PasswordGenerator _generator;
   PasswordGeneratorOptions _generatorOptions = const PasswordGeneratorOptions();
   bool _showGenerator = false;
   bool _obscure = true;
+  bool _favorite = false;
   String? _error;
 
   @override
@@ -1358,6 +2305,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
     _passwordController = TextEditingController(text: widget.initialPassword);
     _urlController = TextEditingController(text: entry?.url ?? '');
     _notesController = TextEditingController(text: entry?.notes ?? '');
+    _categoryController = TextEditingController(text: entry?.category ?? '');
+    _tagsController = TextEditingController(text: entry?.tags ?? '');
+    _favorite = entry?.isFavorite ?? false;
     _passwordController.addListener(_onPasswordChanged);
   }
 
@@ -1369,6 +2319,8 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
     _passwordController.dispose();
     _urlController.dispose();
     _notesController.dispose();
+    _categoryController.dispose();
+    _tagsController.dispose();
     super.dispose();
   }
 
@@ -1515,6 +2467,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
         password: _passwordController.text,
         url: _urlController.text.trim(),
         notes: _notesController.text.trim(),
+        category: _categoryController.text.trim(),
+        tags: _tagsController.text.trim(),
+        isFavorite: _favorite,
       ),
     );
   }
@@ -1599,6 +2554,43 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                 ),
               ),
               const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: _categoryController,
+                      decoration: const InputDecoration(
+                        labelText: 'Категория',
+                        hintText: 'Работа, Банки, Личное…',
+                        prefixIcon: Icon(Icons.folder_outlined),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _tagsController,
+                      decoration: const InputDecoration(
+                        labelText: 'Теги (через запятую)',
+                        hintText: 'работа, почта',
+                        prefixIcon: Icon(Icons.sell_outlined),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Избранное'),
+                subtitle: const Text('Закрепить запись вверху списка'),
+                secondary: Icon(
+                  _favorite ? Icons.star_rounded : Icons.star_border_rounded,
+                  color: _favorite ? Colors.amber.shade700 : null,
+                ),
+                value: _favorite,
+                onChanged: (value) => setState(() => _favorite = value),
+              ),
+              const SizedBox(height: 4),
               TextField(
                 controller: _notesController,
                 minLines: 2,

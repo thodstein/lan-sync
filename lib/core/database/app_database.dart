@@ -74,8 +74,34 @@ class PasswordEntries extends Table {
   TextColumn get encryptedPassword => text().withDefault(const Constant(''))();
   TextColumn get url => text().withDefault(const Constant(''))();
   TextColumn get notes => text().withDefault(const Constant(''))();
+  TextColumn get category => text().withDefault(const Constant(''))();
+  TextColumn get tags => text().withDefault(const Constant(''))();
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// История изменений паролей (старые пароли шифруются мастер-ключом Vault).
+@DataClassName('PasswordHistoryEntry')
+class PasswordHistories extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entryId => text()();
+  TextColumn get encryptedPassword => text()();
+  DateTimeColumn get changedAt => dateTime()();
+}
+
+/// Сообщения LAN-чата между сопряжёнными устройствами.
+@DataClassName('ChatMessageRow')
+class ChatMessages extends Table {
+  TextColumn get id => text()();
+  TextColumn get peerId => text().withDefault(const Constant(''))();
+  TextColumn get senderName => text().withDefault(const Constant(''))();
+  TextColumn get body => text()();
+  BoolColumn get outgoing => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get sentAt => dateTime()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -136,6 +162,21 @@ class ContactRecords extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Записи TOTP-аутентификатора (секрет шифруется мастер-ключом Vault).
+@DataClassName('TotpEntry')
+class TotpEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get issuer => text().withDefault(const Constant(''))();
+  TextColumn get account => text().withDefault(const Constant(''))();
+  TextColumn get encryptedSecret => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Произвольные пары «ключ — значение» (режим сканирования, корневая папка и т.п.).
 @DataClassName('KeyValueEntry')
 class KeyValueStore extends Table {
@@ -164,6 +205,11 @@ class KvKeys {
   static const String lastUpdateCheckAt = 'last_update_check_at';
   static const String vaultBackupUpdatedAt = 'vault_backup_updated_at';
   static const String onboardingSeen = 'onboarding_seen';
+  static const String appLanguage = 'app_language';
+  static const String appThemeMode = 'app_theme_mode';
+  static const String appAccent = 'app_accent';
+  static const String notificationMirroring = 'notification_mirroring';
+  static const String chatUnread = 'chat_unread';
 }
 
 /// Список шаблонов по умолчанию.
@@ -200,6 +246,9 @@ const List<String> defaultIgnorePatterns = <String>[
     IgnorePatterns,
     ContactRecords,
     KeyValueStore,
+    PasswordHistories,
+    ChatMessages,
+    TotpEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -214,13 +263,23 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
       onCreate: (m) async {
         await m.createAll();
+      },
+      onUpgrade: (m, from, to) async {
+        if (from < 2) {
+          await m.createTable(totpEntries);
+          await m.createTable(passwordHistories);
+          await m.createTable(chatMessages);
+          await m.addColumn(passwordEntries, passwordEntries.category);
+          await m.addColumn(passwordEntries, passwordEntries.tags);
+          await m.addColumn(passwordEntries, passwordEntries.isFavorite);
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
@@ -701,6 +760,106 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
+  // PasswordHistories
+  // ---------------------------------------------------------------------------
+
+  Future<List<PasswordHistoryEntry>> getPasswordHistory(String entryId) {
+    return (select(passwordHistories)
+          ..where((t) => t.entryId.equals(entryId))
+          ..orderBy(<OrderClauseGenerator<$PasswordHistoriesTable>>[
+            (t) => OrderingTerm(expression: t.changedAt, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+          ]))
+        .get();
+  }
+
+  Future<int> insertPasswordHistory({
+    required String entryId,
+    required String encryptedPassword,
+    required DateTime changedAt,
+  }) {
+    return into(passwordHistories).insert(
+      PasswordHistoriesCompanion.insert(
+        entryId: entryId,
+        encryptedPassword: encryptedPassword,
+        changedAt: changedAt,
+      ),
+    );
+  }
+
+  Future<void> deletePasswordHistory(String entryId) {
+    return (delete(passwordHistories)..where((t) => t.entryId.equals(entryId))).go();
+  }
+
+  Future<void> clearPasswordHistories() => delete(passwordHistories).go();
+
+  Future<void> trimPasswordHistory(String entryId, {int keep = 20}) async {
+    final rows = await getPasswordHistory(entryId);
+    if (rows.length <= keep) {
+      return;
+    }
+    for (final row in rows.skip(keep)) {
+      await (delete(passwordHistories)..where((t) => t.id.equals(row.id))).go();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // ChatMessages
+  // ---------------------------------------------------------------------------
+
+  Future<List<ChatMessageRow>> getChatMessages({
+    String? peerId,
+    int limit = 300,
+  }) async {
+    final query = select(chatMessages);
+    if (peerId != null && peerId.isNotEmpty) {
+      query.where((t) => t.peerId.equals(peerId));
+    }
+    final rows = await query.get();
+    rows.sort((a, b) {
+      final byTime = a.sentAt.compareTo(b.sentAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+    if (rows.length > limit) {
+      return rows.sublist(rows.length - limit);
+    }
+    return rows;
+  }
+
+  Stream<List<ChatMessageRow>> watchChatMessages({
+    String? peerId,
+    int limit = 300,
+  }) {
+    final query = select(chatMessages);
+    if (peerId != null && peerId.isNotEmpty) {
+      query.where((t) => t.peerId.equals(peerId));
+    }
+    return query.watch().map((rows) {
+      final sorted = List<ChatMessageRow>.of(rows)
+        ..sort((a, b) {
+          final byTime = a.sentAt.compareTo(b.sentAt);
+          return byTime != 0 ? byTime : a.id.compareTo(b.id);
+        });
+      if (sorted.length > limit) {
+        return sorted.sublist(sorted.length - limit);
+      }
+      return sorted;
+    });
+  }
+
+  Future<void> upsertChatMessage(ChatMessagesCompanion companion) async {
+    await into(chatMessages).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> clearChatMessages({String? peerId}) async {
+    if (peerId == null || peerId.isEmpty) {
+      await delete(chatMessages).go();
+      return;
+    }
+    await (delete(chatMessages)..where((t) => t.peerId.equals(peerId))).go();
+  }
+
+  // ---------------------------------------------------------------------------
   // TrustedNetworks
   // ---------------------------------------------------------------------------
 
@@ -829,6 +988,26 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteContactRecordHard(String id) {
     return (delete(contactRecords)..where((t) => t.id.equals(id))).go();
   }
+
+  // ---------------------------------------------------------------------------
+  // TotpEntries
+  // ---------------------------------------------------------------------------
+
+  Future<List<TotpEntry>> getTotpEntries() async {
+    final rows = await select(totpEntries).get();
+    rows.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return rows;
+  }
+
+  Future<void> upsertTotpEntry(TotpEntriesCompanion companion) async {
+    await into(totpEntries).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> deleteTotpEntry(String id) {
+    return (delete(totpEntries)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<void> clearTotpEntries() => delete(totpEntries).go();
 
   // ---------------------------------------------------------------------------
   // KeyValueStore

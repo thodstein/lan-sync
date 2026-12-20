@@ -6,7 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart' hide DiagnosticLevel;
+import '../l10n_ui.dart' hide DiagnosticLevel;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -14,9 +14,12 @@ import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
+import '../../l10n/l10n.dart';
+import '../../network/discovery/wifi_direct_service.dart';
 import '../../network/pairing/pairing_service.dart';
 import '../../vault/passwords/password_vault_service.dart';
 import '../providers.dart';
+import '../theme.dart';
 import '../ui_formatters.dart';
 import 'update_section.dart';
 
@@ -49,6 +52,19 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   bool _autoStart = false;
 
+  String _language = AppLanguage.system;
+  String _themeMode = 'system';
+  String _accent = 'teal';
+
+  bool _mirrorEnabled = true;
+  bool _mirrorPermission = false;
+
+  List<WifiDirectPeer> _p2pPeers = const <WifiDirectPeer>[];
+  WifiDirectConnection _p2pConnection = const WifiDirectConnection();
+  bool _p2pBusy = false;
+  bool _p2pSearched = false;
+  String? _p2pStatus;
+
   @override
   void initState() {
     super.initState();
@@ -71,7 +87,189 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
       _refreshNetwork(),
       _refreshVaultStatus(),
       _refreshAutoStart(),
+      _refreshAppearance(),
+      _refreshNotificationMirror(),
+      _refreshWifiDirect(),
     ]);
+  }
+
+  Future<void> _refreshAppearance() async {
+    final db = ref.read(appServicesProvider).db;
+    final language = await db.getKv(KvKeys.appLanguage, defaultValue: AppLanguage.system) ??
+        AppLanguage.system;
+    final themeMode = await db.getKv(KvKeys.appThemeMode, defaultValue: 'system') ?? 'system';
+    final accent = await db.getKv(KvKeys.appAccent, defaultValue: 'teal') ?? 'teal';
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _language = AppLanguage.values.contains(language) ? language : AppLanguage.system;
+      _themeMode = const <String>{'system', 'light', 'dark'}.contains(themeMode)
+          ? themeMode
+          : 'system';
+      _accent = lanSyncAccentColors.containsKey(accent) ? accent : 'teal';
+    });
+  }
+
+  Future<void> _setLanguage(String value) async {
+    final db = ref.read(appServicesProvider).db;
+    await db.setKv(KvKeys.appLanguage, value);
+    if (mounted) {
+      setState(() => _language = value);
+    }
+  }
+
+  Future<void> _setThemeMode(String value) async {
+    final db = ref.read(appServicesProvider).db;
+    await db.setKv(KvKeys.appThemeMode, value);
+    if (mounted) {
+      setState(() => _themeMode = value);
+    }
+  }
+
+  Future<void> _setAccent(String value) async {
+    final db = ref.read(appServicesProvider).db;
+    await db.setKv(KvKeys.appAccent, value);
+    if (mounted) {
+      setState(() => _accent = value);
+    }
+  }
+
+  Future<void> _refreshNotificationMirror() async {
+    final services = ref.read(appServicesProvider);
+    final enabled = await services.notificationMirror.isMirroringEnabled();
+    final granted = await services.notificationMirror.isListenerPermissionGranted();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _mirrorEnabled = enabled;
+      _mirrorPermission = granted;
+    });
+  }
+
+  Future<void> _refreshWifiDirect() async {
+    final services = ref.read(appServicesProvider);
+    if (!services.wifiDirect.isSupported) {
+      return;
+    }
+    final info = await services.wifiDirect.connectionInfo();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _p2pConnection = info;
+    });
+  }
+
+  Future<void> _discoverWifiDirect() async {
+    if (_p2pBusy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    setState(() {
+      _p2pBusy = true;
+      _p2pSearched = true;
+      _p2pStatus = 'Запрос разрешений и поиск устройств Wi-Fi Direct…';
+    });
+    try {
+      final granted = await services.wifiDirect.requestPermissions();
+      if (!granted) {
+        if (mounted) {
+          setState(() {
+            _p2pStatus =
+                'Подтвердите запрос разрешений «Устройства рядом» и «Местоположение», затем снова нажмите «Найти устройства».';
+          });
+        }
+        return;
+      }
+      final peers = await services.wifiDirect.discover(timeoutSeconds: 6);
+      final info = await services.wifiDirect.connectionInfo();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _p2pPeers = peers;
+        _p2pConnection = info;
+        _p2pStatus = peers.isEmpty
+            ? 'Устройства Wi-Fi Direct не найдены. Убедитесь, что на втором устройстве включён Wi-Fi.'
+            : 'Найдено устройств: ${peers.length}.';
+      });
+    } on WifiDirectException catch (error) {
+      if (mounted) {
+        setState(() => _p2pStatus = error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _p2pStatus = 'Ошибка Wi-Fi Direct: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _p2pBusy = false);
+      }
+    }
+  }
+
+  Future<void> _connectWifiDirect(WifiDirectPeer peer) async {
+    if (_p2pBusy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    setState(() {
+      _p2pBusy = true;
+      _p2pStatus = 'Подключение к ${peer.name} (${peer.address})…';
+    });
+    try {
+      await services.wifiDirect.connect(peer.address);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await _refreshWifiDirect();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _p2pStatus = _p2pConnection.connected
+            ? 'P2P-соединение установлено. IP владельца группы: ${_p2pConnection.groupOwnerAddress ?? 'уточняется'}.'
+            : 'Запрос на подключение отправлен. Подтвердите подключение на втором устройстве.';
+      });
+    } on WifiDirectException catch (error) {
+      if (mounted) {
+        setState(() => _p2pStatus = error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _p2pStatus = 'Ошибка подключения: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _p2pBusy = false);
+      }
+    }
+  }
+
+  Future<void> _disconnectWifiDirect() async {
+    final services = ref.read(appServicesProvider);
+    try {
+      await services.wifiDirect.disconnect();
+      await _refreshWifiDirect();
+      if (mounted) {
+        setState(() => _p2pStatus = 'P2P-соединение разорвано.');
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _p2pStatus = 'Ошибка отключения: $error');
+      }
+    }
+  }
+
+  void _syncDevice(PairedDevice device) {
+    final services = ref.read(appServicesProvider);
+    try {
+      final deviceId = CryptoService.deviceIdFromPublicKey(base64Decode(device.publicKey));
+      unawaited(services.engine.syncNow(peerId: deviceId));
+      _snack('Синхронизация с ${device.name} запущена.');
+    } catch (error) {
+      _snack('Не удалось запустить синхронизацию: $error');
+    }
   }
 
   void _snack(String message) {
@@ -513,6 +711,310 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   // UI
   // ---------------------------------------------------------------------------
 
+  String _accentLabel(String key) {
+    switch (key) {
+      case 'blue':
+        return 'Синий';
+      case 'indigo':
+        return 'Индиго';
+      case 'violet':
+        return 'Фиолетовый';
+      case 'orange':
+        return 'Оранжевый';
+      default:
+        return 'Бирюзовый';
+    }
+  }
+
+  Widget _buildAppearanceSection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(icon: Icons.palette_outlined, title: 'Оформление'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Язык интерфейса',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                DropdownButton<String>(
+                  value: _language,
+                  items: <DropdownMenuItem<String>>[
+                    for (final value in AppLanguage.values)
+                      DropdownMenuItem<String>(
+                        value: value,
+                        child: Text(AppLanguage.label(value)),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      unawaited(_setLanguage(value));
+                    }
+                  },
+                ),
+                const Divider(),
+                Text(
+                  'Тема оформления',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const <ButtonSegment<String>>[
+                    ButtonSegment<String>(
+                      value: 'system',
+                      icon: Icon(Icons.brightness_auto_rounded),
+                      label: Text('Системная'),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'light',
+                      icon: Icon(Icons.light_mode_outlined),
+                      label: Text('Светлая'),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'dark',
+                      icon: Icon(Icons.dark_mode_outlined),
+                      label: Text('Тёмная'),
+                    ),
+                  ],
+                  selected: <String>{_themeMode},
+                  onSelectionChanged: (selection) {
+                    unawaited(_setThemeMode(selection.first));
+                  },
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Акцентный цвет',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    for (final entry in lanSyncAccentColors.entries)
+                      ChoiceChip(
+                        avatar: CircleAvatar(
+                          backgroundColor: entry.value,
+                          radius: 8,
+                        ),
+                        label: Text(_accentLabel(entry.key)),
+                        selected: _accent == entry.key,
+                        onSelected: (_) => unawaited(_setAccent(entry.key)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Выбранные язык, тема и акцент применяются сразу и сохраняются в базе настроек. Тема и язык также доступны в «Настройки → Оформление» на всех устройствах.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMirrorSection(ThemeData theme, AppServices services) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.notifications_active_outlined,
+          title: 'Зеркалирование уведомлений',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (services.isAndroid) ...<Widget>[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Зеркалировать уведомления Android на ПК'),
+                    subtitle: const Text(
+                      'Уведомления приложений телефона приходят на сопряжённый ПК в системный центр уведомлений Windows по E2EE-каналу.',
+                    ),
+                    value: _mirrorEnabled,
+                    onChanged: (value) async {
+                      await services.notificationMirror.setMirroringEnabled(value);
+                      if (mounted) {
+                        setState(() {
+                          _mirrorEnabled = value;
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        _mirrorPermission
+                            ? Icons.verified_user_rounded
+                            : Icons.warning_amber_rounded,
+                        color: _mirrorPermission ? scheme.primary : scheme.error,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _mirrorPermission
+                              ? 'Доступ к уведомлениям выдан — служба LAN Sync активна.'
+                              : 'Доступ к уведомлениям не выдан — без него зеркалирование не работает.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await services.notificationMirror.openListenerSettings();
+                          await Future<void>.delayed(const Duration(milliseconds: 500));
+                          await _refreshNotificationMirror();
+                        },
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('Открыть доступ к уведомлениям'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'В открывшемся системном списке выберите «LAN Sync — уведомления». Собственные уведомления LAN Sync не зеркалируются. '
+                    'На Android 15+ служба доступа к уведомлениям работает без ограничений foreground dataSync.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ] else ...<Widget>[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(Icons.notifications_active_outlined, color: scheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Входящие уведомления с Android-телефона показываются в центре уведомлений Windows (toast). '
+                          'На телефоне включите «Зеркалировать уведомления Android на ПК» и выдайте доступ к уведомлениям в разделе «Устройства и безопасность». '
+                          'Если ПК не в сети, уведомление будет пропущено без накопления.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWifiDirectSection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final connection = _p2pConnection;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.wifi_tethering_rounded,
+          title: 'Wi-Fi Direct (без роутера)',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Прямое P2P-соединение Android-устройств без роутера (Wi-Fi Direct, WPS PBC). '
+                  'После создания группы используйте IP владельца группы (обычно 192.168.49.1) для подключения по IP или сопряжения.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                if (connection.connected) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Группа: ${connection.networkName ?? '—'} · IP владельца: ${connection.groupOwnerAddress ?? 'уточняется'} · '
+                      'Роль: ${connection.isGroupOwner ? 'владелец группы' : 'клиент'}'
+                      '${connection.clients.isEmpty ? '' : ' · Клиенты: ${connection.clients.join(', ')}'}',
+                      style: TextStyle(color: scheme.onPrimaryContainer),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: _p2pBusy ? null : _discoverWifiDirect,
+                      icon: Icon(
+                        _p2pBusy ? Icons.hourglass_top_rounded : Icons.radar_rounded,
+                      ),
+                      label: Text(_p2pBusy ? 'Поиск…' : 'Найти устройства'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _p2pBusy ? null : _refreshWifiDirect,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Проверить состояние'),
+                    ),
+                    if (connection.connected)
+                      OutlinedButton.icon(
+                        onPressed: _disconnectWifiDirect,
+                        icon: const Icon(Icons.link_off_rounded),
+                        label: const Text('Отключиться'),
+                      ),
+                  ],
+                ),
+                if (_p2pStatus != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(_p2pStatus!, style: theme.textTheme.bodySmall),
+                ] else if (_p2pSearched && !_p2pBusy && _p2pPeers.isEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Устройства Wi-Fi Direct не найдены. Убедитесь, что на втором устройстве включён Wi-Fi.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                if (_p2pPeers.isNotEmpty) ...<Widget>[
+                  const Divider(),
+                  for (final peer in _p2pPeers)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.wifi_rounded),
+                      title: Text(peer.name),
+                      subtitle: Text('${peer.address} · ${peer.statusLabel}'),
+                      trailing: FilledButton.tonal(
+                        onPressed: _p2pBusy || peer.status == 3
+                            ? null
+                            : () => _connectWifiDirect(peer),
+                        child: Text(peer.status == 3 ? 'Подключено' : 'Подключиться'),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -527,6 +1029,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        _buildAppearanceSection(theme),
         const _SectionHeader(icon: Icons.qr_code_2_rounded, title: 'Сопряжение устройств'),
         Card(
           child: Padding(
@@ -713,10 +1216,20 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       'Ключ Ed25519: ${_shortKey(device.publicKey)} · сопряжено ${formatDateTime(device.pairedAt)}',
                     ),
                     isThreeLine: true,
-                    trailing: IconButton(
-                      tooltip: 'Отозвать доступ',
-                      icon: Icon(Icons.link_off_rounded, color: scheme.error),
-                      onPressed: () => _revokeDevice(device),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        IconButton(
+                          tooltip: 'Синхронизировать с устройством',
+                          icon: const Icon(Icons.sync_rounded),
+                          onPressed: () => _syncDevice(device),
+                        ),
+                        IconButton(
+                          tooltip: 'Отозвать доступ',
+                          icon: Icon(Icons.link_off_rounded, color: scheme.error),
+                          onPressed: () => _revokeDevice(device),
+                        ),
+                      ],
                     ),
                   ),
               ],
@@ -914,6 +1427,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
+        _buildMirrorSection(theme, services),
+        if (services.wifiDirect.isSupported) _buildWifiDirectSection(theme),
         const _SectionHeader(icon: Icons.health_and_safety_outlined, title: 'Диагностика, разрешения и автозапуск'),
         Card(
           child: Padding(

@@ -1,7 +1,7 @@
 /// Диалог предпросмотра файлов, подтверждённых на ПК для очистки телефона.
 library;
 
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';

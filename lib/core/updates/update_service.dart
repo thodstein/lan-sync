@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -28,9 +29,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.2.0',
+    defaultValue: '1.3.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 4);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 5);
 
   static String get display => 'v$version (сборка $build)';
 }
@@ -81,6 +82,7 @@ class UpdateInfo {
     this.releasedAt,
     this.androidAsset,
     this.windowsAsset,
+    this.androidAbiAssets = const <String, UpdateAsset>{},
   });
 
   final String version;
@@ -90,8 +92,33 @@ class UpdateInfo {
   final UpdateAsset? androidAsset;
   final UpdateAsset? windowsAsset;
 
-  UpdateAsset? assetFor({required bool android}) =>
-      android ? androidAsset : windowsAsset;
+  /// APK-сборки под конкретные ABI (androidArm64, androidArm, androidX64).
+  final Map<String, UpdateAsset> androidAbiAssets;
+
+  UpdateAsset? assetFor({required bool android}) {
+    if (!android) {
+      return windowsAsset;
+    }
+    if (Platform.isAndroid && androidAbiAssets.isNotEmpty) {
+      try {
+        final abi = Abi.current();
+        String? key;
+        if (abi == Abi.androidArm64) {
+          key = 'androidArm64';
+        } else if (abi == Abi.androidArm) {
+          key = 'androidArm';
+        } else if (abi == Abi.androidX64) {
+          key = 'androidX64';
+        }
+        if (key != null && androidAbiAssets[key] != null) {
+          return androidAbiAssets[key];
+        }
+      } catch (_) {
+        // Не удалось определить ABI — используем универсальный APK.
+      }
+    }
+    return androidAsset;
+  }
 }
 
 /// Состояние обновления для UI.
@@ -505,6 +532,13 @@ class UpdateService {
       return UpdateAsset(name: name, downloadUrl: url, size: size, sha256: sha256);
     }
 
+    final abiAssets = <String, UpdateAsset>{};
+    for (final key in const <String>['androidArm64', 'androidArm', 'androidX64']) {
+      final parsed = parseAsset(key);
+      if (parsed != null) {
+        abiAssets[key] = parsed;
+      }
+    }
     return UpdateInfo(
       version: version,
       build: build,
@@ -512,6 +546,7 @@ class UpdateService {
       releasedAt: releasedAt,
       androidAsset: parseAsset('android'),
       windowsAsset: parseAsset('windows'),
+      androidAbiAssets: abiAssets,
     );
   }
 
@@ -541,34 +576,58 @@ class UpdateService {
     try {
       final dir = await _updatesDirectory();
       await dir.create(recursive: true);
-      final fileName = isAndroid ? androidAssetName : windowsAssetName;
+      final fallbackName = isAndroid ? androidAssetName : windowsAssetName;
+      final fileName = asset.name.isNotEmpty ? asset.name : fallbackName;
       final target = File(p.join(dir.path, fileName));
       final partFile = File('${target.path}.part');
+      var existingLength = 0;
       if (await partFile.exists()) {
-        await partFile.delete();
+        final length = await partFile.length();
+        if (length > 0 && (asset.size <= 0 || length < asset.size)) {
+          existingLength = length;
+        } else {
+          await partFile.delete();
+        }
       }
       _emit(_state.copyWith(
         phase: UpdatePhase.downloading,
-        progress: 0,
-        receivedBytes: 0,
+        progress: asset.size > 0 ? existingLength / asset.size : 0,
+        receivedBytes: existingLength,
         totalBytes: asset.size,
-        message: 'Загрузка обновления v${info.version}…',
+        message: existingLength > 0
+            ? 'Докачка обновления v${info.version} с ${(existingLength / (1024 * 1024)).toStringAsFixed(1)} МБ…'
+            : 'Загрузка обновления v${info.version}…',
         downloadedPath: null,
       ));
       final request = http.Request('GET', Uri.parse(asset.downloadUrl));
       request.headers['User-Agent'] = 'LAN-Sync-Updater';
       request.headers['Accept'] = 'application/octet-stream';
+      if (existingLength > 0) {
+        request.headers['Range'] = 'bytes=$existingLength-';
+      }
       final response = await _http.send(request).timeout(const Duration(seconds: 30));
-      if (response.statusCode != 200) {
+      final isPartial = existingLength > 0 && response.statusCode == 206;
+      if (response.statusCode != 200 && response.statusCode != 206) {
         throw UpdateException(
           'Сервер обновлений вернул код ${response.statusCode}',
         );
       }
-      final totalBytes = (response.contentLength != null && response.contentLength! > 0)
-          ? response.contentLength!
-          : asset.size;
-      final sink = partFile.openWrite();
-      var received = 0;
+      // Если сервер не поддержал Range и вернул 200 — поток содержит файл
+      // целиком, поэтому .part перезаписывается с нуля.
+      final resumedFrom = isPartial ? existingLength : 0;
+      final totalBytes = isPartial
+          ? (asset.size > 0
+              ? asset.size
+              : (response.contentLength != null && response.contentLength! > 0
+                  ? resumedFrom + response.contentLength!
+                  : 0))
+          : ((response.contentLength != null && response.contentLength! > 0)
+              ? response.contentLength!
+              : asset.size);
+      final sink = partFile.openWrite(
+        mode: isPartial ? FileMode.append : FileMode.write,
+      );
+      var received = resumedFrom;
       final stopwatch = Stopwatch()..start();
       var lastEmitMs = -1000;
       try {

@@ -14,16 +14,19 @@ import '../core/models/file_models.dart';
 import '../core/updates/update_service.dart';
 import '../network/diagnostics/network_diagnostics_service.dart';
 import '../network/discovery/discovery_service.dart';
+import '../network/discovery/wifi_direct_service.dart';
 import '../network/pairing/pairing_service.dart';
 import '../network/transport/transport_client.dart';
 import '../network/transport/transport_server.dart';
 import '../sync/background/android_background_service.dart';
 import '../sync/background/auto_sync_coordinator.dart';
 import '../sync/background/windows_tray_service.dart';
+import '../sync/chat/lan_chat_service.dart';
 import '../sync/cleaner/duplicate_finder_service.dart';
 import '../sync/cleaner/storage_cleaner_service.dart';
 import '../sync/clipboard/lan_clipboard_service.dart';
 import '../sync/engine/sync_engine.dart';
+import '../sync/notifications/notification_mirror_service.dart';
 import '../sync/scanner/file_scanner.dart';
 import '../vault/contacts/contacts_sync_service.dart';
 import '../vault/passwords/password_vault_service.dart';
@@ -44,6 +47,9 @@ class AppServices {
     required this.vault,
     required this.contacts,
     required this.clipboard,
+    required this.chat,
+    required this.notificationMirror,
+    required this.wifiDirect,
     required this.cleaner,
     required this.duplicateFinder,
     required this.diagnostics,
@@ -72,6 +78,9 @@ class AppServices {
   final PasswordVaultService vault;
   final ContactsSyncService contacts;
   final LanClipboardService clipboard;
+  final LanChatService chat;
+  final NotificationMirrorService notificationMirror;
+  final WifiDirectService wifiDirect;
   final StorageCleanerService cleaner;
   final DuplicateFinderService duplicateFinder;
   final NetworkDiagnosticsService diagnostics;
@@ -141,6 +150,26 @@ final logsProvider = StreamProvider<List<SyncLogEntry>>((ref) {
 /// События LAN Clipboard (для перерисовки истории и уведомлений).
 final clipboardEventsProvider = StreamProvider<ClipboardEvent>((ref) {
   return ref.watch(appServicesProvider).clipboard.events;
+});
+
+/// История LAN-чата из Drift (новые сообщения в конце).
+final chatMessagesProvider = StreamProvider<List<ChatMessageRow>>((ref) {
+  return ref.watch(appServicesProvider).db.watchChatMessages();
+});
+
+/// Выбранный язык интерфейса ('system' | 'ru' | 'en').
+final appLanguageProvider = StreamProvider<String?>((ref) {
+  return ref.watch(appServicesProvider).db.watchKv(KvKeys.appLanguage);
+});
+
+/// Выбранный режим темы ('system' | 'light' | 'dark').
+final appThemeModeProvider = StreamProvider<String?>((ref) {
+  return ref.watch(appServicesProvider).db.watchKv(KvKeys.appThemeMode);
+});
+
+/// Выбранный акцентный цвет ('teal' | 'blue' | 'indigo' | 'violet' | 'orange').
+final appAccentProvider = StreamProvider<String?>((ref) {
+  return ref.watch(appServicesProvider).db.watchKv(KvKeys.appAccent);
 });
 
 /// Состояние встроенной системы обновлений (начинается с текущего значения).

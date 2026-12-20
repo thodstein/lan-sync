@@ -56,6 +56,43 @@ class ManifestEntry {
   }
 }
 
+/// Файл на сопряжённом устройстве для удалённого проводника.
+class RemoteFileEntry {
+  const RemoteFileEntry({
+    required this.relativePath,
+    required this.category,
+    required this.size,
+    required this.modifiedAt,
+    required this.sha256,
+  });
+
+  final String relativePath;
+  final FileCategory category;
+  final int size;
+  final DateTime modifiedAt;
+  final String sha256;
+
+  String get fileName {
+    final normalized = relativePath.replaceAll('\\', '/');
+    final index = normalized.lastIndexOf('/');
+    return index == -1 ? normalized : normalized.substring(index + 1);
+  }
+
+  factory RemoteFileEntry.fromJson(Map<String, dynamic> json) {
+    final modifiedRaw = json['modifiedAt'];
+    final modifiedAt = modifiedRaw is int
+        ? DateTime.fromMillisecondsSinceEpoch(modifiedRaw, isUtc: true)
+        : DateTime.tryParse('$modifiedRaw') ?? DateTime.now().toUtc();
+    return RemoteFileEntry(
+      relativePath: '${json['relativePath'] ?? ''}',
+      category: fileCategoryFromWire('${json['category'] ?? 'custom'}'),
+      size: (json['size'] as num?)?.toInt() ?? 0,
+      modifiedAt: modifiedAt,
+      sha256: '${json['sha256'] ?? ''}',
+    );
+  }
+}
+
 /// Прогресс передачи файла для UI.
 class TransferProgress {
   const TransferProgress({

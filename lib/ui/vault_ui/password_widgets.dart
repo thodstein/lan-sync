@@ -1,7 +1,7 @@
 /// Виджеты Vault: индикатор стойкости пароля и карточка аудита надёжности.
 library;
 
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../vault/passwords/password_generator.dart';
 import '../../vault/passwords/password_vault_service.dart';

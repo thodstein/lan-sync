@@ -77,21 +77,36 @@ jobs:
           --dart-define=APP_VERSION=${{ steps.version.outputs.version }}
           --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
 
-      - name: Prepare Android artifact
+      - name: Build split release APKs (per-ABI)
+        run: >-
+          flutter build apk --release --split-per-abi
+          --dart-define=APP_VERSION=${{ steps.version.outputs.version }}
+          --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
+
+      - name: Prepare Android artifacts
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk dist/lan-sync-android-universal.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/lan-sync-android-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/lan-sync-android-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/lan-sync-android-x86_64.apk
 
-      - name: Upload Android artifact
+      - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: dist/lan-sync-android-universal.apk
+          path: |
+            dist/lan-sync-android-universal.apk
+            dist/lan-sync-android-arm64-v8a.apk
+            dist/lan-sync-android-armeabi-v7a.apk
+            dist/lan-sync-android-x86_64.apk
           if-no-files-found: error
 
   windows-release:
-    name: Windows portable ZIP
+    name: Windows ZIP + installer
     runs-on: windows-latest
+    env:
+      WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -125,17 +140,58 @@ jobs:
           --dart-define=APP_VERSION=${{ steps.version.outputs.version }}
           --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
 
+      - name: Sign Windows executable (optional code signing certificate)
+        if: env.WINDOWS_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'lansync-codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe не найден в Windows SDK' }
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD /tr http://timestamp.digicert.com /td SHA256 build/windows/x64/runner/Release/lan_sync.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось подписать lan_sync.exe' }
+          Remove-Item $pfx -Force
+
       - name: Package Windows release
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/lan-sync-windows-x64.zip -Force
 
-      - name: Upload Windows artifact
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe (Inno Setup) не найден' }
+          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer\lan_sync.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки установщика Inno Setup' }
+          if (-not (Test-Path 'dist\lan-sync-setup-x64.exe')) { throw 'Установщик не создан' }
+
+      - name: Sign Windows installer (optional code signing certificate)
+        if: env.WINDOWS_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'lansync-codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD /tr http://timestamp.digicert.com /td SHA256 dist/lan-sync-setup-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Не удалось подписать установщик' }
+          Remove-Item $pfx -Force
+
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: dist/lan-sync-windows-x64.zip
+          path: |
+            dist/lan-sync-windows-x64.zip
+            dist/lan-sync-setup-x64.exe
           if-no-files-found: error
 
   publish-release:
@@ -164,7 +220,11 @@ jobs:
           APP_VERSION=${VERSION%%+*}
           APP_BUILD=${VERSION##*+}
           APK_SHA=$(sha256sum dist/lan-sync-android-universal.apk | awk '{print $1}')
+          ARM64_SHA=$(sha256sum dist/lan-sync-android-arm64-v8a.apk | awk '{print $1}')
+          ARM_SHA=$(sha256sum dist/lan-sync-android-armeabi-v7a.apk | awk '{print $1}')
+          X64_SHA=$(sha256sum dist/lan-sync-android-x86_64.apk | awk '{print $1}')
           WIN_SHA=$(sha256sum dist/lan-sync-windows-x64.zip | awk '{print $1}')
+          SETUP_SHA=$(sha256sum dist/lan-sync-setup-x64.exe | awk '{print $1}')
           NOTES="Автообновление LAN Sync v$APP_VERSION (сборка $APP_BUILD): установка поверх текущей версии, все данные и настройки сохраняются."
           cat > dist/lan-sync-update.json <<EOF
           {
@@ -174,7 +234,11 @@ jobs:
             "notes": "$NOTES",
             "assets": {
               "android": { "name": "lan-sync-android-universal.apk", "sha256": "$APK_SHA" },
-              "windows": { "name": "lan-sync-windows-x64.zip", "sha256": "$WIN_SHA" }
+              "androidArm64": { "name": "lan-sync-android-arm64-v8a.apk", "sha256": "$ARM64_SHA" },
+              "androidArm": { "name": "lan-sync-android-armeabi-v7a.apk", "sha256": "$ARM_SHA" },
+              "androidX64": { "name": "lan-sync-android-x86_64.apk", "sha256": "$X64_SHA" },
+              "windows": { "name": "lan-sync-windows-x64.zip", "sha256": "$WIN_SHA" },
+              "windowsInstaller": { "name": "lan-sync-setup-x64.exe", "sha256": "$SETUP_SHA" }
             }
           }
           EOF
@@ -185,12 +249,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          FILES="dist/lan-sync-update.json dist/lan-sync-android-universal.apk dist/lan-sync-windows-x64.zip"
+          FILES="dist/lan-sync-update.json dist/lan-sync-android-universal.apk dist/lan-sync-android-arm64-v8a.apk dist/lan-sync-android-armeabi-v7a.apk dist/lan-sync-android-x86_64.apk dist/lan-sync-windows-x64.zip dist/lan-sync-setup-x64.exe"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" $FILES --repo "$GITHUB_REPOSITORY" \
               --title "LAN Sync $TAG" \
-              --notes "Автообновление LAN Sync $TAG. APK и Windows-сборка устанавливаются поверх текущей версии без переустановки: данные, настройки, Vault, контакты и ключи сохраняются." \
+              --notes "Автообновление LAN Sync $TAG. APK (universal и per-ABI), Windows portable ZIP и установщик: данные, настройки, Vault, контакты и ключи сохраняются при обновлении." \
               --latest
           fi

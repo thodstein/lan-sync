@@ -20,6 +20,7 @@ import 'core/updates/update_service.dart';
 import 'core/utils/native_bridge.dart';
 import 'network/diagnostics/network_diagnostics_service.dart';
 import 'network/discovery/discovery_service.dart';
+import 'network/discovery/wifi_direct_service.dart';
 import 'network/pairing/pairing_service.dart';
 import 'network/transport/peer_lookup.dart';
 import 'network/transport/protocol.dart';
@@ -29,10 +30,12 @@ import 'network/transport/transport_server.dart';
 import 'sync/background/android_background_service.dart';
 import 'sync/background/auto_sync_coordinator.dart';
 import 'sync/background/windows_tray_service.dart';
+import 'sync/chat/lan_chat_service.dart';
 import 'sync/cleaner/duplicate_finder_service.dart';
 import 'sync/cleaner/storage_cleaner_service.dart';
 import 'sync/clipboard/lan_clipboard_service.dart';
 import 'sync/engine/sync_engine.dart';
+import 'sync/notifications/notification_mirror_service.dart';
 import 'sync/scanner/file_scanner.dart';
 import 'ui/providers.dart';
 import 'vault/contacts/contacts_sync_service.dart';
@@ -130,6 +133,9 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
   );
   final contacts = ContactsSyncService(db: db, scanner: scanner);
   final clipboard = LanClipboardService(db: db);
+  final chat = LanChatService(db: db, localName: deviceName);
+  final notificationMirror = NotificationMirrorService(db: db);
+  final wifiDirect = WifiDirectService();
   final cleaner = StorageCleanerService(db: db, crypto: crypto, engine: engine);
   final duplicateFinder = DuplicateFinderService(db: db);
   final updateService = UpdateService(db: db, crypto: crypto);
@@ -142,7 +148,21 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     passwordVault: vault,
     contactsSync: contacts,
     clipboardService: clipboard,
+    chatService: chat,
+    notificationMirror: notificationMirror,
   );
+  final chatAlertSubscription = chat.events.listen((message) {
+    if (message.outgoing) {
+      return;
+    }
+    unawaited(
+      NativeBridge.showSystemNotification(
+        title: 'LAN-чат · ${message.senderName}',
+        body: message.body,
+        id: 48750,
+      ),
+    );
+  });
 
   final autoSync = AutoSyncCoordinator(
     db: db,
@@ -161,7 +181,7 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
   late final WindowsTrayService trayService;
   trayService = WindowsTrayService(
     onSyncNow: () async {
-      await engine.syncNow();
+      await engine.syncAllPeers();
     },
     onTogglePause: () async {
       engine.togglePause();
@@ -175,6 +195,7 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
 
   Future<void> shutdown() async {
     autoSync.stop();
+    await chatAlertSubscription.cancel();
     await shareListener.dispose();
     if (isWindows) {
       await trayService.dispose();
@@ -185,7 +206,9 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     await discovery.dispose();
     await engine.dispose();
     await updateService.dispose();
+    await chat.dispose();
     await clipboard.dispose();
+    await notificationMirror.dispose();
     vault.dispose();
     await server.dispose();
     await auth.dispose();
@@ -224,6 +247,7 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     await backgroundService.initialize();
     await backgroundService.start();
     await shareListener.start();
+    await notificationMirror.initialize();
     EnginePhase? lastAlertPhase;
     DateTime lastAlertAt = DateTime.fromMillisecondsSinceEpoch(0);
     engine.stateStream.listen((snapshot) {
@@ -280,6 +304,9 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     vault: vault,
     contacts: contacts,
     clipboard: clipboard,
+    chat: chat,
+    notificationMirror: notificationMirror,
+    wifiDirect: wifiDirect,
     cleaner: cleaner,
     duplicateFinder: duplicateFinder,
     diagnostics: diagnostics,

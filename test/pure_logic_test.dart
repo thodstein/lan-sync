@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/core/models/contact_models.dart';
+import 'package:lan_sync/l10n/l10n.dart';
+import 'package:lan_sync/vault/passwords/totp.dart';
 import 'package:lan_sync/core/models/enums.dart';
 import 'package:lan_sync/core/utils/path_sanitizer.dart';
 import 'package:lan_sync/sync/scanner/file_scanner.dart';
@@ -235,6 +237,79 @@ void main() {
       final encoded = encodeCsv(rows);
       final reparsed = parseCsv(encoded);
       expect(reparsed, rows);
+    });
+  });
+
+  group('TOTP (RFC 6238)', () {
+    const rfcSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+
+    String codeAt(int seconds, {int digits = 8}) {
+      return TotpGenerator.generateCode(
+        rfcSecret,
+        now: DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true),
+        digits: digits,
+      );
+    }
+
+    test('совпадает с контрольными векторами RFC 6238 (HMAC-SHA1)', () {
+      expect(codeAt(59), '94287082');
+      expect(codeAt(1111111109), '07081804');
+      expect(codeAt(1111111111), '14050471');
+      expect(codeAt(1234567890), '89005924');
+      expect(codeAt(2000000000), '69279037');
+      expect(codeAt(20000000000), '65353130');
+      expect(codeAt(59, digits: 6), '287082');
+    });
+
+    test('current возвращает код, остаток периода и прогресс', () {
+      final current = TotpGenerator.current(
+        rfcSecret,
+        now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
+      );
+      expect(current.code, '287082');
+      expect(current.remainingSeconds, 1);
+      expect(current.progress, closeTo(29 / 30, 1e-9));
+      expect(TotpGenerator.formatCode(current.code), '287 082');
+    });
+
+    test('нормализация Base32 и декодирование', () {
+      expect(TotpGenerator.normalizeBase32('jbsw y3dp-ehpk3pxp'), 'JBSWY3DPEHPK3PXP');
+      expect(TotpGenerator.decodeBase32('JBSWY3DPEHPK3PXP'), hasLength(10));
+      expect(
+        () => TotpGenerator.normalizeBase32('not base32 !!!'),
+        throwsA(isA<TotpException>()),
+      );
+      expect(
+        () => TotpGenerator.decodeBase32('A'),
+        throwsA(isA<TotpException>()),
+      );
+    });
+
+    test('разбирает ссылку otpauth://totp/...', () {
+      final info = TotpGenerator.parseOtpAuthUri(
+        'otpauth://totp/GitHub:user%40example.com?secret=JBSW%20Y3DP%20EHPK3PXP&issuer=GitHub',
+      );
+      expect(info.issuer, 'GitHub');
+      expect(info.account, 'user@example.com');
+      expect(info.secret, 'JBSWY3DPEHPK3PXP');
+      expect(
+        () => TotpGenerator.parseOtpAuthUri('https://example.com'),
+        throwsA(isA<TotpException>()),
+      );
+      expect(
+        () => TotpGenerator.parseOtpAuthUri('otpauth://hotp/test?secret=JBSWY3DPEHPK3PXP'),
+        throwsA(isA<TotpException>()),
+      );
+    });
+  });
+
+  group('Локализация RU/EN', () {
+    test('переводит статические строки и сохраняет fallback', () {
+      expect(translateRu('Дашборд', languageCode: 'en'), 'Dashboard');
+      expect(translateRu('TOTP-аутентификатор', languageCode: 'en'), 'TOTP authenticator');
+      expect(translateRu('Неизвестная строка', languageCode: 'en'), 'Неизвестная строка');
+      expect(translateRu('Дашборд', languageCode: 'ru'), 'Дашборд');
+      expect(AppLanguage.values, containsAll(<String>['system', 'ru', 'en']));
     });
   });
 }

@@ -127,7 +127,7 @@ class AutoSyncCoordinator {
       }
       _lastSkipReason = null;
       _lastAutoSyncAt = _clock();
-      await _engine.syncNow(auto: true);
+      await _engine.syncAllPeers(auto: true);
       _consecutiveFailures = 0;
       return true;
     } catch (error) {

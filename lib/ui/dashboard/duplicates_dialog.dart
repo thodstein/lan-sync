@@ -1,7 +1,7 @@
 /// Диалог отчёта о дубликатах файлов по SHA-256.
 library;
 
-import 'package:material_ui/material_ui.dart';
+import '../l10n_ui.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';

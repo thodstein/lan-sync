@@ -5,11 +5,12 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import 'l10n_ui.dart';
 
 import '../core/database/app_database.dart';
 import '../core/models/enums.dart';
 import 'auth/lock_screen.dart';
+import 'chat/chat_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'logs/logs_screen.dart';
 import 'providers.dart';
@@ -51,6 +52,12 @@ const List<_NavDestination> _destinations = <_NavDestination>[
     selectedIcon: Icons.key_rounded,
     label: 'Пароли и контакты',
     shortLabel: 'Пароли',
+  ),
+  _NavDestination(
+    icon: Icons.forum_outlined,
+    selectedIcon: Icons.forum_rounded,
+    label: 'Чат',
+    shortLabel: 'Чат',
   ),
   _NavDestination(
     icon: Icons.devices_outlined,
@@ -204,6 +211,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       case 2:
         return const PasswordsContactsScreen();
       case 3:
+        return const ChatScreen();
+      case 4:
         return const DevicesSecurityScreen();
       default:
         return const LogsScreen();
@@ -259,7 +268,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
               destinations: <NavigationRailDestination>[
                 for (final destination in _destinations)
                   NavigationRailDestination(
-                    icon: Icon(destination.icon),
+                    icon: Tooltip(
+                      message: context.tr(destination.label),
+                      child: Icon(destination.icon),
+                    ),
                     selectedIcon: Icon(destination.selectedIcon),
                     label: Text(destination.label),
                   ),
@@ -311,7 +323,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(_destinations[_selectedIndex].label),
+            Text(context.tr(_destinations[_selectedIndex].label)),
             Text(
               '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -344,7 +356,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             NavigationDestination(
               icon: Icon(destination.icon),
               selectedIcon: Icon(destination.selectedIcon),
-              label: destination.shortLabel,
+              label: context.tr(destination.shortLabel),
+              tooltip: context.tr(destination.label),
             ),
         ],
       ),

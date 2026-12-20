@@ -1,12 +1,15 @@
 package com.lansync.lan_sync
 
+import android.Manifest
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -18,6 +21,7 @@ import android.view.WindowManager
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -35,6 +39,7 @@ import java.io.File
 class MainActivity : FlutterFragmentActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var pendingDirectoryResult: MethodChannel.Result? = null
+    private var wifiDirectManager: WifiDirectManager? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -52,9 +57,46 @@ class MainActivity : FlutterFragmentActivity() {
                 "installApk" -> installApk(call, result)
                 "pickDirectory" -> pickDirectory(result)
                 "showNotification" -> showNotification(call, result)
+                "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
+                "openNotificationListenerSettings" -> openNotificationListenerSettings(result)
                 else -> result.notImplemented()
             }
         }
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            NOTIFICATIONS_CHANNEL
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                LanNotificationBridge.setSink(events)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                LanNotificationBridge.setSink(null)
+            }
+        })
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WIFI_DIRECT_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            val manager = wifiDirectManager ?: WifiDirectManager(this).also {
+                wifiDirectManager = it
+            }
+            when (call.method) {
+                "requestPermissions" -> requestWifiDirectPermissions(result)
+                "discover" -> manager.discover(result, call.argument<Int>("timeoutSeconds") ?: 8)
+                "requestPeers" -> manager.requestPeers(result)
+                "connect" -> manager.connect(call.argument<String>("address") ?: "", result)
+                "disconnect" -> manager.disconnect(result)
+                "connectionInfo" -> manager.connectionInfo(result)
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        wifiDirectManager?.dispose()
+        wifiDirectManager = null
+        super.onDestroy()
     }
 
     // ---------------------------------------------------------------------
@@ -380,10 +422,80 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Доступ к уведомлениям (NotificationListenerService) и Wi-Fi Direct
+    // ---------------------------------------------------------------------
+
+    private fun isNotificationListenerEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val component = ComponentName(this, LanNotificationListenerService::class.java)
+        return enabled.split(":").any {
+            it == component.flattenToString() || it == component.flattenToShortString()
+        }
+    }
+
+    private fun openNotificationListenerSettings(result: MethodChannel.Result) {
+        try {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            result.success(true)
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+                result.success(true)
+            } catch (error: Exception) {
+                result.error(
+                    "SETTINGS_ERROR",
+                    "Не удалось открыть настройки доступа к уведомлениям: ${error.message}",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun requestWifiDirectPermissions(result: MethodChannel.Result) {
+        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val missing = required.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            result.success(true)
+            return
+        }
+        try {
+            requestPermissions(missing.toTypedArray(), REQUEST_WIFI_DIRECT_PERMISSIONS)
+            result.success(false)
+        } catch (error: Exception) {
+            result.error(
+                "PERMISSION_ERROR",
+                "Не удалось запросить разрешения Wi-Fi Direct: ${error.message}",
+                null
+            )
+        }
+    }
+
     companion object {
         private const val CHANNEL_NAME = "lan_sync/native"
+        private const val NOTIFICATIONS_CHANNEL = "lan_sync/notifications"
+        private const val WIFI_DIRECT_CHANNEL = "lan_sync/wifi_direct"
         private const val MULTICAST_LOCK_TAG = "lan_sync_multicast_lock"
         private const val REQUEST_PICK_DIRECTORY = 4101
+        private const val REQUEST_WIFI_DIRECT_PERMISSIONS = 4102
         private const val NOTIFICATION_CHANNEL_ID = "lan_sync_alerts"
         private const val NOTIFICATION_ID = 48721
     }

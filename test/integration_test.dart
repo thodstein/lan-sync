@@ -128,12 +128,13 @@ void main() {
 
       // Синхронизация Vault с разными мастер-ключами и авторезервной копией на ПК.
       final backupDir = Directory(p.join(tempDir.path, 'VaultBackup'));
+      var clockA = DateTime.utc(2026, 12, 21, 5, 0);
       final vaultA = PasswordVaultService(
         db: dbA,
         crypto: cryptoA,
         secretStore: storeA,
         recoveryIterations: 2000,
-        clock: () => DateTime.utc(2026, 12, 21, 5, 0),
+        clock: () => clockA,
         backupDirectoryProvider: () async => backupDir,
       );
       final vaultB = PasswordVaultService(
@@ -167,6 +168,48 @@ void main() {
       for (final vault in <PasswordVaultService>[vaultA, vaultB]) {
         expect(await vault.revealPassword(entryA.id), 'Pa55word!A');
         expect(await vault.revealPassword(entryB.id), 'Pa55word!B');
+      }
+
+      // TOTP и новые метаданные/история паролей переживают слияние Vault.
+      await vaultA.saveTotpItem(
+        issuer: 'GitHub',
+        account: 'a@example.com',
+        secret: 'JBSWY3DPEHPK3PXP',
+      );
+      await vaultB.saveTotpItem(
+        issuer: 'Google',
+        account: 'b@example.com',
+        secret: 'GEZDGNBVGY3TQOJQ',
+      );
+      await vaultB.syncWithConnection(clientConn, canSend: true, canReceive: true);
+      clockA = DateTime.utc(2026, 12, 21, 5, 5);
+      final updatedA = await vaultA.saveEntry(
+        id: entryA.id,
+        title: 'SiteA',
+        username: 'ua',
+        password: 'NewPa55!A',
+        category: 'Work',
+        tags: 'job, mail',
+        isFavorite: true,
+      );
+      expect(updatedA.category, 'Work');
+      expect(updatedA.isFavorite, isTrue);
+      await vaultA.waitForAutoBackup();
+      expect(await backupFile.readAsString(), contains('totpEntries'));
+      await vaultB.syncWithConnection(clientConn, canSend: true, canReceive: true);
+      final entriesBAfter = await vaultB.searchEntries();
+      final syncedSite = entriesBAfter.firstWhere((entry) => entry.id == entryA.id);
+      expect(syncedSite.category, 'Work');
+      expect(syncedSite.tags, 'job, mail');
+      expect(syncedSite.isFavorite, isTrue);
+      expect(await vaultB.revealPassword(entryA.id), 'NewPa55!A');
+      final historyA = await vaultA.revealPasswordHistory(entryA.id);
+      expect(historyA.map((item) => item.password), contains('Pa55word!A'));
+      for (final vault in <PasswordVaultService>[vaultA, vaultB]) {
+        final totp = await vault.listTotpItems();
+        expect(totp.map((item) => item.issuer).toSet(), <String>{'GitHub', 'Google'});
+        final github = totp.firstWhere((item) => item.issuer == 'GitHub');
+        expect(github.secret, 'JBSWY3DPEHPK3PXP');
       }
       vaultA.dispose();
       vaultB.dispose();

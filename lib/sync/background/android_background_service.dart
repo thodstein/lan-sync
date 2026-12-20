@@ -185,7 +185,8 @@ class AndroidBackgroundService {
 
   static const Map<String, Permission> _wizardPermissions = <String, Permission>{
     'Уведомления': Permission.notification,
-    'Местоположение (SSID Wi-Fi)': Permission.location,
+    'Местоположение (SSID Wi-Fi / Wi-Fi Direct)': Permission.location,
+    'Устройства рядом (Wi-Fi Direct)': Permission.nearbyWifiDevices,
     'Контакты': Permission.contacts,
     'Камера (QR-сканирование)': Permission.camera,
     'Фото (READ_MEDIA_IMAGES)': Permission.photos,

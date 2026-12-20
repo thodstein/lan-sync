@@ -2045,6 +2045,43 @@ class $PasswordEntriesTable extends PasswordEntries
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _tagsMeta = const VerificationMeta('tags');
+  @override
+  late final GeneratedColumn<String> tags = GeneratedColumn<String>(
+    'tags',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _isFavoriteMeta = const VerificationMeta(
+    'isFavorite',
+  );
+  @override
+  late final GeneratedColumn<bool> isFavorite = GeneratedColumn<bool>(
+    'is_favorite',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_favorite" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2079,6 +2116,9 @@ class $PasswordEntriesTable extends PasswordEntries
     encryptedPassword,
     url,
     notes,
+    category,
+    tags,
+    isFavorite,
     updatedAt,
     isDeleted,
   ];
@@ -2132,6 +2172,24 @@ class $PasswordEntriesTable extends PasswordEntries
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('tags')) {
+      context.handle(
+        _tagsMeta,
+        tags.isAcceptableOrUnknown(data['tags']!, _tagsMeta),
+      );
+    }
+    if (data.containsKey('is_favorite')) {
+      context.handle(
+        _isFavoriteMeta,
+        isFavorite.isAcceptableOrUnknown(data['is_favorite']!, _isFavoriteMeta),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -2179,6 +2237,18 @@ class $PasswordEntriesTable extends PasswordEntries
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      tags: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tags'],
+      )!,
+      isFavorite: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_favorite'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -2203,6 +2273,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
   final String encryptedPassword;
   final String url;
   final String notes;
+  final String category;
+  final String tags;
+  final bool isFavorite;
   final DateTime updatedAt;
   final bool isDeleted;
   const PasswordEntry({
@@ -2212,6 +2285,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
     required this.encryptedPassword,
     required this.url,
     required this.notes,
+    required this.category,
+    required this.tags,
+    required this.isFavorite,
     required this.updatedAt,
     required this.isDeleted,
   });
@@ -2224,6 +2300,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
     map['encrypted_password'] = Variable<String>(encryptedPassword);
     map['url'] = Variable<String>(url);
     map['notes'] = Variable<String>(notes);
+    map['category'] = Variable<String>(category);
+    map['tags'] = Variable<String>(tags);
+    map['is_favorite'] = Variable<bool>(isFavorite);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['is_deleted'] = Variable<bool>(isDeleted);
     return map;
@@ -2237,6 +2316,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
       encryptedPassword: Value(encryptedPassword),
       url: Value(url),
       notes: Value(notes),
+      category: Value(category),
+      tags: Value(tags),
+      isFavorite: Value(isFavorite),
       updatedAt: Value(updatedAt),
       isDeleted: Value(isDeleted),
     );
@@ -2254,6 +2336,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
       encryptedPassword: serializer.fromJson<String>(json['encryptedPassword']),
       url: serializer.fromJson<String>(json['url']),
       notes: serializer.fromJson<String>(json['notes']),
+      category: serializer.fromJson<String>(json['category']),
+      tags: serializer.fromJson<String>(json['tags']),
+      isFavorite: serializer.fromJson<bool>(json['isFavorite']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
     );
@@ -2268,6 +2353,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
       'encryptedPassword': serializer.toJson<String>(encryptedPassword),
       'url': serializer.toJson<String>(url),
       'notes': serializer.toJson<String>(notes),
+      'category': serializer.toJson<String>(category),
+      'tags': serializer.toJson<String>(tags),
+      'isFavorite': serializer.toJson<bool>(isFavorite),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'isDeleted': serializer.toJson<bool>(isDeleted),
     };
@@ -2280,6 +2368,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
     String? encryptedPassword,
     String? url,
     String? notes,
+    String? category,
+    String? tags,
+    bool? isFavorite,
     DateTime? updatedAt,
     bool? isDeleted,
   }) => PasswordEntry(
@@ -2289,6 +2380,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
     encryptedPassword: encryptedPassword ?? this.encryptedPassword,
     url: url ?? this.url,
     notes: notes ?? this.notes,
+    category: category ?? this.category,
+    tags: tags ?? this.tags,
+    isFavorite: isFavorite ?? this.isFavorite,
     updatedAt: updatedAt ?? this.updatedAt,
     isDeleted: isDeleted ?? this.isDeleted,
   );
@@ -2302,6 +2396,11 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
           : this.encryptedPassword,
       url: data.url.present ? data.url.value : this.url,
       notes: data.notes.present ? data.notes.value : this.notes,
+      category: data.category.present ? data.category.value : this.category,
+      tags: data.tags.present ? data.tags.value : this.tags,
+      isFavorite: data.isFavorite.present
+          ? data.isFavorite.value
+          : this.isFavorite,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
     );
@@ -2316,6 +2415,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
           ..write('encryptedPassword: $encryptedPassword, ')
           ..write('url: $url, ')
           ..write('notes: $notes, ')
+          ..write('category: $category, ')
+          ..write('tags: $tags, ')
+          ..write('isFavorite: $isFavorite, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted')
           ..write(')'))
@@ -2330,6 +2432,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
     encryptedPassword,
     url,
     notes,
+    category,
+    tags,
+    isFavorite,
     updatedAt,
     isDeleted,
   );
@@ -2343,6 +2448,9 @@ class PasswordEntry extends DataClass implements Insertable<PasswordEntry> {
           other.encryptedPassword == this.encryptedPassword &&
           other.url == this.url &&
           other.notes == this.notes &&
+          other.category == this.category &&
+          other.tags == this.tags &&
+          other.isFavorite == this.isFavorite &&
           other.updatedAt == this.updatedAt &&
           other.isDeleted == this.isDeleted);
 }
@@ -2354,6 +2462,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
   final Value<String> encryptedPassword;
   final Value<String> url;
   final Value<String> notes;
+  final Value<String> category;
+  final Value<String> tags;
+  final Value<bool> isFavorite;
   final Value<DateTime> updatedAt;
   final Value<bool> isDeleted;
   final Value<int> rowid;
@@ -2364,6 +2475,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
     this.encryptedPassword = const Value.absent(),
     this.url = const Value.absent(),
     this.notes = const Value.absent(),
+    this.category = const Value.absent(),
+    this.tags = const Value.absent(),
+    this.isFavorite = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.isDeleted = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2375,6 +2489,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
     this.encryptedPassword = const Value.absent(),
     this.url = const Value.absent(),
     this.notes = const Value.absent(),
+    this.category = const Value.absent(),
+    this.tags = const Value.absent(),
+    this.isFavorite = const Value.absent(),
     required DateTime updatedAt,
     this.isDeleted = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2387,6 +2504,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
     Expression<String>? encryptedPassword,
     Expression<String>? url,
     Expression<String>? notes,
+    Expression<String>? category,
+    Expression<String>? tags,
+    Expression<bool>? isFavorite,
     Expression<DateTime>? updatedAt,
     Expression<bool>? isDeleted,
     Expression<int>? rowid,
@@ -2398,6 +2518,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
       if (encryptedPassword != null) 'encrypted_password': encryptedPassword,
       if (url != null) 'url': url,
       if (notes != null) 'notes': notes,
+      if (category != null) 'category': category,
+      if (tags != null) 'tags': tags,
+      if (isFavorite != null) 'is_favorite': isFavorite,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (isDeleted != null) 'is_deleted': isDeleted,
       if (rowid != null) 'rowid': rowid,
@@ -2411,6 +2534,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
     Value<String>? encryptedPassword,
     Value<String>? url,
     Value<String>? notes,
+    Value<String>? category,
+    Value<String>? tags,
+    Value<bool>? isFavorite,
     Value<DateTime>? updatedAt,
     Value<bool>? isDeleted,
     Value<int>? rowid,
@@ -2422,6 +2548,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
       encryptedPassword: encryptedPassword ?? this.encryptedPassword,
       url: url ?? this.url,
       notes: notes ?? this.notes,
+      category: category ?? this.category,
+      tags: tags ?? this.tags,
+      isFavorite: isFavorite ?? this.isFavorite,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
       rowid: rowid ?? this.rowid,
@@ -2449,6 +2578,15 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (tags.present) {
+      map['tags'] = Variable<String>(tags.value);
+    }
+    if (isFavorite.present) {
+      map['is_favorite'] = Variable<bool>(isFavorite.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -2470,6 +2608,9 @@ class PasswordEntriesCompanion extends UpdateCompanion<PasswordEntry> {
           ..write('encryptedPassword: $encryptedPassword, ')
           ..write('url: $url, ')
           ..write('notes: $notes, ')
+          ..write('category: $category, ')
+          ..write('tags: $tags, ')
+          ..write('isFavorite: $isFavorite, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('rowid: $rowid')
@@ -4404,6 +4545,1185 @@ class KeyValueStoreCompanion extends UpdateCompanion<KeyValueEntry> {
   }
 }
 
+class $PasswordHistoriesTable extends PasswordHistories
+    with TableInfo<$PasswordHistoriesTable, PasswordHistoryEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PasswordHistoriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _entryIdMeta = const VerificationMeta(
+    'entryId',
+  );
+  @override
+  late final GeneratedColumn<String> entryId = GeneratedColumn<String>(
+    'entry_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _encryptedPasswordMeta = const VerificationMeta(
+    'encryptedPassword',
+  );
+  @override
+  late final GeneratedColumn<String> encryptedPassword =
+      GeneratedColumn<String>(
+        'encrypted_password',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _changedAtMeta = const VerificationMeta(
+    'changedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> changedAt = GeneratedColumn<DateTime>(
+    'changed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    entryId,
+    encryptedPassword,
+    changedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'password_histories';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PasswordHistoryEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('entry_id')) {
+      context.handle(
+        _entryIdMeta,
+        entryId.isAcceptableOrUnknown(data['entry_id']!, _entryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entryIdMeta);
+    }
+    if (data.containsKey('encrypted_password')) {
+      context.handle(
+        _encryptedPasswordMeta,
+        encryptedPassword.isAcceptableOrUnknown(
+          data['encrypted_password']!,
+          _encryptedPasswordMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_encryptedPasswordMeta);
+    }
+    if (data.containsKey('changed_at')) {
+      context.handle(
+        _changedAtMeta,
+        changedAt.isAcceptableOrUnknown(data['changed_at']!, _changedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_changedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PasswordHistoryEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PasswordHistoryEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      entryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entry_id'],
+      )!,
+      encryptedPassword: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}encrypted_password'],
+      )!,
+      changedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}changed_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PasswordHistoriesTable createAlias(String alias) {
+    return $PasswordHistoriesTable(attachedDatabase, alias);
+  }
+}
+
+class PasswordHistoryEntry extends DataClass
+    implements Insertable<PasswordHistoryEntry> {
+  final int id;
+  final String entryId;
+  final String encryptedPassword;
+  final DateTime changedAt;
+  const PasswordHistoryEntry({
+    required this.id,
+    required this.entryId,
+    required this.encryptedPassword,
+    required this.changedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['entry_id'] = Variable<String>(entryId);
+    map['encrypted_password'] = Variable<String>(encryptedPassword);
+    map['changed_at'] = Variable<DateTime>(changedAt);
+    return map;
+  }
+
+  PasswordHistoriesCompanion toCompanion(bool nullToAbsent) {
+    return PasswordHistoriesCompanion(
+      id: Value(id),
+      entryId: Value(entryId),
+      encryptedPassword: Value(encryptedPassword),
+      changedAt: Value(changedAt),
+    );
+  }
+
+  factory PasswordHistoryEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PasswordHistoryEntry(
+      id: serializer.fromJson<int>(json['id']),
+      entryId: serializer.fromJson<String>(json['entryId']),
+      encryptedPassword: serializer.fromJson<String>(json['encryptedPassword']),
+      changedAt: serializer.fromJson<DateTime>(json['changedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'entryId': serializer.toJson<String>(entryId),
+      'encryptedPassword': serializer.toJson<String>(encryptedPassword),
+      'changedAt': serializer.toJson<DateTime>(changedAt),
+    };
+  }
+
+  PasswordHistoryEntry copyWith({
+    int? id,
+    String? entryId,
+    String? encryptedPassword,
+    DateTime? changedAt,
+  }) => PasswordHistoryEntry(
+    id: id ?? this.id,
+    entryId: entryId ?? this.entryId,
+    encryptedPassword: encryptedPassword ?? this.encryptedPassword,
+    changedAt: changedAt ?? this.changedAt,
+  );
+  PasswordHistoryEntry copyWithCompanion(PasswordHistoriesCompanion data) {
+    return PasswordHistoryEntry(
+      id: data.id.present ? data.id.value : this.id,
+      entryId: data.entryId.present ? data.entryId.value : this.entryId,
+      encryptedPassword: data.encryptedPassword.present
+          ? data.encryptedPassword.value
+          : this.encryptedPassword,
+      changedAt: data.changedAt.present ? data.changedAt.value : this.changedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PasswordHistoryEntry(')
+          ..write('id: $id, ')
+          ..write('entryId: $entryId, ')
+          ..write('encryptedPassword: $encryptedPassword, ')
+          ..write('changedAt: $changedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, entryId, encryptedPassword, changedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PasswordHistoryEntry &&
+          other.id == this.id &&
+          other.entryId == this.entryId &&
+          other.encryptedPassword == this.encryptedPassword &&
+          other.changedAt == this.changedAt);
+}
+
+class PasswordHistoriesCompanion extends UpdateCompanion<PasswordHistoryEntry> {
+  final Value<int> id;
+  final Value<String> entryId;
+  final Value<String> encryptedPassword;
+  final Value<DateTime> changedAt;
+  const PasswordHistoriesCompanion({
+    this.id = const Value.absent(),
+    this.entryId = const Value.absent(),
+    this.encryptedPassword = const Value.absent(),
+    this.changedAt = const Value.absent(),
+  });
+  PasswordHistoriesCompanion.insert({
+    this.id = const Value.absent(),
+    required String entryId,
+    required String encryptedPassword,
+    required DateTime changedAt,
+  }) : entryId = Value(entryId),
+       encryptedPassword = Value(encryptedPassword),
+       changedAt = Value(changedAt);
+  static Insertable<PasswordHistoryEntry> custom({
+    Expression<int>? id,
+    Expression<String>? entryId,
+    Expression<String>? encryptedPassword,
+    Expression<DateTime>? changedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entryId != null) 'entry_id': entryId,
+      if (encryptedPassword != null) 'encrypted_password': encryptedPassword,
+      if (changedAt != null) 'changed_at': changedAt,
+    });
+  }
+
+  PasswordHistoriesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? entryId,
+    Value<String>? encryptedPassword,
+    Value<DateTime>? changedAt,
+  }) {
+    return PasswordHistoriesCompanion(
+      id: id ?? this.id,
+      entryId: entryId ?? this.entryId,
+      encryptedPassword: encryptedPassword ?? this.encryptedPassword,
+      changedAt: changedAt ?? this.changedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (entryId.present) {
+      map['entry_id'] = Variable<String>(entryId.value);
+    }
+    if (encryptedPassword.present) {
+      map['encrypted_password'] = Variable<String>(encryptedPassword.value);
+    }
+    if (changedAt.present) {
+      map['changed_at'] = Variable<DateTime>(changedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PasswordHistoriesCompanion(')
+          ..write('id: $id, ')
+          ..write('entryId: $entryId, ')
+          ..write('encryptedPassword: $encryptedPassword, ')
+          ..write('changedAt: $changedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ChatMessagesTable extends ChatMessages
+    with TableInfo<$ChatMessagesTable, ChatMessageRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChatMessagesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _peerIdMeta = const VerificationMeta('peerId');
+  @override
+  late final GeneratedColumn<String> peerId = GeneratedColumn<String>(
+    'peer_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _senderNameMeta = const VerificationMeta(
+    'senderName',
+  );
+  @override
+  late final GeneratedColumn<String> senderName = GeneratedColumn<String>(
+    'sender_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _outgoingMeta = const VerificationMeta(
+    'outgoing',
+  );
+  @override
+  late final GeneratedColumn<bool> outgoing = GeneratedColumn<bool>(
+    'outgoing',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("outgoing" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sentAtMeta = const VerificationMeta('sentAt');
+  @override
+  late final GeneratedColumn<DateTime> sentAt = GeneratedColumn<DateTime>(
+    'sent_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    peerId,
+    senderName,
+    body,
+    outgoing,
+    sentAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chat_messages';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ChatMessageRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('peer_id')) {
+      context.handle(
+        _peerIdMeta,
+        peerId.isAcceptableOrUnknown(data['peer_id']!, _peerIdMeta),
+      );
+    }
+    if (data.containsKey('sender_name')) {
+      context.handle(
+        _senderNameMeta,
+        senderName.isAcceptableOrUnknown(data['sender_name']!, _senderNameMeta),
+      );
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('outgoing')) {
+      context.handle(
+        _outgoingMeta,
+        outgoing.isAcceptableOrUnknown(data['outgoing']!, _outgoingMeta),
+      );
+    }
+    if (data.containsKey('sent_at')) {
+      context.handle(
+        _sentAtMeta,
+        sentAt.isAcceptableOrUnknown(data['sent_at']!, _sentAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sentAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ChatMessageRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChatMessageRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      peerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}peer_id'],
+      )!,
+      senderName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sender_name'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      outgoing: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}outgoing'],
+      )!,
+      sentAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}sent_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ChatMessagesTable createAlias(String alias) {
+    return $ChatMessagesTable(attachedDatabase, alias);
+  }
+}
+
+class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
+  final String id;
+  final String peerId;
+  final String senderName;
+  final String body;
+  final bool outgoing;
+  final DateTime sentAt;
+  const ChatMessageRow({
+    required this.id,
+    required this.peerId,
+    required this.senderName,
+    required this.body,
+    required this.outgoing,
+    required this.sentAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['peer_id'] = Variable<String>(peerId);
+    map['sender_name'] = Variable<String>(senderName);
+    map['body'] = Variable<String>(body);
+    map['outgoing'] = Variable<bool>(outgoing);
+    map['sent_at'] = Variable<DateTime>(sentAt);
+    return map;
+  }
+
+  ChatMessagesCompanion toCompanion(bool nullToAbsent) {
+    return ChatMessagesCompanion(
+      id: Value(id),
+      peerId: Value(peerId),
+      senderName: Value(senderName),
+      body: Value(body),
+      outgoing: Value(outgoing),
+      sentAt: Value(sentAt),
+    );
+  }
+
+  factory ChatMessageRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChatMessageRow(
+      id: serializer.fromJson<String>(json['id']),
+      peerId: serializer.fromJson<String>(json['peerId']),
+      senderName: serializer.fromJson<String>(json['senderName']),
+      body: serializer.fromJson<String>(json['body']),
+      outgoing: serializer.fromJson<bool>(json['outgoing']),
+      sentAt: serializer.fromJson<DateTime>(json['sentAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'peerId': serializer.toJson<String>(peerId),
+      'senderName': serializer.toJson<String>(senderName),
+      'body': serializer.toJson<String>(body),
+      'outgoing': serializer.toJson<bool>(outgoing),
+      'sentAt': serializer.toJson<DateTime>(sentAt),
+    };
+  }
+
+  ChatMessageRow copyWith({
+    String? id,
+    String? peerId,
+    String? senderName,
+    String? body,
+    bool? outgoing,
+    DateTime? sentAt,
+  }) => ChatMessageRow(
+    id: id ?? this.id,
+    peerId: peerId ?? this.peerId,
+    senderName: senderName ?? this.senderName,
+    body: body ?? this.body,
+    outgoing: outgoing ?? this.outgoing,
+    sentAt: sentAt ?? this.sentAt,
+  );
+  ChatMessageRow copyWithCompanion(ChatMessagesCompanion data) {
+    return ChatMessageRow(
+      id: data.id.present ? data.id.value : this.id,
+      peerId: data.peerId.present ? data.peerId.value : this.peerId,
+      senderName: data.senderName.present
+          ? data.senderName.value
+          : this.senderName,
+      body: data.body.present ? data.body.value : this.body,
+      outgoing: data.outgoing.present ? data.outgoing.value : this.outgoing,
+      sentAt: data.sentAt.present ? data.sentAt.value : this.sentAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatMessageRow(')
+          ..write('id: $id, ')
+          ..write('peerId: $peerId, ')
+          ..write('senderName: $senderName, ')
+          ..write('body: $body, ')
+          ..write('outgoing: $outgoing, ')
+          ..write('sentAt: $sentAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, peerId, senderName, body, outgoing, sentAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChatMessageRow &&
+          other.id == this.id &&
+          other.peerId == this.peerId &&
+          other.senderName == this.senderName &&
+          other.body == this.body &&
+          other.outgoing == this.outgoing &&
+          other.sentAt == this.sentAt);
+}
+
+class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
+  final Value<String> id;
+  final Value<String> peerId;
+  final Value<String> senderName;
+  final Value<String> body;
+  final Value<bool> outgoing;
+  final Value<DateTime> sentAt;
+  final Value<int> rowid;
+  const ChatMessagesCompanion({
+    this.id = const Value.absent(),
+    this.peerId = const Value.absent(),
+    this.senderName = const Value.absent(),
+    this.body = const Value.absent(),
+    this.outgoing = const Value.absent(),
+    this.sentAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ChatMessagesCompanion.insert({
+    required String id,
+    this.peerId = const Value.absent(),
+    this.senderName = const Value.absent(),
+    required String body,
+    this.outgoing = const Value.absent(),
+    required DateTime sentAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       body = Value(body),
+       sentAt = Value(sentAt);
+  static Insertable<ChatMessageRow> custom({
+    Expression<String>? id,
+    Expression<String>? peerId,
+    Expression<String>? senderName,
+    Expression<String>? body,
+    Expression<bool>? outgoing,
+    Expression<DateTime>? sentAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (peerId != null) 'peer_id': peerId,
+      if (senderName != null) 'sender_name': senderName,
+      if (body != null) 'body': body,
+      if (outgoing != null) 'outgoing': outgoing,
+      if (sentAt != null) 'sent_at': sentAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ChatMessagesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? peerId,
+    Value<String>? senderName,
+    Value<String>? body,
+    Value<bool>? outgoing,
+    Value<DateTime>? sentAt,
+    Value<int>? rowid,
+  }) {
+    return ChatMessagesCompanion(
+      id: id ?? this.id,
+      peerId: peerId ?? this.peerId,
+      senderName: senderName ?? this.senderName,
+      body: body ?? this.body,
+      outgoing: outgoing ?? this.outgoing,
+      sentAt: sentAt ?? this.sentAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (peerId.present) {
+      map['peer_id'] = Variable<String>(peerId.value);
+    }
+    if (senderName.present) {
+      map['sender_name'] = Variable<String>(senderName.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (outgoing.present) {
+      map['outgoing'] = Variable<bool>(outgoing.value);
+    }
+    if (sentAt.present) {
+      map['sent_at'] = Variable<DateTime>(sentAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatMessagesCompanion(')
+          ..write('id: $id, ')
+          ..write('peerId: $peerId, ')
+          ..write('senderName: $senderName, ')
+          ..write('body: $body, ')
+          ..write('outgoing: $outgoing, ')
+          ..write('sentAt: $sentAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TotpEntriesTable extends TotpEntries
+    with TableInfo<$TotpEntriesTable, TotpEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TotpEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _issuerMeta = const VerificationMeta('issuer');
+  @override
+  late final GeneratedColumn<String> issuer = GeneratedColumn<String>(
+    'issuer',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _accountMeta = const VerificationMeta(
+    'account',
+  );
+  @override
+  late final GeneratedColumn<String> account = GeneratedColumn<String>(
+    'account',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _encryptedSecretMeta = const VerificationMeta(
+    'encryptedSecret',
+  );
+  @override
+  late final GeneratedColumn<String> encryptedSecret = GeneratedColumn<String>(
+    'encrypted_secret',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isDeletedMeta = const VerificationMeta(
+    'isDeleted',
+  );
+  @override
+  late final GeneratedColumn<bool> isDeleted = GeneratedColumn<bool>(
+    'is_deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    issuer,
+    account,
+    encryptedSecret,
+    createdAt,
+    updatedAt,
+    isDeleted,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'totp_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TotpEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('issuer')) {
+      context.handle(
+        _issuerMeta,
+        issuer.isAcceptableOrUnknown(data['issuer']!, _issuerMeta),
+      );
+    }
+    if (data.containsKey('account')) {
+      context.handle(
+        _accountMeta,
+        account.isAcceptableOrUnknown(data['account']!, _accountMeta),
+      );
+    }
+    if (data.containsKey('encrypted_secret')) {
+      context.handle(
+        _encryptedSecretMeta,
+        encryptedSecret.isAcceptableOrUnknown(
+          data['encrypted_secret']!,
+          _encryptedSecretMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_encryptedSecretMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('is_deleted')) {
+      context.handle(
+        _isDeletedMeta,
+        isDeleted.isAcceptableOrUnknown(data['is_deleted']!, _isDeletedMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TotpEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TotpEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      issuer: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}issuer'],
+      )!,
+      account: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account'],
+      )!,
+      encryptedSecret: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}encrypted_secret'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      isDeleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_deleted'],
+      )!,
+    );
+  }
+
+  @override
+  $TotpEntriesTable createAlias(String alias) {
+    return $TotpEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class TotpEntry extends DataClass implements Insertable<TotpEntry> {
+  final String id;
+  final String issuer;
+  final String account;
+  final String encryptedSecret;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final bool isDeleted;
+  const TotpEntry({
+    required this.id,
+    required this.issuer,
+    required this.account,
+    required this.encryptedSecret,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.isDeleted,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['issuer'] = Variable<String>(issuer);
+    map['account'] = Variable<String>(account);
+    map['encrypted_secret'] = Variable<String>(encryptedSecret);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['is_deleted'] = Variable<bool>(isDeleted);
+    return map;
+  }
+
+  TotpEntriesCompanion toCompanion(bool nullToAbsent) {
+    return TotpEntriesCompanion(
+      id: Value(id),
+      issuer: Value(issuer),
+      account: Value(account),
+      encryptedSecret: Value(encryptedSecret),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      isDeleted: Value(isDeleted),
+    );
+  }
+
+  factory TotpEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TotpEntry(
+      id: serializer.fromJson<String>(json['id']),
+      issuer: serializer.fromJson<String>(json['issuer']),
+      account: serializer.fromJson<String>(json['account']),
+      encryptedSecret: serializer.fromJson<String>(json['encryptedSecret']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      isDeleted: serializer.fromJson<bool>(json['isDeleted']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'issuer': serializer.toJson<String>(issuer),
+      'account': serializer.toJson<String>(account),
+      'encryptedSecret': serializer.toJson<String>(encryptedSecret),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'isDeleted': serializer.toJson<bool>(isDeleted),
+    };
+  }
+
+  TotpEntry copyWith({
+    String? id,
+    String? issuer,
+    String? account,
+    String? encryptedSecret,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    bool? isDeleted,
+  }) => TotpEntry(
+    id: id ?? this.id,
+    issuer: issuer ?? this.issuer,
+    account: account ?? this.account,
+    encryptedSecret: encryptedSecret ?? this.encryptedSecret,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    isDeleted: isDeleted ?? this.isDeleted,
+  );
+  TotpEntry copyWithCompanion(TotpEntriesCompanion data) {
+    return TotpEntry(
+      id: data.id.present ? data.id.value : this.id,
+      issuer: data.issuer.present ? data.issuer.value : this.issuer,
+      account: data.account.present ? data.account.value : this.account,
+      encryptedSecret: data.encryptedSecret.present
+          ? data.encryptedSecret.value
+          : this.encryptedSecret,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TotpEntry(')
+          ..write('id: $id, ')
+          ..write('issuer: $issuer, ')
+          ..write('account: $account, ')
+          ..write('encryptedSecret: $encryptedSecret, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('isDeleted: $isDeleted')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    issuer,
+    account,
+    encryptedSecret,
+    createdAt,
+    updatedAt,
+    isDeleted,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TotpEntry &&
+          other.id == this.id &&
+          other.issuer == this.issuer &&
+          other.account == this.account &&
+          other.encryptedSecret == this.encryptedSecret &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.isDeleted == this.isDeleted);
+}
+
+class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
+  final Value<String> id;
+  final Value<String> issuer;
+  final Value<String> account;
+  final Value<String> encryptedSecret;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<bool> isDeleted;
+  final Value<int> rowid;
+  const TotpEntriesCompanion({
+    this.id = const Value.absent(),
+    this.issuer = const Value.absent(),
+    this.account = const Value.absent(),
+    this.encryptedSecret = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.isDeleted = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TotpEntriesCompanion.insert({
+    required String id,
+    this.issuer = const Value.absent(),
+    this.account = const Value.absent(),
+    required String encryptedSecret,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.isDeleted = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       encryptedSecret = Value(encryptedSecret),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<TotpEntry> custom({
+    Expression<String>? id,
+    Expression<String>? issuer,
+    Expression<String>? account,
+    Expression<String>? encryptedSecret,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<bool>? isDeleted,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (issuer != null) 'issuer': issuer,
+      if (account != null) 'account': account,
+      if (encryptedSecret != null) 'encrypted_secret': encryptedSecret,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (isDeleted != null) 'is_deleted': isDeleted,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TotpEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? issuer,
+    Value<String>? account,
+    Value<String>? encryptedSecret,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<bool>? isDeleted,
+    Value<int>? rowid,
+  }) {
+    return TotpEntriesCompanion(
+      id: id ?? this.id,
+      issuer: issuer ?? this.issuer,
+      account: account ?? this.account,
+      encryptedSecret: encryptedSecret ?? this.encryptedSecret,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      isDeleted: isDeleted ?? this.isDeleted,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (issuer.present) {
+      map['issuer'] = Variable<String>(issuer.value);
+    }
+    if (account.present) {
+      map['account'] = Variable<String>(account.value);
+    }
+    if (encryptedSecret.present) {
+      map['encrypted_secret'] = Variable<String>(encryptedSecret.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (isDeleted.present) {
+      map['is_deleted'] = Variable<bool>(isDeleted.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TotpEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('issuer: $issuer, ')
+          ..write('account: $account, ')
+          ..write('encryptedSecret: $encryptedSecret, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('isDeleted: $isDeleted, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4421,6 +5741,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $IgnorePatternsTable ignorePatterns = $IgnorePatternsTable(this);
   late final $ContactRecordsTable contactRecords = $ContactRecordsTable(this);
   late final $KeyValueStoreTable keyValueStore = $KeyValueStoreTable(this);
+  late final $PasswordHistoriesTable passwordHistories =
+      $PasswordHistoriesTable(this);
+  late final $ChatMessagesTable chatMessages = $ChatMessagesTable(this);
+  late final $TotpEntriesTable totpEntries = $TotpEntriesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4436,6 +5760,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     ignorePatterns,
     contactRecords,
     keyValueStore,
+    passwordHistories,
+    chatMessages,
+    totpEntries,
   ];
 }
 
@@ -5472,6 +6799,9 @@ typedef $$PasswordEntriesTableCreateCompanionBuilder =
       Value<String> encryptedPassword,
       Value<String> url,
       Value<String> notes,
+      Value<String> category,
+      Value<String> tags,
+      Value<bool> isFavorite,
       required DateTime updatedAt,
       Value<bool> isDeleted,
       Value<int> rowid,
@@ -5484,6 +6814,9 @@ typedef $$PasswordEntriesTableUpdateCompanionBuilder =
       Value<String> encryptedPassword,
       Value<String> url,
       Value<String> notes,
+      Value<String> category,
+      Value<String> tags,
+      Value<bool> isFavorite,
       Value<DateTime> updatedAt,
       Value<bool> isDeleted,
       Value<int> rowid,
@@ -5525,6 +6858,21 @@ class $$PasswordEntriesTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isFavorite => $composableBuilder(
+    column: $table.isFavorite,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5578,6 +6926,21 @@ class $$PasswordEntriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isFavorite => $composableBuilder(
+    column: $table.isFavorite,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -5617,6 +6980,17 @@ class $$PasswordEntriesTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get tags =>
+      $composableBuilder(column: $table.tags, builder: (column) => column);
+
+  GeneratedColumn<bool> get isFavorite => $composableBuilder(
+    column: $table.isFavorite,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
@@ -5664,6 +7038,9 @@ class $$PasswordEntriesTableTableManager
                 Value<String> encryptedPassword = const Value.absent(),
                 Value<String> url = const Value.absent(),
                 Value<String> notes = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> tags = const Value.absent(),
+                Value<bool> isFavorite = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -5674,6 +7051,9 @@ class $$PasswordEntriesTableTableManager
                 encryptedPassword: encryptedPassword,
                 url: url,
                 notes: notes,
+                category: category,
+                tags: tags,
+                isFavorite: isFavorite,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
                 rowid: rowid,
@@ -5686,6 +7066,9 @@ class $$PasswordEntriesTableTableManager
                 Value<String> encryptedPassword = const Value.absent(),
                 Value<String> url = const Value.absent(),
                 Value<String> notes = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> tags = const Value.absent(),
+                Value<bool> isFavorite = const Value.absent(),
                 required DateTime updatedAt,
                 Value<bool> isDeleted = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -5696,6 +7079,9 @@ class $$PasswordEntriesTableTableManager
                 encryptedPassword: encryptedPassword,
                 url: url,
                 notes: notes,
+                category: category,
+                tags: tags,
+                isFavorite: isFavorite,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
                 rowid: rowid,
@@ -6825,6 +8211,683 @@ typedef $$KeyValueStoreTableProcessedTableManager =
       KeyValueEntry,
       PrefetchHooks Function()
     >;
+typedef $$PasswordHistoriesTableCreateCompanionBuilder =
+    PasswordHistoriesCompanion Function({
+      Value<int> id,
+      required String entryId,
+      required String encryptedPassword,
+      required DateTime changedAt,
+    });
+typedef $$PasswordHistoriesTableUpdateCompanionBuilder =
+    PasswordHistoriesCompanion Function({
+      Value<int> id,
+      Value<String> entryId,
+      Value<String> encryptedPassword,
+      Value<DateTime> changedAt,
+    });
+
+class $$PasswordHistoriesTableFilterComposer
+    extends Composer<_$AppDatabase, $PasswordHistoriesTable> {
+  $$PasswordHistoriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entryId => $composableBuilder(
+    column: $table.entryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get encryptedPassword => $composableBuilder(
+    column: $table.encryptedPassword,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get changedAt => $composableBuilder(
+    column: $table.changedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PasswordHistoriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $PasswordHistoriesTable> {
+  $$PasswordHistoriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entryId => $composableBuilder(
+    column: $table.entryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get encryptedPassword => $composableBuilder(
+    column: $table.encryptedPassword,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get changedAt => $composableBuilder(
+    column: $table.changedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PasswordHistoriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PasswordHistoriesTable> {
+  $$PasswordHistoriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entryId =>
+      $composableBuilder(column: $table.entryId, builder: (column) => column);
+
+  GeneratedColumn<String> get encryptedPassword => $composableBuilder(
+    column: $table.encryptedPassword,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get changedAt =>
+      $composableBuilder(column: $table.changedAt, builder: (column) => column);
+}
+
+class $$PasswordHistoriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PasswordHistoriesTable,
+          PasswordHistoryEntry,
+          $$PasswordHistoriesTableFilterComposer,
+          $$PasswordHistoriesTableOrderingComposer,
+          $$PasswordHistoriesTableAnnotationComposer,
+          $$PasswordHistoriesTableCreateCompanionBuilder,
+          $$PasswordHistoriesTableUpdateCompanionBuilder,
+          (
+            PasswordHistoryEntry,
+            BaseReferences<
+              _$AppDatabase,
+              $PasswordHistoriesTable,
+              PasswordHistoryEntry
+            >,
+          ),
+          PasswordHistoryEntry,
+          PrefetchHooks Function()
+        > {
+  $$PasswordHistoriesTableTableManager(
+    _$AppDatabase db,
+    $PasswordHistoriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PasswordHistoriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PasswordHistoriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PasswordHistoriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> entryId = const Value.absent(),
+                Value<String> encryptedPassword = const Value.absent(),
+                Value<DateTime> changedAt = const Value.absent(),
+              }) => PasswordHistoriesCompanion(
+                id: id,
+                entryId: entryId,
+                encryptedPassword: encryptedPassword,
+                changedAt: changedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String entryId,
+                required String encryptedPassword,
+                required DateTime changedAt,
+              }) => PasswordHistoriesCompanion.insert(
+                id: id,
+                entryId: entryId,
+                encryptedPassword: encryptedPassword,
+                changedAt: changedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PasswordHistoriesTable, PasswordHistoryEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PasswordHistoriesTable,
+                    PasswordHistoryEntry
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PasswordHistoriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PasswordHistoriesTable,
+      PasswordHistoryEntry,
+      $$PasswordHistoriesTableFilterComposer,
+      $$PasswordHistoriesTableOrderingComposer,
+      $$PasswordHistoriesTableAnnotationComposer,
+      $$PasswordHistoriesTableCreateCompanionBuilder,
+      $$PasswordHistoriesTableUpdateCompanionBuilder,
+      (
+        PasswordHistoryEntry,
+        BaseReferences<
+          _$AppDatabase,
+          $PasswordHistoriesTable,
+          PasswordHistoryEntry
+        >,
+      ),
+      PasswordHistoryEntry,
+      PrefetchHooks Function()
+    >;
+typedef $$ChatMessagesTableCreateCompanionBuilder =
+    ChatMessagesCompanion Function({
+      required String id,
+      Value<String> peerId,
+      Value<String> senderName,
+      required String body,
+      Value<bool> outgoing,
+      required DateTime sentAt,
+      Value<int> rowid,
+    });
+typedef $$ChatMessagesTableUpdateCompanionBuilder =
+    ChatMessagesCompanion Function({
+      Value<String> id,
+      Value<String> peerId,
+      Value<String> senderName,
+      Value<String> body,
+      Value<bool> outgoing,
+      Value<DateTime> sentAt,
+      Value<int> rowid,
+    });
+
+class $$ChatMessagesTableFilterComposer
+    extends Composer<_$AppDatabase, $ChatMessagesTable> {
+  $$ChatMessagesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get peerId => $composableBuilder(
+    column: $table.peerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get senderName => $composableBuilder(
+    column: $table.senderName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get outgoing => $composableBuilder(
+    column: $table.outgoing,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get sentAt => $composableBuilder(
+    column: $table.sentAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ChatMessagesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChatMessagesTable> {
+  $$ChatMessagesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get peerId => $composableBuilder(
+    column: $table.peerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get senderName => $composableBuilder(
+    column: $table.senderName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get outgoing => $composableBuilder(
+    column: $table.outgoing,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get sentAt => $composableBuilder(
+    column: $table.sentAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ChatMessagesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChatMessagesTable> {
+  $$ChatMessagesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get peerId =>
+      $composableBuilder(column: $table.peerId, builder: (column) => column);
+
+  GeneratedColumn<String> get senderName => $composableBuilder(
+    column: $table.senderName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<bool> get outgoing =>
+      $composableBuilder(column: $table.outgoing, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get sentAt =>
+      $composableBuilder(column: $table.sentAt, builder: (column) => column);
+}
+
+class $$ChatMessagesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ChatMessagesTable,
+          ChatMessageRow,
+          $$ChatMessagesTableFilterComposer,
+          $$ChatMessagesTableOrderingComposer,
+          $$ChatMessagesTableAnnotationComposer,
+          $$ChatMessagesTableCreateCompanionBuilder,
+          $$ChatMessagesTableUpdateCompanionBuilder,
+          (
+            ChatMessageRow,
+            BaseReferences<_$AppDatabase, $ChatMessagesTable, ChatMessageRow>,
+          ),
+          ChatMessageRow,
+          PrefetchHooks Function()
+        > {
+  $$ChatMessagesTableTableManager(_$AppDatabase db, $ChatMessagesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChatMessagesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChatMessagesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ChatMessagesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> peerId = const Value.absent(),
+                Value<String> senderName = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<bool> outgoing = const Value.absent(),
+                Value<DateTime> sentAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ChatMessagesCompanion(
+                id: id,
+                peerId: peerId,
+                senderName: senderName,
+                body: body,
+                outgoing: outgoing,
+                sentAt: sentAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> peerId = const Value.absent(),
+                Value<String> senderName = const Value.absent(),
+                required String body,
+                Value<bool> outgoing = const Value.absent(),
+                required DateTime sentAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ChatMessagesCompanion.insert(
+                id: id,
+                peerId: peerId,
+                senderName: senderName,
+                body: body,
+                outgoing: outgoing,
+                sentAt: sentAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ChatMessagesTable, ChatMessageRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ChatMessagesTable,
+                    ChatMessageRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ChatMessagesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ChatMessagesTable,
+      ChatMessageRow,
+      $$ChatMessagesTableFilterComposer,
+      $$ChatMessagesTableOrderingComposer,
+      $$ChatMessagesTableAnnotationComposer,
+      $$ChatMessagesTableCreateCompanionBuilder,
+      $$ChatMessagesTableUpdateCompanionBuilder,
+      (
+        ChatMessageRow,
+        BaseReferences<_$AppDatabase, $ChatMessagesTable, ChatMessageRow>,
+      ),
+      ChatMessageRow,
+      PrefetchHooks Function()
+    >;
+typedef $$TotpEntriesTableCreateCompanionBuilder =
+    TotpEntriesCompanion Function({
+      required String id,
+      Value<String> issuer,
+      Value<String> account,
+      required String encryptedSecret,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<bool> isDeleted,
+      Value<int> rowid,
+    });
+typedef $$TotpEntriesTableUpdateCompanionBuilder =
+    TotpEntriesCompanion Function({
+      Value<String> id,
+      Value<String> issuer,
+      Value<String> account,
+      Value<String> encryptedSecret,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<bool> isDeleted,
+      Value<int> rowid,
+    });
+
+class $$TotpEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $TotpEntriesTable> {
+  $$TotpEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get issuer => $composableBuilder(
+    column: $table.issuer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get account => $composableBuilder(
+    column: $table.account,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get encryptedSecret => $composableBuilder(
+    column: $table.encryptedSecret,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDeleted => $composableBuilder(
+    column: $table.isDeleted,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TotpEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $TotpEntriesTable> {
+  $$TotpEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get issuer => $composableBuilder(
+    column: $table.issuer,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get account => $composableBuilder(
+    column: $table.account,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get encryptedSecret => $composableBuilder(
+    column: $table.encryptedSecret,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isDeleted => $composableBuilder(
+    column: $table.isDeleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TotpEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TotpEntriesTable> {
+  $$TotpEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get issuer =>
+      $composableBuilder(column: $table.issuer, builder: (column) => column);
+
+  GeneratedColumn<String> get account =>
+      $composableBuilder(column: $table.account, builder: (column) => column);
+
+  GeneratedColumn<String> get encryptedSecret => $composableBuilder(
+    column: $table.encryptedSecret,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDeleted =>
+      $composableBuilder(column: $table.isDeleted, builder: (column) => column);
+}
+
+class $$TotpEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TotpEntriesTable,
+          TotpEntry,
+          $$TotpEntriesTableFilterComposer,
+          $$TotpEntriesTableOrderingComposer,
+          $$TotpEntriesTableAnnotationComposer,
+          $$TotpEntriesTableCreateCompanionBuilder,
+          $$TotpEntriesTableUpdateCompanionBuilder,
+          (
+            TotpEntry,
+            BaseReferences<_$AppDatabase, $TotpEntriesTable, TotpEntry>,
+          ),
+          TotpEntry,
+          PrefetchHooks Function()
+        > {
+  $$TotpEntriesTableTableManager(_$AppDatabase db, $TotpEntriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TotpEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TotpEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TotpEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> issuer = const Value.absent(),
+                Value<String> account = const Value.absent(),
+                Value<String> encryptedSecret = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<bool> isDeleted = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TotpEntriesCompanion(
+                id: id,
+                issuer: issuer,
+                account: account,
+                encryptedSecret: encryptedSecret,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                isDeleted: isDeleted,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> issuer = const Value.absent(),
+                Value<String> account = const Value.absent(),
+                required String encryptedSecret,
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<bool> isDeleted = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TotpEntriesCompanion.insert(
+                id: id,
+                issuer: issuer,
+                account: account,
+                encryptedSecret: encryptedSecret,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                isDeleted: isDeleted,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TotpEntriesTable, TotpEntry>(table),
+                  BaseReferences<_$AppDatabase, $TotpEntriesTable, TotpEntry>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TotpEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TotpEntriesTable,
+      TotpEntry,
+      $$TotpEntriesTableFilterComposer,
+      $$TotpEntriesTableOrderingComposer,
+      $$TotpEntriesTableAnnotationComposer,
+      $$TotpEntriesTableCreateCompanionBuilder,
+      $$TotpEntriesTableUpdateCompanionBuilder,
+      (TotpEntry, BaseReferences<_$AppDatabase, $TotpEntriesTable, TotpEntry>),
+      TotpEntry,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -6849,4 +8912,10 @@ class $AppDatabaseManager {
       $$ContactRecordsTableTableManager(_db, _db.contactRecords);
   $$KeyValueStoreTableTableManager get keyValueStore =>
       $$KeyValueStoreTableTableManager(_db, _db.keyValueStore);
+  $$PasswordHistoriesTableTableManager get passwordHistories =>
+      $$PasswordHistoriesTableTableManager(_db, _db.passwordHistories);
+  $$ChatMessagesTableTableManager get chatMessages =>
+      $$ChatMessagesTableTableManager(_db, _db.chatMessages);
+  $$TotpEntriesTableTableManager get totpEntries =>
+      $$TotpEntriesTableTableManager(_db, _db.totpEntries);
 }

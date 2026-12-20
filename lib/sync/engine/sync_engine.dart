@@ -27,7 +27,9 @@ import '../../network/transport/transport_client.dart';
 import '../../network/transport/transport_server.dart';
 import '../../vault/contacts/contacts_sync_service.dart';
 import '../../vault/passwords/password_vault_service.dart';
+import '../chat/lan_chat_service.dart';
 import '../clipboard/lan_clipboard_service.dart';
+import '../notifications/notification_mirror_service.dart';
 import '../scanner/file_scanner.dart';
 
 /// Исключение движка синхронизации.
@@ -166,6 +168,8 @@ class SyncEngine {
   PasswordVaultService? _passwordVault;
   ContactsSyncService? _contactsSync;
   LanClipboardService? _clipboardService;
+  LanChatService? _chatService;
+  NotificationMirrorService? _notificationMirror;
 
   final StreamController<SyncEngineSnapshot> _stateController =
       StreamController<SyncEngineSnapshot>.broadcast();
@@ -218,15 +222,47 @@ class SyncEngine {
     PasswordVaultService? passwordVault,
     ContactsSyncService? contactsSync,
     LanClipboardService? clipboardService,
+    LanChatService? chatService,
+    NotificationMirrorService? notificationMirror,
   }) {
     _passwordVault = passwordVault ?? _passwordVault;
     _contactsSync = contactsSync ?? _contactsSync;
     _clipboardService = clipboardService ?? _clipboardService;
+    _chatService = chatService ?? _chatService;
+    _notificationMirror = notificationMirror ?? _notificationMirror;
+    _chatService?.attachConnectionProvider(_ensureServiceConnection);
+    _notificationMirror?.attachConnectionProvider(_ensureServiceConnection);
     final current = activeConnection;
     if (current != null) {
-      _clipboardService?.setActiveConnection(current);
+      _bindActiveConnection(current);
     }
   }
+
+  void _bindActiveConnection(SecureConnection connection) {
+    _lastActiveConnection = connection;
+    _clipboardService?.setActiveConnection(connection);
+    _chatService?.setActiveConnection(connection);
+    _notificationMirror?.setActiveConnection(connection);
+  }
+
+  /// Возвращает защищённое соединение с сопряжённым устройством (при
+  /// необходимости устанавливает его) для LAN-чата, буфера и уведомлений.
+  Future<SecureConnection> _ensureServiceConnection({String? peerId}) async {
+    final existing = peerId == null || peerId.isEmpty
+        ? activeConnection
+        : _findConnectionForPeer(peerId);
+    if (existing != null) {
+      _bindActiveConnection(existing);
+      return existing;
+    }
+    final session = await _obtainConnection(peerId: peerId);
+    _bindActiveConnection(session.connection);
+    return session.connection;
+  }
+
+  /// Публичный доступ к установлению соединения для сервисов (чат/проводник).
+  Future<SecureConnection> ensureConnection({String? peerId}) =>
+      _ensureServiceConnection(peerId: peerId);
 
   /// Подписывается на новые соединения сервера и применяет лимит скорости.
   Future<void> initialize() async {
@@ -306,10 +342,30 @@ class SyncEngine {
       await clipboard.handleIncomingPush(connection, params);
       return <String, dynamic>{'ok': true};
     });
+    connection.registerMethodHandler('chat_push', (params) async {
+      final chat = _chatService;
+      if (chat == null) {
+        return <String, dynamic>{'ok': false};
+      }
+      final message = await chat.handleIncomingPush(connection, params);
+      return <String, dynamic>{'ok': true, 'id': message.id};
+    });
+    connection.registerMethodHandler('notification_push', (params) async {
+      await _notificationMirror?.handleIncomingPush(connection, params);
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('remote_list', _handleRemoteList);
+    if (_lastActiveConnection == null || _lastActiveConnection!.isClosed) {
+      _bindActiveConnection(connection);
+    }
     unawaited(connection.done.whenComplete(() {
       _attachedConnections.remove(connection);
       if (_lastActiveConnection == connection) {
         _lastActiveConnection = null;
+        final fallback = activeConnection;
+        if (fallback != null) {
+          _bindActiveConnection(fallback);
+        }
       }
     }));
   }
@@ -424,15 +480,25 @@ class SyncEngine {
     });
   }
 
-  Future<void> _syncNowInternal({
-    String? peerId,
-    String? manualHost,
-    int? manualPort,
-    required bool auto,
-  }) async {
+  /// Синхронизация со всеми обнаруженными сопряжёнными устройствами за один
+  /// проход (multi-device): подключения устанавливаются к каждому устройству,
+  /// обмен идёт последовательно с обновлением прогресса по каждому партнёру.
+  Future<void> syncAllPeers({bool auto = false}) {
+    final running = _activeSync;
+    if (running != null) {
+      return running;
+    }
+    final future = _syncAllPeersInternal(auto: auto);
+    _activeSync = future;
+    return future.whenComplete(() {
+      _activeSync = null;
+    });
+  }
+
+  Future<bool> _prepareSyncCycle({required bool auto}) async {
     if (_paused) {
       _emit(_snapshot.copyWith(paused: true, pauseReason: 'Пауза пользователя'));
-      return;
+      return false;
     }
     await reloadSettings();
     if (auto) {
@@ -440,7 +506,7 @@ class SyncEngine {
         final network = await _discovery.getTrustedNetworkStatus();
         if (!network.allowed) {
           _emit(_snapshot.copyWith(limitNotice: network.message));
-          return;
+          return false;
         }
       } catch (_) {
         // Если не удалось проверить сеть — автосинхронизация не блокируется.
@@ -461,7 +527,7 @@ class SyncEngine {
           speedBytesPerSecond: 0,
           paused: _paused,
         ));
-        return;
+        return false;
       }
     } catch (_) {
       // Если настройки/батарея недоступны — продолжаем обычный сценарий.
@@ -476,7 +542,18 @@ class SyncEngine {
       paused: _paused,
       pauseReason: _paused ? 'Пауза пользователя' : null,
     ));
+    return true;
+  }
 
+  Future<void> _syncNowInternal({
+    String? peerId,
+    String? manualHost,
+    int? manualPort,
+    required bool auto,
+  }) async {
+    if (!await _prepareSyncCycle(auto: auto)) {
+      return;
+    }
     final startedAt = _clock();
     try {
       await _scanner.scan();
@@ -489,113 +566,202 @@ class SyncEngine {
         manualHost: manualHost,
         manualPort: manualPort,
       );
-      final connection = session.connection;
-      final peer = connection.peer;
-      if (peer == null) {
-        throw const SyncException('Соединение установлено без данных об устройстве');
+      await _syncWithSession(session, startedAt);
+    } catch (error) {
+      await _handleSyncError(error, '');
+    }
+  }
+
+  Future<void> _syncAllPeersInternal({required bool auto}) async {
+    if (!await _prepareSyncCycle(auto: auto)) {
+      return;
+    }
+    final startedAt = _clock();
+    try {
+      await _scanner.scan();
+      if (_localIsPc) {
+        await cleanupTrash();
       }
-      _lastActiveConnection = connection;
-      _clipboardService?.setActiveConnection(connection);
-      if (session.host != null) {
-        try {
-          await _discovery.rememberPeerAddress(
-            deviceId: peer.deviceId,
-            ip: session.host!,
-            port: session.port,
-          );
-        } catch (_) {
-          // Некритично: адрес обновится при следующем обнаружении.
+      _emit(_snapshot.copyWith(phase: EnginePhase.connecting));
+      final endpoints = await _discovery.discoverPairedPeers(
+        timeout: const Duration(seconds: 4),
+      );
+      final candidates = <DiscoveredPeer>[];
+      final seen = <String>{};
+      for (final endpoint in endpoints) {
+        if (!(endpoint.paired || endpoint.deviceId.startsWith('manual:'))) {
+          continue;
+        }
+        final key = endpoint.deviceId.isNotEmpty
+            ? endpoint.deviceId
+            : '${endpoint.ip}:${endpoint.port}';
+        if (seen.add(key)) {
+          candidates.add(endpoint);
         }
       }
-      final limits = await _computeLimitNotice();
-      _emit(_snapshot.copyWith(
-        phase: EnginePhase.syncing,
-        peerId: peer.deviceId,
-        peerName: peer.name,
-        peerIp: session.host,
-        peerPlatform: peer.platform,
-        currentFile: null,
-        currentCategory: null,
-        filesTransferred: 0,
-        filesTotal: 0,
-        filesRemaining: 0,
-        bytesTransferred: 0,
-        totalBytes: 0,
-        speedBytesPerSecond: 0,
-        paused: _paused,
-        pauseReason: _paused ? 'Пауза пользователя' : null,
-        limitNotice: limits,
-        lastError: null,
-      ));
-
-      final outcome = await _runSync(connection, limits);
-      final now = _clock();
-      try {
-        await _db.setKv(KvKeys.lastSyncAt, '${now.millisecondsSinceEpoch}');
-      } catch (_) {}
-
-      final hasConnectionDrop = connection.isClosed && outcome.errors.isNotEmpty;
-      final phase = outcome.phase != EnginePhase.idle
-          ? outcome.phase
-          : (hasConnectionDrop ? EnginePhase.error : EnginePhase.idle);
-      final summaryParts = <String>[
-        'получено файлов: ${outcome.pulled}',
-        if (outcome.deleted > 0) 'удалено: ${outcome.deleted}',
-        if (outcome.conflicts > 0) 'конфликтов: ${outcome.conflicts}',
-        if (outcome.errors.isNotEmpty) 'ошибок: ${outcome.errors.length}',
-      ];
-      await _log(
-        category: 'system',
-        fileName: peer.name,
-        direction: _receiveDirectionName(FileCategory.custom),
-        status: outcome.errors.isEmpty && phase == EnginePhase.idle
-            ? SyncLogStatus.success.name
-            : SyncLogStatus.error.name,
-        message: phase == EnginePhase.waitingForCharge
-            ? 'Синхронизация приостановлена: ${outcome.reason ?? 'низкий заряд батареи'}'
-            : phase == EnginePhase.lowDisk
-                ? 'Синхронизация остановлена: ${outcome.reason ?? 'мало места на диске'}'
-                : 'Синхронизация завершена за ${_formatDuration(_clock().difference(startedAt))}: ${summaryParts.join(', ')}${outcome.errors.isEmpty ? '' : '. Первая ошибка: ${outcome.errors.first}'}',
-      );
-
-      _emit(_snapshot.copyWith(
-        phase: phase,
-        peerId: peer.deviceId,
-        peerName: peer.name,
-        peerIp: session.host ?? _snapshot.peerIp,
-        peerPlatform: peer.platform,
-        currentFile: null,
-        currentCategory: null,
-        speedBytesPerSecond: 0,
-        filesRemaining: 0,
-        paused: _paused,
-        pauseReason: outcome.phase == EnginePhase.waitingForCharge || outcome.phase == EnginePhase.lowDisk
-            ? outcome.reason
-            : (_paused ? 'Пауза пользователя' : null),
-        limitNotice: outcome.skippedVideos > 0
-            ? 'Видео синхронизируется только на зарядке'
-            : limits,
-        lastSyncAt: now,
-        lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
-      ));
+      if (candidates.isEmpty) {
+        throw const SyncException(
+          'Нет доступных сопряжённых устройств. Сопрягите устройства по QR-коду или добавьте подключение ПК по IP в разделе «Устройства и безопасность».',
+        );
+      }
+      final failures = <String>[];
+      var succeeded = 0;
+      for (final endpoint in candidates) {
+        final existing = endpoint.deviceId.isNotEmpty &&
+                !endpoint.deviceId.startsWith('manual:')
+            ? _findConnectionForPeer(endpoint.deviceId)
+            : null;
+        try {
+          final session = existing != null
+              ? _ConnectionSession(
+                  connection: existing,
+                  host: endpoint.ip,
+                  port: endpoint.port,
+                  reused: true,
+                )
+              : await _connectEndpoint(endpoint);
+          await _syncWithSession(session, startedAt);
+          succeeded++;
+        } catch (error) {
+          final message = error is SyncException ? error.message : '$error';
+          failures.add('${endpoint.name}: $message');
+          await _log(
+            category: 'system',
+            fileName: endpoint.name,
+            direction: 'local',
+            status: SyncLogStatus.error.name,
+            message: 'Ошибка синхронизации с ${endpoint.name}: $message',
+          );
+        }
+      }
+      if (failures.isNotEmpty && succeeded > 0) {
+        _emit(_snapshot.copyWith(lastError: failures.first));
+      } else if (failures.isNotEmpty && succeeded == 0) {
+        _emit(_snapshot.copyWith(
+          phase: EnginePhase.error,
+          speedBytesPerSecond: 0,
+          currentFile: null,
+          currentCategory: null,
+          paused: _paused,
+          lastError: failures.first,
+        ));
+      }
     } catch (error) {
-      final message = error is SyncException ? error.message : '$error';
-      await _log(
-        category: 'system',
-        fileName: '',
-        direction: 'local',
-        status: SyncLogStatus.error.name,
-        message: 'Ошибка синхронизации: $message',
-      );
-      _emit(_snapshot.copyWith(
-        phase: EnginePhase.error,
-        speedBytesPerSecond: 0,
-        currentFile: null,
-        currentCategory: null,
-        paused: _paused,
-        lastError: message,
-      ));
+      await _handleSyncError(error, '');
     }
+  }
+
+  Future<void> _syncWithSession(
+    _ConnectionSession session,
+    DateTime startedAt,
+  ) async {
+    final connection = session.connection;
+    final peer = connection.peer;
+    if (peer == null) {
+      throw const SyncException('Соединение установлено без данных об устройстве');
+    }
+    _bindActiveConnection(connection);
+    if (session.host != null) {
+      try {
+        await _discovery.rememberPeerAddress(
+          deviceId: peer.deviceId,
+          ip: session.host!,
+          port: session.port,
+        );
+      } catch (_) {
+        // Некритично: адрес обновится при следующем обнаружении.
+      }
+    }
+    final limits = await _computeLimitNotice();
+    _emit(_snapshot.copyWith(
+      phase: EnginePhase.syncing,
+      peerId: peer.deviceId,
+      peerName: peer.name,
+      peerIp: session.host,
+      peerPlatform: peer.platform,
+      currentFile: null,
+      currentCategory: null,
+      filesTransferred: 0,
+      filesTotal: 0,
+      filesRemaining: 0,
+      bytesTransferred: 0,
+      totalBytes: 0,
+      speedBytesPerSecond: 0,
+      paused: _paused,
+      pauseReason: _paused ? 'Пауза пользователя' : null,
+      limitNotice: limits,
+      lastError: null,
+    ));
+
+    final outcome = await _runSync(connection, limits);
+    final now = _clock();
+    try {
+      await _db.setKv(KvKeys.lastSyncAt, '${now.millisecondsSinceEpoch}');
+    } catch (_) {}
+
+    final hasConnectionDrop = connection.isClosed && outcome.errors.isNotEmpty;
+    final phase = outcome.phase != EnginePhase.idle
+        ? outcome.phase
+        : (hasConnectionDrop ? EnginePhase.error : EnginePhase.idle);
+    final summaryParts = <String>[
+      'получено файлов: ${outcome.pulled}',
+      if (outcome.deleted > 0) 'удалено: ${outcome.deleted}',
+      if (outcome.conflicts > 0) 'конфликтов: ${outcome.conflicts}',
+      if (outcome.errors.isNotEmpty) 'ошибок: ${outcome.errors.length}',
+    ];
+    await _log(
+      category: 'system',
+      fileName: peer.name,
+      direction: _receiveDirectionName(FileCategory.custom),
+      status: outcome.errors.isEmpty && phase == EnginePhase.idle
+          ? SyncLogStatus.success.name
+          : SyncLogStatus.error.name,
+      message: phase == EnginePhase.waitingForCharge
+          ? 'Синхронизация приостановлена: ${outcome.reason ?? 'низкий заряд батареи'}'
+          : phase == EnginePhase.lowDisk
+              ? 'Синхронизация остановлена: ${outcome.reason ?? 'мало места на диске'}'
+              : 'Синхронизация завершена за ${_formatDuration(_clock().difference(startedAt))}: ${summaryParts.join(', ')}${outcome.errors.isEmpty ? '' : '. Первая ошибка: ${outcome.errors.first}'}',
+    );
+
+    _emit(_snapshot.copyWith(
+      phase: phase,
+      peerId: peer.deviceId,
+      peerName: peer.name,
+      peerIp: session.host ?? _snapshot.peerIp,
+      peerPlatform: peer.platform,
+      currentFile: null,
+      currentCategory: null,
+      speedBytesPerSecond: 0,
+      filesRemaining: 0,
+      paused: _paused,
+      pauseReason: outcome.phase == EnginePhase.waitingForCharge || outcome.phase == EnginePhase.lowDisk
+          ? outcome.reason
+          : (_paused ? 'Пауза пользователя' : null),
+      limitNotice: outcome.skippedVideos > 0
+          ? 'Видео синхронизируется только на зарядке'
+          : limits,
+      lastSyncAt: now,
+      lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
+    ));
+  }
+
+  Future<void> _handleSyncError(Object error, String fileName) async {
+    final message = error is SyncException ? error.message : '$error';
+    await _log(
+      category: 'system',
+      fileName: fileName,
+      direction: 'local',
+      status: SyncLogStatus.error.name,
+      message: 'Ошибка синхронизации: $message',
+    );
+    _emit(_snapshot.copyWith(
+      phase: EnginePhase.error,
+      speedBytesPerSecond: 0,
+      currentFile: null,
+      currentCategory: null,
+      paused: _paused,
+      lastError: message,
+    ));
   }
 
   Future<String?> _computeLimitNotice() async {
@@ -1625,6 +1791,153 @@ class SyncEngine {
   String _paramString(Map<String, dynamic> params, String key) {
     final value = params[key];
     return value is String ? value : (value == null ? '' : '$value');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Удалённый проводник: список файлов партнёра и скачивание по требованию
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>> _handleRemoteList(Map<String, dynamic> params) async {
+    final query = _paramString(params, 'query').trim().toLowerCase();
+    final categoryFilter = _paramString(params, 'category').trim();
+    final rules = await _db.getRules();
+    final enabledCategories = <String>{
+      for (final rule in rules)
+        if (rule.enabled) rule.category,
+    };
+    final rows = await _db.getAllIndexEntries();
+    final matching = <Map<String, dynamic>>[];
+    for (final row in rows) {
+      if (row.syncState == SyncFileState.deleted.name ||
+          row.syncState == SyncFileState.failed.name ||
+          row.sha256.isEmpty) {
+        continue;
+      }
+      if (!enabledCategories.contains(row.category)) {
+        continue;
+      }
+      if (categoryFilter.isNotEmpty && row.category != categoryFilter) {
+        continue;
+      }
+      if (query.isNotEmpty && !row.relativePath.toLowerCase().contains(query)) {
+        continue;
+      }
+      matching.add(<String, dynamic>{
+        'relativePath': row.relativePath,
+        'category': row.category,
+        'size': row.size,
+        'modifiedAt': row.modifiedAt.toUtc().millisecondsSinceEpoch,
+        'sha256': row.sha256,
+      });
+    }
+    matching.sort((a, b) {
+      final aTime = (a['modifiedAt'] as int?) ?? 0;
+      final bTime = (b['modifiedAt'] as int?) ?? 0;
+      return bTime.compareTo(aTime);
+    });
+    final total = matching.length;
+    final limited = matching.length > 1000
+        ? matching.sublist(0, 1000)
+        : matching;
+    return <String, dynamic>{
+      'entries': limited,
+      'total': total,
+    };
+  }
+
+  /// Запрашивает список файлов на сопряжённом устройстве (удалённый проводник).
+  Future<List<RemoteFileEntry>> browseRemoteFiles({
+    String? peerId,
+    String query = '',
+    String? category,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_list',
+      params: <String, dynamic>{
+        'query': query.trim(),
+        'category': category ?? '',
+      },
+      timeout: const Duration(seconds: 20),
+    );
+    final result = <RemoteFileEntry>[];
+    final raw = response['entries'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          try {
+            final entry = RemoteFileEntry.fromJson(
+              Map<String, dynamic>.from(item),
+            );
+            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
+              result.add(entry);
+            }
+          } catch (_) {
+            // Повреждённая запись пропускается.
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Скачивает выбранный файл с сопряжённого устройства в папку
+  /// `Загрузки/LAN Sync Remote/<устройство>/<категория>/...` с докачкой.
+  Future<String> downloadRemoteFile(
+    RemoteFileEntry entry, {
+    String? peerId,
+    void Function(int receivedBytes, int totalBytes, double speed)? onProgress,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final remoteName = connection.peer?.name ?? 'peer';
+    final safePeer = PathSanitizer.sanitizeFileName(remoteName);
+    final safeRelative = PathSanitizer.sanitizeRelativePath(entry.relativePath);
+    Directory? base = await getDownloadsDirectory();
+    if (base == null && Platform.isAndroid) {
+      base = await getExternalStorageDirectory();
+    }
+    base ??= await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(
+      base.path,
+      'LAN Sync Remote',
+      safePeer,
+      entry.category.name,
+    ));
+    await dir.create(recursive: true);
+    final targetPath = PathSanitizer.joinAbsolute(
+      dir.path,
+      PathSanitizer.splitRelativeSegments(safeRelative.sanitizedPath),
+    );
+    final shortSha = entry.sha256.length >= 8
+        ? entry.sha256.substring(0, 8)
+        : entry.sha256;
+    final transferId = 'remote-${_crypto.randomHex(6)}-$shortSha';
+    final received = await FileTransferReceiver.receive(
+      connection: connection,
+      crypto: _crypto,
+      transferId: transferId,
+      remoteRelativePath: entry.relativePath,
+      category: entry.category,
+      expectedSha256: entry.sha256,
+      expectedSize: entry.size,
+      targetAbsolutePath: _ioPath(targetPath),
+      chunkSize: _crypto.chunkSize,
+      onProgress: onProgress == null
+          ? null
+          : (receivedBytes, totalBytes, speed) =>
+              onProgress(receivedBytes, totalBytes, speed),
+    );
+    try {
+      await File(_ioPath(targetPath)).setLastModified(entry.modifiedAt.toLocal());
+    } catch (_) {}
+    await _log(
+      category: entry.category.name,
+      fileName: entry.fileName,
+      direction: 'download',
+      status: SyncLogStatus.success.name,
+      message: 'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): ${received.path}',
+    );
+    return received.path;
   }
 
   // ---------------------------------------------------------------------------
