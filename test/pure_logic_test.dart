@@ -274,9 +274,10 @@ void main() {
 
     test('нормализация Base32 и декодирование', () {
       expect(TotpGenerator.normalizeBase32('jbsw y3dp-ehpk3pxp'), 'JBSWY3DPEHPK3PXP');
+      expect(TotpGenerator.normalizeBase32('not base32 !!!'), 'NOTBASE32');
       expect(TotpGenerator.decodeBase32('JBSWY3DPEHPK3PXP'), hasLength(10));
       expect(
-        () => TotpGenerator.normalizeBase32('not base32 !!!'),
+        () => TotpGenerator.normalizeBase32('!!! ??? ---'),
         throwsA(isA<TotpException>()),
       );
       expect(

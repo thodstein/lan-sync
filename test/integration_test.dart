@@ -182,6 +182,7 @@ void main() {
         secret: 'GEZDGNBVGY3TQOJQ',
       );
       await vaultB.syncWithConnection(clientConn, canSend: true, canReceive: true);
+      await vaultA.waitForAutoBackup();
       clockA = DateTime.utc(2026, 12, 21, 5, 5);
       final updatedA = await vaultA.saveEntry(
         id: entryA.id,
@@ -211,6 +212,7 @@ void main() {
         final github = totp.firstWhere((item) => item.issuer == 'GitHub');
         expect(github.secret, 'JBSWY3DPEHPK3PXP');
       }
+      await vaultA.waitForAutoBackup();
       vaultA.dispose();
       vaultB.dispose();
     } finally {
@@ -218,8 +220,12 @@ void main() {
       await server.stop();
       await dbA.close();
       await dbB.close();
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+      try {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      } catch (_) {
+        // Windows может ещё держать файл резервной копии после синхронизации.
       }
     }
   });
