@@ -107,6 +107,9 @@ class NativeBridge {
       return null;
     } on PlatformException {
       return null;
+    } catch (_) {
+      // Например, ServicesBinding ещё не инициализирован в unit-тестах.
+      return null;
     }
   }
 

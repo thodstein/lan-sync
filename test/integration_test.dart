@@ -26,6 +26,8 @@ Future<int> _freePort() async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('рукопожатие, RPC, докачка файла и синхронизация Vault по loopback', () async {
     final tempDir = await Directory.systemTemp.createTemp('lansync_it_transport_');
     final dbA = AppDatabase(NativeDatabase.memory());
