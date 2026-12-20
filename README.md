@@ -1,0 +1,323 @@
+# LAN Sync — локальная автосинхронизация файлов, контактов и паролей (Windows + Android)
+
+Единая кодовая база Flutter (Dart) для автоматической защищённой синхронизации новых файлов,
+контактов и паролей по категориям между ПК (Windows 10/11) и смартфоном (Android 10–15, API 29–35)
+в одной локальной сети Wi‑Fi/LAN без облачных серверов.
+
+## Стек
+
+- **Flutter 3.50.3 / Dart 3.14.3**, Material 3 (`material_ui`), `flutter_riverpod`
+- **Drift 2.36 + SQLite 3.9** (`sqlite3_flutter_libs 0.6.0+eol` — EOL-шим: нативная библиотека SQLite
+  поставляется пакетом `sqlite3` 3.x через build hooks)
+- **Криптография**: `cryptography` (Ed25519, X25519, AES-256-GCM, HKDF, PBKDF2, Argon2id), `crypto` (потоковый SHA-256), `flutter_secure_storage`
+- **Сеть**: `bonsoir` (mDNS `_lansync._tcp`), `shelf` + `shelf_web_socket`, `web_socket_channel`, `http`
+- **Платформы**: `local_auth`, `flutter_contacts`, `mobile_scanner`, `qr_flutter`, `permission_handler`,
+  `file_picker`, `network_info_plus`, `battery_plus`, `receive_sharing_intent`, `flutter_foreground_task`,
+  `tray_manager`, `window_manager`, `launch_at_startup`, `path_provider`, `path`
+
+> Совместимость версий: `bonsoir 7.1.5`, `network_info_plus 8.2.1` и `battery_plus 7.1.2` подобраны так,
+> чтобы все три пакета использовали `dbus 0.7` / `nm 0.5` / `upower 0.7` (более новые версии `bonsoir` и
+> `network_info_plus` требуют `dbus 0.8`, ещё не поддерживаемый `battery_plus`).
+
+## Дерево проекта
+
+```text
+D:\NahemShare
+├─ pubspec.yaml                         # зависимости и ассеты
+├─ pubspec.lock
+├─ analysis_options.yaml
+├─ README.md
+├─ assets/
+│  └─ tray_icon.ico                     # иконка трея Windows
+├─ scripts/
+│  └─ setup_windows_firewall.ps1        # TCP 48720 + UDP 5353, только профиль Private
+├─ android/
+│  ├─ settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew(.bat), gradle/wrapper/…
+│  └─ app/
+│     ├─ build.gradle.kts               # minSdk 29, targetSdk 35
+│     └─ src/main/
+│        ├─ AndroidManifest.xml         # все права, Share Intent (SEND / SEND_MULTIPLE), dataSync-служба
+│        ├─ kotlin/com/lansync/lan_sync/MainActivity.kt
+│        └─ res/…                       # иконки, темы, launch background
+├─ windows/
+│  ├─ CMakeLists.txt, flutter/…         # сгенерированная обвязка Flutter Windows
+│  └─ runner/
+│     ├─ flutter_window.cpp / .h        # MethodChannel "lan_sync/native": getFreeSpace (GetDiskFreeSpaceExW)
+│     └─ main.cpp, win32_window.*, Runner.rc, resources/…
+├─ lib/
+│  ├─ main.dart                         # инициализация БД, сервисов, транспорта, фоновых служб, ProviderScope
+│  ├─ app.dart                          # MaterialApp + тема + LanSyncRoot
+│  ├─ core/
+│  │  ├─ auth/auth_service.dart         # биометрия, PIN, автоблокировка, FLAG_SECURE
+│  │  ├─ crypto/
+│  │  │  ├─ crypto_service.dart         # Ed25519+X25519, сессионный ключ, AES-256-GCM, PIN, Recovery Key, SHA-256
+│  │  │  └─ secret_store.dart           # SecretStore: flutter_secure_storage / InMemory
+│  │  ├─ database/
+│  │  │  ├─ app_database.dart           # Drift: 8 таблиц ТЗ + ContactRecords, KeyValueStore; сиды
+│  │  │  └─ app_database.g.dart         # сгенерировано build_runner (drift_dev)
+│  │  ├─ models/
+│  │  │  ├─ enums.dart                  # FileCategory, SyncDirection, EnginePhase, …
+│  │  │  ├─ file_models.dart            # ManifestEntry, TransferProgress, CleanupPlan, DiagnosticItem, …
+│  │  │  └─ contact_models.dart         # ContactRecord, детерминированное слияние контактов
+│  │  └─ utils/
+│  │     ├─ path_sanitizer.dart         # санитайзер имён/путей Windows, длинные пути, conflict-имена
+│  │     ├─ native_bridge.dart          # MethodChannel "lan_sync/native"
+│  │     ├─ device_conditions.dart      # PowerInfoProvider (battery_plus), DiskSpaceService
+│  │     └─ clipboard_port.dart         # ClipboardPort (системный / InMemory)
+│  ├─ network/
+│  │  ├─ discovery/discovery_service.dart      # mDNS, MulticastLock, fallback lastIp, доверенные Wi-Fi
+│  │  ├─ pairing/pairing_service.dart          # QR + 6-значный код (2 мин), challenge-response, TOFU
+│  │  ├─ diagnostics/network_diagnostics_service.dart
+│  │  └─ transport/
+│  │     ├─ protocol.dart               # порт 48720, кадры, подписи handshake/pairing
+│  │     ├─ rate_limiter.dart           # Token Bucket
+│  │     ├─ secure_connection.dart      # E2EE WebSocket: handshake, RPC, события, чанки
+│  │     ├─ transport_server.dart       # shelf + WebSocket (/ws, /pair)
+│  │     ├─ transport_client.dart
+│  │     ├─ file_transfer.dart          # чанки 2 МБ, .part-докачка, SHA-256, атомарное переименование
+│  │     └─ peer_lookup.dart            # PairedDevices ↔ deviceId (хеш Ed25519)
+│  ├─ sync/
+│  │  ├─ scanner/file_scanner.dart      # классификатор, Ignore-фильтр, инкрементальный индекс, Directory.watch
+│  │  ├─ engine/sync_engine.dart        # движок дельт, направления, батарея/диск, корзина, конфликты
+│  │  ├─ cleaner/storage_cleaner_service.dart  # «Освободить место на телефоне» (сверка SHA-256 с ПК)
+│  │  ├─ clipboard/lan_clipboard_service.dart  # LAN Clipboard с автоочисткой
+│  │  └─ background/
+│  │     ├─ android_background_service.dart    # flutter_foreground_task (dataSync), Share Intent, мастер разрешений
+│  │     ├─ auto_sync_coordinator.dart         # автосинхронизация в доверенной сети при найденном ПК
+│  │     └─ windows_tray_service.dart          # трей, меню, сворачивание при закрытии, автозапуск
+│  ├─ vault/
+│  │  ├─ passwords/password_vault_service.dart # Vault, Recovery Key, CSV, .lsyncvault, синхронизация
+│  │  └─ contacts/contacts_sync_service.dart   # flutter_contacts, vCard 3.0, .vcf-бэкапы, слияние
+│  └─ ui/
+│     ├─ theme.dart, ui_formatters.dart, providers.dart
+│     ├─ app_shell.dart                 # LockScreen ↔ NavigationRail (Windows) / NavigationBar (Android)
+│     ├─ auth/lock_screen.dart
+│     ├─ dashboard/dashboard_screen.dart
+│     ├─ settings/categories_screen.dart
+│     ├─ settings/devices_security_screen.dart
+│     ├─ vault_ui/passwords_contacts_screen.dart
+│     ├─ logs/logs_screen.dart
+│     └─ widgets/reauth_dialog.dart
+└─ test/
+   ├─ crypto_service_test.dart
+   └─ pure_logic_test.dart
+```
+
+## Что реализовано по этапам ТЗ
+
+### Этап 1 — каркас, нативная часть Android, БД и криптография
+- `pubspec.yaml` со всеми требуемыми пакетами и dev-зависимостями `drift_dev`, `build_runner`.
+- `android/app/src/main/AndroidManifest.xml`: права `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`,
+  `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_FINE_LOCATION`, `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`,
+  `READ_MEDIA_VIDEO`, `READ_CONTACTS`, `WRITE_CONTACTS`, `USE_BIOMETRIC`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`,
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (+ `CAMERA`, `WAKE_LOCK`), intent-фильтры `ACTION_SEND` и
+  `ACTION_SEND_MULTIPLE` (текст, изображения, видео, файлы) и служба `ForegroundService` с `foregroundServiceType="dataSync"`.
+- `MainActivity.kt`: наследует `FlutterFragmentActivity`; MethodChannel `lan_sync/native` —
+  `acquireMulticastLock` / `releaseMulticastLock` / `isMulticastLockHeld` (через `WifiManager.MulticastLock`),
+  `setSecureFlag` (`FLAG_SECURE` + `setRecentsScreenshotEnabled(false)` на Android 13+),
+  `getFreeSpace` (`StatFs.availableBytes` / `totalBytes`).
+- `lib/core/database/app_database.dart`: Drift-таблицы `PairedDevices`, `SyncRules`, `FileIndex`, `SyncLogs`,
+  `PasswordEntries`, `TrustedNetworks`, `AppSettings`, `IgnorePatterns` (все указанные поля), а также
+  `ContactRecords` и `KeyValueStore`. Сиды: настройки по умолчанию (20 %, 2 ГБ, корзина 14 дней, буфер 30 с),
+  правила категорий и Ignore-шаблоны (`.tmp`, `.crdownload`, `.part`, `Thumbs.db`, `desktop.ini`, `.nomedia`,
+  `.thumbnails`, `Android/data`, `Android/obb`, `.lansync_trash` и др.).
+- `lib/core/crypto/crypto_service.dart`: ключевая пара устройства Ed25519 + X25519 (seed 32 байта в
+  `flutter_secure_storage`), `deviceId = SHA-256(Ed25519 pub)[0..16]`; подпись/проверка Ed25519; общий секрет
+  X25519 и сессионный ключ HKDF-SHA256 из эфемерного и статического DH; AES-256-GCM для сообщений и чанков
+  (nonce || ciphertext || mac, AAD с индексом чанка); PIN — Argon2id (19 МБ, 2 итерации, 32 байта) или
+  PBKDF2-HMAC-SHA256; счётчик неверных попыток с экспоненциальной задержкой (30 с × 2^n после 5-й ошибки,
+  максимум 1 час); Recovery Key — 25 слов (24 байта энтропии + контрольное слово, список 256 слов), PBKDF2
+  обёртка мастер-ключа Vault; потоковый SHA-256 файла порциями по 64 КБ.
+
+### Этап 2 — сеть, обнаружение, сопряжение и защищённый транспорт
+- `lib/network/discovery/discovery_service.dart`: публикация `_lansync._tcp` с TXT `deviceId`, `deviceName`,
+  `platform`, `port`; поиск и resolve mDNS; захват/освобождение `MulticastLock` на Android; fallback по
+  `PairedDevices.lastIp` при блокировке multicast (AP Isolation); ручные точки по IP/порту; проверка текущей
+  Wi-Fi сети по `TrustedNetworks` при включённом режиме доверенных сетей.
+- `lib/network/pairing/pairing_service.dart`: ПК создаёт QR (JSON: token, 6-значный код, IP, порт, deviceId,
+  name, platform, Ed25519/X25519 public keys, expiresAt) на 2 минуты; телефон сканирует QR (или вводит код +
+  IP/порт), стороны обмениваются подписанными challenge-response сообщениями (`pair_request` →
+  `pair_challenge` → `pair_confirm` → `pair_ok`) и сохраняют ключи в `PairedDevices` на обеих сторонах (TOFU).
+- `lib/network/transport/`: сервер shelf + WebSocket на порту 48720 (`/ws` — E2EE, `/pair` — сопряжение);
+  рукопожатие: проверка `deviceId` по `PairedDevices`, эфемерные X25519-ключи, подписи Ed25519, привязка к
+  nonce клиента, вывод AES-256-GCM сессии; RPC и события; `TokenBucketRateLimiter`; потоковая передача
+  чанками 2 МБ с шифрованием каждого чанка, докачкой `.part` с offset, проверкой SHA-256 и атомарным
+  переименованием; прогресс для UI; тип зашифрованных сообщений `clipboard_push` для LAN Clipboard.
+- `lib/network/diagnostics/network_diagnostics_service.dart`: Wi-Fi, доверенная сеть, статус MulticastLock,
+  доступность TCP 48720 (loopback-проверка/пробный bind), наличие сопряжённых устройств и подсказки про
+  брандмауэр Windows/роутер.
+
+### Этап 3 — классификатор, индексатор, движок синхронизации
+- `lib/core/utils/path_sanitizer.dart`: замена `: ? * " < > |`, обрезка завершающих точек/пробелов, защита
+  зарезервированных имён Windows, укорачивание путей > 260 символов с сохранением расширения и хеш-суффиксом,
+  префикс `\\?\` для длинных путей, генерация имён `.conflict_[Device]_[YYYYMMDD_HHMMSS]`.
+- `lib/sync/scanner/file_scanner.dart`: категории `photos`, `screenshots`, `videos`, `documents`, `custom`;
+  строгое разделение фото/скриншотов (папки `Screenshots`, имена `Screenshot_*`, а также раскладка
+  `[Root]/[Category]/…` и `…/LAN Sync/<category>/…`); Ignore-фильтр (`.tmp`, `.crdownload`, `.part`,
+  `Thumbs.db`, `desktop.ini`, `.nomedia`-каталоги, миниатюры мессенджеров, системные кэши); режимы
+  «По умолчанию (Всё)» / «Выборочно»; инкрементальное обновление `FileIndex` (SHA-256 не пересчитывается при
+  неизменных размере и mtime); повторные попытки до 5 раз с паузой 500 мс при занятом файле; мониторинг
+  `Directory.watch(recursive: true)` с дебаунсом.
+- `lib/sync/engine/sync_engine.dart`: обмен манифестами по активным категориям; соблюдение направлений
+  `phoneToPc`, `pcToPhone`, `bidirectional`; пауза при заряде ниже порога (20 %) и опция «Видео только на
+  зарядке» (`battery_plus`); проверка свободного места (порог 2 ГБ) перед приёмом каждого файла; раскладка на
+  ПК `[КорневаяПапка]/[Категория]/[ГГГГ]/[ММ]/имя_файла` с отключением по датам; дедупликация по SHA-256;
+  локальная корзина `.lansync_trash` с автоочисткой 14/30 дней; разрешение конфликтов копией
+  `имя.conflict_[DeviceName]_[YYYYMMDD_HHMMSS].ext`; методы `syncNow()`, `pause()`, `resume()`; поток
+  состояния для UI; ручное подключение по IP; обработка Share Intent.
+- `lib/sync/cleaner/storage_cleaner_service.dart`: поиск фото/видео старше N дней, пересчёт локального
+  SHA-256, сверка с активным манифестом ПК, расчёт освобождаемого объёма, удаление только после явного
+  подтверждения (и повторной проверки SHA-256); удалённые записи убираются из индекса без tombstone, чтобы не
+  удалить подтверждённую копию на ПК.
+
+### Этап 4 — биометрия/PIN, контакты и Vault
+- `lib/core/auth/auth_service.dart` и `lib/ui/auth/lock_screen.dart`: `local_auth` (BiometricPrompt / Windows
+  Hello), резервный PIN (Argon2id-хеш, экспоненциальная задержка после 5 ошибок), автоблокировка 0/1/5 минут
+  по жизненному циклу, `FLAG_SECURE` через счётчик причин (`lock` — экран блокировки, `vault` — раздел
+  «Пароли»), повторная проверка личности перед «Паролями» и экспортом.
+- `lib/vault/contacts/contacts_sync_service.dart`: `flutter_contacts` на Android (чтение/создание/обновление/
+  удаление), vCard 3.0 + JSON-метаданные (`X-LANSYNC-ID`, `X-LANSYNC-UPDATED`), на Windows — БД и
+  автообновление `[КорневаяПапка]/Contacts/contacts_backup.vcf`, отдельных карточек и
+  `contacts_metadata.json`; двустороннее детерминированное слияние по ID/телефону/email без дубликатов
+  (побеждает свежий `updatedAt`, побеждённый дубликат становится tombstone).
+- `lib/vault/passwords/password_vault_service.dart`: мастер-ключ 32 байта в защищённом хранилище ОС,
+  AES-256-GCM для паролей (AAD = id записи), мастер создания Vault и подтверждения Recovery Key, слияние
+  записей по id/updatedAt (tombstone при равенстве), импорт/экспорт CSV Chrome/Edge (`name,url,username,
+  password,note`), экспорт/импорт `.lsyncvault` (обёртка мастер-ключа Recovery Key + зашифрованные записи),
+  восстановление по Recovery Key, копирование с таймером автоочистки буфера 30 с, синхронизация Vault между
+  устройствами по E2EE-каналу с перешифровкой при смене мастер-ключа.
+
+### Этап 5 — фоновая работа, трей, UI и брандмауэр
+- `lib/sync/background/android_background_service.dart`: `flutter_foreground_task` с `serviceTypes:
+  [ForegroundServiceTypes.dataSync]`, постоянное уведомление, тики для автосинхронизации, `receive_sharing_intent`
+  (мгновенная внеочередная отправка файлов/медиа/текста), мастер запроса разрешений.
+- `lib/sync/clipboard/lan_clipboard_service.dart`: отправка/приём текста и ссылок по E2EE-каналу, история,
+  авторежим приёма, автоочистка локального буфера через настраиваемый интервал.
+- `lib/sync/background/windows_tray_service.dart` + `scripts/setup_windows_firewall.ps1`: сворачивание в трей при
+  закрытии окна, меню «Открыть», «Синхронизировать сейчас», «Пауза / Возобновить», «Выход», автозапуск
+  (`launch_at_startup`), скрипт брандмауэра для TCP 48720 и UDP 5353 только в профиле Private (+ `-Remove`).
+- `lib/ui/…`: адаптивный Material 3 (`NavigationRail` на Windows, `NavigationBar` на Android): Дашборд
+  (статус, очередь, прогресс, скорость, LAN Clipboard, индикаторы лимитов/пауз, «Освободить место на
+  телефоне»), Категории и папки (режим, направления, добавление папок, Ignore-редактор, пороги батареи/диска,
+  лимит скорости, корзина, автоочистка буфера, автоблокировка), Пароли и контакты, Устройства и безопасность
+  (QR генерация на ПК, сканер на Android, код, ручной IP, доверенные сети, биометрия/PIN, Recovery Key,
+  мастер разрешений, диагностика сети, автозапуск), Журнал (фильтры по категориям и статусам).
+- `lib/main.dart` — полная связка инициализации БД, сервисов, сервера, mDNS, автосинхронизации, фоновых служб
+  и `ProviderScope`.
+
+## Дополнительные фичи (сверх ТЗ)
+
+- **Генератор паролей и аудит надёжности Vault.** В диалоге добавления/редактирования пароля — генератор на `Random.secure`
+  (длина 12–64, наборы `A-Z`, `a-z`, `0-9`, символы, исключение похожих `i l 1 L o 0 O`, гарантированный символ из
+  каждого набора, энтропия в битах) и пятисегментный индикатор стойкости с подсказкой. В разделе «Пароли» карточка
+  «Аудит надёжности Vault» показывает оценку, количество коротких/пустых (<12 символов) и повторяющихся паролей
+  (`PasswordVaultService.analyzeHealth()`, открытые пароли не логируются и не покидают память).
+- **Корзина версий `.lansync_trash`: просмотр и восстановление.** На ПК перезаписанные и удалённые файлы сохраняются
+  в `.lansync_trash/<timestamp>/<исходный относительный путь>`, поэтому любую версию можно вернуть на прежнее место
+  (при занятом пути создаётся `.conflict_Restored_[время]`). В «Категории и папки» → «Открыть корзину версий» —
+  список файлов с датой, размером и кнопкой «Вернуть»; старые пакеты по-прежнему автоочищаются по сроку хранения.
+- **Поиск дубликатов файлов по SHA-256.** На дашборде кнопка «Найти дубликаты» группирует активные записи `FileIndex`
+  по контрольной сумме и показывает отчёт: группы, число лишних копий, потенциально освобождаемый объём и пути
+  файлов. Файлы автоматически не удаляются — решение остаётся за пользователем.
+
+## CI: сборка Android и Windows в GitHub Actions
+
+Workflow `.github/workflows/build.yml` запускается на `push` в `main`, `pull_request` и вручную (`workflow_dispatch`):
+
+- **Analyze & tests (Windows)** — `flutter pub get`, `dart run build_runner build --delete-conflicting-outputs`,
+  `flutter analyze`, `flutter test`;
+- **Android APK (release)** — JDK 17 + Flutter 3.50.3, `flutter build apk --release --split-per-abi`, артефакт
+  `lan-sync-android-apk` (APK для каждой ABI);
+- **Windows x64 (release)** — `flutter build windows --release`, упаковка в `lan-sync-windows-x64.zip`, артефакт
+  `lan-sync-windows-x64`.
+
+Без дополнительных настроек release-APK подписывается debug-ключом (готов к тестовой установке). Для подписи
+боевым ключом добавьте секреты репозитория `ANDROID_KEYSTORE_BASE64` (base64 от `.jks`), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` — workflow создаст `android/key.properties` и подключит release signing config.
+Локально можно положить `android/key.properties` (`storeFile=upload-keystore.jks`, `storePassword`, `keyAlias`,
+`keyPassword`) и `android/app/upload-keystore.jks`.
+
+## Сборка и запуск
+
+Требуется Flutter 3.50.3 (Dart 3.14.3) и соответствующие toolchain: Android SDK 35+ и JDK 17 для APK,
+Visual Studio 2022 с «Desktop development with C++» для Windows.
+
+```powershell
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+flutter analyze
+flutter test
+```
+
+### Android (APK)
+```powershell
+flutter build apk --release --split-per-abi
+# AAB для Google Play:
+flutter build appbundle --release
+```
+Готовые APK: `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk` и др. Для подписи release создайте
+`android\key.properties` и keystore (в `android/app/build.gradle.kts` замените `signingConfig` на release).
+
+### Windows (EXE / MSIX)
+```powershell
+flutter build windows --release
+# Результат: build\windows\x64\runner\Release\lan_sync.exe (рядом — DLL и папка data)
+```
+Для установочного пакета MSIX добавьте, например, пакет `msix` в dev-зависимости, настройте `msix_config`
+в `pubspec.yaml` и выполните `dart run msix:create` (укажите сертификат подписи).
+
+### Брандмауэр Windows (обязательно для ПК)
+Запустите PowerShell от имени администратора:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup_windows_firewall.ps1
+```
+Скрипт создаёт входящие правила **только для профиля Private**: `LAN Sync (TCP 48720)` и `LAN Sync mDNS
+(UDP 5353)`. Удалить правила: `.\scripts\setup_windows_firewall.ps1 -Remove`.
+
+## Первый запуск
+
+1. **PIN-код.** При первом запуске задайте резервный PIN (4–8 цифр) — он хранится только как Argon2id-хеш.
+   Далее вход выполняется по биометрии (BiometricPrompt / Windows Hello) или PIN; экран блокировки и раздел
+   «Пароли» защищены `FLAG_SECURE` на Android.
+2. **Разрешения Android.** «Устройства и безопасность» → «Мастер разрешений Android»: уведомления,
+   местоположение (SSID), контакты, камера, фото/видео, `MANAGE_EXTERNAL_STORAGE`, игнорирование оптимизации
+   батареи. Фоновая служба `dataSync` запускается при старте приложения.
+3. **Сопряжение.** На ПК откройте «Устройства и безопасность» → «Создать QR-код и 6-значный код» (действует
+   2 минуты). На Android нажмите «Сканировать QR-код на ПК» (или введите IP/порт ПК и 6-значный код).
+   Устройства сохранят ключи Ed25519 (TOFU). Для ручного подключения используйте «Подключить ПК по IP вручную».
+4. **Категории и папки.** Выберите корневую папку ПК, режим «По умолчанию (Всё)» или «Выборочно», включите
+   категории, направления (→, ←, ↔), при необходимости «Синхронизировать удаления», Ignore-шаблоны, пороги
+   заряда/диска, лимит скорости, срок корзины и автоочистку буфера.
+5. **Пароли (Vault).** В разделе «Пароли и контакты» создайте Vault, сохраните и подтвердите Recovery Key
+   (25 слов). Поддерживаются добавление/редактирование/копирование с автоочисткой, импорт/экспорт CSV и
+   `.lsyncvault`, восстановление по Recovery Key.
+6. **Синхронизация.** «Синхронизировать сейчас» на дашборде или автоматически: при доверенной сети и
+   обнаружении сопряжённого устройства (mDNS либо fallback по последнему IP) запускается дельта-синхронизация.
+   Прогресс, скорость, ограничения и история — на дашборде и в журнале.
+
+## Безопасность
+
+- Весь трафик LAN строго E2EE: рукопожатие Ed25519 + X25519 (эфемерный и статический DH), AES-256-GCM для
+  каждого JSON-кадра и каждого чанка; подключения без сопряжённого `deviceId` отклоняются.
+- Мастер-ключи, seed устройства, PIN-хеш, обёртка Vault и мастер-ключ Vault хранятся только в
+  `flutter_secure_storage` (Android Keystore / Windows Credential Manager); открытые пароли и мастер-ключи
+  не записываются на диск и не передаются в открытом виде.
+- Сопряжение: QR содержит временный токен и публичный ключ; проверка взаимной подписи с nonce исключает
+  подмену; ручной код действует 2 минуты и одноразовый.
+- На Android `FLAG_SECURE` включён на экране блокировки и в разделе «Пароли», дополнительно отключаются
+  превью в недавних задачах (API 33+).
+- `usesCleartextTraffic="true"` в манифесте нужен только для локального WebSocket `ws://` (полезная нагрузка
+  всё равно зашифрована AES-256-GCM); внешние соединения приложение не использует.
+
+## Тестирование
+
+- `flutter analyze` — без замечаний (72 инфо-замечания стилевого характера отключены в `analysis_options.yaml`
+  или исправлены; ошибок и предупреждений нет).
+- Юнит-тесты: `test/crypto_service_test.dart` (идентичность, подпись, сессионный ключ, AES-GCM, PIN и
+  блокировка, Recovery Key, потоковый SHA-256) и `test/pure_logic_test.dart` (PathSanitizer, IgnoreMatcher,
+  классификатор, vCard, слияние контактов, CSV).
+- Примечание: в среде без установленного C-компилятора (Visual Studio Build Tools) `flutter test` не может
+  собрать native-assets build hooks зависимостей (`sqlite3`, `cnativeapi`), поэтому запуск тестов и сборка
+  требуют соответствующего toolchain. Дополнительно в `pubspec.yaml` указан `sqlite3_flutter_libs: 0.6.0+eol`:
+  это EOL-шим, а нативная библиотека SQLite 3.x поставляется пакетом `sqlite3` через hooks.

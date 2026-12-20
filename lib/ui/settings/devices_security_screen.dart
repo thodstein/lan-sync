@@ -1,0 +1,1487 @@
+/// Экран «Устройства и безопасность»: QR/PIN-сопряжение, IP, доверенные сети,
+/// биометрия/PIN, Recovery Key, мастер разрешений Android и диагностика сети.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' hide DiagnosticLevel;
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/crypto/crypto_service.dart';
+import '../../core/database/app_database.dart';
+import '../../core/models/enums.dart';
+import '../../core/models/file_models.dart';
+import '../../network/pairing/pairing_service.dart';
+import '../../vault/passwords/password_vault_service.dart';
+import '../providers.dart';
+import '../ui_formatters.dart';
+
+class DevicesSecurityScreen extends ConsumerStatefulWidget {
+  const DevicesSecurityScreen({super.key});
+
+  @override
+  ConsumerState<DevicesSecurityScreen> createState() => _DevicesSecurityScreenState();
+}
+
+class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
+  final TextEditingController _ipController = TextEditingController();
+  final TextEditingController _portController = TextEditingController(text: '48720');
+  final TextEditingController _codeController = TextEditingController();
+
+  PairingOffer? _offer;
+  Timer? _offerTimer;
+  bool _pairingBusy = false;
+
+  TrustedNetworkStatus? _networkStatus;
+  bool _trustedOnly = false;
+
+  NetworkDiagnosticReport? _report;
+  bool _diagnosticsBusy = false;
+
+  bool _vaultInitialized = false;
+  bool _recoveryConfirmed = false;
+  bool _hasRecoveryKey = false;
+  bool _vaultStatusLoaded = false;
+
+  bool _autoStart = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshAll();
+    });
+  }
+
+  @override
+  void dispose() {
+    _offerTimer?.cancel();
+    _ipController.dispose();
+    _portController.dispose();
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait<void>(<Future<void>>[
+      _refreshNetwork(),
+      _refreshVaultStatus(),
+      _refreshAutoStart(),
+    ]);
+  }
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _showMessage(String title, String message) async {
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Сопряжение
+  // ---------------------------------------------------------------------------
+
+  Future<void> _createOffer() async {
+    if (_pairingBusy) {
+      return;
+    }
+    setState(() {
+      _pairingBusy = true;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final offer = await services.pairing.createOffer();
+      _offerTimer?.cancel();
+      _offerTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) {
+          return;
+        }
+        final current = _offer;
+        if (current == null || current.isExpiredAt(DateTime.now())) {
+          _offerTimer?.cancel();
+          setState(() {
+            _offer = null;
+          });
+        } else {
+          setState(() {});
+        }
+      });
+      if (mounted) {
+        setState(() {
+          _offer = offer;
+        });
+      }
+    } catch (error) {
+      await _showMessage('Не удалось создать QR-код', '$error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pairingBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _scanQrAndPair() async {
+    if (_pairingBusy) {
+      return;
+    }
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _QrScannerDialog(),
+    );
+    if (raw == null || raw.isEmpty || !mounted) {
+      return;
+    }
+    setState(() {
+      _pairingBusy = true;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final result = await services.pairing.pairWithQr(raw);
+      _snack('Сопряжено с ${result.name} (${result.ip}:${result.port}). Ключи сохранены (TOFU).');
+    } on PairingException catch (error) {
+      await _showMessage('Ошибка сопряжения', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка сопряжения', '$error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pairingBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _pairWithCode() async {
+    if (_pairingBusy) {
+      return;
+    }
+    final host = _ipController.text.trim();
+    final port = int.tryParse(_portController.text.trim()) ?? LanSyncPort.defaultPort;
+    final code = _codeController.text.trim();
+    if (host.isEmpty) {
+      _snack('Введите IP-адрес ПК');
+      return;
+    }
+    if (code.length != 6) {
+      _snack('Введите 6-значный код с экрана ПК');
+      return;
+    }
+    setState(() {
+      _pairingBusy = true;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final result = await services.pairing.pairWithCode(
+        host: host,
+        port: port,
+        code: code,
+      );
+      _codeController.clear();
+      _snack('Сопряжено с ${result.name} (${result.ip}:${result.port}).');
+    } on PairingException catch (error) {
+      await _showMessage('Ошибка сопряжения по коду', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка сопряжения по коду', '$error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pairingBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _connectManual() async {
+    final host = _ipController.text.trim();
+    final port = int.tryParse(_portController.text.trim()) ?? LanSyncPort.defaultPort;
+    if (host.isEmpty) {
+      _snack('Введите IP-адрес устройства');
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    services.discovery.addManualEndpoint(ip: host, port: port, name: host);
+    _snack('Запущено подключение к $host:$port. Статус отображается на дашборде.');
+    unawaited(services.engine.syncNow(manualHost: host, manualPort: port));
+  }
+
+  Future<void> _revokeDevice(PairedDevice device) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Отозвать доступ устройства?'),
+        content: Text(
+          'Устройство «${device.name}» будет удалено из списка сопряжённых. '
+          'Повторное подключение потребует нового QR-сопряжения.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Отозвать'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    await services.db.deletePairedDevice(device.id);
+    try {
+      final publicKey = base64Decode(device.publicKey);
+      final deviceId = CryptoService.deviceIdFromPublicKey(publicKey);
+      await services.server.disconnectDevice(deviceId);
+    } catch (_) {
+      // Ключ мог быть повреждён — запись всё равно удалена.
+    }
+    try {
+      await services.db.addLog(
+        category: 'system',
+        fileName: device.name,
+        direction: 'local',
+        status: SyncLogStatus.success.name,
+        message: 'Доступ устройства «${device.name}» отозван.',
+      );
+    } catch (_) {}
+    _snack('Доступ устройства «${device.name}» отозван.');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Доверенные сети, диагностика, Recovery Key
+  // ---------------------------------------------------------------------------
+
+  Future<void> _refreshNetwork() async {
+    final services = ref.read(appServicesProvider);
+    final status = await services.discovery.getTrustedNetworkStatus();
+    final trustedOnlyRaw =
+        await services.db.getKv(KvKeys.trustedOnlyMode, defaultValue: 'false');
+    if (mounted) {
+      setState(() {
+        _networkStatus = status;
+        _trustedOnly = trustedOnlyRaw == 'true';
+      });
+    }
+  }
+
+  Future<void> _setTrustedOnly(bool value) async {
+    final services = ref.read(appServicesProvider);
+    await services.db.setKv(KvKeys.trustedOnlyMode, value ? 'true' : 'false');
+    await _refreshNetwork();
+  }
+
+  Future<void> _addCurrentNetwork() async {
+    final status = await ref.read(appServicesProvider).discovery.getTrustedNetworkStatus();
+    final ssid = status.ssid;
+    if (!status.wifiConnected || ssid == null || ssid.isEmpty) {
+      _snack('Не удалось определить SSID текущей Wi-Fi сети. Проверьте подключение и разрешение «Местоположение».');
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    await services.db.addTrustedNetwork(ssid: ssid, bssid: status.bssid ?? '');
+    await _refreshNetwork();
+    _snack('Сеть «$ssid» добавлена в доверенные.');
+  }
+
+  Future<void> _runDiagnostics() async {
+    if (_diagnosticsBusy) {
+      return;
+    }
+    setState(() {
+      _diagnosticsBusy = true;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final report = await services.diagnostics.runDiagnostics();
+      if (mounted) {
+        setState(() {
+          _report = report;
+        });
+      }
+    } catch (error) {
+      _snack('Ошибка диагностики: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _diagnosticsBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshVaultStatus() async {
+    final services = ref.read(appServicesProvider);
+    final initialized = await services.vault.isInitialized();
+    final confirmed = await services.vault.isRecoveryKeyConfirmed();
+    final hasKey = await services.vault.hasRecoveryKey();
+    if (mounted) {
+      setState(() {
+        _vaultInitialized = initialized;
+        _recoveryConfirmed = confirmed;
+        _hasRecoveryKey = hasKey;
+        _vaultStatusLoaded = true;
+      });
+    }
+  }
+
+  Future<void> _refreshAutoStart() async {
+    final services = ref.read(appServicesProvider);
+    if (!services.isWindows) {
+      return;
+    }
+    final enabled = await services.trayService.refreshAutoStartState();
+    if (mounted) {
+      setState(() {
+        _autoStart = enabled;
+      });
+    }
+  }
+
+  Future<void> _regenerateRecoveryKey() async {
+    final services = ref.read(appServicesProvider);
+    if (!await services.vault.isInitialized()) {
+      _snack('Сначала создайте хранилище паролей в разделе «Пароли и контакты».');
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    if (_hasRecoveryKey) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Создать новый ключ восстановления?'),
+          content: const Text(
+            'Старая фраза Recovery Key перестанет действовать. Новый ключ нужно будет сохранить и подтвердить.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Создать новый ключ'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        return;
+      }
+    }
+    try {
+      final key = await services.vault.regenerateRecoveryKey();
+      await _showRecoveryKeyDialog(key);
+    } on VaultException catch (error) {
+      await _showMessage('Ошибка ключа восстановления', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка ключа восстановления', '$error');
+    }
+  }
+
+  Future<void> _showRecoveryKeyDialog(RecoveryKey key) async {
+    final services = ref.read(appServicesProvider);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.key_rounded),
+        title: const Text('Ключ восстановления Vault'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'Сохраните 25 слов в надёжном месте (бумага или менеджер паролей). '
+                'Ключ нужен для расшифровки хранилища паролей при утрате устройства или переустановке ОС.',
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: SelectableText(
+                  key.printableKey,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w600,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SelectableText(
+                'Фраза одной строкой: ${key.phrase}',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Отпечаток: ${key.verifier.substring(0, 16)}…',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          FilledButton.icon(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            icon: const Icon(Icons.check_rounded),
+            label: const Text('Я сохранил(а) ключ'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await services.vault.confirmRecoveryKeySaved();
+      await _refreshVaultStatus();
+      _snack('Ключ восстановления подтверждён.');
+    }
+  }
+
+  Future<void> _unlockWithPhrase() async {
+    final phrase = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _RecoveryPhraseDialog(),
+    );
+    if (phrase == null || phrase.trim().isEmpty) {
+      return;
+    }
+    try {
+      final services = ref.read(appServicesProvider);
+      await services.vault.unlockWithRecoveryKey(phrase);
+      await _refreshVaultStatus();
+      _snack('Доступ к хранилищу паролей восстановлен по Recovery Key.');
+    } on VaultException catch (error) {
+      await _showMessage('Не удалось восстановить доступ', error.message);
+    } catch (error) {
+      await _showMessage('Не удалось восстановить доступ', '$error');
+    }
+  }
+
+  Future<void> _changePin() async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => const _ChangePinDialog(),
+    );
+    if (changed == true) {
+      _snack('PIN-код изменён.');
+    }
+  }
+
+  Future<void> _setLockTimeout(int? minutes) async {
+    if (minutes == null) {
+      return;
+    }
+    await ref.read(appServicesProvider).auth.setLockTimeoutMinutes(minutes);
+  }
+
+  // ---------------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final services = ref.read(appServicesProvider);
+    final pairedDevices = ref.watch(pairedDevicesProvider).asData?.value ?? const <PairedDevice>[];
+    final trustedNetworks =
+        ref.watch(trustedNetworksProvider).asData?.value ?? const <TrustedNetwork>[];
+    final authState = ref.watch(authStateProvider).asData?.value ?? services.auth.state;
+    final offer = _offer;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        const _SectionHeader(icon: Icons.qr_code_2_rounded, title: 'Сопряжение устройств'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Весь трафик в локальной сети строго зашифрован (E2EE: X25519 + Ed25519 + AES-256-GCM). '
+                  'Сопряжение по QR или 6-значному коду подтверждает владение ключами взаимной подписью (challenge-response) и сохраняет отпечаток ключа (TOFU).',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 16),
+                if (services.isWindows) ...<Widget>[
+                  Text(
+                    'Сопряжение с Android (ПК создаёт QR-код)',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  if (offer == null || offer.isExpiredAt(DateTime.now()))
+                    FilledButton.icon(
+                      onPressed: _pairingBusy ? null : _createOffer,
+                      icon: const Icon(Icons.qr_code_2_rounded),
+                      label: Text(_pairingBusy ? 'Создание…' : 'Создать QR-код и 6-значный код'),
+                    )
+                  else
+                    Wrap(
+                      spacing: 20,
+                      runSpacing: 16,
+                      crossAxisAlignment: WrapCrossAlignment.start,
+                      children: <Widget>[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: QrImageView(
+                            data: offer.qrData,
+                            version: QrVersions.auto,
+                            size: 220,
+                            backgroundColor: Colors.white,
+                          ),
+                        ),
+                        SizedBox(
+                          width: 250,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text('Резервный 6-значный код', style: theme.textTheme.bodySmall),
+                              SelectableText(
+                                offer.code,
+                                style: theme.textTheme.displaySmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 6,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              SelectableText('IP: ${offer.ip}\nПорт: ${offer.port}\nУстройство: ${offer.name}'),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Действует ещё ${offer.remainingAt(DateTime.now()).inSeconds} с (всего 2 минуты).',
+                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _pairingBusy ? null : _createOffer,
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: const Text('Обновить QR'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 8),
+                ],
+                if (services.isAndroid) ...<Widget>[
+                  Text(
+                    'Сопряжение с ПК (сканирование QR на ПК)',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: _pairingBusy ? null : _scanQrAndPair,
+                        icon: const Icon(Icons.qr_code_scanner_rounded),
+                        label: Text(_pairingBusy ? 'Сопряжение…' : 'Сканировать QR-код на ПК'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _pairingBusy ? null : _pairWithCode,
+                        icon: const Icon(Icons.password_rounded),
+                        label: const Text('Сопрячь по 6-значному коду'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Для входа по коду укажите IP и порт ПК (из QR на экране ПК) и 6-значный код. Поля IP/порта — ниже.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Text(
+                  'Подключение по IP вручную',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 200,
+                      child: TextField(
+                        controller: _ipController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          labelText: 'IP-адрес ПК/телефона',
+                          hintText: '192.168.1.10',
+                          prefixIcon: Icon(Icons.lan_outlined),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 130,
+                      child: TextField(
+                        controller: _portController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Порт'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 150,
+                      child: TextField(
+                        controller: _codeController,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: const InputDecoration(
+                          labelText: '6-значный код',
+                          counterText: '',
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _connectManual,
+                      icon: const Icon(Icons.link_rounded),
+                      label: const Text('Подключить ПК по IP вручную'),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                Text(
+                  'Сопряжённые устройства (${pairedDevices.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                if (pairedDevices.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Список пуст. Сопрягите устройства по QR-коду или 6-значному коду.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                for (final device in pairedDevices)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      child: Icon(
+                        device.platform == DevicePlatform.android.name
+                            ? Icons.phone_android_rounded
+                            : Icons.computer_rounded,
+                      ),
+                    ),
+                    title: Text(device.name),
+                    subtitle: Text(
+                      '${DevicePlatformX.parse(device.platform).label} · '
+                      '${device.lastIp.isEmpty ? 'IP ещё не известен' : '${device.lastIp}:${device.port}'}\n'
+                      'Ключ Ed25519: ${_shortKey(device.publicKey)} · сопряжено ${formatDateTime(device.pairedAt)}',
+                    ),
+                    isThreeLine: true,
+                    trailing: IconButton(
+                      tooltip: 'Отозвать доступ',
+                      icon: Icon(Icons.link_off_rounded, color: scheme.error),
+                      onPressed: () => _revokeDevice(device),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const _SectionHeader(icon: Icons.wifi_lock_rounded, title: 'Доверенные Wi-Fi сети'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  _networkStatus?.message ??
+                      'Проверка текущей Wi-Fi сети… (SSID/BSSID требуют разрешения «Местоположение» на Android)',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                if (_networkStatus != null && _networkStatus!.wifiConnected)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'SSID: ${_networkStatus!.ssid ?? 'не определён'} · BSSID: ${(_networkStatus!.bssid ?? '').isEmpty ? '—' : _networkStatus!.bssid} · IP: ${_networkStatus!.ip ?? '—'}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      onPressed: _refreshNetwork,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Обновить'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _addCurrentNetwork,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Добавить текущую сеть в доверенные'),
+                    ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Автосинхронизация только в доверенных сетях'),
+                  subtitle: const Text(
+                    'Защищает от запуска автосинхронизации в публичных Wi-Fi сетях (проверка SSID/BSSID).',
+                  ),
+                  value: _trustedOnly,
+                  onChanged: _setTrustedOnly,
+                ),
+                if (trustedNetworks.isEmpty)
+                  Text(
+                    'Доверенные сети не добавлены.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                for (final network in trustedNetworks)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.wifi_rounded),
+                    title: Text(network.ssid),
+                    subtitle: Text(network.bssid.isEmpty ? 'BSSID не указан' : network.bssid.toUpperCase()),
+                    trailing: IconButton(
+                      tooltip: 'Удалить из доверенных',
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: () => services.db.removeTrustedNetwork(network.id),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const _SectionHeader(icon: Icons.fingerprint_rounded, title: 'Биометрия, PIN и автоблокировка'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Вход по биометрии'),
+                  subtitle: Text(
+                    authState.biometricAvailable
+                        ? 'Доступно: Android BiometricPrompt / Windows Hello. Резервный вход — всегда PIN-код.'
+                        : 'Биометрический датчик не найден или не настроен. Используется резервный PIN-код.',
+                  ),
+                  value: authState.biometricEnabled && authState.biometricAvailable,
+                  onChanged: authState.biometricAvailable
+                      ? (value) => services.auth.setBiometricsEnabled(value)
+                      : null,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 20,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text('Автоблокировка при возврате из фона', style: theme.textTheme.bodyMedium),
+                        DropdownButton<int>(
+                          value: const <int>{0, 1, 5}.contains(authState.lockTimeoutMinutes)
+                              ? authState.lockTimeoutMinutes
+                              : 1,
+                          items: const <DropdownMenuItem<int>>[
+                            DropdownMenuItem<int>(value: 0, child: Text('Сразу')),
+                            DropdownMenuItem<int>(value: 1, child: Text('1 минута')),
+                            DropdownMenuItem<int>(value: 5, child: Text('5 минут')),
+                          ],
+                          onChanged: _setLockTimeout,
+                        ),
+                      ],
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _changePin,
+                      icon: const Icon(Icons.pin_outlined),
+                      label: const Text('Изменить PIN-код'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Экран блокировки и раздел «Пароли» защищены FLAG_SECURE на Android: скриншоты запрещены, содержимое скрыто в недавних задачах.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const _SectionHeader(icon: Icons.key_rounded, title: 'Ключ восстановления Vault (Recovery Key)'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (!_vaultStatusLoaded)
+                  const LinearProgressIndicator()
+                else ...<Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        _vaultInitialized && _hasRecoveryKey && _recoveryConfirmed
+                            ? Icons.verified_rounded
+                            : Icons.info_outline_rounded,
+                        color: _vaultInitialized && _hasRecoveryKey && _recoveryConfirmed
+                            ? scheme.primary
+                            : scheme.tertiary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          !_vaultInitialized
+                              ? 'Хранилище паролей ещё не создано. Создайте его в разделе «Пароли и контакты» — Recovery Key будет сгенерирован автоматически.'
+                              : !_hasRecoveryKey
+                                  ? 'Хранилище получено с сопряжённого устройства. Локальный ключ восстановления ещё не создан.'
+                                  : _recoveryConfirmed
+                                      ? 'Ключ восстановления создан и подтверждён. Храните 25 слов в надёжном месте.'
+                                      : 'Ключ восстановления создан, но не подтверждён. Сохраните его и подтвердите.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Recovery Key — мнемоническая фраза из 25 слов (24 слова энтропии + контрольное слово). '
+                    'Она разворачивает мастер-ключ Vault и позволяет восстановить базу паролей из резервного файла .lsyncvault.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: _regenerateRecoveryKey,
+                        icon: const Icon(Icons.key_rounded),
+                        label: Text(
+                          !_hasRecoveryKey ? 'Создать ключ восстановления' : 'Перегенерировать ключ',
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _unlockWithPhrase,
+                        icon: const Icon(Icons.lock_open_rounded),
+                        label: const Text('Восстановить доступ по фразе'),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const _SectionHeader(icon: Icons.health_and_safety_outlined, title: 'Диагностика, разрешения и автозапуск'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: _diagnosticsBusy ? null : _runDiagnostics,
+                      icon: Icon(_diagnosticsBusy ? Icons.hourglass_top_rounded : Icons.network_check_rounded),
+                      label: Text(_diagnosticsBusy ? 'Проверка…' : 'Диагностика сети'),
+                    ),
+                    if (services.isAndroid)
+                      OutlinedButton.icon(
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (dialogContext) => const _PermissionsWizardDialog(),
+                        ),
+                        icon: const Icon(Icons.app_registration_rounded),
+                        label: const Text('Мастер разрешений Android'),
+                      ),
+                  ],
+                ),
+                if (services.isWindows) ...<Widget>[
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Автозапуск LAN Sync вместе с Windows'),
+                    subtitle: const Text('launch_at_startup: запуск свёрнутым в системный трей.'),
+                    value: _autoStart,
+                    onChanged: (value) async {
+                      final enabled = await services.trayService.setAutoStartEnabled(value);
+                      if (mounted) {
+                        setState(() {
+                          _autoStart = enabled;
+                        });
+                      }
+                      _snack(enabled ? 'Автозапуск включён.' : 'Автозапуск выключен.');
+                    },
+                  ),
+                  Text(
+                    'Брандмауэр Windows: запустите scripts\\setup_windows_firewall.ps1 от имени администратора — он открывает TCP 48720 и UDP 5353 только для профиля Private. '
+                    'Закрытие окна сворачивает приложение в трей (меню: Открыть, Синхронизировать сейчас, Пауза / Возобновить, Выход).',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+                if (services.isAndroid)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      'Фоновая служба dataSync с постоянным уведомлением запускается при старте приложения. Мастер разрешений поможет выдать уведомления, местоположение (SSID), контакты, камеру, доступ к файлам и отключить оптимизацию батареи.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                if (_report != null) ...<Widget>[
+                  const Divider(),
+                  _DiagnosticsReportView(report: _report!),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  String _shortKey(String publicKey) {
+    if (publicKey.length <= 16) {
+      return publicKey;
+    }
+    return '${publicKey.substring(0, 16)}…';
+  }
+}
+
+/// Вспомогательная константа порта по умолчанию (без импорта транспортного слоя в UI).
+class LanSyncPort {
+  static const int defaultPort = 48720;
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.icon, required this.title});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 20, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DiagnosticsReportView extends StatelessWidget {
+  const _DiagnosticsReportView({required this.report});
+
+  final NetworkDiagnosticReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(
+              report.hasErrors ? Icons.warning_amber_rounded : Icons.task_alt_rounded,
+              color: report.hasErrors ? scheme.error : scheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Чек-лист диагностики сети · ${formatDateTime(report.generatedAt)}',
+                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          report.summary,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: report.hasErrors ? scheme.error : scheme.onSurface,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final item in report.items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    switch (item.level) {
+                      DiagnosticLevel.ok => Icons.check_circle_rounded,
+                      DiagnosticLevel.warning => Icons.warning_amber_rounded,
+                      DiagnosticLevel.error => Icons.error_rounded,
+                    },
+                    size: 20,
+                    color: switch (item.level) {
+                      DiagnosticLevel.ok => scheme.primary,
+                      DiagnosticLevel.warning => scheme.tertiary,
+                      DiagnosticLevel.error => scheme.error,
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        item.title,
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(item.details, style: theme.textTheme.bodySmall),
+                      if (item.hint != null) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Icon(Icons.lightbulb_outline_rounded, size: 16, color: scheme.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  item.hint!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _QrScannerDialog extends StatefulWidget {
+  const _QrScannerDialog();
+
+  @override
+  State<_QrScannerDialog> createState() => _QrScannerDialogState();
+}
+
+class _QrScannerDialogState extends State<_QrScannerDialog> {
+  bool _handled = false;
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_handled) {
+      return;
+    }
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue;
+      if (raw != null && raw.trim().isNotEmpty) {
+        _handled = true;
+        Navigator.of(context).pop(raw);
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Dialog(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              'Сканирование QR-кода LAN Sync',
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Наведите камеру на QR-код, открытый на ПК в разделе «Устройства и безопасность».',
+              style: theme.textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(
+                width: 300,
+                height: 330,
+                child: MobileScanner(onDetect: _onDetect),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Отмена'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChangePinDialog extends ConsumerStatefulWidget {
+  const _ChangePinDialog();
+
+  @override
+  ConsumerState<_ChangePinDialog> createState() => _ChangePinDialogState();
+}
+
+class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
+  final TextEditingController _currentController = TextEditingController();
+  final TextEditingController _newController = TextEditingController();
+  final TextEditingController _confirmController = TextEditingController();
+  bool _busy = false;
+  String? _message;
+
+  @override
+  void dispose() {
+    _currentController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
+    final newPin = _newController.text.trim();
+    final confirmPin = _confirmController.text.trim();
+    if (!RegExp(r'^\d{4,8}$').hasMatch(newPin)) {
+      setState(() => _message = 'Новый PIN-код должен состоять из 4–8 цифр');
+      return;
+    }
+    if (newPin != confirmPin) {
+      setState(() => _message = 'Новый PIN-код и подтверждение не совпадают');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final auth = ref.read(appServicesProvider).auth;
+      final result = await auth.changePin(
+        currentPin: _currentController.text.trim(),
+        newPin: newPin,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (result.success) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() => _message = result.message ?? 'Не удалось изменить PIN-код');
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _message = 'Ошибка: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Изменение PIN-кода'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: _currentController,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              maxLength: 8,
+              decoration: const InputDecoration(labelText: 'Текущий PIN-код', counterText: ''),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _newController,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              maxLength: 8,
+              decoration: const InputDecoration(labelText: 'Новый PIN-код (4–8 цифр)', counterText: ''),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _confirmController,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              maxLength: 8,
+              onSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(labelText: 'Повторите новый PIN-код', counterText: ''),
+            ),
+            if (_message != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(_message!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(_busy ? 'Сохранение…' : 'Изменить PIN'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecoveryPhraseDialog extends StatefulWidget {
+  const _RecoveryPhraseDialog();
+
+  @override
+  State<_RecoveryPhraseDialog> createState() => _RecoveryPhraseDialogState();
+}
+
+class _RecoveryPhraseDialogState extends State<_RecoveryPhraseDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ввод ключа восстановления'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Введите 25 слов ключа Recovery Key через пробел (регистр и знаки препинания не важны).',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              minLines: 3,
+              maxLines: 5,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'Фраза Recovery Key',
+                hintText: 'слово1 слово2 слово3 …',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Восстановить доступ'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PermissionsWizardDialog extends ConsumerStatefulWidget {
+  const _PermissionsWizardDialog();
+
+  @override
+  ConsumerState<_PermissionsWizardDialog> createState() => _PermissionsWizardDialogState();
+}
+
+class _PermissionsWizardDialogState extends ConsumerState<_PermissionsWizardDialog> {
+  Map<String, bool>? _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+    });
+  }
+
+  Future<void> _load() async {
+    final services = ref.read(appServicesProvider);
+    final status = await services.backgroundService.checkEssentialPermissions();
+    if (mounted) {
+      setState(() {
+        _status = status;
+      });
+    }
+  }
+
+  Future<void> _requestAll() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final services = ref.read(appServicesProvider);
+      final status = await services.backgroundService.requestEssentialPermissions();
+      if (mounted) {
+        setState(() {
+          _status = status;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final status = _status;
+    return AlertDialog(
+      title: const Text('Мастер разрешений Android'),
+      content: SizedBox(
+        width: 430,
+        height: 400,
+        child: status == null
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Выдайте разрешения для автоматической синхронизации, приёма файлов из «Поделиться», доступа к контактам, QR-сканирования и фоновой работы. '
+                    'Для MANAGE_EXTERNAL_STORAGE и отключения оптимизации батареи откроются системные экраны подтверждения.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      children: <Widget>[
+                        for (final entry in status.entries)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              entry.value ? Icons.check_circle_rounded : Icons.cancel_outlined,
+                              color: entry.value ? scheme.primary : scheme.error,
+                            ),
+                            title: Text(entry.key),
+                            trailing: Text(entry.value ? 'Разрешено' : 'Не выдано'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        ref.read(appServicesProvider).backgroundService.openAppSettingsPage();
+                      },
+                      icon: const Icon(Icons.settings_rounded),
+                      label: const Text('Открыть системные настройки приложения'),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Закрыть'),
+        ),
+        FilledButton.icon(
+          onPressed: _busy ? null : _requestAll,
+          icon: const Icon(Icons.security_update_good_rounded),
+          label: Text(_busy ? 'Запрос…' : 'Запросить разрешения'),
+        ),
+      ],
+    );
+  }
+}

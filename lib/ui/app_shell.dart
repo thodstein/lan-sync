@@ -1,0 +1,294 @@
+/// Корневая оболочка: экран блокировки или адаптивная навигация Material 3.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/models/enums.dart';
+import 'auth/lock_screen.dart';
+import 'dashboard/dashboard_screen.dart';
+import 'logs/logs_screen.dart';
+import 'providers.dart';
+import 'settings/categories_screen.dart';
+import 'settings/devices_security_screen.dart';
+import 'vault_ui/passwords_contacts_screen.dart';
+import 'widgets/reauth_dialog.dart';
+
+class _NavDestination {
+  const _NavDestination({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.shortLabel,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final String shortLabel;
+}
+
+const List<_NavDestination> _destinations = <_NavDestination>[
+  _NavDestination(
+    icon: Icons.dashboard_outlined,
+    selectedIcon: Icons.dashboard_rounded,
+    label: 'Дашборд',
+    shortLabel: 'Дашборд',
+  ),
+  _NavDestination(
+    icon: Icons.folder_copy_outlined,
+    selectedIcon: Icons.folder_copy_rounded,
+    label: 'Категории и папки',
+    shortLabel: 'Категории',
+  ),
+  _NavDestination(
+    icon: Icons.key_outlined,
+    selectedIcon: Icons.key_rounded,
+    label: 'Пароли и контакты',
+    shortLabel: 'Пароли',
+  ),
+  _NavDestination(
+    icon: Icons.devices_outlined,
+    selectedIcon: Icons.devices_rounded,
+    label: 'Устройства и безопасность',
+    shortLabel: 'Устройства',
+  ),
+  _NavDestination(
+    icon: Icons.receipt_long_outlined,
+    selectedIcon: Icons.receipt_long_rounded,
+    label: 'Журнал',
+    shortLabel: 'Журнал',
+  ),
+];
+
+/// Корневой виджет: показывает LockScreen при блокировке, иначе AppShell.
+class LanSyncRoot extends ConsumerWidget {
+  const LanSyncRoot({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncState = ref.watch(authStateProvider);
+    final auth = ref.read(appServicesProvider).auth;
+    final state = asyncState.asData?.value ?? auth.state;
+    if (state.initializing) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      child: state.isLocked
+          ? const LockScreen(key: ValueKey<String>('lock-screen'))
+          : const AppShell(key: ValueKey<String>('app-shell')),
+    );
+  }
+}
+
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
+  int _selectedIndex = 0;
+  bool _vaultUnlocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final services = ref.read(appServicesProvider);
+    services.auth.handleLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      unawaited(services.autoSync.tick());
+    }
+  }
+
+  Future<void> _onSelect(int index) async {
+    if (index == 2 && !_vaultUnlocked) {
+      // Повторная биометрическая/PIN-проверка перед открытием раздела «Пароли».
+      final ok = await requireReauth(
+        context,
+        ref,
+        reason: 'Подтвердите личность, чтобы открыть раздел «Пароли и контакты»',
+      );
+      if (!ok || !mounted) {
+        return;
+      }
+      setState(() {
+        _vaultUnlocked = true;
+        _selectedIndex = 2;
+      });
+      return;
+    }
+    if (index != 2) {
+      _vaultUnlocked = false;
+    }
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
+
+  Widget _buildScreen() {
+    switch (_selectedIndex) {
+      case 0:
+        return const DashboardScreen();
+      case 1:
+        return const CategoriesScreen();
+      case 2:
+        return const PasswordsContactsScreen();
+      case 3:
+        return const DevicesSecurityScreen();
+      default:
+        return const LogsScreen();
+    }
+  }
+
+  void _lockNow() {
+    ref.read(appServicesProvider).auth.lock();
+  }
+
+  void _togglePause() {
+    final services = ref.read(appServicesProvider);
+    services.engine.togglePause();
+    if (services.isWindows) {
+      unawaited(services.trayService.setPaused(services.engine.isPaused));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final services = ref.read(appServicesProvider);
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = width >= 760;
+    final extended = width >= 1080;
+    final engineAsync = ref.watch(engineStateProvider);
+    final snapshot = engineAsync.asData?.value ?? services.engine.snapshot;
+    final screen = KeyedSubtree(
+      key: ValueKey<int>(_selectedIndex),
+      child: _buildScreen(),
+    );
+
+    if (isDesktop) {
+      return Scaffold(
+        body: Row(
+          children: <Widget>[
+            NavigationRail(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: _onSelect,
+              extended: extended,
+              minWidth: 76,
+              labelType: extended ? null : NavigationRailLabelType.all,
+              leading: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: CircleAvatar(
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  child: Icon(
+                    Icons.sync_lock_rounded,
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              destinations: <NavigationRailDestination>[
+                for (final destination in _destinations)
+                  NavigationRailDestination(
+                    icon: Icon(destination.icon),
+                    selectedIcon: Icon(destination.selectedIcon),
+                    label: Text(destination.label),
+                  ),
+              ],
+              trailing: Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        IconButton(
+                          tooltip: snapshot.paused ? 'Возобновить' : 'Пауза',
+                          onPressed: _togglePause,
+                          icon: Icon(
+                            snapshot.paused
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Заблокировать',
+                          onPressed: _lockNow,
+                          icon: const Icon(Icons.lock_outline_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: screen),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(_destinations[_selectedIndex].label),
+            Text(
+              '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          IconButton(
+            tooltip: snapshot.paused ? 'Возобновить' : 'Пауза',
+            onPressed: _togglePause,
+            icon: Icon(
+              snapshot.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Заблокировать',
+            onPressed: _lockNow,
+            icon: const Icon(Icons.lock_outline_rounded),
+          ),
+        ],
+      ),
+      body: screen,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: _onSelect,
+        destinations: <NavigationDestination>[
+          for (final destination in _destinations)
+            NavigationDestination(
+              icon: Icon(destination.icon),
+              selectedIcon: Icon(destination.selectedIcon),
+              label: destination.shortLabel,
+            ),
+        ],
+      ),
+    );
+  }
+}

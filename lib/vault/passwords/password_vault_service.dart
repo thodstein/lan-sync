@@ -1,0 +1,1283 @@
+/// Встроенное зашифрованное хранилище паролей LAN Sync (AES-256-GCM + Recovery Key).
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show Value;
+
+import '../../core/crypto/crypto_service.dart';
+import '../../core/crypto/secret_store.dart';
+import '../../core/database/app_database.dart';
+import '../../core/models/enums.dart';
+import '../../core/utils/clipboard_port.dart';
+import '../../network/transport/secure_connection.dart';
+
+/// Ошибка хранилища паролей.
+class VaultException implements Exception {
+  const VaultException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'VaultException: $message';
+}
+
+/// Результат первичного создания Vault (нужно показать и подтвердить Recovery Key).
+class VaultInitResult {
+  const VaultInitResult({required this.recoveryKey, required this.fingerprint});
+
+  final RecoveryKey recoveryKey;
+  final String fingerprint;
+}
+
+/// Результат восстановления из файла .lsyncvault.
+class VaultRestoreResult {
+  const VaultRestoreResult({
+    required this.restoredEntries,
+    required this.totalEntries,
+    required this.recoveryKeyVerified,
+  });
+
+  final int restoredEntries;
+  final int totalEntries;
+  final bool recoveryKeyVerified;
+}
+
+/// Итоги аудита надёжности паролей в Vault (без раскрытия открытых паролей).
+class PasswordHealthReport {
+  const PasswordHealthReport({
+    required this.totalEntries,
+    required this.weakEntries,
+    required this.emptyEntries,
+    required this.reusedEntries,
+    required this.reusedGroups,
+    required this.minimumLength,
+    this.error,
+  });
+
+  static const PasswordHealthReport empty = PasswordHealthReport(
+    totalEntries: 0,
+    weakEntries: 0,
+    emptyEntries: 0,
+    reusedEntries: 0,
+    reusedGroups: 0,
+    minimumLength: 12,
+  );
+
+  final int totalEntries;
+  final int weakEntries;
+  final int emptyEntries;
+  final int reusedEntries;
+  final int reusedGroups;
+  final int minimumLength;
+  final String? error;
+
+  bool get isHealthy => weakEntries == 0 && reusedGroups == 0;
+  bool get hasError => error != null && error!.isNotEmpty;
+
+  /// Доля записей без замечаний (0.0–1.0).
+  double get healthScore {
+    if (totalEntries == 0) {
+      return 1;
+    }
+    final problemEntries = (weakEntries + reusedEntries).clamp(0, totalEntries);
+    return ((totalEntries - problemEntries) / totalEntries).clamp(0.0, 1.0).toDouble();
+  }
+}
+
+/// Разбор CSV (RFC 4180): поддерживает кавычки, запятые и переводы строк в полях.
+List<List<String>> parseCsv(String input) {
+  var text = input;
+  if (text.isNotEmpty && text.codeUnitAt(0) == 0xFEFF) {
+    text = text.substring(1);
+  }
+  final rows = <List<String>>[];
+  var row = <String>[];
+  final field = StringBuffer();
+  var inQuotes = false;
+  var i = 0;
+  while (i < text.length) {
+    final ch = text[i];
+    if (inQuotes) {
+      if (ch == '"') {
+        if (i + 1 < text.length && text[i + 1] == '"') {
+          field.write('"');
+          i += 2;
+          continue;
+        }
+        inQuotes = false;
+        i++;
+        continue;
+      }
+      field.write(ch);
+      i++;
+      continue;
+    }
+    if (ch == '"') {
+      inQuotes = true;
+      i++;
+      continue;
+    }
+    if (ch == ',') {
+      row.add(field.toString());
+      field.clear();
+      i++;
+      continue;
+    }
+    if (ch == '\r' || ch == '\n') {
+      if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') {
+        i++;
+      }
+      row.add(field.toString());
+      field.clear();
+      rows.add(row);
+      row = <String>[];
+      i++;
+      continue;
+    }
+    field.write(ch);
+    i++;
+  }
+  if (field.isNotEmpty || row.isNotEmpty) {
+    row.add(field.toString());
+    rows.add(row);
+  }
+  return rows;
+}
+
+String _encodeCsvField(String value) {
+  if (value.contains(',') ||
+      value.contains('"') ||
+      value.contains('\n') ||
+      value.contains('\r')) {
+    return '"${value.replaceAll('"', '""')}"';
+  }
+  return value;
+}
+
+/// Кодирует строки в CSV.
+String encodeCsv(List<List<String>> rows) {
+  final buffer = StringBuffer();
+  for (final row in rows) {
+    buffer.write(row.map(_encodeCsvField).join(','));
+    buffer.write('\r\n');
+  }
+  return buffer.toString();
+}
+
+class _TaggedEntry {
+  const _TaggedEntry(this.entry, this.key);
+
+  final PasswordEntry entry;
+  final Uint8List? key;
+}
+
+/// Сервис Vault: мастер-ключ, Recovery Key, CRUD, CSV, .lsyncvault и синхронизация.
+class PasswordVaultService {
+  PasswordVaultService({
+    required AppDatabase db,
+    required CryptoService crypto,
+    required SecretStore secretStore,
+    ClipboardPort clipboard = const SystemClipboardPort(),
+    DateTime Function()? clock,
+    this.recoveryIterations = 100000,
+  })  : _db = db,
+        _crypto = crypto,
+        _store = secretStore,
+        _clipboard = clipboard,
+        _clock = clock ?? DateTime.now;
+
+  static const String _masterKeyKey = 'vault.master.key.v1';
+  static const String _recoverySaltKey = 'vault.recovery.salt.v1';
+  static const String _recoveryWrapKey = 'vault.recovery.wrap.v1';
+  static const String _recoveryVerifierKey = 'vault.recovery.verifier.v1';
+  static const String _recoveryConfirmedKey = 'vault.recovery.confirmed.v1';
+  static const String _aadPrefix = 'lansync-password-v1|';
+  static const String _vaultFileFormat = 'lsyncvault';
+
+  final AppDatabase _db;
+  final CryptoService _crypto;
+  final SecretStore _store;
+  final ClipboardPort _clipboard;
+  final DateTime Function() _clock;
+  final int recoveryIterations;
+
+  Uint8List? _cachedMasterKey;
+  Timer? _clipboardClearTimer;
+
+  // ---------------------------------------------------------------------------
+  // Мастер-ключ и Recovery Key
+  // ---------------------------------------------------------------------------
+
+  /// Создано ли хранилище (есть ли мастер-ключ).
+  Future<bool> isInitialized() async => (await _readMasterKey()) != null;
+
+  Future<Uint8List?> _readMasterKey() async {
+    final cached = _cachedMasterKey;
+    if (cached != null) {
+      return cached;
+    }
+    final stored = await _store.read(_masterKeyKey);
+    if (stored == null || stored.isEmpty) {
+      return null;
+    }
+    try {
+      final decoded = base64Decode(stored);
+      if (decoded.length != 32) {
+        return null;
+      }
+      final key = Uint8List.fromList(decoded);
+      _cachedMasterKey = key;
+      return key;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Uint8List> _requireMasterKey() async {
+    final key = await _readMasterKey();
+    if (key == null) {
+      throw const VaultException(
+        'Хранилище паролей не инициализировано. Создайте его и сохраните ключ восстановления (Recovery Key).',
+      );
+    }
+    return key;
+  }
+
+  Future<void> _setMasterKey(Uint8List key) async {
+    if (key.length != 32) {
+      throw const VaultException('Некорректная длина мастер-ключа Vault');
+    }
+    final copy = Uint8List.fromList(key);
+    _cachedMasterKey = copy;
+    await _store.write(_masterKeyKey, base64Encode(copy));
+  }
+
+  String _fingerprint(List<int> key) =>
+      _crypto.sha256Bytes(key).substring(0, 16);
+
+  String _newUuid() {
+    final random = _crypto.randomBytes(16);
+    random[6] = (random[6] & 0x0f) | 0x40;
+    random[8] = (random[8] & 0x3f) | 0x80;
+    final hex = random
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  /// Создаёт новое хранилище: мастер-ключ + Recovery Key (25 слов).
+  ///
+  /// Возвращает ключ восстановления — пользователь обязан сохранить его и
+  /// подтвердить подтверждением [confirmRecoveryKeySaved].
+  Future<VaultInitResult> createVault() async {
+    if (await isInitialized()) {
+      throw const VaultException(
+        'Хранилище паролей уже создано. Для смены ключа используйте перегенерацию Recovery Key.',
+      );
+    }
+    final master = _crypto.randomBytes(32);
+    await _setMasterKey(master);
+    final recoveryKey = await _issueRecoveryKey(master);
+    await _store.write(_recoveryConfirmedKey, 'false');
+    await _touchVaultUpdatedAt();
+    await _log(
+      fileName: 'Vault',
+      message: 'Создано хранилище паролей; сгенерирован ключ восстановления (Recovery Key).',
+    );
+    return VaultInitResult(
+      recoveryKey: recoveryKey,
+      fingerprint: _fingerprint(master),
+    );
+  }
+
+  Future<RecoveryKey> _issueRecoveryKey(Uint8List master) async {
+    final recoveryKey = _crypto.generateRecoveryKey();
+    final salt = _crypto.randomBytes(16);
+    final wrapped = await _crypto.wrapWithRecoveryKey(
+      masterKey: master,
+      recoveryKey: recoveryKey,
+      salt: salt,
+      iterations: recoveryIterations,
+    );
+    await _store.write(_recoverySaltKey, base64Encode(salt));
+    await _store.write(_recoveryWrapKey, base64Encode(wrapped));
+    await _store.write(_recoveryVerifierKey, recoveryKey.verifier);
+    return recoveryKey;
+  }
+
+  /// Генерирует новый ключ восстановления (старая фраза становится недействительной).
+  Future<RecoveryKey> regenerateRecoveryKey() async {
+    final master = await _requireMasterKey();
+    final recoveryKey = await _issueRecoveryKey(master);
+    await _store.write(_recoveryConfirmedKey, 'false');
+    await _log(
+      fileName: 'Vault',
+      message: 'Сгенерирован новый ключ восстановления (Recovery Key).',
+    );
+    return recoveryKey;
+  }
+
+  /// Пользователь подтвердил, что сохранил ключ восстановления.
+  Future<void> confirmRecoveryKeySaved() async {
+    await _store.write(_recoveryConfirmedKey, 'true');
+  }
+
+  /// Подтверждён ли ключ восстановления.
+  Future<bool> isRecoveryKeyConfirmed() async =>
+      (await _store.read(_recoveryConfirmedKey)) == 'true';
+
+  /// Есть ли локально сохранённый ключ восстановления (обёртка мастер-ключа).
+  Future<bool> hasRecoveryKey() async {
+    final wrap = await _store.read(_recoveryWrapKey);
+    return wrap != null && wrap.isNotEmpty;
+  }
+
+  /// Проверяет, подходит ли фраза к текущему хранилищу (без разблокировки).
+  Future<bool> verifyRecoveryPhrase(String phrase) async {
+    final verifier = await _store.read(_recoveryVerifierKey);
+    if (verifier == null || verifier.isEmpty) {
+      return false;
+    }
+    return _crypto.verifyRecoveryKey(phrase, expectedVerifier: verifier);
+  }
+
+  /// Восстанавливает доступ к локальному хранилищу по фразе Recovery Key.
+  Future<void> unlockWithRecoveryKey(String phrase) async {
+    final saltB64 = await _store.read(_recoverySaltKey);
+    final wrapB64 = await _store.read(_recoveryWrapKey);
+    final verifier = await _store.read(_recoveryVerifierKey);
+    if (saltB64 == null || wrapB64 == null || saltB64.isEmpty || wrapB64.isEmpty) {
+      throw const VaultException(
+        'Ключ восстановления для этого устройства не найден. Импортируйте резервный файл .lsyncvault.',
+      );
+    }
+    final RecoveryKey key;
+    try {
+      key = _crypto.parseRecoveryKey(phrase);
+    } on FormatException catch (error) {
+      throw VaultException('Некорректный ключ восстановления: ${error.message}');
+    }
+    if (verifier != null &&
+        verifier.isNotEmpty &&
+        !_crypto.verifyRecoveryKey(phrase, expectedVerifier: verifier)) {
+      throw const VaultException('Ключ восстановления не подходит к этому хранилищу');
+    }
+    Uint8List master;
+    try {
+      master = await _crypto.unwrapWithRecoveryKey(
+        wrapped: base64Decode(wrapB64),
+        recoveryKey: key,
+        salt: base64Decode(saltB64),
+        iterations: recoveryIterations,
+      );
+    } catch (_) {
+      throw const VaultException('Не удалось расшифровать мастер-ключ по Recovery Key');
+    }
+    await _setMasterKey(master);
+    await _store.write(_recoveryConfirmedKey, 'true');
+    await _log(
+      fileName: 'Vault',
+      message: 'Доступ к хранилищу паролей восстановлен по Recovery Key.',
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Шифрование паролей (AES-256-GCM, AAD = id записи)
+  // ---------------------------------------------------------------------------
+
+  List<int> _aadFor(String entryId) => utf8.encode('$_aadPrefix$entryId');
+
+  Future<String> _encryptWithKey(String plain, List<int> key, String entryId) async {
+    final envelope = await _crypto.encryptBytes(
+      utf8.encode(plain),
+      key,
+      aad: _aadFor(entryId),
+    );
+    return base64Encode(envelope);
+  }
+
+  Future<String> _decryptWithKey(String encryptedBase64, List<int> key, String entryId) async {
+    if (encryptedBase64.isEmpty) {
+      return '';
+    }
+    try {
+      final clear = await _crypto.decryptBytes(
+        base64Decode(encryptedBase64),
+        key,
+        aad: _aadFor(entryId),
+      );
+      return utf8.decode(clear);
+    } catch (_) {
+      throw VaultException(
+        'Не удалось расшифровать пароль записи $entryId (неверный мастер-ключ или повреждённые данные)',
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // CRUD записей и буфер обмена
+  // ---------------------------------------------------------------------------
+
+  Future<int> clipboardAutoClearSeconds() async {
+    try {
+      final settings = await _db.getSettings();
+      final value = settings.clipboardAutoClearSeconds;
+      return value <= 0 ? 30 : value;
+    } catch (_) {
+      return 30;
+    }
+  }
+
+  /// Список записей с поиском по названию, логину, URL и заметкам.
+  Future<List<PasswordEntry>> searchEntries({String query = ''}) async {
+    final entries = await _db.getPasswordEntries();
+    return _filterEntries(entries, query);
+  }
+
+  /// Поток активных записей с поиском.
+  Stream<List<PasswordEntry>> watchEntries({String query = ''}) {
+    return _db.watchPasswordEntries().map((entries) => _filterEntries(entries, query));
+  }
+
+  List<PasswordEntry> _filterEntries(List<PasswordEntry> entries, String query) {
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return entries;
+    }
+    return entries
+        .where(
+          (entry) =>
+              entry.title.toLowerCase().contains(normalized) ||
+              entry.username.toLowerCase().contains(normalized) ||
+              entry.url.toLowerCase().contains(normalized) ||
+              entry.notes.toLowerCase().contains(normalized),
+        )
+        .toList(growable: false);
+  }
+
+  /// Создаёт новую (id == null) или обновляет существующую запись.
+  Future<PasswordEntry> saveEntry({
+    String? id,
+    required String title,
+    String username = '',
+    required String password,
+    String url = '',
+    String notes = '',
+  }) async {
+    final key = await _requireMasterKey();
+    final now = _clock().toUtc();
+    if (id == null || id.isEmpty) {
+      final newId = _newUuid();
+      final encrypted = await _encryptWithKey(password, key, newId);
+      final entry = PasswordEntry(
+        id: newId,
+        title: title.trim(),
+        username: username.trim(),
+        encryptedPassword: encrypted,
+        url: url.trim(),
+        notes: notes.trim(),
+        updatedAt: now,
+        isDeleted: false,
+      );
+      await _db.upsertPasswordEntry(_entryToCompanion(entry));
+      await _touchVaultUpdatedAt(now);
+      return entry;
+    }
+    final existing = await _db.getPasswordEntry(id);
+    if (existing == null) {
+      throw const VaultException('Запись пароля не найдена');
+    }
+    final encrypted = await _encryptWithKey(password, key, id);
+    final updated = existing.copyWith(
+      title: title.trim(),
+      username: username.trim(),
+      encryptedPassword: encrypted,
+      url: url.trim(),
+      notes: notes.trim(),
+      updatedAt: now,
+      isDeleted: false,
+    );
+    await _db.upsertPasswordEntry(_entryToCompanion(updated));
+    await _touchVaultUpdatedAt(now);
+    return updated;
+  }
+
+  /// Мягкое удаление (tombstone для слияния между устройствами).
+  Future<void> deleteEntry(String id) async {
+    final existing = await _db.getPasswordEntry(id);
+    if (existing == null) {
+      return;
+    }
+    final now = _clock().toUtc();
+    final tombstone = existing.copyWith(isDeleted: true, updatedAt: now);
+    await _db.upsertPasswordEntry(_entryToCompanion(tombstone));
+    await _touchVaultUpdatedAt(now);
+  }
+
+  /// Расшифровывает пароль записи (только для отображения/копирования после re-auth).
+  Future<String> revealPassword(String id) async {
+    final key = await _requireMasterKey();
+    final entry = await _db.getPasswordEntry(id);
+    if (entry == null || entry.isDeleted) {
+      throw const VaultException('Запись пароля не найдена');
+    }
+    return _decryptWithKey(entry.encryptedPassword, key, entry.id);
+  }
+
+  /// Копирует произвольный секрет в буфер и планирует автоочистку.
+  Future<int> copySecret(String value) async {
+    final seconds = await clipboardAutoClearSeconds();
+    await _clipboard.write(value);
+    _scheduleClipboardClear(value, seconds);
+    return seconds;
+  }
+
+  /// Копирует пароль записи в буфер с автоочисткой через 30 секунд (по настройке).
+  Future<int> copyPassword(String id) async {
+    final value = await revealPassword(id);
+    return copySecret(value);
+  }
+
+  void _scheduleClipboardClear(String value, int seconds) {
+    _clipboardClearTimer?.cancel();
+    _clipboardClearTimer = Timer(Duration(seconds: seconds), () async {
+      try {
+        final current = await _clipboard.read();
+        if (current == value) {
+          await _clipboard.write('');
+        }
+      } catch (_) {
+        // Некоторые ОС запрещают чтение буфера из фона — попытка очистки выполнена.
+      }
+    });
+  }
+
+  /// Отменяет запланированную автоочистку буфера.
+  void cancelClipboardTimer() {
+    _clipboardClearTimer?.cancel();
+    _clipboardClearTimer = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Импорт/экспорт CSV (формат Chrome/Edge: name,url,username,password,note)
+  // ---------------------------------------------------------------------------
+
+  /// Экспорт в CSV, совместимый с Chrome/Edge. Вызывать после re-auth!
+  Future<String> exportCsv() async {
+    final key = await _requireMasterKey();
+    final entries = await _db.getPasswordEntries();
+    final rows = <List<String>>[
+      <String>['name', 'url', 'username', 'password', 'note'],
+    ];
+    for (final entry in entries) {
+      final password = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
+      rows.add(<String>[entry.title, entry.url, entry.username, password, entry.notes]);
+    }
+    return encodeCsv(rows);
+  }
+
+  /// Импорт CSV: каждая строка создаёт новую запись (пароли сразу шифруются).
+  Future<int> importCsv(String csvText) async {
+    final key = await _requireMasterKey();
+    final rows = parseCsv(csvText);
+    if (rows.isEmpty) {
+      return 0;
+    }
+    var start = 0;
+    final first = rows.first.map((cell) => cell.trim().toLowerCase()).toList();
+    if (first.isNotEmpty &&
+        (first.first == 'name' || first.contains('url') || first.contains('password'))) {
+      start = 1;
+    }
+    final now = _clock().toUtc();
+    final newEntries = <PasswordEntry>[];
+    for (var i = start; i < rows.length; i++) {
+      final row = rows[i];
+      if (row.every((cell) => cell.trim().isEmpty)) {
+        continue;
+      }
+      String cell(int index) => index < row.length ? row[index].trim() : '';
+      final name = cell(0);
+      final url = cell(1);
+      final username = cell(2);
+      final password = cell(3);
+      final note = cell(4);
+      if (name.isEmpty && url.isEmpty && username.isEmpty && password.isEmpty) {
+        continue;
+      }
+      final id = _newUuid();
+      final encrypted = await _encryptWithKey(password, key, id);
+      newEntries.add(PasswordEntry(
+        id: id,
+        title: name.isEmpty ? (url.isNotEmpty ? url : 'Без названия') : name,
+        username: username,
+        encryptedPassword: encrypted,
+        url: url,
+        notes: note,
+        updatedAt: now,
+        isDeleted: false,
+      ));
+    }
+    if (newEntries.isNotEmpty) {
+      await _db.upsertPasswordEntries(newEntries.map(_entryToCompanion));
+      await _touchVaultUpdatedAt(now);
+      await _log(
+        fileName: 'CSV',
+        message: 'Импортировано записей паролей из CSV: ${newEntries.length}.',
+      );
+    }
+    return newEntries.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Зашифрованный резервный файл .lsyncvault
+  // ---------------------------------------------------------------------------
+
+  /// Экспорт зашифрованного резервного файла .lsyncvault (JSON).
+  ///
+  /// Мастер-ключ не покидает устройство в открытом виде: в файле только
+  /// обёртка мастер-ключа Recovery Key и зашифрованные записи.
+  Future<String> exportVaultFile({String? deviceName}) async {
+    await _requireMasterKey();
+    final salt = await _store.read(_recoverySaltKey);
+    final wrap = await _store.read(_recoveryWrapKey);
+    final verifier = await _store.read(_recoveryVerifierKey);
+    if (salt == null || wrap == null || salt.isEmpty || wrap.isEmpty) {
+      throw const VaultException(
+        'Сначала создайте ключ восстановления (Recovery Key) для хранилища.',
+      );
+    }
+    final entries = await _db.getPasswordEntries(includeDeleted: true);
+    final payload = <String, dynamic>{
+      'format': _vaultFileFormat,
+      'version': 1,
+      'createdAt': _clock().toUtc().toIso8601String(),
+      if (deviceName != null && deviceName.isNotEmpty) 'deviceName': deviceName,
+      'recovery': <String, dynamic>{
+        'salt': salt,
+        'wrappedMasterKey': wrap,
+        'verifier': verifier ?? '',
+        'iterations': recoveryIterations,
+      },
+      'entries': entries.map(_entryToJson).toList(growable: false),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Восстановление хранилища из .lsyncvault по фразе Recovery Key.
+  ///
+  /// Текущие локальные записи Vault заменяются данными из резервного файла.
+  Future<VaultRestoreResult> restoreVaultFile(
+    String content,
+    String recoveryPhrase,
+  ) async {
+    final Map<String, dynamic> map;
+    try {
+      final decoded = jsonDecode(content);
+      if (decoded is! Map) {
+        throw const FormatException('Ожидался JSON-объект');
+      }
+      map = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const VaultException('Файл .lsyncvault повреждён или имеет неверный формат');
+    }
+    if (map['format'] != _vaultFileFormat) {
+      throw const VaultException('Это не файл резервной копии .lsyncvault');
+    }
+    final recoveryRaw = map['recovery'];
+    if (recoveryRaw is! Map) {
+      throw const VaultException('В файле отсутствуют данные Recovery Key');
+    }
+    final recovery = Map<String, dynamic>.from(recoveryRaw);
+    final saltB64 = '${recovery['salt'] ?? ''}';
+    final wrapB64 = '${recovery['wrappedMasterKey'] ?? ''}';
+    final verifier = '${recovery['verifier'] ?? ''}';
+    if (saltB64.isEmpty || wrapB64.isEmpty) {
+      throw const VaultException('В файле отсутствуют параметры обёртки мастер-ключа');
+    }
+    final RecoveryKey recoveryKey;
+    try {
+      recoveryKey = _crypto.parseRecoveryKey(recoveryPhrase);
+    } on FormatException catch (error) {
+      throw VaultException('Некорректный ключ восстановления: ${error.message}');
+    }
+    if (verifier.isNotEmpty &&
+        !_crypto.verifyRecoveryKey(recoveryPhrase, expectedVerifier: verifier)) {
+      throw const VaultException('Ключ восстановления не подходит к файлу .lsyncvault');
+    }
+    Uint8List master;
+    try {
+      master = await _crypto.unwrapWithRecoveryKey(
+        wrapped: base64Decode(wrapB64),
+        recoveryKey: recoveryKey,
+        salt: base64Decode(saltB64),
+        iterations: recoveryIterations,
+      );
+    } catch (_) {
+      throw const VaultException('Не удалось расшифровать мастер-ключ файла по Recovery Key');
+    }
+    final entries = _parseEntries(map['entries']);
+    // Проверяем выборочно, что записи действительно зашифрованы этим мастер-ключом.
+    var checked = 0;
+    for (final entry in entries.where((item) => !item.isDeleted && item.encryptedPassword.isNotEmpty)) {
+      await _decryptWithKey(entry.encryptedPassword, master, entry.id);
+      checked++;
+      if (checked >= 3) {
+        break;
+      }
+    }
+    await _setMasterKey(master);
+    await _store.write(_recoverySaltKey, saltB64);
+    await _store.write(_recoveryWrapKey, wrapB64);
+    await _store.write(
+      _recoveryVerifierKey,
+      verifier.isEmpty ? recoveryKey.verifier : verifier,
+    );
+    await _store.write(_recoveryConfirmedKey, 'true');
+    final existing = await _db.getPasswordEntries(includeDeleted: true);
+    for (final old in existing) {
+      await _db.deletePasswordEntryHard(old.id);
+    }
+    if (entries.isNotEmpty) {
+      await _db.upsertPasswordEntries(entries.map(_entryToCompanion));
+    }
+    await _touchVaultUpdatedAt(_clock().toUtc());
+    final activeCount = entries.where((entry) => !entry.isDeleted).length;
+    await _log(
+      fileName: '.lsyncvault',
+      message: 'Хранилище восстановлено из .lsyncvault по Recovery Key (активных записей: $activeCount).',
+    );
+    return VaultRestoreResult(
+      restoredEntries: activeCount,
+      totalEntries: entries.length,
+      recoveryKeyVerified: true,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Аудит надёжности паролей (генератор и оценка стойкости — password_generator.dart)
+  // ---------------------------------------------------------------------------
+
+  /// Анализирует активные записи Vault: пустые, короткие (< [minimumLength]) и
+  /// повторяющиеся пароли. Открытые пароли не покидают память и не логируются.
+  Future<PasswordHealthReport> analyzeHealth({int minimumLength = 12}) async {
+    try {
+      final key = await _readMasterKey();
+      if (key == null) {
+        return PasswordHealthReport(
+          totalEntries: 0,
+          weakEntries: 0,
+          emptyEntries: 0,
+          reusedEntries: 0,
+          reusedGroups: 0,
+          minimumLength: minimumLength,
+        );
+      }
+      final entries = await _db.getPasswordEntries();
+      final counts = <String, int>{};
+      var empty = 0;
+      var weak = 0;
+      for (final entry in entries) {
+        String plain;
+        try {
+          plain = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
+        } catch (_) {
+          // Не расшифровавшаяся запись считается проблемной.
+          weak++;
+          continue;
+        }
+        if (plain.isEmpty) {
+          empty++;
+          weak++;
+          continue;
+        }
+        if (plain.length < minimumLength) {
+          weak++;
+        }
+        counts[plain] = (counts[plain] ?? 0) + 1;
+      }
+      var reusedGroups = 0;
+      var reusedEntries = 0;
+      for (final count in counts.values) {
+        if (count > 1) {
+          reusedGroups++;
+          reusedEntries += count;
+        }
+      }
+      return PasswordHealthReport(
+        totalEntries: entries.length,
+        weakEntries: weak,
+        emptyEntries: empty,
+        reusedEntries: reusedEntries,
+        reusedGroups: reusedGroups,
+        minimumLength: minimumLength,
+      );
+    } catch (error) {
+      return PasswordHealthReport(
+        totalEntries: 0,
+        weakEntries: 0,
+        emptyEntries: 0,
+        reusedEntries: 0,
+        reusedGroups: 0,
+        minimumLength: minimumLength,
+        error: '$error',
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Синхронизация Vault между сопряжёнными устройствами (E2EE-канал)
+  // ---------------------------------------------------------------------------
+
+  /// RPC: снимок Vault для партнёра. Мастер-ключ передаётся только внутри
+  /// зашифрованной AES-256-GCM сессии SecureConnection.
+  Future<Map<String, dynamic>> handleSnapshotRequest(
+    Map<String, dynamic> params,
+  ) async {
+    final key = await _readMasterKey();
+    if (key == null) {
+      return <String, dynamic>{'initialized': false};
+    }
+    final entries = await _db.getPasswordEntries(includeDeleted: true);
+    return <String, dynamic>{
+      'initialized': true,
+      'masterKey': base64Encode(key),
+      'fingerprint': _fingerprint(key),
+      'updatedAt': await _vaultUpdatedAtMs(),
+      'entries': entries.map(_entryToJson).toList(growable: false),
+    };
+  }
+
+  /// RPC: применить объединённый снимок Vault от партнёра.
+  Future<Map<String, dynamic>> handleApplyRequest(
+    Map<String, dynamic> params,
+  ) async {
+    if (params['initialized'] != true) {
+      return <String, dynamic>{'applied': false};
+    }
+    final incomingKeyB64 = '${params['masterKey'] ?? ''}';
+    if (incomingKeyB64.isEmpty) {
+      return <String, dynamic>{'applied': false, 'error': 'Не передан мастер-ключ'};
+    }
+    final Uint8List incomingKey;
+    try {
+      incomingKey = Uint8List.fromList(base64Decode(incomingKeyB64));
+      if (incomingKey.length != 32) {
+        return <String, dynamic>{'applied': false, 'error': 'Неверная длина мастер-ключа'};
+      }
+    } catch (_) {
+      return <String, dynamic>{'applied': false, 'error': 'Некорректный мастер-ключ'};
+    }
+    final incomingEntries = _parseEntries(params['entries']);
+    final localKey = await _readMasterKey();
+    final localEntries = await _db.getPasswordEntries(includeDeleted: true);
+    final merged = <String, PasswordEntry>{
+      for (final entry in incomingEntries) entry.id: entry,
+    };
+    for (final local in localEntries) {
+      final incoming = merged[local.id];
+      if (incoming == null) {
+        merged[local.id] = await _reencryptEntry(
+          local,
+          fromKey: localKey,
+          toKey: incomingKey,
+        );
+        continue;
+      }
+      if (_localEntryWins(local, incoming)) {
+        merged[local.id] = await _reencryptEntry(
+          local,
+          fromKey: localKey,
+          toKey: incomingKey,
+        );
+      }
+    }
+    await _setMasterKey(incomingKey);
+    await _db.upsertPasswordEntries(merged.values.map(_entryToCompanion));
+    final incomingUpdatedAt = (params['updatedAt'] as num?)?.toInt() ?? 0;
+    final nowMs = _clock().toUtc().millisecondsSinceEpoch;
+    await _writeVaultUpdatedAtMs(math.max(incomingUpdatedAt, nowMs));
+    return <String, dynamic>{
+      'applied': true,
+      'count': merged.length,
+      'fingerprint': _fingerprint(incomingKey),
+    };
+  }
+
+  /// Синхронизация Vault с партнёром по защищённому соединению.
+  ///
+  /// Политика слияния: объединение записей по id, при равном updatedAt
+  /// tombstone побеждает; при разных мастер-ключах побеждает хранилище с более
+  /// свежим updatedAt (при равенстве — лексикографически больший fingerprint),
+  /// после чего записи проигравшего перешифровываются ключом победителя.
+  Future<void> syncWithConnection(
+    SecureConnection connection, {
+    required bool canSend,
+    required bool canReceive,
+  }) async {
+    if (!canSend && !canReceive) {
+      return;
+    }
+    final localKey = await _readMasterKey();
+    final localInitialized = localKey != null;
+    final remote = await connection.request(
+      'vault_snapshot',
+      params: const <String, dynamic>{},
+      timeout: const Duration(seconds: 25),
+    );
+    final remoteInitialized = remote['initialized'] == true;
+
+    if (!remoteInitialized) {
+      if (localInitialized && canSend) {
+        final localEntries = await _db.getPasswordEntries(includeDeleted: true);
+        await connection.request(
+          'vault_apply',
+          params: <String, dynamic>{
+            'initialized': true,
+            'masterKey': base64Encode(localKey),
+            'updatedAt': await _vaultUpdatedAtMs(),
+            'entries': localEntries.map(_entryToJson).toList(growable: false),
+          },
+          timeout: const Duration(seconds: 25),
+        );
+      }
+      return;
+    }
+
+    if (!localInitialized) {
+      if (!canReceive) {
+        return;
+      }
+      await _adoptRemoteSnapshot(remote);
+      return;
+    }
+
+    final remoteKeyB64 = '${remote['masterKey'] ?? ''}';
+    if (remoteKeyB64.isEmpty) {
+      throw const VaultException('Партнёр не передал мастер-ключ хранилища');
+    }
+    final Uint8List remoteKey;
+    try {
+      remoteKey = Uint8List.fromList(base64Decode(remoteKeyB64));
+    } catch (_) {
+      throw const VaultException('Партнёр передал некорректный мастер-ключ');
+    }
+    if (remoteKey.length != 32) {
+      throw const VaultException('Партнёр передал мастер-ключ неверной длины');
+    }
+    final remoteEntries = _parseEntries(remote['entries']);
+    final localEntries = await _db.getPasswordEntries(includeDeleted: true);
+    final sameKey = _bytesEqual(localKey, remoteKey);
+    final localUpdatedAt = await _vaultUpdatedAtMs();
+    final remoteUpdatedAt = (remote['updatedAt'] as num?)?.toInt() ?? 0;
+
+    bool weWin;
+    if (sameKey) {
+      weWin = true;
+    } else if (canReceive && !canSend) {
+      weWin = false;
+    } else if (canSend && !canReceive) {
+      weWin = true;
+    } else {
+      weWin = localUpdatedAt > remoteUpdatedAt ||
+          (localUpdatedAt == remoteUpdatedAt &&
+              _fingerprint(localKey).compareTo(_fingerprint(remoteKey)) >= 0);
+    }
+    final winnerKey = weWin ? localKey : remoteKey;
+    final merged = await _mergeAcrossKeys(
+      localEntries: localEntries,
+      localKey: localKey,
+      remoteEntries: remoteEntries,
+      remoteKey: remoteKey,
+      winnerKey: winnerKey,
+    );
+    if (!weWin) {
+      await _setMasterKey(remoteKey);
+    }
+    await _db.upsertPasswordEntries(merged.map(_entryToCompanion));
+    if (!sameKey || _hasEntryDifferences(localEntries, merged)) {
+      await _touchVaultUpdatedAt(_clock().toUtc());
+    }
+    if (canSend) {
+      final updatedAt = await _vaultUpdatedAtMs();
+      await connection.request(
+        'vault_apply',
+        params: <String, dynamic>{
+          'initialized': true,
+          'masterKey': base64Encode(winnerKey),
+          'updatedAt': updatedAt,
+          'entries': merged.map(_entryToJson).toList(growable: false),
+        },
+        timeout: const Duration(seconds: 25),
+      );
+    }
+  }
+
+  Future<void> _adoptRemoteSnapshot(Map<String, dynamic> remote) async {
+    final keyB64 = '${remote['masterKey'] ?? ''}';
+    if (keyB64.isEmpty) {
+      throw const VaultException('Партнёр не передал мастер-ключ хранилища');
+    }
+    final Uint8List key;
+    try {
+      key = Uint8List.fromList(base64Decode(keyB64));
+    } catch (_) {
+      throw const VaultException('Некорректный мастер-ключ в снимке Vault');
+    }
+    if (key.length != 32) {
+      throw const VaultException('Мастер-ключ в снимке Vault имеет неверную длину');
+    }
+    final entries = _parseEntries(remote['entries']);
+    await _setMasterKey(key);
+    final existing = await _db.getPasswordEntries(includeDeleted: true);
+    for (final old in existing) {
+      await _db.deletePasswordEntryHard(old.id);
+    }
+    if (entries.isNotEmpty) {
+      await _db.upsertPasswordEntries(entries.map(_entryToCompanion));
+    }
+    final remoteUpdatedAt = (remote['updatedAt'] as num?)?.toInt() ?? 0;
+    final nowMs = _clock().toUtc().millisecondsSinceEpoch;
+    await _writeVaultUpdatedAtMs(math.max(remoteUpdatedAt, nowMs));
+    await _log(
+      fileName: 'Vault',
+      message:
+          'Хранилище паролей подключено к общему Vault сопряжённого устройства (записей: ${entries.where((e) => !e.isDeleted).length}).',
+    );
+  }
+
+  Future<List<PasswordEntry>> _mergeAcrossKeys({
+    required List<PasswordEntry> localEntries,
+    required Uint8List localKey,
+    required List<PasswordEntry> remoteEntries,
+    required Uint8List remoteKey,
+    required Uint8List winnerKey,
+  }) async {
+    final tagged = <String, _TaggedEntry>{};
+    for (final local in localEntries) {
+      tagged[local.id] = _TaggedEntry(local, localKey);
+    }
+    for (final remote in remoteEntries) {
+      final existing = tagged[remote.id];
+      if (existing == null) {
+        tagged[remote.id] = _TaggedEntry(remote, remoteKey);
+        continue;
+      }
+      final winner = _pickNewerEntry(existing.entry, remote);
+      if (identical(winner, remote)) {
+        tagged[remote.id] = _TaggedEntry(remote, remoteKey);
+      }
+    }
+    final result = <PasswordEntry>[];
+    for (final item in tagged.values) {
+      final sourceKey = item.key;
+      if (sourceKey == null ||
+          _bytesEqual(sourceKey, winnerKey) ||
+          item.entry.encryptedPassword.isEmpty) {
+        result.add(item.entry);
+        continue;
+      }
+      final plain = await _decryptWithKey(
+        item.entry.encryptedPassword,
+        sourceKey,
+        item.entry.id,
+      );
+      final reencrypted = await _encryptWithKey(plain, winnerKey, item.entry.id);
+      result.add(item.entry.copyWith(encryptedPassword: reencrypted));
+    }
+    return result;
+  }
+
+  Future<PasswordEntry> _reencryptEntry(
+    PasswordEntry entry, {
+    required Uint8List? fromKey,
+    required Uint8List toKey,
+  }) async {
+    if (fromKey == null ||
+        entry.encryptedPassword.isEmpty ||
+        _bytesEqual(fromKey, toKey)) {
+      return entry;
+    }
+    try {
+      final plain = await _decryptWithKey(entry.encryptedPassword, fromKey, entry.id);
+      final reencrypted = await _encryptWithKey(plain, toKey, entry.id);
+      return entry.copyWith(encryptedPassword: reencrypted);
+    } catch (_) {
+      // Если локальная запись не расшифровывается старым ключом, не теряем её:
+      // оставляем как есть (она будет перезаписана более свежей копией при слиянии).
+      return entry;
+    }
+  }
+
+  PasswordEntry _pickNewerEntry(PasswordEntry a, PasswordEntry b) {
+    final aTime = a.updatedAt.toUtc();
+    final bTime = b.updatedAt.toUtc();
+    if (aTime.isAfter(bTime)) {
+      return a;
+    }
+    if (bTime.isAfter(aTime)) {
+      return b;
+    }
+    if (a.isDeleted != b.isDeleted) {
+      return a.isDeleted ? a : b;
+    }
+    return a;
+  }
+
+  bool _localEntryWins(PasswordEntry local, PasswordEntry incoming) {
+    final localTime = local.updatedAt.toUtc();
+    final incomingTime = incoming.updatedAt.toUtc();
+    if (localTime.isAfter(incomingTime)) {
+      return true;
+    }
+    if (incomingTime.isAfter(localTime)) {
+      return false;
+    }
+    if (local.isDeleted != incoming.isDeleted) {
+      return local.isDeleted;
+    }
+    return false;
+  }
+
+  bool _hasEntryDifferences(List<PasswordEntry> before, List<PasswordEntry> after) {
+    if (before.length != after.length) {
+      return true;
+    }
+    final beforeById = <String, PasswordEntry>{for (final entry in before) entry.id: entry};
+    for (final entry in after) {
+      final old = beforeById[entry.id];
+      if (old == null ||
+          old.updatedAt.toUtc() != entry.updatedAt.toUtc() ||
+          old.isDeleted != entry.isDeleted ||
+          old.encryptedPassword != entry.encryptedPassword) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _bytesEqual(List<int> a, List<int> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Вспомогательные методы
+  // ---------------------------------------------------------------------------
+
+  Map<String, dynamic> _entryToJson(PasswordEntry entry) => <String, dynamic>{
+        'id': entry.id,
+        'title': entry.title,
+        'username': entry.username,
+        'encryptedPassword': entry.encryptedPassword,
+        'url': entry.url,
+        'notes': entry.notes,
+        'updatedAt': entry.updatedAt.toUtc().millisecondsSinceEpoch,
+        'isDeleted': entry.isDeleted,
+      };
+
+  PasswordEntry _entryFromJson(Map<String, dynamic> json) {
+    final updatedRaw = json['updatedAt'];
+    return PasswordEntry(
+      id: '${json['id'] ?? ''}',
+      title: '${json['title'] ?? ''}',
+      username: '${json['username'] ?? ''}',
+      encryptedPassword: '${json['encryptedPassword'] ?? ''}',
+      url: '${json['url'] ?? ''}',
+      notes: '${json['notes'] ?? ''}',
+      updatedAt: updatedRaw is int
+          ? DateTime.fromMillisecondsSinceEpoch(updatedRaw, isUtc: true)
+          : DateTime.tryParse('$updatedRaw') ?? DateTime.now().toUtc(),
+      isDeleted: json['isDeleted'] == true,
+    );
+  }
+
+  List<PasswordEntry> _parseEntries(dynamic raw) {
+    final result = <PasswordEntry>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          try {
+            final entry = _entryFromJson(Map<String, dynamic>.from(item));
+            if (entry.id.isNotEmpty) {
+              result.add(entry);
+            }
+          } catch (_) {
+            // Повреждённая запись пропускается.
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  PasswordEntriesCompanion _entryToCompanion(PasswordEntry entry) {
+    return PasswordEntriesCompanion(
+      id: Value(entry.id),
+      title: Value(entry.title),
+      username: Value(entry.username),
+      encryptedPassword: Value(entry.encryptedPassword),
+      url: Value(entry.url),
+      notes: Value(entry.notes),
+      updatedAt: Value(entry.updatedAt),
+      isDeleted: Value(entry.isDeleted),
+    );
+  }
+
+  Future<int> _vaultUpdatedAtMs() async {
+    final raw = await _db.getKv(KvKeys.vaultUpdatedAt);
+    final stored = int.tryParse(raw ?? '');
+    if (stored != null) {
+      return stored;
+    }
+    final entries = await _db.getPasswordEntries(includeDeleted: true);
+    var maxMs = 0;
+    for (final entry in entries) {
+      final ms = entry.updatedAt.toUtc().millisecondsSinceEpoch;
+      if (ms > maxMs) {
+        maxMs = ms;
+      }
+    }
+    return maxMs;
+  }
+
+  Future<void> _writeVaultUpdatedAtMs(int ms) async {
+    await _db.setKv(KvKeys.vaultUpdatedAt, '$ms');
+  }
+
+  Future<void> _touchVaultUpdatedAt([DateTime? at]) async {
+    final nowMs = (at ?? _clock()).toUtc().millisecondsSinceEpoch;
+    final existing = int.tryParse(await _db.getKv(KvKeys.vaultUpdatedAt) ?? '') ?? 0;
+    await _writeVaultUpdatedAtMs(math.max(nowMs, existing));
+  }
+
+  Future<void> _log({required String fileName, required String message}) async {
+    try {
+      await _db.addLog(
+        category: FileCategory.passwords.name,
+        fileName: fileName,
+        direction: 'local',
+        status: SyncLogStatus.success.name,
+        message: message,
+      );
+    } catch (_) {
+      // Журнал не должен ломать работу Vault.
+    }
+  }
+
+  /// Освобождает таймер автоочистки буфера.
+  void dispose() {
+    _clipboardClearTimer?.cancel();
+    _clipboardClearTimer = null;
+  }
+}

@@ -1,0 +1,854 @@
+/// Локальная база данных LAN Sync (Drift / SQLite).
+library;
+
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../models/enums.dart';
+
+part 'app_database.g.dart';
+
+/// Сопряжённые устройства (TOFU: публичный ключ Ed25519 хранится после QR-сопряжения).
+@DataClassName('PairedDevice')
+class PairedDevices extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get platform => text()();
+  TextColumn get publicKey => text()();
+  TextColumn get lastIp => text().withDefault(const Constant(''))();
+  IntColumn get port => integer().withDefault(const Constant(48720))();
+  DateTimeColumn get pairedAt => dateTime()();
+}
+
+/// Правила синхронизации по категориям и папкам.
+@DataClassName('SyncRule')
+class SyncRules extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get category => text()();
+  TextColumn get sourcePath => text().withDefault(const Constant(''))();
+  TextColumn get targetSubpath => text().withDefault(const Constant(''))();
+  TextColumn get direction => text().withDefault(const Constant('bidirectional'))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  BoolColumn get syncDeletions => boolean().withDefault(const Constant(false))();
+}
+
+/// Индекс локальных файлов.
+@DataClassName('FileIndexEntry')
+class FileIndex extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get relativePath => text()();
+  TextColumn get absolutePath => text()();
+  TextColumn get category => text()();
+  IntColumn get size => integer().withDefault(const Constant(0))();
+  DateTimeColumn get modifiedAt => dateTime()();
+  TextColumn get sha256 => text().withDefault(const Constant(''))();
+  TextColumn get syncState => text().withDefault(const Constant('pending'))();
+  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
+
+  /// Исходный относительный путь до санитайзинга/раскладки по датам.
+  TextColumn get originalRelativePath => text().nullable()();
+}
+
+/// Журнал операций.
+@DataClassName('SyncLogEntry')
+class SyncLogs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  DateTimeColumn get timestamp => dateTime()();
+  TextColumn get category => text()();
+  TextColumn get fileName => text()();
+  TextColumn get direction => text()();
+  TextColumn get status => text()();
+  TextColumn get message => text()();
+}
+
+/// Записи встроенного хранилища паролей (пароль шифруется AES-256-GCM).
+@DataClassName('PasswordEntry')
+class PasswordEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get username => text().withDefault(const Constant(''))();
+  TextColumn get encryptedPassword => text().withDefault(const Constant(''))();
+  TextColumn get url => text().withDefault(const Constant(''))();
+  TextColumn get notes => text().withDefault(const Constant(''))();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Доверенные Wi-Fi сети.
+@DataClassName('TrustedNetwork')
+class TrustedNetworks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get ssid => text()();
+  TextColumn get bssid => text().withDefault(const Constant(''))();
+}
+
+/// Настройки приложения (одна строка с id = 1).
+@DataClassName('AppSetting')
+class AppSettings extends Table {
+  IntColumn get id => integer().withDefault(const Constant(1))();
+  IntColumn get batteryThreshold => integer().withDefault(const Constant(20))();
+  BoolColumn get syncVideoOnlyWhileCharging =>
+      boolean().withDefault(const Constant(false))();
+  IntColumn get diskSpaceThresholdMb =>
+      integer().withDefault(const Constant(2048))();
+  IntColumn get bandwidthLimitMbPerSec =>
+      integer().withDefault(const Constant(0))();
+  IntColumn get trashRetentionDays => integer().withDefault(const Constant(14))();
+  IntColumn get clipboardAutoClearSeconds =>
+      integer().withDefault(const Constant(30))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Шаблоны игнорирования файлов и папок.
+@DataClassName('IgnorePatternRow')
+class IgnorePatterns extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get pattern => text().unique()();
+  BoolColumn get isDefault => boolean().withDefault(const Constant(false))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+}
+
+/// Контактные записи (локальная БД на ПК и кэш на Android).
+@DataClassName('ContactRecordRow')
+class ContactRecords extends Table {
+  TextColumn get id => text()();
+  TextColumn get displayName => text().withDefault(const Constant(''))();
+  TextColumn get firstName => text().nullable()();
+  TextColumn get lastName => text().nullable()();
+  TextColumn get phonesJson => text().withDefault(const Constant('[]'))();
+  TextColumn get emailsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get company => text().nullable()();
+  TextColumn get notes => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+  TextColumn get systemId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Произвольные пары «ключ — значение» (режим сканирования, корневая папка и т.п.).
+@DataClassName('KeyValueEntry')
+class KeyValueStore extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+/// Ключи KeyValueStore, используемые приложением.
+class KvKeys {
+  static const String scanMode = 'scan_mode';
+  static const String enabledCategories = 'enabled_categories';
+  static const String rootFolderPath = 'root_folder_path';
+  static const String layoutByDate = 'layout_by_date';
+  static const String trustedOnlyMode = 'trusted_networks_only';
+  static const String lockTimeoutMinutes = 'lock_timeout_minutes';
+  static const String biometricsEnabled = 'biometrics_enabled';
+  static const String clipboardAutoReceive = 'clipboard_auto_receive';
+  static const String vaultUpdatedAt = 'vault_updated_at';
+  static const String vaultRecoveryConfirmed = 'vault_recovery_confirmed';
+  static const String androidAutoStart = 'android_auto_start';
+  static const String lastSyncAt = 'last_sync_at';
+}
+
+/// Список шаблонов по умолчанию.
+const List<String> defaultIgnorePatterns = <String>[
+  '*.tmp',
+  '*.crdownload',
+  '*.part',
+  '*.partial',
+  'Thumbs.db',
+  'desktop.ini',
+  '.DS_Store',
+  '.nomedia',
+  '**/.thumbnails',
+  '**/.thumbnails/**',
+  '**/.cache/**',
+  '**/Android/data/**',
+  '**/Android/obb/**',
+  '**/.lansync_trash/**',
+  '**/.trash/**',
+  '**/*_thumb.*',
+  '**/*.thumb',
+  '**/thumb_*',
+];
+
+@DriftDatabase(
+  tables: <Type>[
+    PairedDevices,
+    SyncRules,
+    FileIndex,
+    SyncLogs,
+    PasswordEntries,
+    TrustedNetworks,
+    AppSettings,
+    IgnorePatterns,
+    ContactRecords,
+    KeyValueStore,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase(super.e);
+
+  /// Открывает (или создаёт) файл БД в каталоге поддержки приложения.
+  static Future<AppDatabase> open() async {
+    final dir = await getApplicationSupportDirectory();
+    await dir.create(recursive: true);
+    final file = File(p.join(dir.path, 'lan_sync.sqlite'));
+    return AppDatabase(NativeDatabase.createInBackground(file));
+  }
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration {
+    return MigrationStrategy(
+      onCreate: (m) async {
+        await m.createAll();
+      },
+      beforeOpen: (details) async {
+        await customStatement('PRAGMA foreign_keys = ON');
+        await _seedDefaults();
+      },
+    );
+  }
+
+  /// Начальные настройки, правила категорий и Ignore-список.
+  Future<void> _seedDefaults() async {
+    final settingsCount = await (select(appSettings)..limit(1)).get();
+    if (settingsCount.isEmpty) {
+      await into(appSettings).insert(const AppSettingsCompanion());
+    }
+    final rulesCount = await (select(syncRules)..limit(1)).get();
+    if (rulesCount.isEmpty) {
+      const seededCategories = <FileCategory>[
+        FileCategory.photos,
+        FileCategory.screenshots,
+        FileCategory.videos,
+        FileCategory.documents,
+        FileCategory.contacts,
+        FileCategory.passwords,
+      ];
+      for (final category in seededCategories) {
+        await into(syncRules).insert(
+          SyncRulesCompanion.insert(
+            category: category.name,
+            direction: Value(SyncDirection.bidirectional.name),
+            enabled: const Value(true),
+            syncDeletions: const Value(false),
+            sourcePath: const Value(''),
+            targetSubpath: const Value(''),
+          ),
+        );
+      }
+    }
+    for (final pattern in defaultIgnorePatterns) {
+      await into(ignorePatterns).insert(
+        IgnorePatternsCompanion.insert(
+          pattern: pattern,
+          isDefault: const Value(true),
+          enabled: const Value(true),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AppSettings
+  // ---------------------------------------------------------------------------
+
+  Future<AppSetting> getSettings() async {
+    final existing = await (select(appSettings)..where((t) => t.id.equals(1)))
+        .getSingleOrNull();
+    if (existing != null) {
+      return existing;
+    }
+    await into(appSettings).insert(
+      const AppSettingsCompanion(),
+      mode: InsertMode.insertOrIgnore,
+    );
+    return (select(appSettings)..where((t) => t.id.equals(1))).getSingle();
+  }
+
+  Stream<AppSetting> watchSettings() {
+    return (select(appSettings)..where((t) => t.id.equals(1))).watchSingle();
+  }
+
+  Future<AppSetting> updateSettings(AppSettingsCompanion patch) async {
+    await getSettings();
+    await (update(appSettings)..where((t) => t.id.equals(1))).write(patch);
+    return getSettings();
+  }
+
+  // ---------------------------------------------------------------------------
+  // PairedDevices
+  // ---------------------------------------------------------------------------
+
+  Future<List<PairedDevice>> getPairedDevices() {
+    return (select(pairedDevices)
+          ..orderBy(<OrderClauseGenerator<$PairedDevicesTable>>[
+            (t) => OrderingTerm(expression: t.pairedAt, mode: OrderingMode.desc),
+          ]))
+        .get();
+  }
+
+  Stream<List<PairedDevice>> watchPairedDevices() {
+    return (select(pairedDevices)
+          ..orderBy(<OrderClauseGenerator<$PairedDevicesTable>>[
+            (t) => OrderingTerm(expression: t.pairedAt, mode: OrderingMode.desc),
+          ]))
+        .watch();
+  }
+
+  Future<PairedDevice?> getPairedDeviceByPublicKey(String publicKey) {
+    return (select(pairedDevices)..where((t) => t.publicKey.equals(publicKey)))
+        .getSingleOrNull();
+  }
+
+  Future<PairedDevice> upsertPairedDevice({
+    required String name,
+    required String platform,
+    required String publicKey,
+    String lastIp = '',
+    int port = 48720,
+    DateTime? pairedAt,
+  }) async {
+    final existing = await getPairedDeviceByPublicKey(publicKey);
+    if (existing != null) {
+      await (update(pairedDevices)..where((t) => t.id.equals(existing.id)))
+          .write(
+        PairedDevicesCompanion(
+          name: Value(name),
+          platform: Value(platform),
+          lastIp: Value(lastIp.isEmpty ? existing.lastIp : lastIp),
+          port: Value(port),
+          pairedAt: Value(pairedAt ?? existing.pairedAt),
+        ),
+      );
+      return (select(pairedDevices)..where((t) => t.id.equals(existing.id)))
+          .getSingle();
+    }
+    final id = await into(pairedDevices).insert(
+      PairedDevicesCompanion.insert(
+        name: name,
+        platform: platform,
+        publicKey: publicKey,
+        lastIp: Value(lastIp),
+        port: Value(port),
+        pairedAt: pairedAt ?? DateTime.now(),
+      ),
+    );
+    return (select(pairedDevices)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  Future<void> updatePairedDeviceAddress({
+    required int id,
+    required String ip,
+    int? port,
+  }) async {
+    await (update(pairedDevices)..where((t) => t.id.equals(id))).write(
+      PairedDevicesCompanion(
+        lastIp: Value(ip),
+        port: port == null ? const Value.absent() : Value(port),
+      ),
+    );
+  }
+
+  Future<void> deletePairedDevice(int id) {
+    return (delete(pairedDevices)..where((t) => t.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // SyncRules
+  // ---------------------------------------------------------------------------
+
+  Future<List<SyncRule>> getRules() {
+    return (select(syncRules)
+          ..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .get();
+  }
+
+  Stream<List<SyncRule>> watchRules() {
+    return (select(syncRules)
+          ..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .watch();
+  }
+
+  Future<SyncRule?> getRuleForCategory(FileCategory category) {
+    return (select(syncRules)
+          ..where((t) => t.category.equals(category.name))
+          ..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
+            (t) => OrderingTerm(expression: t.id),
+          ])
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  Future<SyncRule> ensureCategoryRule(FileCategory category) async {
+    final existing = await getRuleForCategory(category);
+    if (existing != null) {
+      return existing;
+    }
+    final id = await into(syncRules).insert(
+      SyncRulesCompanion.insert(
+        category: category.name,
+        direction: Value(SyncDirection.bidirectional.name),
+        enabled: const Value(true),
+        syncDeletions: const Value(false),
+        sourcePath: const Value(''),
+        targetSubpath: const Value(''),
+      ),
+    );
+    return (select(syncRules)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  Future<void> setCategoryRule(
+    FileCategory category, {
+    String? direction,
+    bool? enabled,
+    bool? syncDeletions,
+    String? sourcePath,
+    String? targetSubpath,
+  }) async {
+    final rule = await ensureCategoryRule(category);
+    await updateRule(
+      rule.id,
+      SyncRulesCompanion(
+        direction: direction == null ? const Value.absent() : Value(direction),
+        enabled: enabled == null ? const Value.absent() : Value(enabled),
+        syncDeletions:
+            syncDeletions == null ? const Value.absent() : Value(syncDeletions),
+        sourcePath:
+            sourcePath == null ? const Value.absent() : Value(sourcePath),
+        targetSubpath:
+            targetSubpath == null ? const Value.absent() : Value(targetSubpath),
+      ),
+    );
+  }
+
+  Future<int> insertRule(SyncRulesCompanion companion) {
+    return into(syncRules).insert(companion);
+  }
+
+  /// Добавляет правило категории/папки без использования Companion в UI.
+  Future<int> addRule({
+    required FileCategory category,
+    String sourcePath = '',
+    String targetSubpath = '',
+    String direction = 'bidirectional',
+    bool enabled = true,
+    bool syncDeletions = false,
+  }) {
+    return into(syncRules).insert(
+      SyncRulesCompanion.insert(
+        category: category.name,
+        sourcePath: Value(sourcePath),
+        targetSubpath: Value(targetSubpath),
+        direction: Value(direction),
+        enabled: Value(enabled),
+        syncDeletions: Value(syncDeletions),
+      ),
+    );
+  }
+
+  Future<void> updateRule(int id, SyncRulesCompanion patch) async {
+    await (update(syncRules)..where((t) => t.id.equals(id))).write(patch);
+  }
+
+  Future<void> deleteRule(int id) {
+    return (delete(syncRules)..where((t) => t.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // FileIndex
+  // ---------------------------------------------------------------------------
+
+  Future<List<FileIndexEntry>> getAllIndexEntries() {
+    return (select(fileIndex)
+          ..orderBy(<OrderClauseGenerator<$FileIndexTable>>[
+            (t) => OrderingTerm(expression: t.relativePath),
+          ]))
+        .get();
+  }
+
+  Stream<List<FileIndexEntry>> watchIndexEntries() {
+    return (select(fileIndex)
+          ..orderBy(<OrderClauseGenerator<$FileIndexTable>>[
+            (t) => OrderingTerm(expression: t.relativePath),
+          ]))
+        .watch();
+  }
+
+  Future<List<FileIndexEntry>> getIndexEntriesByCategory(String category) {
+    return (select(fileIndex)..where((t) => t.category.equals(category))).get();
+  }
+
+  Future<FileIndexEntry?> findIndexEntry(String relativePath, String category) {
+    return (select(fileIndex)
+          ..where(
+            (t) => t.relativePath.equals(relativePath) & t.category.equals(category),
+          )
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  Future<List<FileIndexEntry>> findIndexEntriesBySha(String sha256) {
+    return (select(fileIndex)..where((t) => t.sha256.equals(sha256))).get();
+  }
+
+  Future<FileIndexEntry?> findActiveBySha(String sha256, {String? category}) async {
+    final query = select(fileIndex)
+      ..where(
+        (t) =>
+            t.sha256.equals(sha256) &
+            t.syncState.equals(SyncFileState.deleted.name).not(),
+      )
+      ..limit(1);
+    if (category != null) {
+      query.where((t) => t.category.equals(category));
+    }
+    return query.getSingleOrNull();
+  }
+
+  Future<FileIndexEntry> upsertIndexEntry({
+    required String relativePath,
+    required String absolutePath,
+    required String category,
+    required int size,
+    required DateTime modifiedAt,
+    required String sha256,
+    String syncState = 'pending',
+    DateTime? lastSyncedAt,
+    bool clearLastSyncedAt = false,
+    String? originalRelativePath,
+  }) async {
+    final existing = await findIndexEntry(relativePath, category);
+    if (existing != null) {
+      final resolvedSyncedAt = clearLastSyncedAt
+          ? null
+          : (lastSyncedAt ?? existing.lastSyncedAt);
+      await (update(fileIndex)..where((t) => t.id.equals(existing.id))).write(
+        FileIndexCompanion(
+          absolutePath: Value(absolutePath),
+          size: Value(size),
+          modifiedAt: Value(modifiedAt),
+          sha256: Value(sha256),
+          syncState: Value(syncState),
+          lastSyncedAt: Value(resolvedSyncedAt),
+          originalRelativePath: originalRelativePath == null
+              ? const Value.absent()
+              : Value(originalRelativePath),
+        ),
+      );
+      return (select(fileIndex)..where((t) => t.id.equals(existing.id)))
+          .getSingle();
+    }
+    final id = await into(fileIndex).insert(
+      FileIndexCompanion.insert(
+        relativePath: relativePath,
+        absolutePath: absolutePath,
+        category: category,
+        modifiedAt: modifiedAt,
+        size: Value(size),
+        sha256: Value(sha256),
+        syncState: Value(syncState),
+        lastSyncedAt: Value(lastSyncedAt),
+        originalRelativePath: Value(originalRelativePath),
+      ),
+    );
+    return (select(fileIndex)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  Future<void> markIndexSynced(int id, {DateTime? syncedAt}) async {
+    await (update(fileIndex)..where((t) => t.id.equals(id))).write(
+      FileIndexCompanion(
+        syncState: Value(SyncFileState.synced.name),
+        lastSyncedAt: Value(syncedAt ?? DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> markIndexDeleted(int id) async {
+    await (update(fileIndex)..where((t) => t.id.equals(id))).write(
+      const FileIndexCompanion(syncState: Value('deleted')),
+    );
+  }
+
+  Future<void> setIndexState(int id, SyncFileState state) async {
+    await (update(fileIndex)..where((t) => t.id.equals(id))).write(
+      FileIndexCompanion(syncState: Value(state.name)),
+    );
+  }
+
+  Future<void> deleteIndexEntry(int id) {
+    return (delete(fileIndex)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<void> clearIndex() => delete(fileIndex).go();
+
+  // ---------------------------------------------------------------------------
+  // SyncLogs
+  // ---------------------------------------------------------------------------
+
+  Future<void> addLog({
+    required String category,
+    required String fileName,
+    required String direction,
+    required String status,
+    required String message,
+    DateTime? timestamp,
+  }) async {
+    await into(syncLogs).insert(
+      SyncLogsCompanion.insert(
+        timestamp: timestamp ?? DateTime.now(),
+        category: category,
+        fileName: fileName,
+        direction: direction,
+        status: status,
+        message: message,
+      ),
+    );
+  }
+
+  Future<List<SyncLogEntry>> getLogs({int limit = 500}) {
+    return (select(syncLogs)
+          ..orderBy(<OrderClauseGenerator<$SyncLogsTable>>[
+            (t) => OrderingTerm(expression: t.timestamp, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+          ])
+          ..limit(limit))
+        .get();
+  }
+
+  Stream<List<SyncLogEntry>> watchLogs({int limit = 400}) {
+    return (select(syncLogs)
+          ..orderBy(<OrderClauseGenerator<$SyncLogsTable>>[
+            (t) => OrderingTerm(expression: t.timestamp, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+          ])
+          ..limit(limit))
+        .watch();
+  }
+
+  Future<void> clearLogs() => delete(syncLogs).go();
+
+  // ---------------------------------------------------------------------------
+  // PasswordEntries
+  // ---------------------------------------------------------------------------
+
+  Future<List<PasswordEntry>> getPasswordEntries({bool includeDeleted = false}) {
+    final query = select(passwordEntries)
+      ..orderBy(<OrderClauseGenerator<$PasswordEntriesTable>>[
+        (t) => OrderingTerm(expression: t.title),
+      ]);
+    if (!includeDeleted) {
+      query.where((t) => t.isDeleted.equals(false));
+    }
+    return query.get();
+  }
+
+  Stream<List<PasswordEntry>> watchPasswordEntries({bool includeDeleted = false}) {
+    final query = select(passwordEntries)
+      ..orderBy(<OrderClauseGenerator<$PasswordEntriesTable>>[
+        (t) => OrderingTerm(expression: t.title),
+      ]);
+    if (!includeDeleted) {
+      query.where((t) => t.isDeleted.equals(false));
+    }
+    return query.watch();
+  }
+
+  Future<PasswordEntry?> getPasswordEntry(String id) {
+    return (select(passwordEntries)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+  }
+
+  Future<void> upsertPasswordEntry(PasswordEntriesCompanion companion) async {
+    await into(passwordEntries).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> upsertPasswordEntries(
+    Iterable<PasswordEntriesCompanion> entries,
+  ) async {
+    await batch((batch) {
+      batch.insertAllOnConflictUpdate(passwordEntries, entries.toList());
+    });
+  }
+
+  Future<void> deletePasswordEntryHard(String id) {
+    return (delete(passwordEntries)..where((t) => t.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // TrustedNetworks
+  // ---------------------------------------------------------------------------
+
+  Future<List<TrustedNetwork>> getTrustedNetworks() => select(trustedNetworks).get();
+
+  Stream<List<TrustedNetwork>> watchTrustedNetworks() =>
+      select(trustedNetworks).watch();
+
+  Future<TrustedNetwork> addTrustedNetwork({
+    required String ssid,
+    String bssid = '',
+  }) async {
+    final normalizedBssid = bssid.toLowerCase();
+    final existing = await (select(trustedNetworks)
+          ..where(
+            (t) => t.ssid.equals(ssid) & t.bssid.equals(normalizedBssid),
+          ))
+        .getSingleOrNull();
+    if (existing != null) {
+      return existing;
+    }
+    final id = await into(trustedNetworks).insert(
+      TrustedNetworksCompanion.insert(ssid: ssid, bssid: Value(normalizedBssid)),
+    );
+    return (select(trustedNetworks)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  Future<void> removeTrustedNetwork(int id) {
+    return (delete(trustedNetworks)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<bool> isTrustedNetwork({required String ssid, required String bssid}) async {
+    final networks = await getTrustedNetworks();
+    final normalizedBssid = bssid.toLowerCase();
+    for (final network in networks) {
+      final ssidMatches = network.ssid == ssid;
+      final bssidMatches =
+          network.bssid.isEmpty || normalizedBssid.isEmpty || network.bssid == normalizedBssid;
+      if (ssidMatches && bssidMatches) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // IgnorePatterns
+  // ---------------------------------------------------------------------------
+
+  Future<List<IgnorePatternRow>> getIgnorePatterns() {
+    return (select(ignorePatterns)
+          ..orderBy(<OrderClauseGenerator<$IgnorePatternsTable>>[
+            (t) => OrderingTerm(expression: t.isDefault, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .get();
+  }
+
+  Stream<List<IgnorePatternRow>> watchIgnorePatterns() {
+    return (select(ignorePatterns)
+          ..orderBy(<OrderClauseGenerator<$IgnorePatternsTable>>[
+            (t) => OrderingTerm(expression: t.isDefault, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .watch();
+  }
+
+  Future<void> addIgnorePattern(String pattern, {bool isDefault = false}) async {
+    final trimmed = pattern.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    final existing = await (select(ignorePatterns)
+          ..where((t) => t.pattern.lower().equals(trimmed.toLowerCase())))
+        .getSingleOrNull();
+    if (existing != null) {
+      await (update(ignorePatterns)..where((t) => t.id.equals(existing.id)))
+          .write(const IgnorePatternsCompanion(enabled: Value(true)));
+      return;
+    }
+    await into(ignorePatterns).insert(
+      IgnorePatternsCompanion.insert(
+        pattern: trimmed,
+        isDefault: Value(isDefault),
+        enabled: const Value(true),
+      ),
+    );
+  }
+
+  Future<void> setIgnorePatternEnabled(int id, bool enabled) async {
+    await (update(ignorePatterns)..where((t) => t.id.equals(id)))
+        .write(IgnorePatternsCompanion(enabled: Value(enabled)));
+  }
+
+  Future<void> deleteIgnorePattern(int id) {
+    return (delete(ignorePatterns)..where((t) => t.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // ContactRecords
+  // ---------------------------------------------------------------------------
+
+  Future<List<ContactRecordRow>> getContactRecords({bool includeDeleted = false}) {
+    final query = select(contactRecords)
+      ..orderBy(<OrderClauseGenerator<$ContactRecordsTable>>[
+        (t) => OrderingTerm(expression: t.displayName),
+      ]);
+    if (!includeDeleted) {
+      query.where((t) => t.isDeleted.equals(false));
+    }
+    return query.get();
+  }
+
+  Future<void> upsertContactRecord(ContactRecordsCompanion companion) async {
+    await into(contactRecords).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> upsertContactRecords(
+    Iterable<ContactRecordsCompanion> records,
+  ) async {
+    await batch((batch) {
+      batch.insertAllOnConflictUpdate(contactRecords, records.toList());
+    });
+  }
+
+  Future<void> deleteContactRecordHard(String id) {
+    return (delete(contactRecords)..where((t) => t.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // KeyValueStore
+  // ---------------------------------------------------------------------------
+
+  Future<String?> getKv(String key, {String? defaultValue}) async {
+    final row = await (select(keyValueStore)..where((t) => t.key.equals(key)))
+        .getSingleOrNull();
+    return row?.value ?? defaultValue;
+  }
+
+  Stream<String?> watchKv(String key) {
+    return (select(keyValueStore)..where((t) => t.key.equals(key)))
+        .watchSingleOrNull()
+        .map((row) => row?.value);
+  }
+
+  Future<void> setKv(String key, String value) async {
+    await into(keyValueStore).insertOnConflictUpdate(
+      KeyValueStoreCompanion.insert(key: key, value: value),
+    );
+  }
+
+  Future<void> removeKv(String key) {
+    return (delete(keyValueStore)..where((t) => t.key.equals(key))).go();
+  }
+}

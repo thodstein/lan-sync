@@ -1,0 +1,527 @@
+/// Модели файлов, манифестов, прогресса и диагностики.
+library;
+
+import 'dart:typed_data';
+
+import 'enums.dart';
+
+/// Запись манифеста, которой устройства обмениваются при синхронизации.
+class ManifestEntry {
+  const ManifestEntry({
+    required this.relativePath,
+    required this.category,
+    required this.size,
+    required this.modifiedAt,
+    required this.sha256,
+    this.deleted = false,
+  });
+
+  final String relativePath;
+  final FileCategory category;
+  final int size;
+  final DateTime modifiedAt;
+  final String sha256;
+  final bool deleted;
+
+  String get fileName {
+    final normalized = relativePath.replaceAll('\\', '/');
+    final index = normalized.lastIndexOf('/');
+    return index == -1 ? normalized : normalized.substring(index + 1);
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'relativePath': relativePath,
+      'category': category.name,
+      'size': size,
+      'modifiedAt': modifiedAt.toUtc().millisecondsSinceEpoch,
+      'sha256': sha256,
+      'deleted': deleted,
+    };
+  }
+
+  factory ManifestEntry.fromJson(Map<String, dynamic> json) {
+    final modifiedRaw = json['modifiedAt'];
+    final modifiedAt = modifiedRaw is int
+        ? DateTime.fromMillisecondsSinceEpoch(modifiedRaw, isUtc: true)
+        : DateTime.tryParse('${json['modifiedAt']}') ?? DateTime.now().toUtc();
+    return ManifestEntry(
+      relativePath: '${json['relativePath'] ?? ''}',
+      category: fileCategoryFromWire('${json['category'] ?? 'custom'}'),
+      size: (json['size'] as num?)?.toInt() ?? 0,
+      modifiedAt: modifiedAt,
+      sha256: '${json['sha256'] ?? ''}',
+      deleted: json['deleted'] == true,
+    );
+  }
+}
+
+/// Прогресс передачи файла для UI.
+class TransferProgress {
+  const TransferProgress({
+    required this.transferId,
+    required this.fileName,
+    required this.category,
+    required this.bytesTransferred,
+    required this.totalBytes,
+    required this.speedBytesPerSecond,
+    required this.filesRemaining,
+    required this.totalFiles,
+    required this.outgoing,
+    this.currentOffset = 0,
+    this.totalChunks = 1,
+  });
+
+  final String transferId;
+  final String fileName;
+  final FileCategory category;
+  final int bytesTransferred;
+  final int totalBytes;
+  final double speedBytesPerSecond;
+  final int filesRemaining;
+  final int totalFiles;
+  final bool outgoing;
+  final int currentOffset;
+  final int totalChunks;
+
+  double get fraction {
+    if (totalBytes <= 0) {
+      return 0;
+    }
+    final value = bytesTransferred / totalBytes;
+    return value.clamp(0.0, 1.0).toDouble();
+  }
+}
+
+/// Снимок состояния движка синхронизации.
+class SyncEngineSnapshot {
+  const SyncEngineSnapshot({
+    this.phase = EnginePhase.idle,
+    this.peerId,
+    this.peerName,
+    this.peerIp,
+    this.peerPlatform,
+    this.currentFile,
+    this.currentCategory,
+    this.filesTransferred = 0,
+    this.filesTotal = 0,
+    this.filesRemaining = 0,
+    this.bytesTransferred = 0,
+    this.totalBytes = 0,
+    this.speedBytesPerSecond = 0,
+    this.paused = false,
+    this.pauseReason,
+    this.limitNotice,
+    this.lastSyncAt,
+    this.lastError,
+  });
+
+  final EnginePhase phase;
+  final String? peerId;
+  final String? peerName;
+  final String? peerIp;
+  final String? peerPlatform;
+  final String? currentFile;
+  final FileCategory? currentCategory;
+  final int filesTransferred;
+  final int filesTotal;
+  final int filesRemaining;
+  final int bytesTransferred;
+  final int totalBytes;
+  final double speedBytesPerSecond;
+  final bool paused;
+  final String? pauseReason;
+  final String? limitNotice;
+  final DateTime? lastSyncAt;
+  final String? lastError;
+
+  bool get isBusy =>
+      phase == EnginePhase.scanning ||
+      phase == EnginePhase.connecting ||
+      phase == EnginePhase.syncing;
+
+  double get fraction {
+    if (totalBytes > 0) {
+      return (bytesTransferred / totalBytes).clamp(0.0, 1.0).toDouble();
+    }
+    if (filesTotal > 0) {
+      return (filesTransferred / filesTotal).clamp(0.0, 1.0).toDouble();
+    }
+    return 0;
+  }
+
+  SyncEngineSnapshot copyWith({
+    EnginePhase? phase,
+    Object? peerId = _unset,
+    Object? peerName = _unset,
+    Object? peerIp = _unset,
+    Object? peerPlatform = _unset,
+    Object? currentFile = _unset,
+    Object? currentCategory = _unset,
+    int? filesTransferred,
+    int? filesTotal,
+    int? filesRemaining,
+    int? bytesTransferred,
+    int? totalBytes,
+    double? speedBytesPerSecond,
+    bool? paused,
+    Object? pauseReason = _unset,
+    Object? limitNotice = _unset,
+    Object? lastSyncAt = _unset,
+    Object? lastError = _unset,
+  }) {
+    return SyncEngineSnapshot(
+      phase: phase ?? this.phase,
+      peerId: identical(peerId, _unset) ? this.peerId : peerId as String?,
+      peerName: identical(peerName, _unset) ? this.peerName : peerName as String?,
+      peerIp: identical(peerIp, _unset) ? this.peerIp : peerIp as String?,
+      peerPlatform: identical(peerPlatform, _unset)
+          ? this.peerPlatform
+          : peerPlatform as String?,
+      currentFile: identical(currentFile, _unset)
+          ? this.currentFile
+          : currentFile as String?,
+      currentCategory: identical(currentCategory, _unset)
+          ? this.currentCategory
+          : currentCategory as FileCategory?,
+      filesTransferred: filesTransferred ?? this.filesTransferred,
+      filesTotal: filesTotal ?? this.filesTotal,
+      filesRemaining: filesRemaining ?? this.filesRemaining,
+      bytesTransferred: bytesTransferred ?? this.bytesTransferred,
+      totalBytes: totalBytes ?? this.totalBytes,
+      speedBytesPerSecond: speedBytesPerSecond ?? this.speedBytesPerSecond,
+      paused: paused ?? this.paused,
+      pauseReason: identical(pauseReason, _unset)
+          ? this.pauseReason
+          : pauseReason as String?,
+      limitNotice: identical(limitNotice, _unset)
+          ? this.limitNotice
+          : limitNotice as String?,
+      lastSyncAt: identical(lastSyncAt, _unset)
+          ? this.lastSyncAt
+          : lastSyncAt as DateTime?,
+      lastError: identical(lastError, _unset)
+          ? this.lastError
+          : lastError as String?,
+    );
+  }
+
+  static const Object _unset = Object();
+}
+
+/// Найденное в локальной сети устройство или точка подключения.
+class DiscoveredPeer {
+  const DiscoveredPeer({
+    required this.deviceId,
+    required this.name,
+    required this.platform,
+    required this.ip,
+    required this.port,
+    this.paired = false,
+    this.fromMdns = false,
+  });
+
+  final String deviceId;
+  final String name;
+  final String platform;
+  final String ip;
+  final int port;
+  final bool paired;
+  final bool fromMdns;
+
+  DiscoveredPeer copyWith({
+    String? deviceId,
+    String? name,
+    String? platform,
+    String? ip,
+    int? port,
+    bool? paired,
+    bool? fromMdns,
+  }) {
+    return DiscoveredPeer(
+      deviceId: deviceId ?? this.deviceId,
+      name: name ?? this.name,
+      platform: platform ?? this.platform,
+      ip: ip ?? this.ip,
+      port: port ?? this.port,
+      paired: paired ?? this.paired,
+      fromMdns: fromMdns ?? this.fromMdns,
+    );
+  }
+}
+
+/// Состояние доверенной Wi-Fi сети.
+class TrustedNetworkStatus {
+  const TrustedNetworkStatus({
+    required this.wifiConnected,
+    required this.trustedOnlyMode,
+    required this.trusted,
+    this.ssid,
+    this.bssid,
+    this.ip,
+    this.message = '',
+  });
+
+  final bool wifiConnected;
+  final bool trustedOnlyMode;
+  final bool trusted;
+  final String? ssid;
+  final String? bssid;
+  final String? ip;
+  final String message;
+
+  bool get allowed => !trustedOnlyMode || (wifiConnected && trusted);
+}
+
+/// Уровень проверки диагностики сети.
+enum DiagnosticLevel {
+  ok,
+  warning,
+  error,
+}
+
+/// Один пункт чек-листа диагностики.
+class DiagnosticItem {
+  const DiagnosticItem({
+    required this.title,
+    required this.level,
+    required this.details,
+    this.hint,
+  });
+
+  final String title;
+  final DiagnosticLevel level;
+  final String details;
+  final String? hint;
+}
+
+/// Итоговый отчёт диагностики сети.
+class NetworkDiagnosticReport {
+  const NetworkDiagnosticReport({
+    required this.generatedAt,
+    required this.items,
+    required this.summary,
+  });
+
+  final DateTime generatedAt;
+  final List<DiagnosticItem> items;
+  final String summary;
+
+  bool get hasErrors => items.any((item) => item.level == DiagnosticLevel.error);
+}
+
+/// Кандидат на очистку на смартфоне.
+class CleanupCandidate {
+  const CleanupCandidate({
+    required this.indexId,
+    required this.relativePath,
+    required this.absolutePath,
+    required this.category,
+    required this.size,
+    required this.modifiedAt,
+    required this.sha256,
+    required this.verifiedOnPc,
+  });
+
+  final int indexId;
+  final String relativePath;
+  final String absolutePath;
+  final FileCategory category;
+  final int size;
+  final DateTime modifiedAt;
+  final String sha256;
+  final bool verifiedOnPc;
+}
+
+/// Результат поиска файлов для очистки.
+class CleanupPlan {
+  const CleanupPlan({
+    required this.generatedAt,
+    required this.olderThanDays,
+    required this.candidates,
+    required this.skippedUnverified,
+    required this.remoteChecked,
+    this.note,
+  });
+
+  final DateTime generatedAt;
+  final int olderThanDays;
+  final List<CleanupCandidate> candidates;
+  final int skippedUnverified;
+  final bool remoteChecked;
+  final String? note;
+
+  int get totalBytes =>
+      candidates.fold<int>(0, (sum, item) => sum + item.size);
+
+  int get verifiedCount =>
+      candidates.where((item) => item.verifiedOnPc).length;
+}
+
+/// Результат удаления подтверждённых файлов.
+class CleanupResult {
+  const CleanupResult({
+    required this.deletedCount,
+    required this.freedBytes,
+    required this.failedPaths,
+  });
+
+  final int deletedCount;
+  final int freedBytes;
+  final List<String> failedPaths;
+}
+
+/// Событие зашифрованного буфера обмена.
+class ClipboardEvent {
+  const ClipboardEvent({
+    required this.text,
+    required this.receivedAt,
+    required this.outgoing,
+    this.senderName,
+    required this.autoClearedAfterSeconds,
+  });
+
+  final String text;
+  final DateTime receivedAt;
+  final bool outgoing;
+  final String? senderName;
+  final int autoClearedAfterSeconds;
+
+  bool get isUrl {
+    final lower = text.trim().toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://');
+  }
+}
+
+/// Тип полезной нагрузки, принятой через системное меню «Поделиться».
+enum SharedPayloadKind {
+  text,
+  url,
+  file,
+  image,
+  video,
+}
+
+/// Элемент, полученный из Share Intent.
+class SharedPayload {
+  const SharedPayload({
+    required this.kind,
+    required this.value,
+    this.mimeType,
+  });
+
+  final SharedPayloadKind kind;
+
+  /// Текст, ссылка или абсолютный путь к файлу.
+  final String value;
+  final String? mimeType;
+}
+
+/// Элемент локальной корзины версий .lansync_trash на ПК.
+class TrashItem {
+  const TrashItem({
+    required this.batchName,
+    required this.relativePath,
+    required this.size,
+    required this.deletedAt,
+    required this.originalPath,
+    this.legacy = false,
+  });
+
+  /// Имя каталога-пакета внутри .lansync_trash (или пусто для старого формата).
+  final String batchName;
+
+  /// Путь файла относительно каталога-пакета (обычно совпадает с исходным
+  /// путём относительно корневой папки ПК).
+  final String relativePath;
+  final int size;
+  final DateTime deletedAt;
+
+  /// Путь, куда файл будет восстановлен.
+  final String originalPath;
+
+  /// Файл старого плоского формата (без сохранённого пути).
+  final bool legacy;
+
+  String get fileName {
+    final normalized = relativePath.replaceAll('\\', '/');
+    final index = normalized.lastIndexOf('/');
+    return index == -1 ? normalized : normalized.substring(index + 1);
+  }
+}
+
+/// Ссылка на файл в группе дубликатов.
+class DuplicateFileRef {
+  const DuplicateFileRef({
+    required this.relativePath,
+    required this.absolutePath,
+    required this.category,
+  });
+
+  final String relativePath;
+  final String absolutePath;
+  final String category;
+}
+
+/// Группа файлов с одинаковым содержимым (SHA-256).
+class DuplicateGroup {
+  const DuplicateGroup({
+    required this.sha256,
+    required this.size,
+    required this.entries,
+  });
+
+  final String sha256;
+  final int size;
+  final List<DuplicateFileRef> entries;
+
+  int get count => entries.length;
+
+  /// Объём, который можно освободить, оставив одну копию из группы.
+  int get wastedBytes => size * (entries.length - 1);
+}
+
+/// Отчёт о дубликатах файлов в локальном индексе.
+class DuplicateReport {
+  const DuplicateReport({required this.generatedAt, required this.groups});
+
+  final DateTime generatedAt;
+  final List<DuplicateGroup> groups;
+
+  int get totalGroups => groups.length;
+  int get totalDuplicateFiles =>
+      groups.fold<int>(0, (sum, group) => sum + group.count - 1);
+  int get reclaimableBytes =>
+      groups.fold<int>(0, (sum, group) => sum + group.wastedBytes);
+  bool get isEmpty => groups.isEmpty;
+}
+
+/// Вспомогательные байтовые утилиты.
+class ByteUtils {
+  static String toHex(List<int> bytes) {
+    final buffer = StringBuffer();
+    for (final byte in bytes) {
+      buffer.write((byte & 0xff).toRadixString(16).padLeft(2, '0'));
+    }
+    return buffer.toString();
+  }
+
+  static Uint8List fromHex(String hex) {
+    final normalized = hex.trim();
+    if (normalized.length.isOdd) {
+      throw const FormatException('Hex-строка должна иметь чётную длину');
+    }
+    final result = Uint8List(normalized.length ~/ 2);
+    for (var i = 0; i < result.length; i++) {
+      final value = int.tryParse(
+        normalized.substring(i * 2, i * 2 + 2),
+        radix: 16,
+      );
+      if (value == null) {
+        throw const FormatException('Некорректная hex-строка');
+      }
+      result[i] = value;
+    }
+    return result;
+  }
+}

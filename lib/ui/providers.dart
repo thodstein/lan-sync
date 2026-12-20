@@ -1,0 +1,151 @@
+/// Riverpod-провайдеры и контейнер сервисов приложения.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/auth/auth_service.dart';
+import '../core/crypto/crypto_service.dart';
+import '../core/crypto/secret_store.dart';
+import '../core/database/app_database.dart';
+import '../core/models/enums.dart';
+import '../core/models/file_models.dart';
+import '../network/diagnostics/network_diagnostics_service.dart';
+import '../network/discovery/discovery_service.dart';
+import '../network/pairing/pairing_service.dart';
+import '../network/transport/transport_client.dart';
+import '../network/transport/transport_server.dart';
+import '../sync/background/android_background_service.dart';
+import '../sync/background/auto_sync_coordinator.dart';
+import '../sync/background/windows_tray_service.dart';
+import '../sync/cleaner/duplicate_finder_service.dart';
+import '../sync/cleaner/storage_cleaner_service.dart';
+import '../sync/clipboard/lan_clipboard_service.dart';
+import '../sync/engine/sync_engine.dart';
+import '../sync/scanner/file_scanner.dart';
+import '../vault/contacts/contacts_sync_service.dart';
+import '../vault/passwords/password_vault_service.dart';
+
+/// Контейнер всех долгоживущих сервисов LAN Sync.
+class AppServices {
+  AppServices({
+    required this.db,
+    required this.crypto,
+    required this.secretStore,
+    required this.discovery,
+    required this.pairing,
+    required this.server,
+    required this.client,
+    required this.scanner,
+    required this.engine,
+    required this.auth,
+    required this.vault,
+    required this.contacts,
+    required this.clipboard,
+    required this.cleaner,
+    required this.duplicateFinder,
+    required this.diagnostics,
+    required this.shareListener,
+    required this.backgroundService,
+    required this.trayService,
+    required this.autoSync,
+    required this.deviceName,
+    required this.deviceId,
+    required this.isAndroid,
+    required this.isWindows,
+    required this.onShutdown,
+  });
+
+  final AppDatabase db;
+  final CryptoService crypto;
+  final SecretStore secretStore;
+  final DiscoveryService discovery;
+  final PairingService pairing;
+  final TransportServer server;
+  final TransportClient client;
+  final FileScanner scanner;
+  final SyncEngine engine;
+  final AuthService auth;
+  final PasswordVaultService vault;
+  final ContactsSyncService contacts;
+  final LanClipboardService clipboard;
+  final StorageCleanerService cleaner;
+  final DuplicateFinderService duplicateFinder;
+  final NetworkDiagnosticsService diagnostics;
+  final ShareIntentListener shareListener;
+  final AndroidBackgroundService backgroundService;
+  final WindowsTrayService trayService;
+  final AutoSyncCoordinator autoSync;
+  final String deviceName;
+  final String deviceId;
+  final bool isAndroid;
+  final bool isWindows;
+  final Future<void> Function() onShutdown;
+
+  Future<void> shutdown() => onShutdown();
+}
+
+/// Провайдер контейнера сервисов (переопределяется в main через ProviderScope).
+final appServicesProvider = Provider<AppServices>((ref) {
+  throw StateError('appServicesProvider должен быть переопределён в ProviderScope');
+});
+
+/// Поток снимков движка синхронизации (начинается с текущего значения).
+final engineStateProvider = StreamProvider<SyncEngineSnapshot>((ref) async* {
+  final engine = ref.watch(appServicesProvider).engine;
+  yield engine.snapshot;
+  yield* engine.stateStream;
+});
+
+/// Поток состояния авторизации (начинается с текущего значения).
+final authStateProvider = StreamProvider<AuthState>((ref) async* {
+  final auth = ref.watch(appServicesProvider).auth;
+  yield auth.state;
+  yield* auth.stateStream;
+});
+
+/// Правила синхронизации из Drift.
+final rulesProvider = StreamProvider<List<SyncRule>>((ref) {
+  return ref.watch(appServicesProvider).db.watchRules();
+});
+
+/// Настройки приложения из Drift.
+final settingsProvider = StreamProvider<AppSetting>((ref) {
+  return ref.watch(appServicesProvider).db.watchSettings();
+});
+
+/// Сопряжённые устройства.
+final pairedDevicesProvider = StreamProvider<List<PairedDevice>>((ref) {
+  return ref.watch(appServicesProvider).db.watchPairedDevices();
+});
+
+/// Шаблоны Ignore-списка.
+final ignorePatternsProvider = StreamProvider<List<IgnorePatternRow>>((ref) {
+  return ref.watch(appServicesProvider).db.watchIgnorePatterns();
+});
+
+/// Доверенные Wi-Fi сети.
+final trustedNetworksProvider = StreamProvider<List<TrustedNetwork>>((ref) {
+  return ref.watch(appServicesProvider).db.watchTrustedNetworks();
+});
+
+/// Журнал операций.
+final logsProvider = StreamProvider<List<SyncLogEntry>>((ref) {
+  return ref.watch(appServicesProvider).db.watchLogs(limit: 400);
+});
+
+/// События LAN Clipboard (для перерисовки истории и уведомлений).
+final clipboardEventsProvider = StreamProvider<ClipboardEvent>((ref) {
+  return ref.watch(appServicesProvider).clipboard.events;
+});
+
+/// Правило для конкретной категории (первое из списка) или null.
+SyncRule? findRuleForCategory(List<SyncRule> rules, FileCategory category) {
+  for (final rule in rules) {
+    if (rule.category == category.name) {
+      return rule;
+    }
+  }
+  return null;
+}

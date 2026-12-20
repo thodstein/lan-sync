@@ -1,0 +1,917 @@
+/// Главный экран (Дашборд): статус, очередь, LAN Clipboard, лимиты и очистка телефона.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/models/enums.dart';
+import '../../core/models/file_models.dart';
+import '../../sync/clipboard/lan_clipboard_service.dart';
+import '../providers.dart';
+import '../ui_formatters.dart';
+import 'duplicates_dialog.dart';
+
+class DashboardScreen extends ConsumerStatefulWidget {
+  const DashboardScreen({super.key});
+
+  @override
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  final TextEditingController _clipboardController = TextEditingController();
+  bool _autoReceive = true;
+  CleanupPlan? _cleanupPlan;
+  bool _cleanupBusy = false;
+  String? _cleanupMessage;
+  DuplicateReport? _duplicateReport;
+  bool _duplicatesBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadClipboardPrefs();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clipboardController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadClipboardPrefs() async {
+    final services = ref.read(appServicesProvider);
+    final auto = await services.clipboard.isAutoReceiveEnabled();
+    if (mounted) {
+      setState(() {
+        _autoReceive = auto;
+      });
+    }
+  }
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _togglePause() {
+    final services = ref.read(appServicesProvider);
+    services.engine.togglePause();
+    if (services.isWindows) {
+      unawaited(services.trayService.setPaused(services.engine.isPaused));
+    }
+  }
+
+  Future<void> _syncNow() async {
+    final services = ref.read(appServicesProvider);
+    // Запуск без блокировки UI: прогресс и ошибки приходят через stateStream.
+    unawaited(services.engine.syncNow());
+  }
+
+  Future<void> _sendClipboardText() async {
+    final text = _clipboardController.text;
+    if (text.trim().isEmpty) {
+      _snack('Введите текст или ссылку для отправки');
+      return;
+    }
+    try {
+      final services = ref.read(appServicesProvider);
+      await services.clipboard.sendText(text);
+      _clipboardController.clear();
+      _snack('Текст отправлен по E2EE-каналу. Буфер обмена очистится автоматически.');
+    } on ClipboardException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось отправить текст: $error');
+    }
+  }
+
+  Future<void> _sendSystemClipboard() async {
+    try {
+      final services = ref.read(appServicesProvider);
+      final text = await services.clipboard.sendCurrentClipboard();
+      _clipboardController.text = text;
+      _snack('Содержимое буфера обмена отправлено на сопряжённое устройство.');
+    } on ClipboardException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось отправить буфер обмена: $error');
+    }
+  }
+
+  Future<void> _pasteFromSystem() async {
+    try {
+      final services = ref.read(appServicesProvider);
+      final text = await services.clipboard.readLocalClipboard();
+      if (text == null || text.trim().isEmpty) {
+        _snack('Буфер обмена пуст');
+        return;
+      }
+      setState(() {
+        _clipboardController.text = text;
+      });
+    } catch (error) {
+      _snack('Не удалось прочитать буфер обмена: $error');
+    }
+  }
+
+  Future<void> _toggleAutoReceive(bool value) async {
+    setState(() {
+      _autoReceive = value;
+    });
+    final services = ref.read(appServicesProvider);
+    await services.clipboard.setAutoReceiveEnabled(value);
+  }
+
+  Future<void> _findDuplicates() async {
+    if (_duplicatesBusy) {
+      return;
+    }
+    setState(() {
+      _duplicatesBusy = true;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final report = await services.duplicateFinder.findDuplicates();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _duplicateReport = report;
+      });
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => DuplicatesDialog(report: report),
+      );
+    } catch (error) {
+      _snack('Не удалось найти дубликаты: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _duplicatesBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _calculateCleanup() async {
+    if (_cleanupBusy) {
+      return;
+    }
+    setState(() {
+      _cleanupBusy = true;
+      _cleanupMessage = null;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final plan = await services.cleaner.findCandidates(olderThanDays: 30);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _cleanupPlan = plan;
+        _cleanupMessage = plan.note;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _cleanupMessage = 'Ошибка расчёта: $error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cleanupBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteConfirmed() async {
+    final plan = _cleanupPlan;
+    if (plan == null || plan.candidates.isEmpty) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.delete_forever_outlined),
+        title: const Text('Удалить файлы с телефона?'),
+        content: Text(
+          'Будет удалено файлов: ${plan.candidates.length} на ${formatBytes(plan.totalBytes)}.\n\n'
+          'Удаляются только фото и видео старше ${plan.olderThanDays} дн., чья точная копия подтверждена на ПК сверкой SHA-256. '
+          'Действие необратимо.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    setState(() {
+      _cleanupBusy = true;
+    });
+    try {
+      final services = ref.read(appServicesProvider);
+      final result = await services.cleaner.deleteConfirmed(plan);
+      _snack(
+        'Удалено файлов: ${result.deletedCount}, освобождено ${formatBytes(result.freedBytes)}'
+        '${result.failedPaths.isEmpty ? '' : ', не удалось удалить: ${result.failedPaths.length}'}.',
+      );
+      if (mounted) {
+        setState(() {
+          _cleanupPlan = null;
+          _cleanupMessage = null;
+        });
+      }
+    } catch (error) {
+      _snack('Ошибка удаления: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cleanupBusy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final services = ref.read(appServicesProvider);
+    final engineAsync = ref.watch(engineStateProvider);
+    final snapshot = engineAsync.asData?.value ?? services.engine.snapshot;
+    final settings = ref.watch(settingsProvider).asData?.value;
+    // Перерисовка истории LAN Clipboard при каждом новом событии.
+    ref.watch(clipboardEventsProvider);
+    final history = services.clipboard.history;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        _buildStatusCard(context, theme, snapshot),
+        _buildLimitsCard(context, theme, settings, snapshot),
+        _buildClipboardCard(context, theme, settings),
+        if (services.isAndroid)
+          _buildCleanerCard(context, theme)
+        else
+          _buildDesktopCleanerHint(context, theme),
+        _buildDuplicatesCard(context, theme),
+        if (history.isNotEmpty) _buildClipboardHistoryCard(context, theme, history),
+      ],
+    );
+  }
+
+  Widget _buildStatusCard(
+    BuildContext context,
+    ThemeData theme,
+    SyncEngineSnapshot snapshot,
+  ) {
+    final scheme = theme.colorScheme;
+    final peerText = snapshot.peerName == null
+        ? 'Сопряжённое устройство ещё не подключено'
+        : '${snapshot.peerName}${snapshot.peerPlatform == null ? '' : ' (${snapshot.peerPlatform})'} · ${snapshot.peerIp ?? 'IP уточняется'}';
+    final fraction = snapshot.totalBytes > 0
+        ? snapshot.fraction
+        : (snapshot.filesTotal > 0 ? snapshot.fraction : null);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: scheme.primaryContainer,
+                  child: Icon(
+                    snapshot.isBusy
+                        ? Icons.sync_rounded
+                        : snapshot.phase == EnginePhase.error
+                            ? Icons.error_outline_rounded
+                            : snapshot.paused
+                                ? Icons.pause_circle_outline_rounded
+                                : Icons.check_circle_outline_rounded,
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'Состояние синхронизации',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        snapshot.phase.label,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (snapshot.lastSyncAt != null)
+                  Text(
+                    'Последняя: ${formatDateTime(snapshot.lastSyncAt)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Icon(Icons.devices_rounded, size: 18, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(child: Text(peerText, style: theme.textTheme.bodyMedium)),
+              ],
+            ),
+            if (snapshot.lastError != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(Icons.error_outline_rounded, color: scheme.onErrorContainer),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        snapshot.lastError!,
+                        style: TextStyle(color: scheme.onErrorContainer),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (snapshot.pauseReason != null && snapshot.pauseReason != snapshot.lastError) ...<Widget>[
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Icon(
+                    snapshot.phase == EnginePhase.waitingForCharge
+                        ? Icons.battery_alert_rounded
+                        : snapshot.phase == EnginePhase.lowDisk
+                            ? Icons.sd_storage_rounded
+                            : Icons.pause_circle_outline_rounded,
+                    size: 18,
+                    color: scheme.tertiary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      snapshot.pauseReason!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (snapshot.isBusy || snapshot.filesTotal > 0) ...<Widget>[
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: fraction,
+                  minHeight: 10,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (snapshot.currentFile != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    'Текущий файл: ${snapshot.currentFile}'
+                    '${snapshot.currentCategory == null ? '' : ' · ${snapshot.currentCategory!.label}'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              Wrap(
+                spacing: 16,
+                runSpacing: 6,
+                children: <Widget>[
+                  _StatItem(
+                    icon: Icons.description_outlined,
+                    text: 'Файлы: ${snapshot.filesTransferred}/${snapshot.filesTotal}',
+                  ),
+                  _StatItem(
+                    icon: Icons.hourglass_bottom_rounded,
+                    text: 'Осталось: ${snapshot.filesRemaining}',
+                  ),
+                  _StatItem(
+                    icon: Icons.speed_rounded,
+                    text: 'Скорость: ${formatSpeed(snapshot.speedBytesPerSecond)}',
+                  ),
+                  _StatItem(
+                    icon: Icons.data_usage_rounded,
+                    text:
+                        'Объём: ${formatBytes(snapshot.bytesTransferred)} / ${formatBytes(snapshot.totalBytes)}',
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: <Widget>[
+                FilledButton.icon(
+                  onPressed: snapshot.isBusy ? null : _syncNow,
+                  icon: Icon(
+                    snapshot.isBusy ? Icons.hourglass_top_rounded : Icons.sync_rounded,
+                  ),
+                  label: Text(snapshot.isBusy ? 'Синхронизация…' : 'Синхронизировать сейчас'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _togglePause,
+                  icon: Icon(
+                    snapshot.paused
+                        ? Icons.play_arrow_rounded
+                        : Icons.pause_rounded,
+                  ),
+                  label: Text(snapshot.paused ? 'Возобновить' : 'Пауза'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLimitsCard(
+    BuildContext context,
+    ThemeData theme,
+    AppSetting? settings,
+    SyncEngineSnapshot snapshot,
+  ) {
+    final scheme = theme.colorScheme;
+    final bandwidth = settings?.bandwidthLimitMbPerSec ?? 0;
+    final battery = settings?.batteryThreshold ?? 20;
+    final videoOnlyCharging = settings?.syncVideoOnlyWhileCharging ?? false;
+    final diskMb = settings?.diskSpaceThresholdMb ?? 2048;
+    final trashDays = settings?.trashRetentionDays ?? 14;
+    final clipboardSeconds = settings?.clipboardAutoClearSeconds ?? 30;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Активные ограничения',
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                _LimitChip(
+                  icon: Icons.speed_rounded,
+                  label: bandwidth > 0 ? 'Лимит скорости: $bandwidth МБ/с' : 'Скорость без лимита',
+                  active: bandwidth > 0,
+                ),
+                _LimitChip(
+                  icon: Icons.battery_charging_full_rounded,
+                  label: 'Пауза при заряде < $battery%',
+                  active: false,
+                ),
+                _LimitChip(
+                  icon: Icons.videocam_outlined,
+                  label: videoOnlyCharging ? 'Видео только на зарядке' : 'Видео в любой сети',
+                  active: videoOnlyCharging,
+                ),
+                _LimitChip(
+                  icon: Icons.sd_storage_outlined,
+                  label: 'Порог диска: ${(diskMb / 1024).toStringAsFixed(diskMb % 1024 == 0 ? 0 : 1)} ГБ',
+                  active: snapshot.phase == EnginePhase.lowDisk,
+                ),
+                _LimitChip(
+                  icon: Icons.restore_from_trash_outlined,
+                  label: 'Корзина .lansync_trash: $trashDays дн.',
+                  active: false,
+                ),
+                _LimitChip(
+                  icon: Icons.content_paste_off_outlined,
+                  label: 'Автоочистка буфера: $clipboardSeconds с',
+                  active: false,
+                ),
+              ],
+            ),
+            if (snapshot.limitNotice != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Icon(Icons.info_outline_rounded, size: 18, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      snapshot.limitNotice!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClipboardCard(
+    BuildContext context,
+    ThemeData theme,
+    AppSetting? settings,
+  ) {
+    final scheme = theme.colorScheme;
+    final seconds = settings?.clipboardAutoClearSeconds ?? 30;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.content_paste_go_rounded, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'LAN Clipboard — общий буфер',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Быстрая отправка скопированного текста или ссылок между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через $seconds с.',
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _clipboardController,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Текст или ссылка',
+                prefixIcon: Icon(Icons.link_rounded),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.icon(
+                  onPressed: _sendClipboardText,
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('Отправить текст'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _sendSystemClipboard,
+                  icon: const Icon(Icons.content_copy_rounded),
+                  label: const Text('Отправить буфер'),
+                ),
+                TextButton.icon(
+                  onPressed: _pasteFromSystem,
+                  icon: const Icon(Icons.paste_rounded),
+                  label: const Text('Вставить из буфера'),
+                ),
+              ],
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Автоматически принимать входящий текст в буфер обмена'),
+              subtitle: Text(
+                _autoReceive
+                    ? 'Входящий текст сразу помещается в буфер и очищается через $seconds с.'
+                    : 'Входящий текст сохраняется только в истории LAN Clipboard.',
+                style: theme.textTheme.bodySmall,
+              ),
+              value: _autoReceive,
+              onChanged: _toggleAutoReceive,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCleanerCard(BuildContext context, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final plan = _cleanupPlan;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.cleaning_services_rounded, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Освободить место на телефоне',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Безопасная очистка: фото и видео старше 30 дней удаляются только после подтверждения их наличия на ПК сверкой SHA-256 и только по явному подтверждению.',
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.icon(
+                  onPressed: _cleanupBusy ? null : _calculateCleanup,
+                  icon: Icon(
+                    _cleanupBusy ? Icons.hourglass_top_rounded : Icons.calculate_outlined,
+                  ),
+                  label: Text(_cleanupBusy ? 'Проверка…' : 'Рассчитать освобождаемое место'),
+                ),
+                if (plan != null && plan.candidates.isNotEmpty)
+                  FilledButton.tonalIcon(
+                    onPressed: _cleanupBusy ? null : _deleteConfirmed,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: Text('Удалить (${plan.candidates.length})'),
+                  ),
+              ],
+            ),
+            if (plan != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Подтверждено на ПК: ${plan.candidates.length} файл(ов) старше ${plan.olderThanDays} дн. '
+                      'Можно освободить: ${formatBytes(plan.totalBytes)}. '
+                      'Не прошли сверку SHA-256: ${plan.skippedUnverified}.',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    if (_cleanupMessage != null) ...<Widget>[
+                      const SizedBox(height: 6),
+                      Text(
+                        _cleanupMessage!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: plan.remoteChecked ? scheme.onSurfaceVariant : scheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ] else if (_cleanupMessage != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Text(
+                _cleanupMessage!,
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopCleanerHint(BuildContext context, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.phone_android_rounded, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Освободить место на телефоне',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Функция выполняется на смартфоне Android: LAN Sync сверит SHA-256 фото и видео старше 30 дней с копиями на ПК и удалит только подтверждённые файлы после явного подтверждения.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDuplicatesCard(BuildContext context, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final report = _duplicateReport;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.filter_none_rounded, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Дубликаты файлов (SHA-256)',
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Поиск одинаковых файлов в локальном индексе по контрольной сумме — без автоматического удаления. '
+              'Помогает найти лишние копии фото, видео и документов и понять, сколько места они занимают.',
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                FilledButton.tonalIcon(
+                  onPressed: _duplicatesBusy ? null : _findDuplicates,
+                  icon: Icon(
+                    _duplicatesBusy ? Icons.hourglass_top_rounded : Icons.search_rounded,
+                  ),
+                  label: Text(_duplicatesBusy ? 'Поиск…' : 'Найти дубликаты'),
+                ),
+                if (report != null)
+                  Text(
+                    report.isEmpty
+                        ? 'Дубликатов не найдено'
+                        : 'Групп: ${report.totalGroups} · лишних копий: ${report.totalDuplicateFiles} · ${formatBytes(report.reclaimableBytes)}',
+                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                if (report != null && !report.isEmpty)
+                  TextButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => DuplicatesDialog(report: report),
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: const Text('Открыть отчёт'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClipboardHistoryCard(
+    BuildContext context,
+    ThemeData theme,
+    List<ClipboardEvent> history,
+  ) {
+    final scheme = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'История LAN Clipboard',
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            for (final event in history.take(8))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  event.outgoing ? Icons.upload_rounded : Icons.download_rounded,
+                  color: event.outgoing ? scheme.primary : scheme.tertiary,
+                ),
+                title: Text(
+                  _preview(event.text),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${event.outgoing ? 'Отправлено' : 'Получено от ${event.senderName ?? 'устройства'}'} · '
+                  '${formatTime(event.receivedAt)} · автоочистка ${event.autoClearedAfterSeconds} с',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _preview(String text) {
+    final singleLine = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (singleLine.length <= 60) {
+      return singleLine;
+    }
+    return '${singleLine.substring(0, 60)}…';
+  }
+}
+
+class _StatItem extends StatelessWidget {
+  const _StatItem({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(width: 6),
+        Text(text, style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+class _LimitChip extends StatelessWidget {
+  const _LimitChip({required this.icon, required this.label, required this.active});
+
+  final IconData icon;
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Chip(
+      avatar: Icon(icon, size: 16, color: active ? scheme.onTertiaryContainer : scheme.onSurfaceVariant),
+      label: Text(label),
+      backgroundColor: active ? scheme.tertiaryContainer : scheme.surfaceContainerHighest,
+      side: BorderSide.none,
+      visualDensity: VisualDensity.compact,
+    );
+  }
+}

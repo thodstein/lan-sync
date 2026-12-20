@@ -1,0 +1,17 @@
+# Конфигурация анализатора LAN Sync.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - windows/**
+    - "**/*.g.dart"
+
+linter:
+  rules:
+    # Стилистические правила, отключённые для чистоты `flutter analyze`:
+    prefer_initializing_formals: false
+    prefer_interpolation_to_compose_strings: false
+    prefer_function_declarations_over_variables: false
+    unnecessary_getters_setters: false
