@@ -979,6 +979,88 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
     }
   }
 
+  Future<void> _importVCard() async {
+    if (_busy) {
+      return;
+    }
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите файл vCard (.vcf)',
+        type: FileType.custom,
+        allowedExtensions: const <String>['vcf', 'vcard'],
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final text = utf8.decode(bytes, allowMalformed: true);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _busy = true);
+      final services = ref.read(appServicesProvider);
+      final count = await services.contacts.importVCardContent(text);
+      await services.engine.syncNow();
+      await _reload();
+      _snack(count == 0
+          ? 'В файле не найдено контактов vCard.'
+          : 'Импортировано контактов из .vcf: $count');
+    } on ContactsSyncException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось импортировать .vcf: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _restoreBackupFile() async {
+    if (_busy) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Восстановить контакты из contacts_backup.vcf?'),
+        content: const Text(
+          'Контакты из файла [КорневаяПапка]/Contacts/contacts_backup.vcf будут добавлены и обновлены '
+          'в локальной БД и адресной книге. Существующие контакты с теми же телефонами/email объединятся без дубликатов.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Восстановить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final services = ref.read(appServicesProvider);
+      final count = await services.contacts.restoreFromBackupFile();
+      await services.engine.syncNow();
+      await _reload();
+      _snack('Восстановлено контактов из contacts_backup.vcf: $count');
+    } on ContactsSyncException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось восстановить контакты: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _openEditor([ContactRecord? record]) async {
     final form = await showDialog<_ContactFormData>(
       context: context,
@@ -1136,6 +1218,17 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                         icon: const Icon(Icons.person_add_alt_rounded),
                         label: const Text('Добавить контакт'),
                       ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _importVCard,
+                        icon: const Icon(Icons.file_upload_outlined),
+                        label: const Text('Импорт .vcf'),
+                      ),
+                      if (!ref.read(appServicesProvider).contacts.isSystemContactsSupported)
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _restoreBackupFile,
+                          icon: const Icon(Icons.settings_backup_restore_rounded),
+                          label: const Text('Восстановить из .vcf'),
+                        ),
                       OutlinedButton.icon(
                         onPressed: _reload,
                         icon: const Icon(Icons.refresh_rounded),

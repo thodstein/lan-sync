@@ -3,9 +3,11 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/database/app_database.dart';
 import '../core/models/enums.dart';
 import 'auth/lock_screen.dart';
 import 'dashboard/dashboard_screen.dart';
@@ -14,6 +16,7 @@ import 'providers.dart';
 import 'settings/categories_screen.dart';
 import 'settings/devices_security_screen.dart';
 import 'vault_ui/passwords_contacts_screen.dart';
+import 'widgets/onboarding_dialog.dart';
 import 'widgets/reauth_dialog.dart';
 
 class _NavDestination {
@@ -77,11 +80,33 @@ class LanSyncRoot extends ConsumerWidget {
         body: Center(child: CircularProgressIndicator()),
       );
     }
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
-      child: state.isLocked
-          ? const LockScreen(key: ValueKey<String>('lock-screen'))
-          : const AppShell(key: ValueKey<String>('app-shell')),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        // Горячие клавиши Windows/desktop: Ctrl+R — синхронизировать,
+        // Ctrl+P — пауза/возобновить, Ctrl+L — заблокировать.
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
+          unawaited(ref.read(appServicesProvider).engine.syncNow());
+        },
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true): () {
+          final services = ref.read(appServicesProvider);
+          services.engine.togglePause();
+          if (services.isWindows) {
+            unawaited(services.trayService.setPaused(services.engine.isPaused));
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
+          ref.read(appServicesProvider).auth.lock();
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: state.isLocked
+              ? const LockScreen(key: ValueKey<String>('lock-screen'))
+              : const AppShell(key: ValueKey<String>('app-shell')),
+        ),
+      ),
     );
   }
 }
@@ -107,7 +132,21 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       }
       // Автопроверка обновлений после разблокировки (не чаще раза в 6 часов).
       unawaited(ref.read(appServicesProvider).update.maybeAutoCheck());
+      unawaited(_maybeShowOnboarding());
     });
+  }
+
+  Future<void> _maybeShowOnboarding() async {
+    final services = ref.read(appServicesProvider);
+    final seen = await services.db.getKv(KvKeys.onboardingSeen, defaultValue: 'false');
+    if (seen == 'true' || !mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => const OnboardingDialog(),
+    );
   }
 
   @override
@@ -121,6 +160,12 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final services = ref.read(appServicesProvider);
     services.auth.handleLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
+      // На Android 15 dataSync-служба может быть остановлена системой по
+      // 6-часовому лимиту; возврат приложения в foreground сбрасывает таймер
+      // и заново запускает постоянное уведомление.
+      if (services.isAndroid) {
+        unawaited(services.backgroundService.start());
+      }
       unawaited(services.autoSync.tick());
     }
   }
@@ -248,7 +293,14 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
               ),
             ),
             const VerticalDivider(width: 1),
-            Expanded(child: screen),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1240),
+                  child: screen,
+                ),
+              ),
+            ),
           ],
         ),
       );

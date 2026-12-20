@@ -38,9 +38,11 @@ import 'ui/providers.dart';
 import 'vault/contacts/contacts_sync_service.dart';
 import 'vault/passwords/password_vault_service.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final services = await _bootstrapLanSync();
+  final services = await _bootstrapLanSync(
+    startHidden: args.contains('--autostart'),
+  );
   runApp(
     ProviderScope(
       overrides: [appServicesProvider.overrideWithValue(services)],
@@ -49,7 +51,7 @@ Future<void> main() async {
   );
 }
 
-Future<AppServices> _bootstrapLanSync() async {
+Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
   final isAndroid = !kIsWeb && Platform.isAndroid;
   final isWindows = !kIsWeb && Platform.isWindows;
 
@@ -168,6 +170,7 @@ Future<AppServices> _bootstrapLanSync() async {
     onExitRequested: () async {
       // Завершение процесса выполняет exitApplication(); сервисы останавливаются ОС.
     },
+    startHidden: startHidden,
   );
 
   Future<void> shutdown() async {

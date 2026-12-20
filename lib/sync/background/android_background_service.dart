@@ -91,8 +91,11 @@ class AndroidBackgroundService {
       ),
       foregroundTaskOptions: ForegroundTaskOptions(
         eventAction: ForegroundTaskEventAction.repeat(60000),
-        autoRunOnBoot: true,
-        autoRunOnMyPackageReplaced: true,
+        // Android 15 (API 35) запрещает BOOT_COMPLETED-приёмникам запускать
+        // dataSync-службу; служба стартует при открытии приложения, а на Android 15
+        // плагин сам обрабатывает onTimeout (лимит 6 ч/24 ч) и останавливается.
+        autoRunOnBoot: false,
+        autoRunOnMyPackageReplaced: false,
         allowWakeLock: true,
         allowWifiLock: true,
       ),

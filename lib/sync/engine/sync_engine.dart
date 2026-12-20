@@ -191,6 +191,9 @@ class SyncEngine {
   bool get isPaused => _paused;
   bool get isSyncing => _activeSync != null;
 
+  /// Сканер файлов (используется координатором автосинхронизации для watcher).
+  FileScanner get scanner => _scanner;
+
   /// Последнее использованное защищённое соединение (для LAN Clipboard и диагностики).
   SecureConnection? get activeConnection {
     final last = _lastActiveConnection;

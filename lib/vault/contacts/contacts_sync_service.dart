@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/database/app_database.dart';
 import '../../core/models/contact_models.dart';
+import '../../core/models/enums.dart';
 import '../../core/utils/path_sanitizer.dart';
 import '../../network/transport/secure_connection.dart';
 import '../../sync/scanner/file_scanner.dart';
@@ -587,6 +588,71 @@ class ContactsSyncService {
       await applyToSystem(<ContactRecord>[tombstone]);
     } else {
       await exportBackupFiles();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Импорт и восстановление контактов из vCard (.vcf / contacts_backup.vcf)
+  // ---------------------------------------------------------------------------
+
+  /// Импортирует контакты из текста vCard, сливает с локальной БД без дубликатов
+  /// и записывает изменения в системную адресную книгу (Android) или бэкап (ПК).
+  Future<int> importVCardContent(String vCardContent) async {
+    final decoded = VCardCodec.decodeAll(vCardContent);
+    if (decoded.isEmpty) {
+      return 0;
+    }
+    final now = _clock().toUtc();
+    final incoming = decoded
+        .map((record) => record.copyWith(updatedAt: now))
+        .toList(growable: false);
+    final local = await loadRecords(includeDeleted: true);
+    final merged = mergeContactRecords(local, incoming);
+    final changed = _diffChanged(before: local, after: merged);
+    await _saveRecords(merged);
+    if (changed.isNotEmpty) {
+      await applyToSystem(changed);
+    }
+    await exportBackupFiles();
+    await _db.setKv(_backupUpdatedKey, '${now.millisecondsSinceEpoch}');
+    return decoded.length;
+  }
+
+  /// Восстанавливает контакты из [КорневаяПапка]/Contacts/contacts_backup.vcf.
+  Future<int> restoreFromBackupFile() async {
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.isEmpty) {
+      throw const ContactsSyncException('Не выбрана корневая папка ПК');
+    }
+    final file = File(p.join(root, 'Contacts', contactsBackupFileName));
+    if (!await file.exists()) {
+      throw ContactsSyncException(
+        'Файл contacts_backup.vcf не найден: ${file.path}',
+      );
+    }
+    final content = await file.readAsString();
+    final restored = await importVCardContent(content);
+    if (restored > 0) {
+      await _log(
+        status: SyncLogStatus.success.name,
+        message:
+            'Контакты восстановлены из contacts_backup.vcf (обработано записей: $restored).',
+      );
+    }
+    return restored;
+  }
+
+  Future<void> _log({required String status, required String message}) async {
+    try {
+      await _db.addLog(
+        category: 'contacts',
+        fileName: contactsBackupFileName,
+        direction: 'local',
+        status: status,
+        message: message,
+      );
+    } catch (_) {
+      // Журнал не должен ломать восстановление контактов.
     }
   }
 

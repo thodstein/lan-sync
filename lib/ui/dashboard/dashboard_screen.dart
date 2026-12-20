@@ -13,6 +13,7 @@ import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../providers.dart';
 import '../settings/update_section.dart';
 import '../ui_formatters.dart';
+import 'cleanup_candidates_dialog.dart';
 import 'duplicates_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -30,6 +31,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   String? _cleanupMessage;
   DuplicateReport? _duplicateReport;
   bool _duplicatesBusy = false;
+  int _cleanupDays = 30;
 
   @override
   void initState() {
@@ -174,7 +176,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     });
     try {
       final services = ref.read(appServicesProvider);
-      final plan = await services.cleaner.findCandidates(olderThanDays: 30);
+      final plan = await services.cleaner.findCandidates(olderThanDays: _cleanupDays);
       if (!mounted) {
         return;
       }
@@ -665,10 +667,35 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Безопасная очистка: фото и видео старше 30 дней удаляются только после подтверждения их наличия на ПК сверкой SHA-256 и только по явному подтверждению.',
+              'Безопасная очистка: фото и видео старше выбранного срока удаляются только после подтверждения их наличия на ПК сверкой SHA-256 и только по явному подтверждению.',
               style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text('Старше:', style: theme.textTheme.bodySmall),
+                SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: const <ButtonSegment<int>>[
+                    ButtonSegment<int>(value: 30, label: Text('30 дней')),
+                    ButtonSegment<int>(value: 60, label: Text('60 дней')),
+                    ButtonSegment<int>(value: 90, label: Text('90 дней')),
+                  ],
+                  selected: <int>{_cleanupDays},
+                  onSelectionChanged: (selection) {
+                    setState(() {
+                      _cleanupDays = selection.first;
+                      _cleanupPlan = null;
+                      _cleanupMessage = null;
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -678,14 +705,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   icon: Icon(
                     _cleanupBusy ? Icons.hourglass_top_rounded : Icons.calculate_outlined,
                   ),
-                  label: Text(_cleanupBusy ? 'Проверка…' : 'Рассчитать освобождаемое место'),
+                  label: Text(
+                    _cleanupBusy
+                        ? 'Проверка…'
+                        : 'Рассчитать освобождаемое место (старше $_cleanupDays дн.)',
+                  ),
                 ),
-                if (plan != null && plan.candidates.isNotEmpty)
+                if (plan != null && plan.candidates.isNotEmpty) ...<Widget>[
+                  OutlinedButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => CleanupCandidatesDialog(plan: plan),
+                    ),
+                    icon: const Icon(Icons.list_alt_rounded),
+                    label: Text('Список файлов (${plan.candidates.length})'),
+                  ),
                   FilledButton.tonalIcon(
                     onPressed: _cleanupBusy ? null : _deleteConfirmed,
                     icon: const Icon(Icons.delete_outline_rounded),
                     label: Text('Удалить (${plan.candidates.length})'),
                   ),
+                ],
               ],
             ),
             if (plan != null) ...<Widget>[
@@ -751,7 +791,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Функция выполняется на смартфоне Android: LAN Sync сверит SHA-256 фото и видео старше 30 дней с копиями на ПК и удалит только подтверждённые файлы после явного подтверждения.',
+                    'Функция выполняется на смартфоне Android: LAN Sync сверит SHA-256 фото и видео старше выбранного срока (30/60/90 дней) с копиями на ПК и удалит только подтверждённые файлы после явного подтверждения.',
                     style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ],

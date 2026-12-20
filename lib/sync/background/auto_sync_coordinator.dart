@@ -7,6 +7,7 @@ import '../../core/database/app_database.dart';
 import '../../network/discovery/discovery_service.dart';
 import '../../network/transport/peer_lookup.dart';
 import '../engine/sync_engine.dart';
+import '../scanner/file_scanner.dart';
 
 /// Периодически проверяет условия и запускает автосинхронизацию.
 class AutoSyncCoordinator {
@@ -28,6 +29,7 @@ class AutoSyncCoordinator {
   final DateTime Function() _clock;
 
   Timer? _timer;
+  StreamSubscription<ScanResult>? _watchSubscription;
   bool _ticking = false;
   bool _started = false;
   DateTime? _lastTickAt;
@@ -50,6 +52,21 @@ class AutoSyncCoordinator {
     _timer = Timer.periodic(interval, (_) {
       unawaited(tick());
     });
+    // Мгновенная реакция на изменения файлов: Directory.watch + дебаунс в сканере.
+    try {
+      _watchSubscription = _engine.scanner.watch().listen(
+        (result) {
+          if (_started && result.changed > 0) {
+            unawaited(tick());
+          }
+        },
+        onError: (Object _) {
+          // Наблюдение недоступно на некоторых ФС — остаётся периодический таймер.
+        },
+      );
+    } catch (_) {
+      _watchSubscription = null;
+    }
     Timer(const Duration(seconds: 5), () {
       if (_started) {
         unawaited(tick());
@@ -57,11 +74,13 @@ class AutoSyncCoordinator {
     });
   }
 
-  /// Останавливает таймер.
+  /// Останавливает таймер и наблюдатель файловой системы.
   void stop() {
     _started = false;
     _timer?.cancel();
     _timer = null;
+    unawaited(_watchSubscription?.cancel());
+    _watchSubscription = null;
   }
 
   /// Один проход проверки условий и запуска синхронизации.

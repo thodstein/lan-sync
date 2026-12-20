@@ -18,7 +18,11 @@ class WindowsTrayService
     required this.onSyncNow,
     required this.onTogglePause,
     required this.onExitRequested,
+    this.startHidden = false,
   });
+
+  /// Запуск из автозагрузки (--autostart): окно остаётся скрытым в трее.
+  final bool startHidden;
 
   final Future<void> Function() onSyncNow;
   final Future<void> Function() onTogglePause;
@@ -50,9 +54,19 @@ class WindowsTrayService
         center: true,
         title: 'LAN Sync',
       );
+      if (startHidden) {
+        try {
+          await window_legacy.windowManager.setSkipTaskbar(true);
+          await window_legacy.windowManager.hide();
+        } catch (_) {}
+      }
       // Не блокируем запуск приложения: колбэк сработает после готовности окна.
       unawaited(
         window_legacy.windowManager.waitUntilReadyToShow(options, () async {
+          if (startHidden) {
+            await window_legacy.windowManager.hide();
+            return;
+          }
           await window_legacy.windowManager.show();
           await window_legacy.windowManager.focus();
         }),
@@ -105,6 +119,9 @@ class WindowsTrayService
 
   /// Показывает и фокусирует главное окно.
   Future<void> showWindow() async {
+    try {
+      await window_legacy.windowManager.setSkipTaskbar(false);
+    } catch (_) {}
     try {
       await window_legacy.windowManager.show();
       await window_legacy.windowManager.focus();

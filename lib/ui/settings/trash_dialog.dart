@@ -1,6 +1,8 @@
 /// Диалог просмотра и восстановления файлов из локальной корзины версий .lansync_trash.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -85,6 +87,8 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('Файл восстановлен: $path')));
+      // Возвращённый файл сразу индексируется и при необходимости отправляется партнёру.
+      unawaited(ref.read(appServicesProvider).engine.syncNow());
     } catch (error) {
       if (mounted) {
         setState(() {

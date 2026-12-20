@@ -163,6 +163,7 @@ class KvKeys {
   static const String autoCheckUpdates = 'auto_check_updates';
   static const String lastUpdateCheckAt = 'last_update_check_at';
   static const String vaultBackupUpdatedAt = 'vault_backup_updated_at';
+  static const String onboardingSeen = 'onboarding_seen';
 }
 
 /// Список шаблонов по умолчанию.
