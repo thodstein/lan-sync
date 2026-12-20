@@ -118,4 +118,26 @@ class NativeBridge {
     }
     return bytes ~/ (1024 * 1024);
   }
+
+  /// Запускает системный установщик APK на Android (обновление поверх старой версии).
+  ///
+  /// Возвращает статус: `started`, `permission_required`, `unsupported` или `error: …`.
+  static Future<String> installApk(String path) async {
+    if (!isAndroid) {
+      return 'unsupported';
+    }
+    try {
+      final result = await channel.invokeMapMethod<String, dynamic>(
+        'installApk',
+        <String, dynamic>{'path': path},
+      );
+      return '${result?['status'] ?? 'unknown'}';
+    } on MissingPluginException {
+      return 'unsupported';
+    } on PlatformException catch (error) {
+      return 'error: ${error.message ?? error.code}';
+    } catch (error) {
+      return 'error: $error';
+    }
+  }
 }

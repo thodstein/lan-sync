@@ -15,6 +15,7 @@ import 'core/crypto/secret_store.dart';
 import 'core/database/app_database.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart';
+import 'core/updates/update_service.dart';
 import 'network/diagnostics/network_diagnostics_service.dart';
 import 'network/discovery/discovery_service.dart';
 import 'network/pairing/pairing_service.dart';
@@ -116,6 +117,7 @@ Future<AppServices> _bootstrapLanSync() async {
   final clipboard = LanClipboardService(db: db);
   final cleaner = StorageCleanerService(db: db, crypto: crypto, engine: engine);
   final duplicateFinder = DuplicateFinderService(db: db);
+  final updateService = UpdateService(db: db, crypto: crypto);
   final diagnostics = NetworkDiagnosticsService(
     db: db,
     discovery: discovery,
@@ -166,6 +168,7 @@ Future<AppServices> _bootstrapLanSync() async {
     }
     await discovery.dispose();
     await engine.dispose();
+    await updateService.dispose();
     await clipboard.dispose();
     vault.dispose();
     await server.dispose();
@@ -234,6 +237,7 @@ Future<AppServices> _bootstrapLanSync() async {
     cleaner: cleaner,
     duplicateFinder: duplicateFinder,
     diagnostics: diagnostics,
+    update: updateService,
     shareListener: shareListener,
     backgroundService: backgroundService,
     trayService: trayService,

@@ -1,11 +1,15 @@
 package com.lansync.lan_sync
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -38,6 +42,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "setSecureFlag" -> setSecureFlag(call, result)
                 "isSecureFlagEnabled" -> result.success(isSecureFlagEnabled())
                 "getFreeSpace" -> getFreeSpace(call, result)
+                "installApk" -> installApk(call, result)
                 else -> result.notImplemented()
             }
         }
@@ -181,6 +186,58 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val external = Environment.getExternalStorageDirectory()
         return if (external != null && external.exists()) external else filesDir
+    }
+
+    // ---------------------------------------------------------------------
+    // Встроенное обновление: установка скачанного APK поверх текущей версии
+    // (данные и настройки приложения сохраняются)
+    // ---------------------------------------------------------------------
+
+    private fun installApk(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        if (path.isNullOrBlank()) {
+            result.error("INVALID_ARGUMENT", "Не передан путь к APK", null)
+            return
+        }
+        try {
+            val file = File(path)
+            if (!file.exists()) {
+                result.error("FILE_NOT_FOUND", "APK-файл не найден: $path", null)
+                return
+            }
+            // Android 8+: установка неизвестных приложений разрешается пользователем один раз.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !packageManager.canRequestPackageInstalls()
+            ) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(settingsIntent)
+                result.success(mapOf("status" to "permission_required"))
+                return
+            }
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+            result.success(mapOf("status" to "started"))
+        } catch (error: Exception) {
+            result.error(
+                "INSTALL_ERROR",
+                "Не удалось запустить установку обновления: ${error.message}",
+                null
+            )
+        }
     }
 
     companion object {

@@ -11,6 +11,7 @@ import '../core/crypto/secret_store.dart';
 import '../core/database/app_database.dart';
 import '../core/models/enums.dart';
 import '../core/models/file_models.dart';
+import '../core/updates/update_service.dart';
 import '../network/diagnostics/network_diagnostics_service.dart';
 import '../network/discovery/discovery_service.dart';
 import '../network/pairing/pairing_service.dart';
@@ -46,6 +47,7 @@ class AppServices {
     required this.cleaner,
     required this.duplicateFinder,
     required this.diagnostics,
+    required this.update,
     required this.shareListener,
     required this.backgroundService,
     required this.trayService,
@@ -73,6 +75,7 @@ class AppServices {
   final StorageCleanerService cleaner;
   final DuplicateFinderService duplicateFinder;
   final NetworkDiagnosticsService diagnostics;
+  final UpdateService update;
   final ShareIntentListener shareListener;
   final AndroidBackgroundService backgroundService;
   final WindowsTrayService trayService;
@@ -138,6 +141,13 @@ final logsProvider = StreamProvider<List<SyncLogEntry>>((ref) {
 /// События LAN Clipboard (для перерисовки истории и уведомлений).
 final clipboardEventsProvider = StreamProvider<ClipboardEvent>((ref) {
   return ref.watch(appServicesProvider).clipboard.events;
+});
+
+/// Состояние встроенной системы обновлений (начинается с текущего значения).
+final updateStateProvider = StreamProvider<UpdateState>((ref) async* {
+  final update = ref.watch(appServicesProvider).update;
+  yield update.state;
+  yield* update.stateStream;
 });
 
 /// Правило для конкретной категории (первое из списка) или null.

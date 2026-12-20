@@ -18,6 +18,7 @@ import '../../network/pairing/pairing_service.dart';
 import '../../vault/passwords/password_vault_service.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import 'update_section.dart';
 
 class DevicesSecurityScreen extends ConsumerStatefulWidget {
   const DevicesSecurityScreen({super.key});
@@ -979,6 +980,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
+        const UpdateSection(),
         const SizedBox(height: 24),
       ],
     );

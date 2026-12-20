@@ -101,6 +101,13 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      // Автопроверка обновлений после разблокировки (не чаще раза в 6 часов).
+      unawaited(ref.read(appServicesProvider).update.maybeAutoCheck());
+    });
   }
 
   @override

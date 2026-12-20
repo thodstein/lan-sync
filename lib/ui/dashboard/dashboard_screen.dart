@@ -11,6 +11,7 @@ import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
 import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../providers.dart';
+import '../settings/update_section.dart';
 import '../ui_formatters.dart';
 import 'duplicates_dialog.dart';
 
@@ -267,6 +268,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        const UpdateBanner(),
         _buildStatusCard(context, theme, snapshot),
         _buildLimitsCard(context, theme, settings, snapshot),
         _buildClipboardCard(context, theme, settings),

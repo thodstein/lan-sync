@@ -221,6 +221,36 @@ D:\NahemShare
   по контрольной сумме и показывает отчёт: группы, число лишних копий, потенциально освобождаемый объём и пути
   файлов. Файлы автоматически не удаляются — решение остаётся за пользователем.
 
+## Автообновление без переустановки (Android и Windows)
+
+В приложении встроена система обновлений `UpdateService` (`lib/core/updates/update_service.dart`):
+
+- **Источник** — GitHub Releases репозитория `thodstein/lan-sync`: манифест `lan-sync-update.json`
+  (версия, номер сборки, заметки, SHA-256 ассетов), `lan-sync-android-universal.apk` и `lan-sync-windows-x64.zip`.
+- **Проверка** — автоматически при запуске (не чаще раза в 6 часов, переключатель в «Устройства и безопасность» →
+  «Обновления приложения»), вручную кнопкой «Проверить обновления» или из баннера на дашборде при наличии новой версии.
+- **Загрузка** — с прогрессом в UI, во временный `.part`, затем проверка SHA-256 и атомарная замена файла в
+  `ApplicationSupportDirectory/updates/`.
+- **Установка Android** — `MainActivity.installApk` через `FileProvider` и системный установщик
+  (`ACTION_VIEW` + `REQUEST_INSTALL_PACKAGES`). APK ставится поверх текущей версии; при первом запуске Android один раз
+  запросит разрешение «Установка неизвестных приложений» для LAN Sync.
+- **Установка Windows** — приложение запускает PowerShell-скрипт самообновления и закрывается; скрипт ждёт выхода
+  процесса, распаковывает `lan-sync-windows-x64.zip`, заменяет файлы в папке установки через `robocopy` и перезапускает
+  `lan_sync.exe`. Работает для portable-сборки в папке с правами на запись (не Program Files).
+- **Данные сохраняются** — SQLite-БД, настройки, ключи в защищённом хранилище ОС, Vault, контакты и сопряжения лежат
+  отдельно от файлов приложения и при обновлении не затрагиваются; переустанавливать или удалять приложение не нужно.
+- Для совместимости обновлений Android APK должен быть подписан **одним и тем же** ключом: release-workflow требует
+  секреты `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
+### Как выпустить обновление
+
+1. Поднимите версию и номер сборки в `pubspec.yaml` (например, `1.1.0+2` → `1.1.1+3`) и закоммитьте изменения в `main`.
+2. Поставьте тег с той же версией: `git tag v1.1.1 && git push origin v1.1.1`.
+3. Workflow `.github/workflows/release.yml` соберёт подписанный универсальный APK и Windows ZIP, сформирует
+   `lan-sync-update.json` с SHA-256 и опубликует GitHub Release (помеченный как latest).
+4. Установленные приложения при следующем запуске (или по кнопке «Проверить обновления») увидят новую сборку и
+   предложат скачать и установить её поверх текущей — без переустановки и удаления.
+
 ## CI: сборка Android и Windows в GitHub Actions
 
 Workflow `.github/workflows/build.yml` запускается на `push` в `main`, `pull_request` и вручную (`workflow_dispatch`):
@@ -231,6 +261,11 @@ Workflow `.github/workflows/build.yml` запускается на `push` в `ma
   `lan-sync-android-apk` (APK для каждой ABI);
 - **Windows x64 (release)** — `flutter build windows --release`, упаковка в `lan-sync-windows-x64.zip`, артефакт
   `lan-sync-windows-x64`.
+
+Релизный workflow `.github/workflows/release.yml` запускается на теги `v*` (например, `v1.1.0`): проверяет соответствие
+тега версии в `pubspec.yaml`, собирает подписанный универсальный APK (`lan-sync-android-universal.apk`) и Windows ZIP
+(`lan-sync-windows-x64.zip`) с `--dart-define=APP_VERSION/APP_BUILD`, формирует `lan-sync-update.json` с SHA-256 и
+публикует GitHub Release. Для подписи используется тот же стабильный keystore из секретов репозитория.
 
 Без дополнительных настроек release-APK подписывается debug-ключом (готов к тестовой установке). Для подписи
 боевым ключом добавьте секреты репозитория `ANDROID_KEYSTORE_BASE64` (base64 от `.jks`), `ANDROID_KEYSTORE_PASSWORD`,

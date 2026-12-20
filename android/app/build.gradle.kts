@@ -66,6 +66,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // FileProvider для встроенного обновления APK (MainActivity.installApk).
+    implementation("androidx.core:core:1.15.0")
+}
+
 flutter {
     source = "../.."
 }

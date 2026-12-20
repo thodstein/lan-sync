@@ -160,6 +160,8 @@ class KvKeys {
   static const String vaultRecoveryConfirmed = 'vault_recovery_confirmed';
   static const String androidAutoStart = 'android_auto_start';
   static const String lastSyncAt = 'last_sync_at';
+  static const String autoCheckUpdates = 'auto_check_updates';
+  static const String lastUpdateCheckAt = 'last_update_check_at';
 }
 
 /// Список шаблонов по умолчанию.

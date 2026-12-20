@@ -1,0 +1,425 @@
+/// UI встроенной системы обновлений: баннер на дашборде и раздел в «Устройствах и безопасности».
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/updates/update_service.dart';
+import '../providers.dart';
+import '../ui_formatters.dart';
+
+/// Подтверждение установки и запуск установщика (APK на Android / PowerShell-обновление на Windows).
+Future<void> installUpdateWithConfirmation(BuildContext context, WidgetRef ref) async {
+  final services = ref.read(appServicesProvider);
+  final update = services.update;
+  final latest = update.state.latest;
+  if (latest == null || update.state.phase != UpdatePhase.readyToInstall) {
+    return;
+  }
+  final isAndroid = services.isAndroid;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: const Icon(Icons.system_update_rounded),
+      title: Text('Установить обновление v${latest.version}?'),
+      content: Text(
+        isAndroid
+            ? 'Откроется системный установщик Android. Подтвердите установку — LAN Sync обновится поверх текущей версии. '
+                'Все данные, настройки, Vault, контакты и ключи сохранятся, удалять приложение не нужно.'
+            : 'LAN Sync закроется, заменит файлы приложения новой версией и автоматически запустится снова. '
+                'Все данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать приложение не нужно.\n\n'
+                'Обновление работает для portable-сборки в папке с правами на запись (не Program Files).',
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Отмена'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          icon: const Icon(Icons.system_update_alt_rounded),
+          label: const Text('Установить'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) {
+    return;
+  }
+  await update.installDownloaded(
+    beforeExit: () async {
+      await services.onShutdown();
+    },
+  );
+  if (!context.mounted) {
+    return;
+  }
+  final state = update.state;
+  if (state.message != null && !services.isWindows) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(state.message!)));
+  }
+}
+
+/// Компактный баннер «Доступно обновление» на дашборде (появляется после автопроверки).
+class UpdateBanner extends ConsumerStatefulWidget {
+  const UpdateBanner({super.key});
+
+  @override
+  ConsumerState<UpdateBanner> createState() => _UpdateBannerState();
+}
+
+class _UpdateBannerState extends ConsumerState<UpdateBanner> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(ref.read(appServicesProvider).update.maybeAutoCheck());
+      }
+    });
+  }
+
+  Future<void> _download() async {
+    final update = ref.read(appServicesProvider).update;
+    await update.downloadLatest();
+    if (!mounted) {
+      return;
+    }
+    final state = update.state;
+    if (state.phase == UpdatePhase.error && state.message != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(state.message!)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final asyncState = ref.watch(updateStateProvider);
+    final services = ref.read(appServicesProvider);
+    final state = asyncState.asData?.value ?? services.update.state;
+    if (!state.hasUpdate || state.latest == null) {
+      return const SizedBox.shrink();
+    }
+    final info = state.latest!;
+    final asset = state.asset;
+    final downloading = state.phase == UpdatePhase.downloading;
+    final ready = state.phase == UpdatePhase.readyToInstall;
+    final sizeText = asset == null || asset.size <= 0 ? '' : ' (${formatBytes(asset.size)})';
+    return Card(
+      color: scheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(Icons.system_update_rounded, color: scheme.onPrimaryContainer),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'Доступно обновление v${info.version} (сборка ${info.build})',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        state.message ?? '',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                      if (info.notes.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Text(
+                          info.notes,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      Text(
+                        'Данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать и удалять приложение не нужно.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (downloading) ...<Widget>[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: state.progress > 0 ? state.progress : null,
+                  minHeight: 8,
+                  color: scheme.primary,
+                  backgroundColor: scheme.surface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${(state.progress * 100).clamp(0, 100).round()}% · '
+                '${formatBytes(state.receivedBytes)} из ${formatBytes(state.totalBytes)}',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: <Widget>[
+                if (state.phase == UpdatePhase.available)
+                  FilledButton.icon(
+                    onPressed: _download,
+                    icon: const Icon(Icons.download_rounded),
+                    label: Text('Скачать обновление$sizeText'),
+                  ),
+                if (state.phase == UpdatePhase.installing)
+                  FilledButton.icon(
+                    onPressed: null,
+                    icon: const Icon(Icons.hourglass_top_rounded),
+                    label: const Text('Подготовка установки…'),
+                  ),
+                if (ready)
+                  FilledButton.icon(
+                    onPressed: () => installUpdateWithConfirmation(context, ref),
+                    icon: const Icon(Icons.system_update_alt_rounded),
+                    label: const Text('Установить обновление'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Раздел «Обновления приложения» для экрана «Устройства и безопасность».
+class UpdateSection extends ConsumerStatefulWidget {
+  const UpdateSection({super.key});
+
+  @override
+  ConsumerState<UpdateSection> createState() => _UpdateSectionState();
+}
+
+class _UpdateSectionState extends ConsumerState<UpdateSection> {
+  bool _autoCheck = true;
+  bool _autoCheckLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadSettings();
+    });
+  }
+
+  Future<void> _loadSettings() async {
+    final update = ref.read(appServicesProvider).update;
+    final enabled = await update.isAutoCheckEnabled();
+    if (mounted) {
+      setState(() {
+        _autoCheck = enabled;
+        _autoCheckLoaded = true;
+      });
+    }
+    await update.maybeAutoCheck();
+  }
+
+  Future<void> _toggleAutoCheck(bool value) async {
+    setState(() {
+      _autoCheck = value;
+    });
+    await ref.read(appServicesProvider).update.setAutoCheckEnabled(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final services = ref.read(appServicesProvider);
+    final update = services.update;
+    final asyncState = ref.watch(updateStateProvider);
+    final state = asyncState.asData?.value ?? update.state;
+    final info = state.latest;
+    final asset = state.asset;
+    final downloading = state.phase == UpdatePhase.downloading;
+    final ready = state.phase == UpdatePhase.readyToInstall;
+    final platformLabel = services.isAndroid
+        ? 'Android APK (универсальный)'
+        : services.isWindows
+            ? 'Windows x64 (portable)'
+            : 'Платформа не поддерживается';
+    final messageColor = state.phase == UpdatePhase.error
+        ? scheme.error
+        : (state.phase == UpdatePhase.available || ready
+            ? scheme.primary
+            : scheme.onSurfaceVariant);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.system_update_rounded, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Обновления приложения',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const Icon(Icons.info_outline_rounded, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Текущая версия: ${AppVersion.display} · $platformLabel',
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Обновления публикуются в GitHub Releases (thodstein/lan-sync) и устанавливаются поверх текущей версии: '
+                  'Android — через системный установщик APK, Windows — автоматической заменой файлов и перезапуском. '
+                  'База данных, настройки, Vault, контакты, ключи и сопряжения хранятся отдельно от файлов приложения и сохраняются — '
+                  'переустанавливать или удалять LAN Sync не нужно.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Проверять обновления автоматически при запуске'),
+                  subtitle: const Text('Не чаще одного раза в 6 часов; уведомление появится на дашборде.'),
+                  value: _autoCheckLoaded ? _autoCheck : true,
+                  onChanged: _autoCheckLoaded ? _toggleAutoCheck : null,
+                ),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: state.isBusy ? null : () => update.checkForUpdates(),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(
+                        state.phase == UpdatePhase.checking
+                            ? 'Проверка…'
+                            : 'Проверить обновления',
+                      ),
+                    ),
+                    if (state.phase == UpdatePhase.available)
+                      FilledButton.tonalIcon(
+                        onPressed: () => update.downloadLatest(),
+                        icon: const Icon(Icons.download_rounded),
+                        label: Text(
+                          'Скачать v${info?.version ?? ''}'
+                          '${asset != null && asset.size > 0 ? ' (${formatBytes(asset.size)})' : ''}',
+                        ),
+                      ),
+                    if (ready)
+                      FilledButton.icon(
+                        onPressed: () => installUpdateWithConfirmation(context, ref),
+                        icon: const Icon(Icons.system_update_alt_rounded),
+                        label: const Text('Установить обновление'),
+                      ),
+                    if (state.phase == UpdatePhase.installing)
+                      FilledButton.icon(
+                        onPressed: null,
+                        icon: const Icon(Icons.hourglass_top_rounded),
+                        label: const Text('Подготовка установки…'),
+                      ),
+                    if (state.checkedAt != null)
+                      Text(
+                        'Проверено: ${formatDateTime(state.checkedAt)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+                if (downloading) ...<Widget>[
+                  const SizedBox(height: 14),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: state.progress > 0 ? state.progress : null,
+                      minHeight: 8,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${(state.progress * 100).clamp(0, 100).round()}% · '
+                    '${formatBytes(state.receivedBytes)} из ${formatBytes(state.totalBytes)} · проверка SHA-256 после загрузки',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (state.message != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    state.message!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: messageColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (info != null && state.hasUpdate && info.notes.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Что нового в v${info.version}:\n${info.notes}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
