@@ -17,7 +17,9 @@ if (hasReleaseKeystore) {
 
 android {
     namespace = "com.lansync.lan_sync"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android и receive_sharing_intent требуют compileSdk 37
+    // (обратно совместим с targetSdk 35 / Android 10–15).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
