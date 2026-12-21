@@ -1,4 +1,4 @@
-# Добавляет/удаляет пункт «Отправить в LAN Sync» в контекстном меню Проводника Windows
+﻿# Добавляет/удаляет пункт «Отправить в LAN Sync» в контекстном меню Проводника Windows
 # для файлов (HKCU, не требует прав администратора). Запуск:
 #   powershell -ExecutionPolicy Bypass -File scripts\install_explorer_menu.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\install_explorer_menu.ps1 -Uninstall

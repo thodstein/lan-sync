@@ -1,4 +1,4 @@
-# Сборка MSIX-пакета LAN Sync из build\windows\x64\runner\Release.
+﻿# Сборка MSIX-пакета LAN Sync из build\windows\x64\runner\Release.
 # Использование:
 #   powershell -File scripts\build_msix.ps1 -Version 1.4.0
 #   (опционально) -CertPath cert.pfx -CertPassword secret -Publisher "CN=..."
