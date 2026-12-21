@@ -228,6 +228,7 @@ class KvKeys {
   static const String quietHoursStart = 'quiet_hours_start';
   static const String quietHoursEnd = 'quiet_hours_end';
   static const String notificationIgnores = 'notification_ignores';
+  static const String notificationImportantOnly = 'notification_important_only';
   static const String maxReceiveFileSizeMb = 'max_receive_file_size_mb';
 }
 

@@ -46,6 +46,7 @@ class SettingsBackupService {
     KvKeys.appAccent,
     KvKeys.notificationMirroring,
     KvKeys.notificationIgnores,
+    KvKeys.notificationImportantOnly,
     KvKeys.autofillEnabled,
     KvKeys.conflictPolicy,
     KvKeys.quietHoursEnabled,

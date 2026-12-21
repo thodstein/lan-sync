@@ -40,6 +40,20 @@ class LanNotificationListenerService : NotificationListenerService() {
         if (statusBarNotification.isOngoing && flags and Notification.FLAG_FOREGROUND_SERVICE != 0) {
             return
         }
+        if (LanNotificationBridge.importantOnly) {
+            @Suppress("DEPRECATION")
+            val priority = notification.priority
+            val category = notification.category
+            val important = priority >= Notification.PRIORITY_HIGH ||
+                category == Notification.CATEGORY_MESSAGE ||
+                category == Notification.CATEGORY_CALL ||
+                category == Notification.CATEGORY_ALARM ||
+                category == Notification.CATEGORY_REMINDER ||
+                category == Notification.CATEGORY_EVENT
+            if (!important) {
+                return
+            }
+        }
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val body = (
@@ -80,6 +94,10 @@ class LanNotificationListenerService : NotificationListenerService() {
 object LanNotificationBridge {
     @Volatile
     private var sink: EventChannel.EventSink? = null
+
+    /** Фильтр «только важные уведомления» (устанавливается из Flutter). */
+    @Volatile
+    var importantOnly: Boolean = false
 
     fun setSink(value: EventChannel.EventSink?) {
         sink = value

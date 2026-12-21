@@ -63,6 +63,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   bool _mirrorEnabled = true;
   bool _mirrorPermission = false;
+  bool _mirrorImportantOnly = false;
   final TextEditingController _notificationIgnoreController = TextEditingController();
 
   bool _autofillEnabled = false;
@@ -413,6 +414,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     final services = ref.read(appServicesProvider);
     final enabled = await services.notificationMirror.isMirroringEnabled();
     final granted = await services.notificationMirror.isListenerPermissionGranted();
+    final importantOnly = await services.notificationMirror.isImportantOnlyEnabled();
     final ignores = (await services.notificationMirror.ignoredPatterns()).join(', ');
     if (!mounted) {
       return;
@@ -424,6 +426,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     setState(() {
       _mirrorEnabled = enabled;
       _mirrorPermission = granted;
+      _mirrorImportantOnly = importantOnly;
     });
   }
 
@@ -1182,6 +1185,21 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         label: const Text('Открыть доступ к уведомлениям'),
                       ),
                     ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Зеркалировать только важные уведомления'),
+                    subtitle: const Text(
+                      'Высокий приоритет, сообщения, звонки, будильники, напоминания и события. '
+                      'Остальные уведомления не отправляются на ПК.',
+                    ),
+                    value: _mirrorImportantOnly,
+                    onChanged: (value) async {
+                      await services.notificationMirror.setImportantOnlyEnabled(value);
+                      if (mounted) {
+                        setState(() => _mirrorImportantOnly = value);
+                      }
+                    },
                   ),
                   const SizedBox(height: 10),
                   TextField(

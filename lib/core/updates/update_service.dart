@@ -29,9 +29,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.7.0',
+    defaultValue: '1.8.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 9);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 10);
 
   static String get display => 'v$version (сборка $build)';
 }

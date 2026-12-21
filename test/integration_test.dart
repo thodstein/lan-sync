@@ -421,6 +421,12 @@ void main() {
       expect(await File(incomingAttach.attachmentPath).readAsBytes(), equals(attachBytes));
       final messagesB = await dbB.getChatMessages();
       expect(messagesB.firstWhere((message) => message.id == attached.id).status, 'sent');
+
+      // Удалённый проводник: список файлов и предпросмотр (временная копия).
+      final remoteFiles = await engineA.browseRemoteFiles(query: 'report.pdf');
+      final reportEntry = remoteFiles.firstWhere((entry) => entry.fileName == 'report.pdf');
+      final previewPath = await engineA.fetchRemoteFileToTemp(reportEntry);
+      expect(await File(previewPath).readAsBytes(), equals(sourceBytes));
     } finally {
       await engineA?.dispose();
       await engineB?.dispose();

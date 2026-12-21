@@ -3,6 +3,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +36,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   int _uploadReceived = 0;
   int _uploadTotal = 0;
   double _uploadSpeed = 0;
+  String? _previewKey;
   final Map<String, String> _downloaded = <String, String>{};
 
   @override
@@ -207,6 +210,124 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   }
 
   bool get _downloading => _activeKey != null;
+
+  bool _isPreviewable(RemoteFileEntry entry) {
+    final ext = entry.fileName.contains('.')
+        ? '.${entry.fileName.split('.').last.toLowerCase()}'
+        : '';
+    const images = <String>{'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'};
+    const texts = <String>{
+      '.txt', '.md', '.json', '.csv', '.log', '.xml', '.yaml', '.yml', '.ini', '.conf', '.dart',
+    };
+    return images.contains(ext) || texts.contains(ext);
+  }
+
+  bool _isImageFile(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.gif') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.bmp');
+  }
+
+  Future<void> _previewFile(RemoteFileEntry entry) async {
+    final key = _keyOf(entry);
+    if (_previewKey != null) {
+      return;
+    }
+    setState(() => _previewKey = key);
+    try {
+      final services = ref.read(appServicesProvider);
+      final path = await services.engine.fetchRemoteFileToTemp(entry);
+      if (!mounted) {
+        return;
+      }
+      Widget content;
+      if (_isImageFile(entry.fileName)) {
+        content = Image.file(
+          File(path),
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stackTrace) => const Center(
+            child: Text('Не удалось отобразить изображение'),
+          ),
+        );
+      } else {
+        final bytes = await File(path).readAsBytes();
+        if (!mounted) {
+          return;
+        }
+        final clipped = bytes.length > 200 * 1024 ? bytes.sublist(0, 200 * 1024) : bytes;
+        final text = utf8.decode(clipped, allowMalformed: true);
+        content = SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: SelectableText(
+            text.isEmpty ? 'Файл пуст' : text,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+          ),
+        );
+      }
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Row(
+            children: <Widget>[
+              const Icon(Icons.visibility_outlined),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  entry.fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 760,
+            height: 540,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(child: content),
+                const SizedBox(height: 8),
+                Text(
+                  '${entry.category.label} · ${formatBytes(entry.size)} · ${formatDateTime(entry.modifiedAt)} · ${entry.relativePath}',
+                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                      ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Не удалось открыть предпросмотр: $error')),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _previewKey = null);
+      }
+    }
+  }
 
   IconData _iconFor(FileCategory category) {
     switch (category) {
@@ -450,15 +571,33 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                                       style: theme.textTheme.bodySmall,
                                     ),
                                     isThreeLine: true,
-                                    trailing: savedPath != null
-                                        ? Tooltip(
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        if (_isPreviewable(entry))
+                                          IconButton.filledTonal(
+                                            tooltip: context.tr('Предпросмотр'),
+                                            onPressed: !_uploading &&
+                                                    _previewKey == null
+                                                ? () => unawaited(_previewFile(entry))
+                                                : null,
+                                            icon: Icon(
+                                              _previewKey == key
+                                                  ? Icons.hourglass_top_rounded
+                                                  : Icons.visibility_outlined,
+                                            ),
+                                          ),
+                                        if (_isPreviewable(entry)) const SizedBox(width: 6),
+                                        if (savedPath != null)
+                                          Tooltip(
                                             message: 'Сохранено: $savedPath',
                                             child: Icon(
                                               Icons.check_circle_rounded,
                                               color: scheme.primary,
                                             ),
                                           )
-                                        : IconButton.filledTonal(
+                                        else
+                                          IconButton.filledTonal(
                                             tooltip: context.tr('Скачать'),
                                             onPressed: downloading
                                                 ? null
@@ -469,6 +608,8 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                                                   : Icons.download_rounded,
                                             ),
                                           ),
+                                      ],
+                                    ),
                                   );
                                 },
                               ),

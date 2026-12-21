@@ -59,6 +59,10 @@ class MainActivity : FlutterFragmentActivity() {
                 "showNotification" -> showNotification(call, result)
                 "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
                 "openNotificationListenerSettings" -> openNotificationListenerSettings(result)
+                "setNotificationImportantOnly" -> {
+                    LanNotificationBridge.importantOnly = call.argument<Boolean>("enabled") ?: false
+                    result.success(true)
+                }
                 "isAutofillServiceEnabled" -> result.success(isAutofillServiceEnabled())
                 "openAutofillSettings" -> openAutofillSettings(result)
                 "setAutofillEntries" -> setAutofillEntries(call, result)

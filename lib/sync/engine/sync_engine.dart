@@ -2931,6 +2931,48 @@ class SyncEngine {
     }
   }
 
+  /// Скачивает файл с сопряжённого устройства во временную папку для
+  /// предпросмотра в удалённом проводнике (без сохранения в «Загрузки»).
+  Future<String> fetchRemoteFileToTemp(
+    RemoteFileEntry entry, {
+    String? peerId,
+    void Function(int receivedBytes, int totalBytes, double speed)? onProgress,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final remoteName = connection.peer?.name ?? 'peer';
+    Directory base;
+    try {
+      base = await getTemporaryDirectory();
+    } catch (_) {
+      base = Directory.systemTemp;
+    }
+    final dir = Directory(p.join(
+      base.path,
+      'lan_sync_preview',
+      PathSanitizer.sanitizeFileName(remoteName),
+    ));
+    await dir.create(recursive: true);
+    final safeName = PathSanitizer.sanitizeFileName(entry.fileName);
+    final prefix = entry.sha256.length >= 8
+        ? entry.sha256.substring(0, 8)
+        : 'preview';
+    final targetPath = p.join(dir.path, '${prefix}_$safeName');
+    final transferId = 'preview-${_crypto.randomHex(6)}-$prefix';
+    final received = await FileTransferReceiver.receive(
+      connection: connection,
+      crypto: _crypto,
+      transferId: transferId,
+      remoteRelativePath: entry.relativePath,
+      category: entry.category,
+      expectedSha256: entry.sha256,
+      expectedSize: entry.size,
+      targetAbsolutePath: _ioPath(targetPath),
+      chunkSize: _crypto.chunkSize,
+      onProgress: onProgress,
+    );
+    return PathSanitizer.stripWindowsLongPathPrefix(received.path);
+  }
+
   // ---------------------------------------------------------------------------
   // Проверка наличия файлов на ПК (для безопасной очистки телефона)
   // ---------------------------------------------------------------------------

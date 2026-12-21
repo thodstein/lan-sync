@@ -24,7 +24,12 @@ class PasswordStrengthView extends StatelessWidget {
       Colors.green,
     ];
     final color = colors[(info.score - 1).clamp(0, colors.length - 1)];
-    return Column(
+    return Semantics(
+      container: true,
+      label:
+          'Надёжность пароля: ${info.label}, ${info.entropyBits.round()} бит. ${info.advice}',
+      child: ExcludeSemantics(
+        child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Row(
@@ -69,6 +74,8 @@ class PasswordStrengthView extends StatelessWidget {
           ),
         ),
       ],
+        ),
+      ),
     );
   }
 }

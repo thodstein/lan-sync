@@ -459,4 +459,10 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'Не удалось восстановить настройки': 'Could not restore settings',
   'Введите целое число МБ (0 — без лимита)': 'Enter a whole number in MB (0 — no limit)',
   'Лимит размера принимаемого файла': 'Max incoming file size',
+  'Предпросмотр': 'Preview',
+  'Не удалось отобразить изображение': 'Could not display the image',
+  'Файл пуст': 'File is empty',
+  'Зеркалировать только важные уведомления': 'Mirror important notifications only',
+  'Высокий приоритет, сообщения, звонки, будильники, напоминания и события. Остальные уведомления не отправляются на ПК.':
+      'High priority, messages, calls, alarms, reminders and events. Other notifications are not sent to the PC.',
 };

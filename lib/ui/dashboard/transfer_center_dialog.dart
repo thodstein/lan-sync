@@ -116,7 +116,11 @@ class TransferRecordTile extends StatelessWidget {
         formatSpeed(record.speedBytesPerSecond),
       status.label,
     ];
-    return Padding(
+    return Semantics(
+      container: true,
+      label: '${record.fileName}. ${subtitleParts.join(', ')}',
+      child: ExcludeSemantics(
+        child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -154,6 +158,8 @@ class TransferRecordTile extends StatelessWidget {
               ),
             ),
         ],
+      ),
+        ),
       ),
     );
   }

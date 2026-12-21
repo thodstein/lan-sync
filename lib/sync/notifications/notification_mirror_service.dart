@@ -88,6 +88,17 @@ class NotificationMirrorService {
     await _db.setKv(KvKeys.notificationMirroring, enabled ? 'true' : 'false');
   }
 
+  /// Зеркалировать только важные уведомления (высокий приоритет, звонки,
+  /// сообщения, будильники, напоминания).
+  Future<bool> isImportantOnlyEnabled() async =>
+      (await _db.getKv(KvKeys.notificationImportantOnly, defaultValue: 'false')) == 'true';
+
+  /// Включает/выключает фильтр «только важные» и синхронизирует его с Android.
+  Future<void> setImportantOnlyEnabled(bool enabled) async {
+    await _db.setKv(KvKeys.notificationImportantOnly, enabled ? 'true' : 'false');
+    await NativeBridge.setNotificationImportantOnly(enabled);
+  }
+
   /// Подписывается на события нативных уведомлений (только Android).
   Future<void> initialize() async {
     if (_initialized || !NativeBridge.isAndroid) {
@@ -95,6 +106,7 @@ class NotificationMirrorService {
     }
     _initialized = true;
     try {
+      await NativeBridge.setNotificationImportantOnly(await isImportantOnlyEnabled());
       _subscription = _eventChannel.receiveBroadcastStream().listen(
         (event) {
           if (event is Map) {

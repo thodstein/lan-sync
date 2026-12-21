@@ -217,6 +217,23 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
     }
   }
 
+  /// Включает/выключает на Android фильтр «только важные уведомления».
+  static Future<void> setNotificationImportantOnly(bool enabled) async {
+    if (!isAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>(
+        'setNotificationImportantOnly',
+        <String, dynamic>{'enabled': enabled},
+      );
+    } on MissingPluginException {
+      // Канал недоступен в тестовой среде.
+    } on PlatformException {
+      // Игнорируем.
+    }
+  }
+
   /// Открывает системный экран «Доступ к уведомлениям» (Android).
   static Future<void> openNotificationListenerSettings() async {
     if (!isAndroid) {
