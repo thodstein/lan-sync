@@ -26,6 +26,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _sending = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final services = ref.read(appServicesProvider);
+      unawaited(services.db.setKv(KvKeys.chatUnread, '0'));
+      unawaited(services.chat.flushPendingMessages());
+    });
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     _scrollController.dispose();
@@ -161,6 +174,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final services = ref.read(appServicesProvider);
+    ref.listen(chatMessagesProvider, (previous, next) {
+      final data = next.asData?.value;
+      if (data != null && data.isNotEmpty && !data.last.outgoing) {
+        unawaited(services.db.setKv(KvKeys.chatUnread, '0'));
+      }
+    });
     final messagesAsync = ref.watch(chatMessagesProvider);
     final messages = messagesAsync.asData?.value ?? const <ChatMessageRow>[];
     final reversed = messages.reversed.toList(growable: false);

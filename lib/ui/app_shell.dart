@@ -178,6 +178,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   }
 
   Future<void> _onSelect(int index) async {
+    if (index == 3) {
+      // Открыт чат — сбрасываем счётчик непрочитанных сообщений.
+      unawaited(ref.read(appServicesProvider).db.setKv(KvKeys.chatUnread, '0'));
+    }
     if (index == 2 && !_vaultUnlocked) {
       // Повторная биометрическая/PIN-проверка перед открытием раздела «Пароли».
       final ok = await requireReauth(
@@ -240,6 +244,16 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final extended = width >= 1080;
     final engineAsync = ref.watch(engineStateProvider);
     final snapshot = engineAsync.asData?.value ?? services.engine.snapshot;
+    final chatUnread = ref.watch(chatUnreadProvider).asData?.value ?? 0;
+    Widget navIcon(IconData icon, int index) {
+      if (index == 3 && chatUnread > 0) {
+        return Badge(
+          label: Text(chatUnread > 99 ? '99+' : '$chatUnread'),
+          child: Icon(icon),
+        );
+      }
+      return Icon(icon);
+    }
     final screen = KeyedSubtree(
       key: ValueKey<int>(_selectedIndex),
       child: _buildScreen(),
@@ -267,14 +281,14 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                 ),
               ),
               destinations: <NavigationRailDestination>[
-                for (final destination in _destinations)
+                for (var i = 0; i < _destinations.length; i++)
                   NavigationRailDestination(
                     icon: Tooltip(
-                      message: context.tr(destination.label),
-                      child: Icon(destination.icon),
+                      message: context.tr(_destinations[i].label),
+                      child: navIcon(_destinations[i].icon, i),
                     ),
-                    selectedIcon: Icon(destination.selectedIcon),
-                    label: Text(destination.label),
+                    selectedIcon: navIcon(_destinations[i].selectedIcon, i),
+                    label: Text(_destinations[i].label),
                   ),
               ],
               trailing: Expanded(
@@ -354,12 +368,12 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onSelect,
         destinations: <NavigationDestination>[
-          for (final destination in _destinations)
+          for (var i = 0; i < _destinations.length; i++)
             NavigationDestination(
-              icon: Icon(destination.icon),
-              selectedIcon: Icon(destination.selectedIcon),
-              label: context.tr(destination.shortLabel),
-              tooltip: context.tr(destination.label),
+              icon: navIcon(_destinations[i].icon, i),
+              selectedIcon: navIcon(_destinations[i].selectedIcon, i),
+              label: context.tr(_destinations[i].shortLabel),
+              tooltip: context.tr(_destinations[i].label),
             ),
         ],
       ),

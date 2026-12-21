@@ -627,15 +627,47 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                             ),
                           ),
                           subtitle: Text('Заменён: ${formatDateTime(item.changedAt)}'),
-                          trailing: IconButton(
-                            tooltip: context.tr('Скопировать'),
-                            icon: const Icon(Icons.copy_rounded),
-                            onPressed: () async {
-                              final seconds = await vault.copySecret(item.password);
-                              if (mounted) {
-                                _snack('Старый пароль скопирован. Очистка через $seconds с.');
-                              }
-                            },
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              IconButton(
+                                tooltip: context.tr('Скопировать'),
+                                icon: const Icon(Icons.copy_rounded),
+                                onPressed: () async {
+                                  final seconds = await vault.copySecret(item.password);
+                                  if (mounted) {
+                                    _snack('Старый пароль скопирован. Очистка через $seconds с.');
+                                  }
+                                },
+                              ),
+                              IconButton(
+                                tooltip: context.tr('Восстановить этот пароль'),
+                                icon: const Icon(Icons.restore_rounded),
+                                onPressed: () async {
+                                  try {
+                                    await vault.saveEntry(
+                                      id: entry.id,
+                                      title: entry.title,
+                                      username: entry.username,
+                                      password: item.password,
+                                      url: entry.url,
+                                      notes: entry.notes,
+                                      category: entry.category,
+                                      tags: entry.tags,
+                                      isFavorite: entry.isFavorite,
+                                    );
+                                    if (dialogContext.mounted) {
+                                      Navigator.of(dialogContext).pop();
+                                    }
+                                    _snack(
+                                      'Пароль восстановлен из истории. Предыдущий пароль сохранён в истории.',
+                                    );
+                                  } on VaultException catch (error) {
+                                    _snack(error.message);
+                                  }
+                                },
+                              ),
+                            ],
                           ),
                         );
                       },

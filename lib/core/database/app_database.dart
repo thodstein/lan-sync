@@ -228,6 +228,7 @@ class KvKeys {
   static const String quietHoursStart = 'quiet_hours_start';
   static const String quietHoursEnd = 'quiet_hours_end';
   static const String notificationIgnores = 'notification_ignores';
+  static const String maxReceiveFileSizeMb = 'max_receive_file_size_mb';
 }
 
 /// Список шаблонов по умолчанию.
@@ -580,6 +581,8 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteRule(int id) {
     return (delete(syncRules)..where((t) => t.id.equals(id))).go();
   }
+
+  Future<void> clearRules() => delete(syncRules).go();
 
   // ---------------------------------------------------------------------------
   // FileIndex
@@ -954,6 +957,8 @@ class AppDatabase extends _$AppDatabase {
     return (delete(trustedNetworks)..where((t) => t.id.equals(id))).go();
   }
 
+  Future<void> clearTrustedNetworks() => delete(trustedNetworks).go();
+
   Future<bool> isTrustedNetwork({required String ssid, required String bssid}) async {
     final networks = await getTrustedNetworks();
     final normalizedBssid = bssid.toLowerCase();
@@ -1020,6 +1025,23 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteIgnorePattern(int id) {
     return (delete(ignorePatterns)..where((t) => t.id.equals(id))).go();
   }
+
+  Future<void> insertIgnorePattern({
+    required String pattern,
+    bool isDefault = false,
+    bool enabled = true,
+  }) async {
+    await into(ignorePatterns).insert(
+      IgnorePatternsCompanion.insert(
+        pattern: pattern.trim(),
+        isDefault: Value(isDefault),
+        enabled: Value(enabled),
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+  }
+
+  Future<void> clearIgnorePatterns() => delete(ignorePatterns).go();
 
   // ---------------------------------------------------------------------------
   // ContactRecords

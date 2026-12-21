@@ -441,4 +441,22 @@ const Map<String, String> translationsRuToEn = <String, String>{
       'Message queued — it will be sent automatically when connected to the device.',
   'Не удалось отправить — нажмите «Повторить» в сообщении.':
       'Send failed — tap "Retry" on the message.',
+  'Восстановить этот пароль': 'Restore this password',
+  'Пароль восстановлен из истории. Предыдущий пароль сохранён в истории.':
+      'Password restored from history. The previous password was saved to history.',
+  'Резервная копия настроек': 'Settings backup',
+  'Экспорт настроек': 'Export settings',
+  'Импорт настроек': 'Import settings',
+  'Лимит размера принимаемого файла (МБ, 0 — без лимита)':
+      'Max incoming file size (MB, 0 — no limit)',
+  'Файлы больше указанного размера не будут приниматься этим устройством (отправка и удалённый проводник не ограничиваются). 0 — без лимита.':
+      'Files larger than this size will not be received by this device (sending and remote browser are not limited). Use 0 for no limit.',
+  'Экспорт и импорт параметров лимитов, правил категорий, Ignore-списка, доверенных Wi-Fi сетей и пользовательских настроек (язык, тема, уведомления, чат, конфликты, тихие часы). Пароли Vault, контакты и ключи устройств в файл не включаются.':
+      'Export and import limits, category rules, Ignore list, trusted Wi-Fi networks and user settings (language, theme, notifications, chat, conflicts, quiet hours). Vault passwords, contacts and device keys are not included.',
+  'Восстановить настройки из файла?': 'Restore settings from file?',
+  'Текущие параметры лимитов, правила категорий, Ignore-список, доверенные Wi-Fi сети и настройки оформления/уведомлений/чата будут заменены данными из файла. Пароли, контакты и ключи Vault не затрагиваются.':
+      'Current limits, category rules, Ignore list, trusted Wi-Fi networks and appearance/notifications/chat settings will be replaced with the file data. Passwords, contacts and Vault keys are not affected.',
+  'Не удалось восстановить настройки': 'Could not restore settings',
+  'Введите целое число МБ (0 — без лимита)': 'Enter a whole number in MB (0 — no limit)',
+  'Лимит размера принимаемого файла': 'Max incoming file size',
 };

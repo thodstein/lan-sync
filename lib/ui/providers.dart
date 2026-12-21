@@ -164,6 +164,15 @@ final chatMessagesProvider = StreamProvider<List<ChatMessageRow>>((ref) {
   return ref.watch(appServicesProvider).db.watchChatMessages();
 });
 
+/// Количество непрочитанных входящих сообщений LAN-чата.
+final chatUnreadProvider = StreamProvider<int>((ref) {
+  return ref
+      .watch(appServicesProvider)
+      .db
+      .watchKv(KvKeys.chatUnread)
+      .map((value) => int.tryParse(value ?? '') ?? 0);
+});
+
 /// Выбранный язык интерфейса ('system' | 'ru' | 'en').
 final appLanguageProvider = StreamProvider<String?>((ref) {
   return ref.watch(appServicesProvider).db.watchKv(KvKeys.appLanguage);

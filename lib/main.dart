@@ -42,6 +42,22 @@ import 'ui/providers.dart';
 import 'vault/contacts/contacts_sync_service.dart';
 import 'vault/passwords/password_vault_service.dart';
 
+List<String> _extractSendPaths(List<String> args) {
+  final paths = <String>[];
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--send' && i + 1 < args.length) {
+      paths.add(args[++i]);
+    } else if (arg.startsWith('--send=')) {
+      final value = arg.substring('--send='.length).trim();
+      if (value.isNotEmpty) {
+        paths.add(value);
+      }
+    }
+  }
+  return paths;
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && Platform.isAndroid) {
@@ -53,6 +69,7 @@ Future<void> main(List<String> args) async {
   }
   final services = await _bootstrapLanSync(
     startHidden: args.contains('--autostart'),
+    sendPaths: _extractSendPaths(args),
   );
   runApp(
     ProviderScope(
@@ -62,7 +79,10 @@ Future<void> main(List<String> args) async {
   );
 }
 
-Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
+Future<AppServices> _bootstrapLanSync({
+  bool startHidden = false,
+  List<String> sendPaths = const <String>[],
+}) async {
   final isAndroid = !kIsWeb && Platform.isAndroid;
   final isWindows = !kIsWeb && Platform.isWindows;
 
@@ -175,10 +195,22 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     unawaited(
       NativeBridge.showSystemNotification(
         title: 'LAN-чат · ${message.senderName}',
-        body: message.body,
+        body: message.body.isNotEmpty
+            ? message.body
+            : (message.attachmentName.isNotEmpty
+                ? 'Вложение: ${message.attachmentName}'
+                : 'Новое сообщение'),
         id: 48750,
       ),
     );
+    unawaited(() async {
+      try {
+        final current = int.tryParse(await db.getKv(KvKeys.chatUnread) ?? '') ?? 0;
+        await db.setKv(KvKeys.chatUnread, '${current + 1}');
+      } catch (_) {
+        // Счётчик непрочитанных не критичен.
+      }
+    }());
   });
 
   final autoSync = AutoSyncCoordinator(
@@ -220,8 +252,12 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     startHidden: startHidden,
   );
 
+  Timer? pendingSendTimer;
+
   Future<void> shutdown() async {
     autoSync.stop();
+    pendingSendTimer?.cancel();
+    pendingSendTimer = null;
     await autofillSubscription.cancel();
     await NativeBridge.clearAutofillEntries();
     await chatAlertSubscription.cancel();
@@ -272,6 +308,47 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
   if (isWindows) {
     await trayService.initialize();
   }
+  if (sendPaths.isNotEmpty) {
+    unawaited(_processCliSend(engine: engine, db: db, paths: sendPaths));
+  }
+  if (isWindows) {
+    // Приём файлов из контекстного меню Проводника при уже запущенном LAN Sync:
+    // второй экземпляр процесса складывает пути в pending_sends.txt.
+    var pollingPendingSends = false;
+    pendingSendTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (pollingPendingSends) {
+        return;
+      }
+      pollingPendingSends = true;
+      try {
+        final localAppData = Platform.environment['LOCALAPPDATA'];
+        if (localAppData == null || localAppData.isEmpty) {
+          return;
+        }
+        final queueFile = File(p.join(localAppData, 'LAN Sync', 'pending_sends.txt'));
+        if (!await queueFile.exists()) {
+          return;
+        }
+        final content = await queueFile.readAsString();
+        try {
+          await queueFile.delete();
+        } catch (_) {}
+        final queuedPaths = content
+            .split(RegExp(r'\r?\n'))
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .toList(growable: false);
+        if (queuedPaths.isNotEmpty) {
+          await _processCliSend(engine: engine, db: db, paths: queuedPaths);
+        }
+      } catch (_) {
+        // Очередь контекстного меню не должна влиять на работу приложения.
+      } finally {
+        pollingPendingSends = false;
+      }
+    });
+  }
+
   if (isAndroid) {
     await backgroundService.initialize();
     await backgroundService.start();
@@ -350,6 +427,52 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     isWindows: isWindows,
     onShutdown: shutdown,
   );
+}
+
+Future<void> _processCliSend({
+  required SyncEngine engine,
+  required AppDatabase db,
+  required List<String> paths,
+}) async {
+  for (final path in paths) {
+    final fileName = p.basename(path);
+    try {
+      final relative = await engine.uploadFileToRemote(localPath: path);
+      try {
+        await db.addLog(
+          category: FileCategory.documents.name,
+          fileName: fileName,
+          direction: 'upload',
+          status: SyncLogStatus.success.name,
+          message: 'Файл отправлен по команде --send на сопряжённое устройство: $relative',
+        );
+      } catch (_) {}
+      unawaited(
+        NativeBridge.showSystemNotification(
+          title: 'LAN Sync — файл отправлен',
+          body: '$fileName → $relative',
+          id: 48760,
+        ),
+      );
+    } catch (error) {
+      try {
+        await db.addLog(
+          category: FileCategory.documents.name,
+          fileName: fileName,
+          direction: 'upload',
+          status: SyncLogStatus.error.name,
+          message: 'Не удалось отправить файл по команде --send: $error',
+        );
+      } catch (_) {}
+      unawaited(
+        NativeBridge.showSystemNotification(
+          title: 'LAN Sync — ошибка отправки',
+          body: '$fileName: $error',
+          id: 48761,
+        ),
+      );
+    }
+  }
 }
 
 Future<void> _handleSharedPayloads(

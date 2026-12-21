@@ -4,12 +4,15 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n_ui.dart' hide DiagnosticLevel;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/backup/settings_backup_service.dart';
 import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
@@ -68,6 +71,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   bool _quietEnabled = false;
   String _quietStart = '22:00';
   String _quietEnd = '07:00';
+  final TextEditingController _maxFileSizeController = TextEditingController(text: '0');
+  bool _settingsBusy = false;
 
   List<WifiDirectPeer> _p2pPeers = const <WifiDirectPeer>[];
   WifiDirectConnection _p2pConnection = const WifiDirectConnection();
@@ -90,6 +95,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     _portController.dispose();
     _codeController.dispose();
     _notificationIgnoreController.dispose();
+    _maxFileSizeController.dispose();
     super.dispose();
   }
 
@@ -184,13 +190,15 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   }
 
   Future<void> _refreshConflictPolicy() async {
-    final policy = await ref
-            .read(appServicesProvider)
-            .db
-            .getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ??
+    final db = ref.read(appServicesProvider).db;
+    final policy = await db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ??
         'keepBoth';
+    final maxSize = await db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ?? '0';
     if (!mounted) {
       return;
+    }
+    if (!_maxFileSizeController.selection.isValid || _maxFileSizeController.text.isEmpty) {
+      _maxFileSizeController.text = maxSize;
     }
     setState(() {
       _conflictPolicy =
@@ -198,6 +206,108 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
               ? policy
               : 'keepBoth';
     });
+  }
+
+  Future<void> _saveMaxFileSize() async {
+    final parsed = int.tryParse(_maxFileSizeController.text.trim()) ?? -1;
+    if (parsed < 0 || parsed > 1024 * 1024) {
+      _snack('Введите целое число МБ (0 — без лимита)');
+      return;
+    }
+    await ref
+        .read(appServicesProvider)
+        .db
+        .setKv(KvKeys.maxReceiveFileSizeMb, '$parsed');
+    _maxFileSizeController.text = '$parsed';
+    _snack(parsed == 0
+        ? 'Лимит размера принимаемого файла отключён.'
+        : 'Лимит размера принимаемого файла: $parsed МБ.');
+  }
+
+  Future<void> _exportSettingsBackup() async {
+    if (_settingsBusy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    setState(() => _settingsBusy = true);
+    try {
+      final service = SettingsBackupService(db: services.db);
+      final content = await service.exportJson(deviceName: services.deviceName);
+      final uri = await FilePicker.saveFile(
+        dialogTitle: 'Сохранить резервную копию настроек LAN Sync',
+        fileName: 'lan_sync_settings_backup.json',
+        bytes: Uint8List.fromList(utf8.encode(content)),
+        mimeType: 'application/json',
+      );
+      if (uri != null) {
+        _snack('Настройки экспортированы: $uri');
+      }
+    } catch (error) {
+      await _showMessage('Ошибка экспорта настроек', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _settingsBusy = false);
+      }
+    }
+  }
+
+  Future<void> _importSettingsBackup() async {
+    if (_settingsBusy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите файл резервной копии настроек (.json)',
+        type: FileType.custom,
+        allowedExtensions: const <String>['json'],
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final content = utf8.decode(bytes, allowMalformed: true);
+      if (!mounted) {
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Восстановить настройки из файла?'),
+          content: const Text(
+            'Текущие параметры лимитов, правила категорий, Ignore-список, доверенные Wi-Fi сети и настройки '
+            'оформления/уведомлений/чата будут заменены данными из файла. Пароли, контакты и ключи Vault не затрагиваются.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Восстановить'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) {
+        return;
+      }
+      setState(() => _settingsBusy = true);
+      final service = SettingsBackupService(db: services.db);
+      final sections = await service.importJson(content);
+      await services.engine.reloadSettings();
+      await _refreshAll();
+      _snack('Настройки восстановлены из файла (разделов: $sections).');
+    } on SettingsBackupException catch (error) {
+      await _showMessage('Не удалось восстановить настройки', error.message);
+    } catch (error) {
+      await _showMessage('Не удалось восстановить настройки', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _settingsBusy = false);
+      }
+    }
   }
 
   Future<void> _setConflictPolicy(String value) async {
@@ -1227,6 +1337,72 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     }
                   },
                 ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _maxFileSizeController,
+                  keyboardType: TextInputType.number,
+                  onSubmitted: (_) => _saveMaxFileSize(),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Лимит размера принимаемого файла (МБ, 0 — без лимита)'),
+                    prefixIcon: const Icon(Icons.straighten_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: context.tr('Сохранить'),
+                      icon: const Icon(Icons.save_outlined),
+                      onPressed: _saveMaxFileSize,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Файлы больше указанного размера не будут приниматься этим устройством (отправка и удалённый проводник не ограничиваются). 0 — без лимита.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSettingsBackupSection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.settings_backup_restore_rounded,
+          title: 'Резервная копия настроек',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Экспорт и импорт параметров лимитов, правил категорий, Ignore-списка, доверенных Wi-Fi сетей и '
+                  'пользовательских настроек (язык, тема, уведомления, чат, конфликты, тихие часы). '
+                  'Пароли Vault, контакты и ключи устройств в файл не включаются.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: _settingsBusy ? null : _exportSettingsBackup,
+                      icon: const Icon(Icons.file_download_outlined),
+                      label: const Text('Экспорт настроек'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _settingsBusy ? null : _importSettingsBackup,
+                      icon: const Icon(Icons.file_upload_outlined),
+                      label: const Text('Импорт настроек'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1880,6 +2056,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
+        _buildSettingsBackupSection(theme),
         const UpdateSection(),
         const SizedBox(height: 24),
       ],

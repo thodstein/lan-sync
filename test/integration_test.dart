@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart' hide EnginePhase;
+import 'package:lan_sync/core/backup/settings_backup_service.dart';
 import 'package:lan_sync/core/crypto/crypto_service.dart';
 import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/database/app_database.dart';
@@ -453,6 +455,66 @@ void main() {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
+    }
+  });
+
+  test('Резервная копия настроек: экспорт и импорт правил, Ignore, сетей и KV', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final service = SettingsBackupService(
+      db: db,
+      clock: () => DateTime.utc(2026, 12, 21),
+    );
+    try {
+      await db.updateSettings(const AppSettingsCompanion(
+        batteryThreshold: Value(35),
+        bandwidthLimitMbPerSec: Value(5),
+        clipboardAutoClearSeconds: Value(45),
+      ));
+      await db.setCategoryRule(
+        FileCategory.documents,
+        enabled: false,
+        direction: SyncDirection.pcToPhone.name,
+      );
+      await db.addIgnorePattern('*.bak', isDefault: false);
+      await db.addTrustedNetwork(ssid: 'HomeWiFi', bssid: 'AA:BB:CC:DD:EE:FF');
+      await db.setKv(KvKeys.appLanguage, 'en');
+      await db.setKv(KvKeys.conflictPolicy, 'preferRemote');
+      await db.setKv(KvKeys.maxReceiveFileSizeMb, '256');
+      final exported = await service.exportJson(deviceName: 'PC');
+
+      // Меняем настройки после экспорта.
+      await db.updateSettings(const AppSettingsCompanion(batteryThreshold: Value(10)));
+      await db.setCategoryRule(
+        FileCategory.documents,
+        enabled: true,
+        direction: SyncDirection.bidirectional.name,
+      );
+      await db.addIgnorePattern('*.tmp2', isDefault: false);
+      await db.setKv(KvKeys.appLanguage, 'ru');
+
+      final sections = await service.importJson(exported);
+      expect(sections, 5);
+      final settings = await db.getSettings();
+      expect(settings.batteryThreshold, 35);
+      expect(settings.bandwidthLimitMbPerSec, 5);
+      expect(settings.clipboardAutoClearSeconds, 45);
+      final docRule = (await db.getRules())
+          .firstWhere((rule) => rule.category == FileCategory.documents.name);
+      expect(docRule.enabled, isFalse);
+      expect(docRule.direction, SyncDirection.pcToPhone.name);
+      final ignores = await db.getIgnorePatterns();
+      expect(ignores.any((row) => row.pattern == '*.bak' && row.enabled), isTrue);
+      expect(ignores.any((row) => row.pattern == '*.tmp2'), isFalse);
+      expect((await db.getTrustedNetworks()).any((row) => row.ssid == 'HomeWiFi'), isTrue);
+      expect(await db.getKv(KvKeys.appLanguage), 'en');
+      expect(await db.getKv(KvKeys.conflictPolicy), 'preferRemote');
+      expect(await db.getKv(KvKeys.maxReceiveFileSizeMb), '256');
+      await expectLater(
+        service.importJson('{"format":"other"}'),
+        throwsA(isA<SettingsBackupException>()),
+      );
+    } finally {
+      await db.close();
     }
   });
 

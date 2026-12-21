@@ -134,12 +134,14 @@ class _ReceivePlan {
     required this.confirmSyncedRowIds,
     required this.totalBytes,
     required this.skippedVideos,
+    this.skippedOversized = 0,
   });
 
   final List<_PlanItem> items;
   final List<int> confirmSyncedRowIds;
   final int totalBytes;
   final int skippedVideos;
+  final int skippedOversized;
 }
 
 class _TargetPath {
@@ -171,6 +173,7 @@ class _SyncOutcome {
   int deleted = 0;
   int conflicts = 0;
   int skippedVideos = 0;
+  int skippedOversized = 0;
   bool cancelled = false;
   final List<String> errors = <String>[];
 }
@@ -963,7 +966,9 @@ class SyncEngine {
           : (_paused ? 'Пауза пользователя' : null),
       limitNotice: outcome.skippedVideos > 0
           ? 'Видео синхронизируется только на зарядке'
-          : limits,
+          : (outcome.skippedOversized > 0
+              ? 'Пропущено крупных файлов: ${outcome.skippedOversized} (лимит размера при приёме)'
+              : limits),
       lastSyncAt: now,
       lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
     ));
@@ -1259,6 +1264,7 @@ class SyncEngine {
       } catch (_) {}
     }
     outcome.skippedVideos += plan.skippedVideos;
+    outcome.skippedOversized += plan.skippedOversized;
 
     final totalItems = plan.items.length;
     if (totalItems == 0) {
@@ -1285,7 +1291,9 @@ class SyncEngine {
       pauseReason: _paused ? 'Пауза пользователя' : null,
       limitNotice: plan.skippedVideos > 0
           ? 'Видео синхронизируется только на зарядке'
-          : limits,
+          : (plan.skippedOversized > 0
+              ? 'Пропущено крупных файлов: ${plan.skippedOversized} (лимит размера при приёме)'
+              : limits),
       lastError: null,
     ));
 
@@ -1736,6 +1744,10 @@ class SyncEngine {
   }) async {
     final conflictPolicy =
         await _db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ?? 'keepBoth';
+    final maxReceiveSizeMb =
+        int.tryParse(await _db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ?? '0') ?? 0;
+    final maxReceiveBytes =
+        maxReceiveSizeMb > 0 ? maxReceiveSizeMb * 1024 * 1024 : 0;
     final localRows = await _db.getAllIndexEntries();
     final activeBySha = <String, FileIndexEntry>{};
     final activeByCategoryName = <String, List<FileIndexEntry>>{};
@@ -1754,6 +1766,7 @@ class SyncEngine {
     final handledShas = <String>{};
     var totalBytes = 0;
     var skippedVideos = 0;
+    var skippedOversized = 0;
 
     for (final entry in remoteEntries) {
       final category = entry.category;
@@ -1818,6 +1831,10 @@ class SyncEngine {
         continue;
       }
 
+      if (maxReceiveBytes > 0 && entry.size > maxReceiveBytes) {
+        skippedOversized++;
+        continue;
+      }
       if (category == FileCategory.videos && !allowVideos) {
         skippedVideos++;
         continue;
@@ -1994,6 +2011,7 @@ class SyncEngine {
       confirmSyncedRowIds: confirmSynced,
       totalBytes: totalBytes,
       skippedVideos: skippedVideos,
+      skippedOversized: skippedOversized,
     );
   }
 
