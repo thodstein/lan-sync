@@ -22,6 +22,7 @@ class ContactRecord {
     this.birthday,
     this.website,
     this.groups = const <String>[],
+    this.photoBase64,
     required this.updatedAt,
     this.isDeleted = false,
     this.systemId,
@@ -39,6 +40,7 @@ class ContactRecord {
   final String? birthday;
   final String? website;
   final List<String> groups;
+  final String? photoBase64;
   final DateTime updatedAt;
   final bool isDeleted;
 
@@ -79,6 +81,7 @@ class ContactRecord {
     Object? birthday = _unset,
     Object? website = _unset,
     List<String>? groups,
+    Object? photoBase64 = _unset,
     DateTime? updatedAt,
     bool? isDeleted,
     Object? systemId = _unset,
@@ -96,6 +99,9 @@ class ContactRecord {
       birthday: identical(birthday, _unset) ? this.birthday : birthday as String?,
       website: identical(website, _unset) ? this.website : website as String?,
       groups: groups ?? this.groups,
+      photoBase64: identical(photoBase64, _unset)
+          ? this.photoBase64
+          : photoBase64 as String?,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
       systemId: identical(systemId, _unset) ? this.systemId : systemId as String?,
@@ -115,6 +121,7 @@ class ContactRecord {
         'birthday': birthday,
         'website': website,
         'groups': groups,
+        'photoBase64': photoBase64,
         'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
         'isDeleted': isDeleted,
         'systemId': systemId,
@@ -135,6 +142,7 @@ class ContactRecord {
       birthday: json['birthday'] as String?,
       website: json['website'] as String?,
       groups: _stringList(json['groups']),
+      photoBase64: json['photoBase64'] as String?,
       updatedAt: updatedRaw is int
           ? DateTime.fromMillisecondsSinceEpoch(updatedRaw, isUtc: true)
           : DateTime.tryParse('$updatedRaw') ?? DateTime.now().toUtc(),
@@ -164,6 +172,7 @@ class ContactRecord {
       birthday: row.birthday,
       website: row.website,
       groups: _stringList(jsonDecode(row.groupsJson.isEmpty ? '[]' : row.groupsJson)),
+      photoBase64: row.photoBase64,
       updatedAt: row.updatedAt,
       isDeleted: row.isDeleted,
       systemId: row.systemId,
@@ -184,6 +193,7 @@ class ContactRecord {
       birthday: Value(birthday),
       website: Value(website),
       groupsJson: Value(jsonEncode(groups)),
+      photoBase64: Value(photoBase64),
       updatedAt: Value(updatedAt),
       isDeleted: Value(isDeleted),
       systemId: Value(systemId),

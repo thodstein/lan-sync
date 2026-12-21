@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
@@ -41,6 +42,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _afterSendResult(ChatMessageRow message) {
+    if (message.status == 'pending') {
+      _snack('Сообщение в очереди — отправится автоматически при подключении к устройству.');
+    } else if (message.status == 'failed') {
+      _snack('Не удалось отправить — нажмите «Повторить» в сообщении.');
+    }
+    _scrollToBottom();
+  }
+
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty || _sending) {
@@ -49,12 +59,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     setState(() => _sending = true);
     try {
       final services = ref.read(appServicesProvider);
-      await services.chat.sendMessage(text);
+      final message = await services.chat.sendMessage(text);
       _controller.clear();
       if (mounted) {
         _focusNode.requestFocus();
       }
-      _scrollToBottom();
+      _afterSendResult(message);
     } on ChatException catch (error) {
       _snack(error.message);
     } catch (error) {
@@ -63,6 +73,47 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (mounted) {
         setState(() => _sending = false);
       }
+    }
+  }
+
+  Future<void> _pickAttachment() async {
+    if (_sending) {
+      return;
+    }
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите файл для отправки в чат',
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      final path = file.path;
+      if (path == null || path.isEmpty) {
+        _snack('Не удалось получить путь к выбранному файлу');
+        return;
+      }
+      final caption = _controller.text.trim();
+      setState(() => _sending = true);
+      final services = ref.read(appServicesProvider);
+      final message = await services.chat.sendAttachment(path, caption: caption);
+      _controller.clear();
+      _afterSendResult(message);
+    } on ChatException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось отправить вложение: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
+    }
+  }
+
+  Future<void> _retry(ChatMessageRow message) async {
+    try {
+      await ref.read(appServicesProvider).chat.retryMessage(message.id);
+    } catch (error) {
+      _snack('Не удалось повторить отправку: $error');
     }
   }
 
@@ -142,8 +193,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         const SizedBox(height: 2),
                         Text(
                           hasConnection
-                              ? 'Защищённое E2EE-соединение активно. Сообщения доставляются мгновенно.'
-                              : 'При отправке LAN Sync автоматически подключится к сопряжённому устройству (нужна общая Wi-Fi сеть).',
+                              ? 'Защищённое E2EE-соединение активно. Текст и вложения доставляются мгновенно.'
+                              : 'Сообщения можно писать офлайн — они уйдут из очереди при подключении к сопряжённому устройству (нужна общая Wi-Fi сеть).',
                           style: theme.textTheme.bodySmall
                               ?.copyWith(color: scheme.onSurfaceVariant),
                         ),
@@ -192,7 +243,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       itemCount: reversed.length,
                       itemBuilder: (context, index) {
                         final message = reversed[index];
-                        return _ChatBubble(message: message);
+                        return _ChatBubble(
+                          message: message,
+                          onRetry: message.outgoing &&
+                                  (message.status == 'failed' || message.status == 'pending')
+                              ? () => unawaited(_retry(message))
+                              : null,
+                        );
                       },
                     ),
         ),
@@ -203,6 +260,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
+                IconButton.filledTonal(
+                  tooltip: 'Прикрепить файл',
+                  onPressed: _sending ? null : _pickAttachment,
+                  icon: const Icon(Icons.attach_file_rounded),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _controller,
@@ -235,9 +298,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 }
 
 class _ChatBubble extends StatelessWidget {
-  const _ChatBubble({required this.message});
+  const _ChatBubble({required this.message, this.onRetry});
 
   final ChatMessageRow message;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +310,9 @@ class _ChatBubble extends StatelessWidget {
     final outgoing = message.outgoing;
     final bubbleColor = outgoing ? scheme.primaryContainer : scheme.surfaceContainerHighest;
     final textColor = outgoing ? scheme.onPrimaryContainer : scheme.onSurface;
+    final status = message.status;
+    final pending = outgoing && status == 'pending';
+    final failed = outgoing && status == 'failed';
     return Align(
       alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -274,16 +341,96 @@ class _ChatBubble extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              SelectableText(
-                message.body,
-                style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                formatDateTime(message.sentAt),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: textColor.withValues(alpha: 0.7),
+              if (message.attachmentName.isNotEmpty) ...<Widget>[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: outgoing
+                        ? scheme.onPrimaryContainer.withValues(alpha: 0.08)
+                        : scheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(Icons.attach_file_rounded, size: 18, color: textColor),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              message.attachmentName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: textColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '${formatBytes(message.attachmentSize)}'
+                              '${message.attachmentPath.isEmpty ? '' : '\n${message.attachmentPath}'}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: textColor.withValues(alpha: 0.75),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+              ],
+              if (message.body.isNotEmpty)
+                SelectableText(
+                  message.body,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+                ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (pending) ...<Widget>[
+                    Icon(Icons.schedule_rounded, size: 14, color: scheme.tertiary),
+                    const SizedBox(width: 4),
+                    Text(
+                      'В очереди',
+                      style: theme.textTheme.labelSmall?.copyWith(color: scheme.tertiary),
+                    ),
+                    const SizedBox(width: 6),
+                  ] else if (failed) ...<Widget>[
+                    Icon(Icons.error_outline_rounded, size: 14, color: scheme.error),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Ошибка отправки',
+                      style: theme.textTheme.labelSmall?.copyWith(color: scheme.error),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    formatDateTime(message.sentAt),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: textColor.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  if ((pending || failed) && onRetry != null) ...<Widget>[
+                    const SizedBox(width: 4),
+                    TextButton(
+                      onPressed: onRetry,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Повторить'),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),

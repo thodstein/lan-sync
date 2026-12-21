@@ -68,6 +68,20 @@ class _PeerConnectResult {
   final Object? error;
 }
 
+class _IncomingChatUpload {
+  const _IncomingChatUpload({
+    required this.future,
+    required this.messageId,
+    required this.senderName,
+    required this.fileName,
+  });
+
+  final Future<ReceivedFile> future;
+  final String messageId;
+  final String senderName;
+  final String fileName;
+}
+
 class _IncomingUpload {
   const _IncomingUpload({
     required this.future,
@@ -214,6 +228,8 @@ class SyncEngine {
       StreamController<List<TransferRecord>>.broadcast();
   final List<TransferRecord> _transfers = <TransferRecord>[];
   final Map<String, _IncomingUpload> _incomingUploads = <String, _IncomingUpload>{};
+  final Map<String, _IncomingChatUpload> _incomingChatUploads =
+      <String, _IncomingChatUpload>{};
   static const int _maxTransferHistory = 150;
   bool _cancelRequested = false;
   SyncEngineSnapshot _snapshot = const SyncEngineSnapshot();
@@ -343,6 +359,7 @@ class SyncEngine {
     _chatService = chatService ?? _chatService;
     _notificationMirror = notificationMirror ?? _notificationMirror;
     _chatService?.attachConnectionProvider(_ensureServiceConnection);
+    _chatService?.attachAttachmentUploader(_uploadChatAttachment);
     _notificationMirror?.attachConnectionProvider(_ensureServiceConnection);
     final current = activeConnection;
     if (current != null) {
@@ -355,6 +372,11 @@ class SyncEngine {
     _clipboardService?.setActiveConnection(connection);
     _chatService?.setActiveConnection(connection);
     _notificationMirror?.setActiveConnection(connection);
+    final chat = _chatService;
+    if (chat != null) {
+      // При появлении соединения отправляем накопленную очередь чата.
+      unawaited(chat.flushPendingMessages());
+    }
   }
 
   /// Возвращает защищённое соединение с сопряжённым устройством (при
@@ -478,6 +500,19 @@ class SyncEngine {
     connection.registerMethodHandler('remote_upload_abort', (params) async {
       final transferId = _paramString(params, 'transferId');
       _incomingUploads.remove(transferId);
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler(
+      'chat_attachment_begin',
+      (params) => _handleChatAttachmentBegin(connection, params),
+    );
+    connection.registerMethodHandler(
+      'chat_attachment_finish',
+      _handleChatAttachmentFinish,
+    );
+    connection.registerMethodHandler('chat_attachment_abort', (params) async {
+      final transferId = _paramString(params, 'transferId');
+      _incomingChatUploads.remove(transferId);
       return <String, dynamic>{'ok': true};
     });
     if (_lastActiveConnection == null || _lastActiveConnection!.isClosed) {
@@ -2425,6 +2460,217 @@ class SyncEngine {
         message: 'Ошибка приёма загружаемого файла от ${upload.senderName}: $error',
       );
       return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  Future<Directory> _chatAttachmentsRoot() async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      return Directory(p.join(support.path, 'chat_attachments'));
+    } catch (_) {
+      return Directory(p.join(Directory.systemTemp.path, 'lan_sync_chat_attachments'));
+    }
+  }
+
+  /// RPC: принимающая сторона начинает приём вложения LAN-чата.
+  Future<Map<String, dynamic>> _handleChatAttachmentBegin(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final transferId = _paramString(params, 'transferId').trim();
+    final messageId = _paramString(params, 'messageId').trim();
+    final fileNameRaw = _paramString(params, 'fileName').trim();
+    final sha256 = _paramString(params, 'sha256').trim();
+    final size = (params['size'] as num?)?.toInt() ?? -1;
+    if (transferId.isEmpty ||
+        messageId.isEmpty ||
+        fileNameRaw.isEmpty ||
+        sha256.isEmpty ||
+        size < 0) {
+      return <String, dynamic>{'ok': false, 'error': 'Некорректные параметры вложения'};
+    }
+    final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
+    try {
+      final root = await _chatAttachmentsRoot();
+      final safeSender = PathSanitizer.sanitizeFileName(senderName);
+      final safeMessage = PathSanitizer.sanitizeFileName(messageId);
+      final safeName = PathSanitizer.sanitizeFileName(fileNameRaw);
+      final dir = Directory(p.join(root.path, safeSender, safeMessage));
+      await dir.create(recursive: true);
+      final targetPath = p.join(dir.path, safeName);
+      final future = FilePushReceiver.receive(
+        connection: connection,
+        crypto: _crypto,
+        transferId: transferId,
+        expectedSha256: sha256,
+        expectedSize: size,
+        targetAbsolutePath: _ioPath(targetPath),
+      );
+      unawaited(future.then((_) {}, onError: (Object _) {}));
+      _incomingChatUploads[transferId] = _IncomingChatUpload(
+        future: future,
+        messageId: messageId,
+        senderName: senderName,
+        fileName: safeName,
+      );
+      return <String, dynamic>{'ok': true};
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  /// RPC: завершение приёма вложения LAN-чата и привязка пути к сообщению.
+  Future<Map<String, dynamic>> _handleChatAttachmentFinish(
+    Map<String, dynamic> params,
+  ) async {
+    final transferId = _paramString(params, 'transferId').trim();
+    final upload = _incomingChatUploads.remove(transferId);
+    if (upload == null) {
+      return <String, dynamic>{'ok': false, 'error': 'Вложение не найдено'};
+    }
+    try {
+      final received = await upload.future.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () => throw const FileTransferException(
+          'Не удалось завершить приём вложения чата',
+        ),
+      );
+      final savedPath = PathSanitizer.stripWindowsLongPathPrefix(received.path);
+      await _chatService?.setAttachmentPath(upload.messageId, savedPath);
+      await _log(
+        category: FileCategory.custom.name,
+        fileName: upload.fileName,
+        direction: 'chat',
+        status: SyncLogStatus.success.name,
+        message: 'Получено вложение LAN-чата от ${upload.senderName} (${_formatBytes(received.size)}): $savedPath',
+      );
+      return <String, dynamic>{'ok': true, 'size': received.size};
+    } catch (error) {
+      await _log(
+        category: FileCategory.custom.name,
+        fileName: upload.fileName,
+        direction: 'chat',
+        status: SyncLogStatus.error.name,
+        message: 'Ошибка приёма вложения LAN-чата от ${upload.senderName}: $error',
+      );
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  /// Загружает вложение чата по push-протоколу на удалённое устройство.
+  Future<void> _uploadChatAttachment(
+    SecureConnection connection,
+    String messageId,
+    String localPath,
+  ) async {
+    final file = File(localPath);
+    if (!await file.exists()) {
+      throw const SyncException('Файл вложения чата не найден на диске');
+    }
+    final size = await file.length();
+    final sha256 = await _crypto.sha256File(file.path);
+    final fileName = p.basename(localPath);
+    final peerName = connection.peer?.name ?? 'peer';
+    final transferId = 'chat-$messageId-${_crypto.randomHex(4)}';
+    final startedAt = _clock();
+    _upsertTransfer(TransferRecord(
+      id: transferId,
+      peerName: peerName,
+      fileName: fileName,
+      category: FileCategory.custom,
+      receivedBytes: 0,
+      totalBytes: size,
+      speedBytesPerSecond: 0,
+      incoming: false,
+      startedAt: startedAt,
+      updatedAt: startedAt,
+      status: TransferRecordStatus.active,
+    ));
+    var began = false;
+    try {
+      final begin = await connection.request(
+        'chat_attachment_begin',
+        params: <String, dynamic>{
+          'transferId': transferId,
+          'messageId': messageId,
+          'fileName': fileName,
+          'size': size,
+          'sha256': sha256,
+        },
+        timeout: const Duration(seconds: 20),
+      );
+      if (begin['ok'] != true) {
+        throw SyncException(
+          'Партнёр отклонил вложение чата: ${begin['error'] ?? begin}',
+        );
+      }
+      began = true;
+      final stopwatch = Stopwatch()..start();
+      await FileTransferSender.sendFile(
+        connection: connection,
+        transferId: transferId,
+        file: file,
+        remoteRelativePath: fileName,
+        category: FileCategory.custom,
+        sha256: sha256,
+        size: size,
+        chunkSize: _crypto.chunkSize,
+        onProgress: (sentBytes, totalBytes, _) {
+          final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
+          final speed = seconds > 0 ? sentBytes / seconds : 0.0;
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              receivedBytes: sentBytes,
+              totalBytes: totalBytes,
+              speedBytesPerSecond: speed,
+              updatedAt: _clock(),
+              status: TransferRecordStatus.active,
+            ),
+          );
+        },
+      );
+      final finish = await connection.request(
+        'chat_attachment_finish',
+        params: <String, dynamic>{'transferId': transferId},
+        timeout: const Duration(minutes: 2),
+      );
+      if (finish['ok'] != true) {
+        throw SyncException(
+          'Партнёр не подтвердил приём вложения: ${finish['error'] ?? finish}',
+        );
+      }
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          receivedBytes: size,
+          totalBytes: size,
+          speedBytesPerSecond: 0,
+          status: TransferRecordStatus.completed,
+          updatedAt: _clock(),
+          error: null,
+        ),
+      );
+    } catch (error) {
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.failed,
+          speedBytesPerSecond: 0,
+          updatedAt: _clock(),
+          error: '$error',
+        ),
+      );
+      if (began && !connection.isClosed) {
+        try {
+          await connection.request(
+            'chat_attachment_abort',
+            params: <String, dynamic>{'transferId': transferId},
+            timeout: const Duration(seconds: 5),
+          );
+        } catch (_) {}
+      }
+      rethrow;
     }
   }
 

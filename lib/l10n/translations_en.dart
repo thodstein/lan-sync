@@ -429,4 +429,16 @@ const Map<String, String> translationsRuToEn = <String, String>{
       'Videos are not sent or received until the phone/PC is connected to power.',
   'Старая фраза Recovery Key перестанет действовать. Новый ключ нужно будет сохранить и подтвердить.':
       'The old Recovery Key phrase will stop working. Save and confirm the new key.',
+  'Выбрать фото': 'Choose photo',
+  'Удалить фото': 'Remove photo',
+  'Выберите фото контакта': 'Choose a contact photo',
+  'Фото слишком большое (максимум 512 КБ)': 'Photo is too large (512 KB max)',
+  'Прикрепить файл': 'Attach file',
+  'В очереди': 'Queued',
+  'Ошибка отправки': 'Send failed',
+  'Выберите файл для отправки в чат': 'Choose a file to send to chat',
+  'Сообщение в очереди — отправится автоматически при подключении к устройству.':
+      'Message queued — it will be sent automatically when connected to the device.',
+  'Не удалось отправить — нажмите «Повторить» в сообщении.':
+      'Send failed — tap "Retry" on the message.',
 };

@@ -106,6 +106,9 @@ class VCardCodec {
         'CATEGORIES:${record.groups.map(_escape).join(',')}',
       );
     }
+    if (record.photoBase64 != null && record.photoBase64!.isNotEmpty) {
+      lines.add('PHOTO;ENCODING=b:${record.photoBase64}');
+    }
     lines.add('X-LANSYNC-ID:${_escape(record.id)}');
     lines.add('X-LANSYNC-UPDATED:${record.updatedAt.toUtc().millisecondsSinceEpoch}');
     lines.add('REV:${record.updatedAt.toUtc().toIso8601String()}');
@@ -148,6 +151,7 @@ class VCardCodec {
     String? birthday;
     String? website;
     final groups = <String>[];
+    String? photoBase64;
     String? id;
     DateTime? updatedAt;
     final now = DateTime.now().toUtc();
@@ -165,6 +169,7 @@ class VCardCodec {
       birthday = null;
       website = null;
       groups.clear();
+      photoBase64 = null;
       id = null;
       updatedAt = null;
     }
@@ -206,6 +211,7 @@ class VCardCodec {
             birthday: birthday,
             website: website,
             groups: List<String>.from(groups),
+            photoBase64: photoBase64,
             updatedAt: updatedAt ?? now,
           ));
         }
@@ -268,6 +274,18 @@ class VCardCodec {
               groups.add(group);
             }
           }
+        case 'PHOTO':
+          var photo = value.trim();
+          if (photo.startsWith('data:')) {
+            final comma = photo.indexOf(',');
+            if (comma >= 0 && comma + 1 < photo.length) {
+              photo = photo.substring(comma + 1);
+            }
+          }
+          photo = photo.replaceAll(RegExp(r'\s+'), '');
+          if (photo.isNotEmpty) {
+            photoBase64 = photo;
+          }
         case 'X-LANSYNC-ID':
           id = _unescape(value).trim();
         case 'X-LANSYNC-UPDATED':
@@ -309,6 +327,7 @@ class FlutterContactsGateway implements SystemContactsGateway {
     ContactProperty.address,
     ContactProperty.website,
     ContactProperty.event,
+    ContactProperty.photoThumbnail,
   };
 
   @override
@@ -368,6 +387,11 @@ class FlutterContactsGateway implements SystemContactsGateway {
       final website = contact.websites.isNotEmpty && contact.websites.first.url.trim().isNotEmpty
           ? contact.websites.first.url.trim()
           : null;
+      String? photoBase64;
+      final photoBytes = contact.photo?.thumbnail ?? contact.photo?.fullSize;
+      if (photoBytes != null && photoBytes.isNotEmpty && photoBytes.length <= 512 * 1024) {
+        photoBase64 = base64Encode(photoBytes);
+      }
       records.add(ContactRecord(
         id: id.isEmpty ? 'sys-${crypto.sha256.convert(utf8.encode('$display|$now')).toString().substring(0, 20)}' : id,
         displayName: display,
@@ -388,6 +412,7 @@ class FlutterContactsGateway implements SystemContactsGateway {
         address: address,
         birthday: birthday,
         website: website,
+        photoBase64: photoBase64,
         updatedAt: now,
         systemId: contact.id,
       ));
@@ -407,6 +432,18 @@ class FlutterContactsGateway implements SystemContactsGateway {
     final addressText = record.address?.trim();
     final websiteText = record.website?.trim();
     final birthdayText = record.birthday?.trim();
+    Photo? contactPhoto;
+    final photoText = record.photoBase64?.trim();
+    if (photoText != null && photoText.isNotEmpty) {
+      try {
+        final bytes = base64Decode(photoText);
+        if (bytes.isNotEmpty) {
+          contactPhoto = Photo(thumbnail: bytes, fullSize: bytes);
+        }
+      } catch (_) {
+        // Повреждённое фото игнорируется.
+      }
+    }
     final websites = <Website>[];
     if (websiteText != null && websiteText.isNotEmpty) {
       websites.add(Website(url: websiteText));
@@ -437,6 +474,7 @@ class FlutterContactsGateway implements SystemContactsGateway {
     return Contact(
       id: id,
       metadata: metadata,
+      photo: contactPhoto,
       name: name,
       phones: record.phones
           .map((number) => Phone(number: number))
@@ -1003,7 +1041,8 @@ class ContactsSyncService {
         (a.notes ?? '') != (b.notes ?? '') ||
         (a.address ?? '') != (b.address ?? '') ||
         (a.birthday ?? '') != (b.birthday ?? '') ||
-        (a.website ?? '') != (b.website ?? '')) {
+        (a.website ?? '') != (b.website ?? '') ||
+        (a.photoBase64 ?? '') != (b.photoBase64 ?? '')) {
       return false;
     }
     if (a.phones.length != b.phones.length ||

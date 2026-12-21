@@ -101,6 +101,10 @@ class ChatMessages extends Table {
   TextColumn get senderName => text().withDefault(const Constant(''))();
   TextColumn get body => text()();
   BoolColumn get outgoing => boolean().withDefault(const Constant(false))();
+  TextColumn get status => text().withDefault(const Constant('sent'))();
+  TextColumn get attachmentName => text().withDefault(const Constant(''))();
+  TextColumn get attachmentPath => text().withDefault(const Constant(''))();
+  IntColumn get attachmentSize => integer().withDefault(const Constant(0))();
   DateTimeColumn get sentAt => dateTime()();
 
   @override
@@ -158,6 +162,7 @@ class ContactRecords extends Table {
   TextColumn get birthday => text().nullable()();
   TextColumn get website => text().nullable()();
   TextColumn get groupsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get photoBase64 => text().nullable()();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
   TextColumn get systemId => text().nullable()();
@@ -276,7 +281,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration {
@@ -305,6 +310,17 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(contactRecords, contactRecords.birthday);
           await m.addColumn(contactRecords, contactRecords.website);
           await m.addColumn(contactRecords, contactRecords.groupsJson);
+        }
+        if (from < 4) {
+          // chatMessages создана в v2 уже с актуальной схемой; колонки нужны
+          // только при обновлении с версий 2/3.
+          if (from >= 2) {
+            await m.addColumn(chatMessages, chatMessages.status);
+            await m.addColumn(chatMessages, chatMessages.attachmentName);
+            await m.addColumn(chatMessages, chatMessages.attachmentPath);
+            await m.addColumn(chatMessages, chatMessages.attachmentSize);
+          }
+          await m.addColumn(contactRecords, contactRecords.photoBase64);
         }
       },
       beforeOpen: (details) async {
@@ -878,6 +894,24 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> upsertChatMessage(ChatMessagesCompanion companion) async {
     await into(chatMessages).insertOnConflictUpdate(companion);
+  }
+
+  Future<ChatMessageRow?> getChatMessage(String id) {
+    return (select(chatMessages)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<void> setChatMessageStatus(String id, String status) async {
+    await (update(chatMessages)..where((t) => t.id.equals(id)))
+        .write(ChatMessagesCompanion(status: Value(status)));
+  }
+
+  Future<void> setChatAttachmentPath(String id, String path) async {
+    await (update(chatMessages)..where((t) => t.id.equals(id)))
+        .write(ChatMessagesCompanion(attachmentPath: Value(path)));
+  }
+
+  Future<void> deleteChatMessage(String id) async {
+    await (delete(chatMessages)..where((t) => t.id.equals(id))).go();
   }
 
   Future<void> clearChatMessages({String? peerId}) async {

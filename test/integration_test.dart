@@ -14,6 +14,7 @@ import 'package:lan_sync/network/transport/peer_lookup.dart';
 import 'package:lan_sync/network/transport/secure_connection.dart';
 import 'package:lan_sync/network/transport/transport_client.dart';
 import 'package:lan_sync/network/transport/transport_server.dart';
+import 'package:lan_sync/sync/chat/lan_chat_service.dart';
 import 'package:lan_sync/sync/engine/sync_engine.dart';
 import 'package:lan_sync/sync/scanner/file_scanner.dart';
 import 'package:lan_sync/vault/passwords/password_vault_service.dart';
@@ -350,6 +351,11 @@ void main() {
         localIsPcOverride: false,
       );
 
+      final chatA = LanChatService(db: dbA, localName: 'PC');
+      final chatB = LanChatService(db: dbB, localName: 'Phone');
+      engineA.attachServices(chatService: chatA);
+      engineB.attachServices(chatService: chatB);
+
       final scanB = await scannerB.scan();
       expect(scanB.added, 1, reason: scanB.errors.join('; '));
       await serverB.start();
@@ -392,6 +398,27 @@ void main() {
       final uploadedIndex = await dbA.findIndexEntry(uploadedRelative, 'documents');
       expect(uploadedIndex, isNotNull);
       expect(await File(uploadedIndex!.absolutePath).readAsBytes(), equals(uploadBytes));
+
+      // LAN-чат: текст и вложение с телефона на ПК по E2EE-каналу.
+      final sent = await chatB.sendMessage('Hello from Phone');
+      expect(sent.status, 'sent', reason: sent.body);
+      final messagesA = await dbA.getChatMessages();
+      final incomingText = messagesA.firstWhere((message) => message.id == sent.id);
+      expect(incomingText.body, 'Hello from Phone');
+      expect(incomingText.outgoing, isFalse);
+
+      final attachSource = File(p.join(tempDir.path, 'chat_attach.txt'));
+      final attachBytes = utf8.encode('LAN Sync chat attachment payload');
+      await attachSource.writeAsBytes(attachBytes);
+      final attached = await chatB.sendAttachment(attachSource.path, caption: 'Файл');
+      expect(attached.status, 'sent');
+      final messagesA2 = await dbA.getChatMessages();
+      final incomingAttach = messagesA2.firstWhere((message) => message.id == attached.id);
+      expect(incomingAttach.attachmentName, 'chat_attach.txt');
+      expect(incomingAttach.attachmentPath, isNotEmpty);
+      expect(await File(incomingAttach.attachmentPath).readAsBytes(), equals(attachBytes));
+      final messagesB = await dbB.getChatMessages();
+      expect(messagesB.firstWhere((message) => message.id == attached.id).status, 'sent');
     } finally {
       await engineA?.dispose();
       await engineB?.dispose();
@@ -399,6 +426,30 @@ void main() {
       await serverB?.dispose();
       await dbA.close();
       await dbB.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    }
+  });
+
+  test('LAN-чат: офлайн-очередь сохраняет текст и вложение со статусом pending', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final chat = LanChatService(db: db, localName: 'Phone');
+    final tempDir = await Directory.systemTemp.createTemp('lansync_chat_offline_');
+    try {
+      final message = await chat.sendMessage('offline message');
+      expect(message.status, 'pending');
+      final file = File(p.join(tempDir.path, 'offline.txt'));
+      await file.writeAsString('offline attachment');
+      final attachment = await chat.sendAttachment(file.path, caption: 'caption');
+      expect(attachment.status, 'pending');
+      expect(attachment.attachmentName, 'offline.txt');
+      final rows = await db.getChatMessages();
+      expect(rows.map((row) => row.body).toSet(), <String>{'offline message', 'caption'});
+      expect(rows.every((row) => row.status == 'pending'), isTrue);
+    } finally {
+      await chat.dispose();
+      await db.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }

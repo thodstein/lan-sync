@@ -401,6 +401,7 @@ void main() {
         birthday: '1990-05-15',
         website: 'https://example.com',
         groups: const <String>['Семья', 'Работа'],
+        photoBase64: base64Encode(<int>[137, 80, 78, 71, 1, 2, 3]),
         updatedAt: DateTime.utc(2026, 12, 21),
       );
       final encoded = VCardCodec.encode(record);
@@ -408,6 +409,7 @@ void main() {
       expect(encoded, contains('BDAY:1990-05-15'));
       expect(encoded, contains('URL:https://example.com'));
       expect(encoded, contains('CATEGORIES:Семья,Работа'));
+      expect(encoded, contains('PHOTO;ENCODING=b:'));
       final decoded = VCardCodec.decodeAll(encoded);
       expect(decoded, hasLength(1));
       final restored = decoded.single;
@@ -415,6 +417,7 @@ void main() {
       expect(restored.birthday, '1990-05-15');
       expect(restored.website, 'https://example.com');
       expect(restored.groups, <String>['Семья', 'Работа']);
+      expect(restored.photoBase64, base64Encode(<int>[137, 80, 78, 71, 1, 2, 3]));
     });
   });
 

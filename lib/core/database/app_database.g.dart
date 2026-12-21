@@ -3811,6 +3811,17 @@ class $ContactRecordsTable extends ContactRecords
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _photoBase64Meta = const VerificationMeta(
+    'photoBase64',
+  );
+  @override
+  late final GeneratedColumn<String> photoBase64 = GeneratedColumn<String>(
+    'photo_base64',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -3862,6 +3873,7 @@ class $ContactRecordsTable extends ContactRecords
     birthday,
     website,
     groupsJson,
+    photoBase64,
     updatedAt,
     isDeleted,
     systemId,
@@ -3952,6 +3964,15 @@ class $ContactRecordsTable extends ContactRecords
         groupsJson.isAcceptableOrUnknown(data['groups_json']!, _groupsJsonMeta),
       );
     }
+    if (data.containsKey('photo_base64')) {
+      context.handle(
+        _photoBase64Meta,
+        photoBase64.isAcceptableOrUnknown(
+          data['photo_base64']!,
+          _photoBase64Meta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4029,6 +4050,10 @@ class $ContactRecordsTable extends ContactRecords
         DriftSqlType.string,
         data['${effectivePrefix}groups_json'],
       )!,
+      photoBase64: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}photo_base64'],
+      ),
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4064,6 +4089,7 @@ class ContactRecordRow extends DataClass
   final String? birthday;
   final String? website;
   final String groupsJson;
+  final String? photoBase64;
   final DateTime updatedAt;
   final bool isDeleted;
   final String? systemId;
@@ -4080,6 +4106,7 @@ class ContactRecordRow extends DataClass
     this.birthday,
     this.website,
     required this.groupsJson,
+    this.photoBase64,
     required this.updatedAt,
     required this.isDeleted,
     this.systemId,
@@ -4113,6 +4140,9 @@ class ContactRecordRow extends DataClass
       map['website'] = Variable<String>(website);
     }
     map['groups_json'] = Variable<String>(groupsJson);
+    if (!nullToAbsent || photoBase64 != null) {
+      map['photo_base64'] = Variable<String>(photoBase64);
+    }
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['is_deleted'] = Variable<bool>(isDeleted);
     if (!nullToAbsent || systemId != null) {
@@ -4149,6 +4179,9 @@ class ContactRecordRow extends DataClass
           ? const Value.absent()
           : Value(website),
       groupsJson: Value(groupsJson),
+      photoBase64: photoBase64 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(photoBase64),
       updatedAt: Value(updatedAt),
       isDeleted: Value(isDeleted),
       systemId: systemId == null && nullToAbsent
@@ -4175,6 +4208,7 @@ class ContactRecordRow extends DataClass
       birthday: serializer.fromJson<String?>(json['birthday']),
       website: serializer.fromJson<String?>(json['website']),
       groupsJson: serializer.fromJson<String>(json['groupsJson']),
+      photoBase64: serializer.fromJson<String?>(json['photoBase64']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
       systemId: serializer.fromJson<String?>(json['systemId']),
@@ -4196,6 +4230,7 @@ class ContactRecordRow extends DataClass
       'birthday': serializer.toJson<String?>(birthday),
       'website': serializer.toJson<String?>(website),
       'groupsJson': serializer.toJson<String>(groupsJson),
+      'photoBase64': serializer.toJson<String?>(photoBase64),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'isDeleted': serializer.toJson<bool>(isDeleted),
       'systemId': serializer.toJson<String?>(systemId),
@@ -4215,6 +4250,7 @@ class ContactRecordRow extends DataClass
     Value<String?> birthday = const Value.absent(),
     Value<String?> website = const Value.absent(),
     String? groupsJson,
+    Value<String?> photoBase64 = const Value.absent(),
     DateTime? updatedAt,
     bool? isDeleted,
     Value<String?> systemId = const Value.absent(),
@@ -4231,6 +4267,7 @@ class ContactRecordRow extends DataClass
     birthday: birthday.present ? birthday.value : this.birthday,
     website: website.present ? website.value : this.website,
     groupsJson: groupsJson ?? this.groupsJson,
+    photoBase64: photoBase64.present ? photoBase64.value : this.photoBase64,
     updatedAt: updatedAt ?? this.updatedAt,
     isDeleted: isDeleted ?? this.isDeleted,
     systemId: systemId.present ? systemId.value : this.systemId,
@@ -4257,6 +4294,9 @@ class ContactRecordRow extends DataClass
       groupsJson: data.groupsJson.present
           ? data.groupsJson.value
           : this.groupsJson,
+      photoBase64: data.photoBase64.present
+          ? data.photoBase64.value
+          : this.photoBase64,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
       systemId: data.systemId.present ? data.systemId.value : this.systemId,
@@ -4278,6 +4318,7 @@ class ContactRecordRow extends DataClass
           ..write('birthday: $birthday, ')
           ..write('website: $website, ')
           ..write('groupsJson: $groupsJson, ')
+          ..write('photoBase64: $photoBase64, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('systemId: $systemId')
@@ -4299,6 +4340,7 @@ class ContactRecordRow extends DataClass
     birthday,
     website,
     groupsJson,
+    photoBase64,
     updatedAt,
     isDeleted,
     systemId,
@@ -4319,6 +4361,7 @@ class ContactRecordRow extends DataClass
           other.birthday == this.birthday &&
           other.website == this.website &&
           other.groupsJson == this.groupsJson &&
+          other.photoBase64 == this.photoBase64 &&
           other.updatedAt == this.updatedAt &&
           other.isDeleted == this.isDeleted &&
           other.systemId == this.systemId);
@@ -4337,6 +4380,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
   final Value<String?> birthday;
   final Value<String?> website;
   final Value<String> groupsJson;
+  final Value<String?> photoBase64;
   final Value<DateTime> updatedAt;
   final Value<bool> isDeleted;
   final Value<String?> systemId;
@@ -4354,6 +4398,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     this.birthday = const Value.absent(),
     this.website = const Value.absent(),
     this.groupsJson = const Value.absent(),
+    this.photoBase64 = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.isDeleted = const Value.absent(),
     this.systemId = const Value.absent(),
@@ -4372,6 +4417,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     this.birthday = const Value.absent(),
     this.website = const Value.absent(),
     this.groupsJson = const Value.absent(),
+    this.photoBase64 = const Value.absent(),
     required DateTime updatedAt,
     this.isDeleted = const Value.absent(),
     this.systemId = const Value.absent(),
@@ -4391,6 +4437,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     Expression<String>? birthday,
     Expression<String>? website,
     Expression<String>? groupsJson,
+    Expression<String>? photoBase64,
     Expression<DateTime>? updatedAt,
     Expression<bool>? isDeleted,
     Expression<String>? systemId,
@@ -4409,6 +4456,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
       if (birthday != null) 'birthday': birthday,
       if (website != null) 'website': website,
       if (groupsJson != null) 'groups_json': groupsJson,
+      if (photoBase64 != null) 'photo_base64': photoBase64,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (isDeleted != null) 'is_deleted': isDeleted,
       if (systemId != null) 'system_id': systemId,
@@ -4429,6 +4477,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     Value<String?>? birthday,
     Value<String?>? website,
     Value<String>? groupsJson,
+    Value<String?>? photoBase64,
     Value<DateTime>? updatedAt,
     Value<bool>? isDeleted,
     Value<String?>? systemId,
@@ -4447,6 +4496,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
       birthday: birthday ?? this.birthday,
       website: website ?? this.website,
       groupsJson: groupsJson ?? this.groupsJson,
+      photoBase64: photoBase64 ?? this.photoBase64,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
       systemId: systemId ?? this.systemId,
@@ -4493,6 +4543,9 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     if (groupsJson.present) {
       map['groups_json'] = Variable<String>(groupsJson.value);
     }
+    if (photoBase64.present) {
+      map['photo_base64'] = Variable<String>(photoBase64.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -4523,6 +4576,7 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
           ..write('birthday: $birthday, ')
           ..write('website: $website, ')
           ..write('groupsJson: $groupsJson, ')
+          ..write('photoBase64: $photoBase64, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('systemId: $systemId, ')
@@ -5113,6 +5167,52 @@ class $ChatMessagesTable extends ChatMessages
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('sent'),
+  );
+  static const VerificationMeta _attachmentNameMeta = const VerificationMeta(
+    'attachmentName',
+  );
+  @override
+  late final GeneratedColumn<String> attachmentName = GeneratedColumn<String>(
+    'attachment_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _attachmentPathMeta = const VerificationMeta(
+    'attachmentPath',
+  );
+  @override
+  late final GeneratedColumn<String> attachmentPath = GeneratedColumn<String>(
+    'attachment_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _attachmentSizeMeta = const VerificationMeta(
+    'attachmentSize',
+  );
+  @override
+  late final GeneratedColumn<int> attachmentSize = GeneratedColumn<int>(
+    'attachment_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _sentAtMeta = const VerificationMeta('sentAt');
   @override
   late final GeneratedColumn<DateTime> sentAt = GeneratedColumn<DateTime>(
@@ -5129,6 +5229,10 @@ class $ChatMessagesTable extends ChatMessages
     senderName,
     body,
     outgoing,
+    status,
+    attachmentName,
+    attachmentPath,
+    attachmentSize,
     sentAt,
   ];
   @override
@@ -5174,6 +5278,39 @@ class $ChatMessagesTable extends ChatMessages
         outgoing.isAcceptableOrUnknown(data['outgoing']!, _outgoingMeta),
       );
     }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('attachment_name')) {
+      context.handle(
+        _attachmentNameMeta,
+        attachmentName.isAcceptableOrUnknown(
+          data['attachment_name']!,
+          _attachmentNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('attachment_path')) {
+      context.handle(
+        _attachmentPathMeta,
+        attachmentPath.isAcceptableOrUnknown(
+          data['attachment_path']!,
+          _attachmentPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('attachment_size')) {
+      context.handle(
+        _attachmentSizeMeta,
+        attachmentSize.isAcceptableOrUnknown(
+          data['attachment_size']!,
+          _attachmentSizeMeta,
+        ),
+      );
+    }
     if (data.containsKey('sent_at')) {
       context.handle(
         _sentAtMeta,
@@ -5211,6 +5348,22 @@ class $ChatMessagesTable extends ChatMessages
         DriftSqlType.bool,
         data['${effectivePrefix}outgoing'],
       )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      attachmentName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}attachment_name'],
+      )!,
+      attachmentPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}attachment_path'],
+      )!,
+      attachmentSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attachment_size'],
+      )!,
       sentAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}sent_at'],
@@ -5230,6 +5383,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
   final String senderName;
   final String body;
   final bool outgoing;
+  final String status;
+  final String attachmentName;
+  final String attachmentPath;
+  final int attachmentSize;
   final DateTime sentAt;
   const ChatMessageRow({
     required this.id,
@@ -5237,6 +5394,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     required this.senderName,
     required this.body,
     required this.outgoing,
+    required this.status,
+    required this.attachmentName,
+    required this.attachmentPath,
+    required this.attachmentSize,
     required this.sentAt,
   });
   @override
@@ -5247,6 +5408,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     map['sender_name'] = Variable<String>(senderName);
     map['body'] = Variable<String>(body);
     map['outgoing'] = Variable<bool>(outgoing);
+    map['status'] = Variable<String>(status);
+    map['attachment_name'] = Variable<String>(attachmentName);
+    map['attachment_path'] = Variable<String>(attachmentPath);
+    map['attachment_size'] = Variable<int>(attachmentSize);
     map['sent_at'] = Variable<DateTime>(sentAt);
     return map;
   }
@@ -5258,6 +5423,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       senderName: Value(senderName),
       body: Value(body),
       outgoing: Value(outgoing),
+      status: Value(status),
+      attachmentName: Value(attachmentName),
+      attachmentPath: Value(attachmentPath),
+      attachmentSize: Value(attachmentSize),
       sentAt: Value(sentAt),
     );
   }
@@ -5273,6 +5442,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       senderName: serializer.fromJson<String>(json['senderName']),
       body: serializer.fromJson<String>(json['body']),
       outgoing: serializer.fromJson<bool>(json['outgoing']),
+      status: serializer.fromJson<String>(json['status']),
+      attachmentName: serializer.fromJson<String>(json['attachmentName']),
+      attachmentPath: serializer.fromJson<String>(json['attachmentPath']),
+      attachmentSize: serializer.fromJson<int>(json['attachmentSize']),
       sentAt: serializer.fromJson<DateTime>(json['sentAt']),
     );
   }
@@ -5285,6 +5458,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       'senderName': serializer.toJson<String>(senderName),
       'body': serializer.toJson<String>(body),
       'outgoing': serializer.toJson<bool>(outgoing),
+      'status': serializer.toJson<String>(status),
+      'attachmentName': serializer.toJson<String>(attachmentName),
+      'attachmentPath': serializer.toJson<String>(attachmentPath),
+      'attachmentSize': serializer.toJson<int>(attachmentSize),
       'sentAt': serializer.toJson<DateTime>(sentAt),
     };
   }
@@ -5295,6 +5472,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     String? senderName,
     String? body,
     bool? outgoing,
+    String? status,
+    String? attachmentName,
+    String? attachmentPath,
+    int? attachmentSize,
     DateTime? sentAt,
   }) => ChatMessageRow(
     id: id ?? this.id,
@@ -5302,6 +5483,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     senderName: senderName ?? this.senderName,
     body: body ?? this.body,
     outgoing: outgoing ?? this.outgoing,
+    status: status ?? this.status,
+    attachmentName: attachmentName ?? this.attachmentName,
+    attachmentPath: attachmentPath ?? this.attachmentPath,
+    attachmentSize: attachmentSize ?? this.attachmentSize,
     sentAt: sentAt ?? this.sentAt,
   );
   ChatMessageRow copyWithCompanion(ChatMessagesCompanion data) {
@@ -5313,6 +5498,16 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           : this.senderName,
       body: data.body.present ? data.body.value : this.body,
       outgoing: data.outgoing.present ? data.outgoing.value : this.outgoing,
+      status: data.status.present ? data.status.value : this.status,
+      attachmentName: data.attachmentName.present
+          ? data.attachmentName.value
+          : this.attachmentName,
+      attachmentPath: data.attachmentPath.present
+          ? data.attachmentPath.value
+          : this.attachmentPath,
+      attachmentSize: data.attachmentSize.present
+          ? data.attachmentSize.value
+          : this.attachmentSize,
       sentAt: data.sentAt.present ? data.sentAt.value : this.sentAt,
     );
   }
@@ -5325,14 +5520,28 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           ..write('senderName: $senderName, ')
           ..write('body: $body, ')
           ..write('outgoing: $outgoing, ')
+          ..write('status: $status, ')
+          ..write('attachmentName: $attachmentName, ')
+          ..write('attachmentPath: $attachmentPath, ')
+          ..write('attachmentSize: $attachmentSize, ')
           ..write('sentAt: $sentAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, peerId, senderName, body, outgoing, sentAt);
+  int get hashCode => Object.hash(
+    id,
+    peerId,
+    senderName,
+    body,
+    outgoing,
+    status,
+    attachmentName,
+    attachmentPath,
+    attachmentSize,
+    sentAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5342,6 +5551,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           other.senderName == this.senderName &&
           other.body == this.body &&
           other.outgoing == this.outgoing &&
+          other.status == this.status &&
+          other.attachmentName == this.attachmentName &&
+          other.attachmentPath == this.attachmentPath &&
+          other.attachmentSize == this.attachmentSize &&
           other.sentAt == this.sentAt);
 }
 
@@ -5351,6 +5564,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
   final Value<String> senderName;
   final Value<String> body;
   final Value<bool> outgoing;
+  final Value<String> status;
+  final Value<String> attachmentName;
+  final Value<String> attachmentPath;
+  final Value<int> attachmentSize;
   final Value<DateTime> sentAt;
   final Value<int> rowid;
   const ChatMessagesCompanion({
@@ -5359,6 +5576,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.senderName = const Value.absent(),
     this.body = const Value.absent(),
     this.outgoing = const Value.absent(),
+    this.status = const Value.absent(),
+    this.attachmentName = const Value.absent(),
+    this.attachmentPath = const Value.absent(),
+    this.attachmentSize = const Value.absent(),
     this.sentAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -5368,6 +5589,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.senderName = const Value.absent(),
     required String body,
     this.outgoing = const Value.absent(),
+    this.status = const Value.absent(),
+    this.attachmentName = const Value.absent(),
+    this.attachmentPath = const Value.absent(),
+    this.attachmentSize = const Value.absent(),
     required DateTime sentAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -5379,6 +5604,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Expression<String>? senderName,
     Expression<String>? body,
     Expression<bool>? outgoing,
+    Expression<String>? status,
+    Expression<String>? attachmentName,
+    Expression<String>? attachmentPath,
+    Expression<int>? attachmentSize,
     Expression<DateTime>? sentAt,
     Expression<int>? rowid,
   }) {
@@ -5388,6 +5617,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       if (senderName != null) 'sender_name': senderName,
       if (body != null) 'body': body,
       if (outgoing != null) 'outgoing': outgoing,
+      if (status != null) 'status': status,
+      if (attachmentName != null) 'attachment_name': attachmentName,
+      if (attachmentPath != null) 'attachment_path': attachmentPath,
+      if (attachmentSize != null) 'attachment_size': attachmentSize,
       if (sentAt != null) 'sent_at': sentAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -5399,6 +5632,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Value<String>? senderName,
     Value<String>? body,
     Value<bool>? outgoing,
+    Value<String>? status,
+    Value<String>? attachmentName,
+    Value<String>? attachmentPath,
+    Value<int>? attachmentSize,
     Value<DateTime>? sentAt,
     Value<int>? rowid,
   }) {
@@ -5408,6 +5645,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       senderName: senderName ?? this.senderName,
       body: body ?? this.body,
       outgoing: outgoing ?? this.outgoing,
+      status: status ?? this.status,
+      attachmentName: attachmentName ?? this.attachmentName,
+      attachmentPath: attachmentPath ?? this.attachmentPath,
+      attachmentSize: attachmentSize ?? this.attachmentSize,
       sentAt: sentAt ?? this.sentAt,
       rowid: rowid ?? this.rowid,
     );
@@ -5431,6 +5672,18 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     if (outgoing.present) {
       map['outgoing'] = Variable<bool>(outgoing.value);
     }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (attachmentName.present) {
+      map['attachment_name'] = Variable<String>(attachmentName.value);
+    }
+    if (attachmentPath.present) {
+      map['attachment_path'] = Variable<String>(attachmentPath.value);
+    }
+    if (attachmentSize.present) {
+      map['attachment_size'] = Variable<int>(attachmentSize.value);
+    }
     if (sentAt.present) {
       map['sent_at'] = Variable<DateTime>(sentAt.value);
     }
@@ -5448,6 +5701,10 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
           ..write('senderName: $senderName, ')
           ..write('body: $body, ')
           ..write('outgoing: $outgoing, ')
+          ..write('status: $status, ')
+          ..write('attachmentName: $attachmentName, ')
+          ..write('attachmentPath: $attachmentPath, ')
+          ..write('attachmentSize: $attachmentSize, ')
           ..write('sentAt: $sentAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -8072,6 +8329,7 @@ typedef $$ContactRecordsTableCreateCompanionBuilder =
       Value<String?> birthday,
       Value<String?> website,
       Value<String> groupsJson,
+      Value<String?> photoBase64,
       required DateTime updatedAt,
       Value<bool> isDeleted,
       Value<String?> systemId,
@@ -8091,6 +8349,7 @@ typedef $$ContactRecordsTableUpdateCompanionBuilder =
       Value<String?> birthday,
       Value<String?> website,
       Value<String> groupsJson,
+      Value<String?> photoBase64,
       Value<DateTime> updatedAt,
       Value<bool> isDeleted,
       Value<String?> systemId,
@@ -8163,6 +8422,11 @@ class $$ContactRecordsTableFilterComposer
 
   ColumnFilters<String> get groupsJson => $composableBuilder(
     column: $table.groupsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get photoBase64 => $composableBuilder(
+    column: $table.photoBase64,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8251,6 +8515,11 @@ class $$ContactRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get photoBase64 => $composableBuilder(
+    column: $table.photoBase64,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -8320,6 +8589,11 @@ class $$ContactRecordsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get photoBase64 => $composableBuilder(
+    column: $table.photoBase64,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 
@@ -8379,6 +8653,7 @@ class $$ContactRecordsTableTableManager
                 Value<String?> birthday = const Value.absent(),
                 Value<String?> website = const Value.absent(),
                 Value<String> groupsJson = const Value.absent(),
+                Value<String?> photoBase64 = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
                 Value<String?> systemId = const Value.absent(),
@@ -8396,6 +8671,7 @@ class $$ContactRecordsTableTableManager
                 birthday: birthday,
                 website: website,
                 groupsJson: groupsJson,
+                photoBase64: photoBase64,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
                 systemId: systemId,
@@ -8415,6 +8691,7 @@ class $$ContactRecordsTableTableManager
                 Value<String?> birthday = const Value.absent(),
                 Value<String?> website = const Value.absent(),
                 Value<String> groupsJson = const Value.absent(),
+                Value<String?> photoBase64 = const Value.absent(),
                 required DateTime updatedAt,
                 Value<bool> isDeleted = const Value.absent(),
                 Value<String?> systemId = const Value.absent(),
@@ -8432,6 +8709,7 @@ class $$ContactRecordsTableTableManager
                 birthday: birthday,
                 website: website,
                 groupsJson: groupsJson,
+                photoBase64: photoBase64,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
                 systemId: systemId,
@@ -8826,6 +9104,10 @@ typedef $$ChatMessagesTableCreateCompanionBuilder =
       Value<String> senderName,
       required String body,
       Value<bool> outgoing,
+      Value<String> status,
+      Value<String> attachmentName,
+      Value<String> attachmentPath,
+      Value<int> attachmentSize,
       required DateTime sentAt,
       Value<int> rowid,
     });
@@ -8836,6 +9118,10 @@ typedef $$ChatMessagesTableUpdateCompanionBuilder =
       Value<String> senderName,
       Value<String> body,
       Value<bool> outgoing,
+      Value<String> status,
+      Value<String> attachmentName,
+      Value<String> attachmentPath,
+      Value<int> attachmentSize,
       Value<DateTime> sentAt,
       Value<int> rowid,
     });
@@ -8871,6 +9157,26 @@ class $$ChatMessagesTableFilterComposer
 
   ColumnFilters<bool> get outgoing => $composableBuilder(
     column: $table.outgoing,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get attachmentName => $composableBuilder(
+    column: $table.attachmentName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get attachmentPath => $composableBuilder(
+    column: $table.attachmentPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attachmentSize => $composableBuilder(
+    column: $table.attachmentSize,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8914,6 +9220,26 @@ class $$ChatMessagesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get attachmentName => $composableBuilder(
+    column: $table.attachmentName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get attachmentPath => $composableBuilder(
+    column: $table.attachmentPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attachmentSize => $composableBuilder(
+    column: $table.attachmentSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get sentAt => $composableBuilder(
     column: $table.sentAt,
     builder: (column) => ColumnOrderings(column),
@@ -8945,6 +9271,24 @@ class $$ChatMessagesTableAnnotationComposer
 
   GeneratedColumn<bool> get outgoing =>
       $composableBuilder(column: $table.outgoing, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get attachmentName => $composableBuilder(
+    column: $table.attachmentName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get attachmentPath => $composableBuilder(
+    column: $table.attachmentPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get attachmentSize => $composableBuilder(
+    column: $table.attachmentSize,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get sentAt =>
       $composableBuilder(column: $table.sentAt, builder: (column) => column);
@@ -8986,6 +9330,10 @@ class $$ChatMessagesTableTableManager
                 Value<String> senderName = const Value.absent(),
                 Value<String> body = const Value.absent(),
                 Value<bool> outgoing = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> attachmentName = const Value.absent(),
+                Value<String> attachmentPath = const Value.absent(),
+                Value<int> attachmentSize = const Value.absent(),
                 Value<DateTime> sentAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion(
@@ -8994,6 +9342,10 @@ class $$ChatMessagesTableTableManager
                 senderName: senderName,
                 body: body,
                 outgoing: outgoing,
+                status: status,
+                attachmentName: attachmentName,
+                attachmentPath: attachmentPath,
+                attachmentSize: attachmentSize,
                 sentAt: sentAt,
                 rowid: rowid,
               ),
@@ -9004,6 +9356,10 @@ class $$ChatMessagesTableTableManager
                 Value<String> senderName = const Value.absent(),
                 required String body,
                 Value<bool> outgoing = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> attachmentName = const Value.absent(),
+                Value<String> attachmentPath = const Value.absent(),
+                Value<int> attachmentSize = const Value.absent(),
                 required DateTime sentAt,
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion.insert(
@@ -9012,6 +9368,10 @@ class $$ChatMessagesTableTableManager
                 senderName: senderName,
                 body: body,
                 outgoing: outgoing,
+                status: status,
+                attachmentName: attachmentName,
+                attachmentPath: attachmentPath,
+                attachmentSize: attachmentSize,
                 sentAt: sentAt,
                 rowid: rowid,
               ),

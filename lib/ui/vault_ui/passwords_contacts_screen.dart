@@ -2335,6 +2335,7 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
         birthday: form.birthday.isEmpty ? null : form.birthday,
         website: form.website.isEmpty ? null : form.website,
         groups: form.groups,
+        photoBase64: form.photoBase64,
         updatedAt: DateTime.now().toUtc(),
         isDeleted: false,
         systemId: existing.systemId,
@@ -2529,10 +2530,14 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                       if (record.groups.isNotEmpty) 'Группы: ${record.groups.join(', ')}',
                       'Обновлён: ${formatDateTime(record.updatedAt)}',
                     ];
+                    final photoBytes = _decodeContactPhoto(record.photoBase64);
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
-                        leading: CircleAvatar(child: Text(_initials(record.displayName))),
+                        leading: CircleAvatar(
+                          backgroundImage: photoBytes == null ? null : MemoryImage(photoBytes),
+                          child: photoBytes == null ? Text(_initials(record.displayName)) : null,
+                        ),
                         title: Text(record.displayName.isEmpty ? 'Без имени' : record.displayName),
                         subtitle: Text(lines.join('\n')),
                         isThreeLine: lines.length >= 2,
@@ -3001,6 +3006,18 @@ class _VaultRecoveryPhraseDialogState extends State<_VaultRecoveryPhraseDialog> 
   }
 }
 
+Uint8List? _decodeContactPhoto(String? raw) {
+  if (raw == null || raw.trim().isEmpty) {
+    return null;
+  }
+  try {
+    final bytes = base64Decode(raw);
+    return bytes.isEmpty ? null : bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
 class _ContactFormData {
   const _ContactFormData({
     required this.displayName,
@@ -3014,6 +3031,7 @@ class _ContactFormData {
     required this.birthday,
     required this.website,
     required this.groups,
+    required this.photoBase64,
   });
 
   final String displayName;
@@ -3027,6 +3045,7 @@ class _ContactFormData {
   final String birthday;
   final String website;
   final List<String> groups;
+  final String? photoBase64;
 }
 
 class _ContactEditDialog extends StatefulWidget {
@@ -3050,6 +3069,7 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
   late final TextEditingController _birthdayController;
   late final TextEditingController _websiteController;
   late final TextEditingController _groupsController;
+  String? _photoBase64;
   String? _error;
 
   @override
@@ -3067,6 +3087,39 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
     _birthdayController = TextEditingController(text: record?.birthday ?? '');
     _websiteController = TextEditingController(text: record?.website ?? '');
     _groupsController = TextEditingController(text: record?.groups.join(', ') ?? '');
+    _photoBase64 = record?.photoBase64;
+  }
+
+  Future<void> _pickPhoto() async {
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите фото контакта',
+        type: FileType.image,
+      );
+      if (file == null) {
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) {
+        return;
+      }
+      if (bytes.length > 512 * 1024) {
+        if (mounted) {
+          setState(() => _error = 'Фото слишком большое (максимум 512 КБ)');
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _photoBase64 = base64Encode(bytes);
+          _error = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = 'Не удалось загрузить фото: $error');
+      }
+    }
   }
 
   @override
@@ -3112,6 +3165,7 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
         birthday: _birthdayController.text.trim(),
         website: _websiteController.text.trim(),
         groups: _splitList(_groupsController.text),
+        photoBase64: _photoBase64,
       ),
     );
   }
@@ -3128,6 +3182,39 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Builder(builder: (context) {
+                    final bytes = _decodeContactPhoto(_photoBase64);
+                    return CircleAvatar(
+                      radius: 28,
+                      backgroundImage: bytes == null ? null : MemoryImage(bytes),
+                      child: bytes == null ? const Icon(Icons.person_rounded) : null,
+                    );
+                  }),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        OutlinedButton.icon(
+                          onPressed: _pickPhoto,
+                          icon: const Icon(Icons.photo_camera_outlined),
+                          label: const Text('Выбрать фото'),
+                        ),
+                        if (_photoBase64 != null && _photoBase64!.isNotEmpty)
+                          TextButton.icon(
+                            onPressed: () => setState(() => _photoBase64 = null),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            label: const Text('Удалить фото'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               TextField(
                 controller: _nameController,
                 autofocus: widget.record == null,
