@@ -936,9 +936,11 @@ void main() {
         final cryptoService = CryptoService(secretStore: InMemorySecretStore());
         final apkBytes = List<int>.generate(256, (i) => i % 251);
         final apkSha = crypto.sha256.convert(apkBytes).toString();
+        final betaVersion = '9.9.9-beta.1';
+        final betaBuild = AppVersion.build + 1;
         final manifest = <String, dynamic>{
-          'version': '2.1.0-beta.1',
-          'build': 13,
+          'version': betaVersion,
+          'build': betaBuild,
           'notes': 'Beta release',
           'assets': <String, dynamic>{
             'android': <String, String>{
@@ -959,7 +961,7 @@ void main() {
           },
         };
         final manifestUrl =
-            'https://github.com/thodstein/lan-sync/releases/download/v2.1.0-beta.1/${UpdateService.updateManifestAssetName}';
+            'https://github.com/thodstein/lan-sync/releases/download/v$betaVersion/${UpdateService.updateManifestAssetName}';
         final rollbackManifestUrl =
             'https://github.com/thodstein/lan-sync/releases/download/v1.9.0/${UpdateService.updateManifestAssetName}';
         final client = MockClient((request) async {
@@ -968,7 +970,7 @@ void main() {
             return http.Response(
               jsonEncode(<Map<String, dynamic>>[
                 <String, dynamic>{
-                  'tag_name': 'v2.1.0-beta.1',
+                  'tag_name': 'v$betaVersion',
                   'draft': false,
                   'prerelease': true,
                   'assets': <Map<String, dynamic>>[
@@ -980,7 +982,7 @@ void main() {
                     <String, dynamic>{
                       'name': UpdateService.androidAssetName,
                       'browser_download_url':
-                          'https://github.com/thodstein/lan-sync/releases/download/v2.1.0-beta.1/${UpdateService.androidAssetName}',
+                          'https://github.com/thodstein/lan-sync/releases/download/v$betaVersion/${UpdateService.androidAssetName}',
                       'size': apkBytes.length,
                     },
                   ],
@@ -1035,7 +1037,8 @@ void main() {
         expect(await service.isRollbackAvailable(), isTrue);
         final checked = await service.checkForUpdates();
         expect(checked.phase, UpdatePhase.available);
-        expect(checked.latest?.version, '2.1.0-beta.1');
+        expect(checked.latest?.version, betaVersion);
+        expect(checked.latest?.build, betaBuild);
 
         final rollback = await service.prepareRollback();
         expect(rollback.phase, UpdatePhase.available);
