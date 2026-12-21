@@ -143,6 +143,18 @@ class DbEncryptionManager {
       );
     }
     final file = File(dbPath);
+    final backupPlain = File('$dbPath.plain-backup');
+    // Восстановление после аварийного завершения миграции: если основной файл
+    // отсутствует, а осталась открытая резервная копия — возвращаем её на место.
+    if (!file.existsSync() && backupPlain.existsSync()) {
+      try {
+        backupPlain.renameSync(dbPath);
+      } catch (_) {}
+    }
+    if (file.existsSync() && backupPlain.existsSync()) {
+      // Подчищаем оставшуюся открытую копию от прошлой миграции.
+      _secureDelete(backupPlain);
+    }
     if (!file.existsSync()) {
       return DbEncryptionStatus(
         encrypted: true,
@@ -178,6 +190,9 @@ class DbEncryptionManager {
       plain.execute('DETACH DATABASE encrypted;');
       plain.close();
       plain = null;
+      if (!_canOpenWithKey(encryptedPath, key)) {
+        throw StateError('Зашифрованная копия не прошла проверку ключом SQLCipher');
+      }
       // Удаляем старые WAL/SHM и заменяем файл зашифрованной копией.
       for (final suffix in <String>['-wal', '-shm']) {
         final side = File('$dbPath$suffix');
@@ -186,12 +201,6 @@ class DbEncryptionManager {
             side.deleteSync();
           } catch (_) {}
         }
-      }
-      final backupPlain = File('$dbPath.plain-backup');
-      if (backupPlain.existsSync()) {
-        try {
-          backupPlain.deleteSync();
-        } catch (_) {}
       }
       file.renameSync(backupPlain.path);
       try {
@@ -203,13 +212,14 @@ class DbEncryptionManager {
         }
         rethrow;
       }
-      try {
-        backupPlain.deleteSync();
-      } catch (_) {}
+      final plainRemoved = _secureDelete(backupPlain);
       return DbEncryptionStatus(
         encrypted: true,
         cipher: cipher,
         migratedFromPlaintext: true,
+        warning: plainRemoved
+            ? null
+            : 'Не удалось удалить временную открытую копию БД: ${backupPlain.path}',
       );
     } catch (error) {
       try {
@@ -224,6 +234,38 @@ class DbEncryptionManager {
         encrypted: false,
         warning: 'Не удалось перешифровать базу данных через SQLCipher: $error',
       );
+    }
+  }
+
+  /// Удаляет файл и при невозможности — затирает его содержимое нулями.
+  static bool _secureDelete(File file) {
+    try {
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+      return true;
+    } catch (_) {
+      try {
+        if (file.existsSync()) {
+          final length = file.lengthSync();
+          final raf = file.openSync(mode: FileMode.write);
+          try {
+            final zeros = Uint8List(64 * 1024);
+            var remaining = length;
+            while (remaining > 0) {
+              final chunk = remaining < zeros.length ? remaining : zeros.length;
+              raf.writeFromSync(zeros, 0, chunk);
+              remaining -= chunk;
+            }
+          } finally {
+            raf.closeSync();
+          }
+          file.deleteSync();
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
   }
 

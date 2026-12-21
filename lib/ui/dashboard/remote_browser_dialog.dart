@@ -479,7 +479,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                 ),
                 FilledButton.icon(
                   onPressed: () async {
-                    await ref.read(appServicesProvider).engine.processRemoteQueue();
+                    await ref
+                        .read(appServicesProvider)
+                        .engine
+                        .processRemoteQueue(includeFailed: true);
                     await _refreshQueueCount();
                     if (dialogContext.mounted) {
                       setDialogState(() {});

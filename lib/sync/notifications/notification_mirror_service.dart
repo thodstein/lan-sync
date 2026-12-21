@@ -263,6 +263,7 @@ class NotificationMirrorService {
           replyKey: Value(canReply ? replyKey : ''),
         ),
       );
+      await _db.pruneNotificationEntries(keep: 300);
     } catch (_) {
       // История уведомлений не критична.
     }

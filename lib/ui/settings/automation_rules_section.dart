@@ -313,6 +313,33 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     final action = _isFilter && _action == AutomationRuleAction.pause
         ? AutomationRuleAction.skip
         : _action;
+    final minSize = int.tryParse(_minSize.text.trim()) ?? 0;
+    final maxSize = int.tryParse(_maxSize.text.trim()) ?? 0;
+    if (_type == AutomationRuleType.network &&
+        !_requireTrusted &&
+        _ssid.text.trim().isEmpty) {
+      setState(() => _error =
+          'Укажите маску SSID или включите «Только доверенные сети»');
+      return;
+    }
+    if (_type == AutomationRuleType.device &&
+        _device.text.trim().isEmpty &&
+        _platform.isEmpty) {
+      setState(() => _error = 'Укажите маску устройства или платформу');
+      return;
+    }
+    if (_type == AutomationRuleType.filter &&
+        _category.isEmpty &&
+        _pattern.text.trim().isEmpty &&
+        minSize <= 0 &&
+        maxSize <= 0) {
+      setState(() => _error = 'Задайте хотя бы одно условие фильтра файлов');
+      return;
+    }
+    if (minSize > 0 && maxSize > 0 && minSize > maxSize) {
+      setState(() => _error = 'Минимальный размер больше максимального');
+      return;
+    }
     final rule = AutomationRule(
       id: '',
       name: name,
@@ -327,8 +354,8 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
       platform: _platform,
       category: _category,
       pattern: _pattern.text.trim(),
-      minSizeMb: int.tryParse(_minSize.text.trim()) ?? 0,
-      maxSizeMb: int.tryParse(_maxSize.text.trim()) ?? 0,
+      minSizeMb: minSize,
+      maxSizeMb: maxSize,
     );
     Navigator.of(context).pop(rule);
   }

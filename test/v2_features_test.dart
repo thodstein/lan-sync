@@ -14,6 +14,7 @@ import 'package:lan_sync/core/backup/backup_service.dart';
 import 'package:lan_sync/core/crypto/crypto_service.dart';
 import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/database/app_database.dart';
+import 'package:lan_sync/core/database/db_encryption.dart';
 import 'package:lan_sync/core/diagnostics/crash_reporting_service.dart';
 import 'package:lan_sync/core/health/self_healing_service.dart';
 import 'package:lan_sync/core/models/enums.dart';
@@ -35,6 +36,7 @@ import 'package:lan_sync/sync/scanner/file_scanner.dart';
 import 'package:lan_sync/vault/passwords/password_vault_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:pointycastle/export.dart' as pc;
+import 'package:sqlite3/sqlite3.dart' as sqlite3;
 import 'package:web_socket_channel/io.dart';
 
 import '../tool/relay_server.dart';
@@ -297,7 +299,54 @@ void main() {
           devicePattern: 'Old*',
           platform: 'android',
         ),
+        const AutomationRule(
+          id: 'skip-installers',
+          name: 'Установщики',
+          type: AutomationRuleType.filter,
+          action: AutomationRuleAction.skip,
+          pattern: '*.exe, *.msi, *.apk',
+        ),
       ];
+
+      expect(
+        engine.shouldSkipFile(
+          rules,
+          const FileRuleContext(
+            peerName: 'Phone',
+            peerPlatform: 'android',
+            category: 'documents',
+            relativePath: 'documents/setup.msi',
+            sizeBytes: 1024,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        engine.shouldSkipFile(
+          rules,
+          const FileRuleContext(
+            peerName: 'Phone',
+            peerPlatform: 'android',
+            category: 'documents',
+            relativePath: 'documents/app.apk',
+            sizeBytes: 1024,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        engine.shouldSkipFile(
+          rules,
+          const FileRuleContext(
+            peerName: 'Phone',
+            peerPlatform: 'android',
+            category: 'documents',
+            relativePath: 'documents/notes.txt',
+            sizeBytes: 1024,
+          ),
+        ),
+        isFalse,
+      );
 
       expect(
         engine.shouldSkipFile(
@@ -561,6 +610,11 @@ void main() {
         expect(await service.isEnabled(), isTrue);
         await service.configure(enabled: false);
         expect(await service.isEnabled(), isFalse);
+        await expectLater(
+          service.configure(enabled: true, url: 'http://не-ws'),
+          throwsArgumentError,
+        );
+        expect(await service.isEnabled(), isFalse);
         await service.dispose();
       } finally {
         await connA?.close();
@@ -646,6 +700,14 @@ void main() {
         final contacts = await db.getContactRecords();
         expect(contacts.map((row) => row.id), <String>['contact-1']);
         expect(contacts.first.displayName, 'Алиса');
+
+        // Одинаковые вторичное и внешнее хранилища не дублируют копию.
+        await backup.configure(
+          secondaryDir: tertiary.path,
+          tertiaryDir: tertiary.path,
+        );
+        final deduped = await backup.createBackup(passphrase: 'super-secret-passphrase');
+        expect(deduped.copyCount, 2);
       } finally {
         await db.close();
         await tempDir.delete(recursive: true);
@@ -808,6 +870,27 @@ void main() {
       }
     });
 
+    test('история уведомлений обрезается до лимита', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      try {
+        for (var i = 0; i < 6; i++) {
+          await db.upsertNotificationEntry(
+            NotificationEntriesCompanion.insert(
+              id: 'n-$i',
+              title: Value('Заголовок $i'),
+              postedAt: DateTime.utc(2026, 12, 22, 9, i),
+            ),
+          );
+        }
+        expect(await db.pruneNotificationEntries(keep: 3), 3);
+        final rows = await db.getNotificationEntries();
+        expect(rows.length, 3);
+        expect(rows.map((row) => row.id).toSet(), <String>{'n-3', 'n-4', 'n-5'});
+      } finally {
+        await db.close();
+      }
+    });
+
     test('opt-in отчёты о сбоях: без согласия ничего не пишется', () async {
       final tempDir = await Directory.systemTemp.createTemp('lansync_crash_');
       final db = AppDatabase(NativeDatabase.memory());
@@ -959,6 +1042,55 @@ void main() {
         expect(rollback.latest?.version, '1.9.0');
         expect(rollback.message, contains('откат'));
         await service.dispose();
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('SQLCipher (шифрование БД)', () {
+    test('ключ из SecretStore, миграция открытой БД и повторное открытие', () async {
+      final cipher = DbEncryptionManager.detectCipherVersion();
+      if (cipher == null) {
+        markTestSkipped('SQLCipher недоступен в тестовом раннере');
+        return;
+      }
+      final tempDir = await Directory.systemTemp.createTemp('lansync_sqlcipher_');
+      try {
+        final store = InMemorySecretStore();
+        final key = await DbEncryptionManager.loadOrCreateKey(store);
+        expect(key.length, 32);
+        expect(await DbEncryptionManager.loadOrCreateKey(store), equals(key));
+
+        final dbPath = p.join(tempDir.path, 'plain.sqlite');
+        final raw = sqlite3.sqlite3.open(dbPath);
+        raw.execute('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);');
+        raw.execute("INSERT INTO t (name) VALUES ('hello');");
+        raw.close();
+        expect(DbEncryptionManager.isPlaintextSqliteFile(File(dbPath)), isTrue);
+
+        final status = await DbEncryptionManager.prepare(
+          dbPath: dbPath,
+          key: key,
+        );
+        expect(status.encrypted, isTrue, reason: status.warning);
+        expect(status.migratedFromPlaintext, isTrue);
+        expect(status.cipher, isNotEmpty);
+        expect(DbEncryptionManager.isPlaintextSqliteFile(File(dbPath)), isFalse);
+        expect(File('$dbPath.plain-backup').existsSync(), isFalse);
+
+        final encrypted = sqlite3.sqlite3.open(dbPath);
+        encrypted.execute(DbEncryptionManager.pragmaKeySql(key));
+        final rows = encrypted.select('SELECT name FROM t;');
+        expect(rows.first['name'], 'hello');
+        encrypted.close();
+
+        final second = await DbEncryptionManager.prepare(
+          dbPath: dbPath,
+          key: key,
+        );
+        expect(second.encrypted, isTrue, reason: second.warning);
+        expect(second.migratedFromPlaintext, isFalse);
       } finally {
         await tempDir.delete(recursive: true);
       }
@@ -1222,7 +1354,11 @@ void main() {
       try {
         chatA.setActiveConnection(link.clientConn);
         chatB.setActiveConnection(link.serverConn);
+        var peerOffline = false;
         chatA.attachPeerConnectionProvider((peerId) async {
+          if (peerOffline) {
+            return null;
+          }
           return peerId == link.idB.deviceId ? link.clientConn : null;
         });
         link.serverConn.registerMethodHandler('chat_push', (params) async {
@@ -1305,6 +1441,21 @@ void main() {
         expect(groupOnB?.groupId, group.id);
         expect(groupOnB?.body, 'Всем привет!');
         expect((await chatB.loadGroups()).single.id, group.id);
+
+        // Групповое сообщение в офлайн-очереди отправляется при появлении
+        // связи, даже если прямого соединения нет.
+        chatA.setActiveConnection(null);
+        peerOffline = true;
+        final queuedGroup = await chatA.sendMessage(
+          'Офлайн-группа',
+          groupId: group.id,
+        );
+        expect(queuedGroup.status, 'pending');
+        peerOffline = false;
+        await chatA.flushPendingMessages();
+        expect((await link.dbA.getChatMessage(queuedGroup.id))?.status, 'sent');
+        expect((await link.dbB.getChatMessage(queuedGroup.id))?.body, 'Офлайн-группа');
+        chatA.setActiveConnection(link.clientConn);
 
         // Удаление сообщения синхронизируется.
         await chatA.deleteMessage(sent.id);
@@ -1506,6 +1657,15 @@ void main() {
         final queueRows = await link.dbB.getRemoteQueueEntries();
         expect(queueRows.single.type, 'mkdir');
         expect(queueRows.single.status, 'pending');
+        await link.dbB.updateRemoteQueueEntry(
+          queueId,
+          status: 'failed',
+          error: 'нет связи',
+        );
+        expect(await engine.pendingRemoteQueueCount(), 0);
+        final reset = await link.dbB.resetFailedRemoteQueueEntries();
+        expect(reset, 1);
+        expect(await engine.pendingRemoteQueueCount(), 1);
         await link.dbB.updateRemoteQueueEntry(queueId, status: 'done');
         expect(await engine.pendingRemoteQueueCount(), 0);
       } finally {

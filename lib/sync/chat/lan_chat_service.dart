@@ -876,22 +876,27 @@ class LanChatService {
     if (_flushing) {
       return;
     }
-    final connection = await _connectionOrNull();
-    if (connection == null || connection.isClosed) {
+    final rows = await _db.getChatMessages();
+    final pending = rows
+        .where((message) => message.outgoing && message.status == 'pending')
+        .toList(growable: false);
+    if (pending.isEmpty) {
       return;
     }
     _flushing = true;
     try {
-      final rows = await _db.getChatMessages();
-      for (final message in rows) {
-        if (!message.outgoing || message.status != 'pending') {
-          continue;
-        }
-        if (connection.isClosed) {
-          break;
-        }
+      final needsDirect = pending.any((message) => message.groupId.isEmpty);
+      SecureConnection? connection;
+      if (needsDirect) {
+        connection = await _connectionOrNull();
+      }
+      for (final message in pending) {
         if (message.groupId.isNotEmpty) {
           await _flushGroupMessage(message);
+          continue;
+        }
+        final direct = connection;
+        if (direct == null || direct.isClosed) {
           continue;
         }
         if (message.attachmentName.isNotEmpty) {
@@ -901,7 +906,7 @@ class LanChatService {
             continue;
           }
           try {
-            await connection.request(
+            await direct.request(
               'chat_push',
               params: _pushParams(
                 id: message.id,
@@ -920,7 +925,7 @@ class LanChatService {
             if (uploader == null) {
               throw const ChatException('Отправка вложений недоступна');
             }
-            await uploader(connection, message.id, localPath);
+            await uploader(direct, message.id, localPath);
             await _db.setChatMessageStatus(message.id, 'sent');
             await _log(
               fileName: message.attachmentName,
@@ -932,7 +937,7 @@ class LanChatService {
           }
         } else {
           try {
-            await connection.request(
+            await direct.request(
               'chat_push',
               params: _pushParams(
                 id: message.id,
@@ -945,13 +950,14 @@ class LanChatService {
             );
             await _db.setChatMessageStatus(message.id, 'sent');
             await _log(
-              fileName: connection.peer?.name ?? 'LAN-чат',
+              fileName: direct.peer?.name ?? 'LAN-чат',
               direction: 'chat',
               message: 'Сообщение из очереди отправлено в LAN-чат.',
             );
           } catch (_) {
-            if (connection.isClosed) {
-              break;
+            if (direct.isClosed) {
+              connection = null;
+              continue;
             }
             await _db.setChatMessageStatus(message.id, 'failed');
           }
@@ -967,7 +973,21 @@ class LanChatService {
     if (group == null) {
       return;
     }
+    final hasAttachment = message.attachmentName.isNotEmpty;
+    final localPath = message.attachmentPath;
+    final uploader = _attachmentUploader;
+    if (hasAttachment) {
+      if (uploader == null ||
+          localPath.isEmpty ||
+          !await File(localPath).exists()) {
+        await _db.setChatMessageStatus(message.id, 'failed');
+        return;
+      }
+    }
     final connections = await _groupConnections(group);
+    if (connections.isEmpty) {
+      return;
+    }
     var delivered = 0;
     for (final connection in connections) {
       try {
@@ -990,14 +1010,8 @@ class LanChatService {
           ),
           timeout: const Duration(seconds: 12),
         );
-        if (message.attachmentName.isNotEmpty) {
-          final localPath = message.attachmentPath;
-          final uploader = _attachmentUploader;
-          if (uploader != null &&
-              localPath.isNotEmpty &&
-              await File(localPath).exists()) {
-            await uploader(connection, message.id, localPath);
-          }
+        if (hasAttachment && uploader != null) {
+          await uploader(connection, message.id, localPath);
         }
         delivered++;
       } catch (_) {

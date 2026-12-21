@@ -242,6 +242,7 @@ class BackupService {
     await File(primaryPath).writeAsString(content, flush: true);
 
     final destinations = <String>[primaryPath];
+    final seenDirs = <String>{_dirKey(primaryDir)};
     final retention = await retentionCount();
     await _pruneDirectory(primaryDir, retention, keepName: fileName);
     final extras = <String>[
@@ -253,6 +254,11 @@ class BackupService {
         continue;
       }
       final dir = Directory(rawDir);
+      final key = _dirKey(dir);
+      if (!seenDirs.add(key)) {
+        // Второе и внешнее хранилище должны быть разными папками.
+        continue;
+      }
       try {
         await dir.create(recursive: true);
         final targetPath = p.join(dir.path, fileName);
@@ -282,6 +288,11 @@ class BackupService {
       createdAt: now,
       tableCounts: counts,
     );
+  }
+
+  String _dirKey(Directory dir) {
+    final absolute = p.normalize(dir.absolute.path);
+    return Platform.isWindows ? absolute.toLowerCase() : absolute;
   }
 
   String _timestamp(DateTime time) {

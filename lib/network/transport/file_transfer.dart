@@ -315,7 +315,6 @@ class FileTransferReceiver {
     var receivedBytes = useDelta ? 0 : alignedOffset;
     var deltaWireBytes = 0;
     int? deltaTotalBytes;
-    var deltaBaseBytes = expectedSize;
     String? chunkError;
     final stopwatch = Stopwatch()..start();
     var lastProgressAt = 0;
@@ -365,9 +364,13 @@ class FileTransferReceiver {
           }
           deltaWireBytes += payload.length;
           final totalWire = deltaTotalBytes ?? 0;
+          // Переиспользованные блоки считаются прогрессом сразу; по сети
+          // передаётся только разница (totalWire), поэтому прогресс =
+          // reusedBytes + уже принятые байты дельты.
           final virtualReceived = totalWire > 0
-              ? (deltaBaseBytes +
-                      (totalWire - deltaWireBytes.clamp(0, totalWire)))
+              ? (expectedSize -
+                      totalWire +
+                      deltaWireBytes.clamp(0, totalWire))
                   .clamp(0, expectedSize)
               : 0;
           final nowMicros = stopwatch.elapsedMicroseconds;

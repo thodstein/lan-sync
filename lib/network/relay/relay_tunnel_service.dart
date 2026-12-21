@@ -113,13 +113,24 @@ class RelayTunnelService {
 
   /// Включает/выключает туннель и сохраняет настройки.
   Future<void> configure({required bool enabled, String? url}) async {
+    final candidate = (url ?? await relayUrl()).trim();
+    if (enabled) {
+      final parsed = Uri.tryParse(candidate);
+      if (candidate.isEmpty ||
+          parsed == null ||
+          !(parsed.scheme == 'ws' || parsed.scheme == 'wss') ||
+          parsed.host.isEmpty) {
+        throw ArgumentError(
+          'URL relay должен начинаться с ws:// или wss:// и содержать хост',
+        );
+      }
+    }
     if (url != null) {
-      await _db.setKv(KvKeys.relayUrl, url.trim());
+      await _db.setKv(KvKeys.relayUrl, candidate);
     }
     await _db.setKv(KvKeys.relayEnabled, enabled ? 'true' : 'false');
-    final targetUrl = (await relayUrl());
-    if (enabled && targetUrl.isNotEmpty) {
-      await restart(targetUrl);
+    if (enabled) {
+      await restart(candidate);
     } else {
       await stop();
     }

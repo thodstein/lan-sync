@@ -117,6 +117,7 @@ class VaultBridgeService {
       body: jsonEncode(body),
       headers: <String, String>{
         'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
         ..._corsHeaders,
       },
     );

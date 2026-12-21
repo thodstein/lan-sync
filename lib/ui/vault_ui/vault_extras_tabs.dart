@@ -723,7 +723,7 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
       setState(() {
         _enabled = enabled;
         _token = token;
-        _url = '${services.vaultBridge.bridgeUrl}/api';
+        _url = services.vaultBridge.bridgeUrl;
         _breachEnabled = breachEnabled;
         _lastCheck = lastCheck;
         _findings = findings;

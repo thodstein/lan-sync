@@ -1501,6 +1501,23 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> clearRemoteQueueEntries() => delete(remoteQueueEntries).go();
 
+  /// Возвращает все невыполненные операции очереди в статус `pending`
+  /// (для кнопки «Повторить»/«Выполнить сейчас»).
+  Future<int> resetFailedRemoteQueueEntries() async {
+    final failed =
+        await (select(remoteQueueEntries)..where((t) => t.status.equals('failed')))
+            .get();
+    for (final row in failed) {
+      await (update(remoteQueueEntries)..where((t) => t.id.equals(row.id))).write(
+        const RemoteQueueEntriesCompanion(
+          status: Value('pending'),
+          error: Value(''),
+        ),
+      );
+    }
+    return failed.length;
+  }
+
   // ---------------------------------------------------------------------------
   // NotificationEntries (история уведомлений с ответом)
   // ---------------------------------------------------------------------------
@@ -1535,4 +1552,18 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> clearNotificationEntries() => delete(notificationEntries).go();
+
+  /// Оставляет в истории не более [keep] последних уведомлений.
+  Future<int> pruneNotificationEntries({int keep = 300}) async {
+    final rows = await getNotificationEntries(limit: 2000);
+    if (rows.length <= keep) {
+      return 0;
+    }
+    var removed = 0;
+    for (final row in rows.skip(keep)) {
+      await (delete(notificationEntries)..where((t) => t.id.equals(row.id))).go();
+      removed++;
+    }
+    return removed;
+  }
 }

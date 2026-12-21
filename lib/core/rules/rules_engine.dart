@@ -472,7 +472,7 @@ class RulesEngine {
         name: 'Пропускать установщики (.exe/.msi/.apk)',
         type: AutomationRuleType.filter,
         action: AutomationRuleAction.skip,
-        pattern: '*.exe',
+        pattern: '*.exe, *.msi, *.apk',
       ),
     ];
   }
@@ -633,9 +633,22 @@ class RulesEngine {
       final fileName = normalizedPath.contains('/')
           ? normalizedPath.substring(normalizedPath.lastIndexOf('/') + 1)
           : normalizedPath;
-      // Маска без `/` проверяется по имени файла, с `/` — по всему пути.
-      final target = rule.pattern.contains('/') ? normalizedPath : fileName;
-      if (!ruleGlobMatch(rule.pattern, target)) {
+      // Несколько масок через запятую: маска без `/` проверяется по имени
+      // файла, с `/` — по всему относительному пути.
+      final patterns = rule.pattern
+          .split(',')
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .toList(growable: false);
+      var matchedAny = false;
+      for (final pattern in patterns) {
+        final target = pattern.contains('/') ? normalizedPath : fileName;
+        if (ruleGlobMatch(pattern, target)) {
+          matchedAny = true;
+          break;
+        }
+      }
+      if (!matchedAny) {
         return false;
       }
     }

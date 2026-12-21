@@ -2901,13 +2901,19 @@ class SyncEngine {
     );
   }
 
-  Future<int> processRemoteQueue({String? peerId}) async {
+  Future<int> processRemoteQueue({
+    String? peerId,
+    bool includeFailed = false,
+  }) async {
     if (_processingRemoteQueue) {
       return 0;
     }
     _processingRemoteQueue = true;
     var done = 0;
     try {
+      if (includeFailed) {
+        await _db.resetFailedRemoteQueueEntries();
+      }
       final rows = await _db.getRemoteQueueEntries(status: 'pending');
       for (final row in rows) {
         final targetPeer = (peerId != null && peerId.isNotEmpty)
