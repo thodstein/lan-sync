@@ -1,0 +1,526 @@
+/// Резервное копирование 3-2-1: зашифрованный снимок всей базы LAN Sync
+/// (настройки, правила, контакты, чат, Vault, passkeys, заметки) с копированием
+/// в основное, вторичное и внешнее хранилище, ротацией и восстановлением.
+///
+/// Формат `.lsyncbackup`: JSON-конверт с метаданными и зашифрованным
+/// (PBKDF2-HMAC-SHA256 100 000 итераций + AES-256-GCM) gzip-JSON снимком таблиц.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../crypto/crypto_service.dart';
+import '../database/app_database.dart';
+
+/// Результат создания резервной копии.
+class BackupResult {
+  const BackupResult({
+    required this.fileName,
+    required this.primaryPath,
+    required this.destinations,
+    required this.sizeBytes,
+    required this.createdAt,
+    required this.tableCounts,
+  });
+
+  final String fileName;
+  final String primaryPath;
+  final List<String> destinations;
+  final int sizeBytes;
+  final DateTime createdAt;
+  final Map<String, int> tableCounts;
+
+  int get copyCount => destinations.length;
+}
+
+/// Метаданные файла резервной копии (без расшифровки содержимого).
+class BackupFileInfo {
+  const BackupFileInfo({
+    required this.path,
+    required this.fileName,
+    required this.sizeBytes,
+    required this.createdAt,
+    required this.deviceName,
+    required this.appVersion,
+    required this.tableCounts,
+  });
+
+  final String path;
+  final String fileName;
+  final int sizeBytes;
+  final DateTime createdAt;
+  final String deviceName;
+  final String appVersion;
+  final Map<String, int> tableCounts;
+}
+
+/// Итог восстановления из резервной копии.
+class BackupRestoreResult {
+  const BackupRestoreResult({
+    required this.tablesRestored,
+    required this.rowsRestored,
+    required this.createdAt,
+    required this.deviceName,
+  });
+
+  final int tablesRestored;
+  final int rowsRestored;
+  final DateTime createdAt;
+  final String deviceName;
+}
+
+class BackupException implements Exception {
+  const BackupException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'BackupException: $message';
+}
+
+class BackupService {
+  BackupService({
+    required AppDatabase db,
+    required CryptoService crypto,
+    required String deviceName,
+    String appVersion = '2.0.0',
+    Future<Directory> Function()? primaryDirProvider,
+    DateTime Function()? clock,
+  })  : _db = db,
+        _crypto = crypto,
+        _deviceName = deviceName,
+        _appVersion = appVersion,
+        _primaryDirProvider = primaryDirProvider,
+        _clock = clock ?? DateTime.now;
+
+  static const String format = 'lsync-backup';
+  static const int formatVersion = 1;
+  static const int defaultRetentionCount = 5;
+  static const int _pbkdf2Iterations = 100000;
+  static const String _aadText = 'lansync-backup-v1';
+
+  /// Таблицы, входящие в снимок (порядок важен для восстановления).
+  static const List<String> backupTables = <String>[
+    'app_settings',
+    'sync_rules',
+    'paired_devices',
+    'trusted_networks',
+    'ignore_patterns',
+    'file_index',
+    'password_entries',
+    'password_histories',
+    'totp_entries',
+    'passkey_entries',
+    'vault_notes',
+    'vault_note_attachments',
+    'contact_records',
+    'chat_messages',
+    'key_value_store',
+  ];
+
+  final AppDatabase _db;
+  final CryptoService _crypto;
+  final String _deviceName;
+  final String _appVersion;
+  final Future<Directory> Function()? _primaryDirProvider;
+  final DateTime Function() _clock;
+
+  Future<Directory> primaryDirectory() async {
+    if (_primaryDirProvider != null) {
+      final dir = await _primaryDirProvider();
+      await dir.create(recursive: true);
+      return dir;
+    }
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, 'backups'));
+    await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<String> secondaryDirectoryPath() async =>
+      (await _db.getKv(KvKeys.backupSecondaryDir))?.trim() ?? '';
+
+  Future<String> tertiaryDirectoryPath() async =>
+      (await _db.getKv(KvKeys.backupTertiaryDir))?.trim() ?? '';
+
+  Future<int> retentionCount() async {
+    final parsed = int.tryParse(
+          await _db.getKv(KvKeys.backupRetentionCount) ?? '',
+        ) ??
+        defaultRetentionCount;
+    if (parsed < 1) {
+      return 1;
+    }
+    if (parsed > 50) {
+      return 50;
+    }
+    return parsed;
+  }
+
+  Future<void> configure({
+    String? secondaryDir,
+    String? tertiaryDir,
+    int? retentionCount,
+  }) async {
+    if (secondaryDir != null) {
+      await _db.setKv(KvKeys.backupSecondaryDir, secondaryDir.trim());
+    }
+    if (tertiaryDir != null) {
+      await _db.setKv(KvKeys.backupTertiaryDir, tertiaryDir.trim());
+    }
+    if (retentionCount != null) {
+      await _db.setKv(
+        KvKeys.backupRetentionCount,
+        '${retentionCount.clamp(1, 50)}',
+      );
+    }
+  }
+
+  /// Создаёт зашифрованную резервную копию и раскладывает её по всем
+  /// настроенным хранилищам (основное + вторичное + внешнее).
+  Future<BackupResult> createBackup({
+    required String passphrase,
+    bool includeSyncLogs = false,
+  }) async {
+    if (passphrase.trim().length < 8) {
+      throw const BackupException(
+        'Парольная фраза резервной копии должна быть не короче 8 символов',
+      );
+    }
+    final now = _clock().toUtc();
+    final tables = <String, List<Map<String, dynamic>>>{};
+    final counts = <String, int>{};
+    for (final table in backupTables) {
+      final rows = await _db.customSelect('SELECT * FROM "$table"').get();
+      final encoded = rows
+          .map((row) => _encodeRow(Map<String, dynamic>.from(row.data)))
+          .toList(growable: false);
+      tables[table] = encoded;
+      counts[table] = encoded.length;
+    }
+    final payload = <String, dynamic>{
+      'format': format,
+      'version': formatVersion,
+      'createdAt': now.millisecondsSinceEpoch,
+      'deviceName': _deviceName,
+      'appVersion': _appVersion,
+      'tables': tables,
+    };
+    final raw = utf8.encode(jsonEncode(payload));
+    final compressed = gzip.encode(raw);
+    final salt = _crypto.randomBytes(16);
+    final key = await _crypto.derivePasswordKey(
+      passphrase,
+      salt,
+      iterations: _pbkdf2Iterations,
+    );
+    final encrypted = await _crypto.encryptBytes(
+      compressed,
+      key,
+      aad: utf8.encode(_aadText),
+    );
+    final envelope = <String, dynamic>{
+      'format': format,
+      'version': formatVersion,
+      'createdAt': now.millisecondsSinceEpoch,
+      'deviceName': _deviceName,
+      'appVersion': _appVersion,
+      'salt': base64Encode(salt),
+      'iterations': _pbkdf2Iterations,
+      'counts': counts,
+      'data': base64Encode(encrypted),
+    };
+    final stamp = _timestamp(now);
+    final fileName = 'lan-sync-backup-$stamp.lsyncbackup';
+    final content = jsonEncode(envelope);
+    final primaryDir = await primaryDirectory();
+    final primaryPath = p.join(primaryDir.path, fileName);
+    await File(primaryPath).writeAsString(content, flush: true);
+
+    final destinations = <String>[primaryPath];
+    final retention = await retentionCount();
+    await _pruneDirectory(primaryDir, retention, keepName: fileName);
+    final extras = <String>[
+      await secondaryDirectoryPath(),
+      await tertiaryDirectoryPath(),
+    ];
+    for (final rawDir in extras) {
+      if (rawDir.isEmpty) {
+        continue;
+      }
+      final dir = Directory(rawDir);
+      try {
+        await dir.create(recursive: true);
+        final targetPath = p.join(dir.path, fileName);
+        await File(targetPath).writeAsString(content, flush: true);
+        destinations.add(targetPath);
+        await _pruneDirectory(dir, retention, keepName: fileName);
+      } catch (_) {
+        // Недоступное внешнее хранилище не отменяет остальные копии.
+      }
+    }
+    await _db.setKv(KvKeys.backupLastAt, '${now.millisecondsSinceEpoch}');
+    try {
+      await _db.addLog(
+        category: 'system',
+        fileName: fileName,
+        direction: 'backup',
+        status: 'success',
+        message:
+            'Создана резервная копия 3-2-1: копий ${destinations.length}, таблиц ${counts.length}, размер ${content.length} байт.',
+      );
+    } catch (_) {}
+    return BackupResult(
+      fileName: fileName,
+      primaryPath: primaryPath,
+      destinations: destinations,
+      sizeBytes: content.length,
+      createdAt: now,
+      tableCounts: counts,
+    );
+  }
+
+  String _timestamp(DateTime time) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${time.year}${two(time.month)}${two(time.day)}-${two(time.hour)}${two(time.minute)}${two(time.second)}';
+  }
+
+  Future<void> _pruneDirectory(
+    Directory dir,
+    int keep, {
+    String? keepName,
+  }) async {
+    try {
+      final files = <File>[];
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.lsyncbackup')) {
+          files.add(entity);
+        }
+      }
+      files.sort((a, b) {
+        final aName = p.basename(a.path);
+        final bName = p.basename(b.path);
+        if (aName == keepName) {
+          return -1;
+        }
+        if (bName == keepName) {
+          return 1;
+        }
+        return bName.compareTo(aName);
+      });
+      for (var i = keep; i < files.length; i++) {
+        try {
+          await files[i].delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// Список резервных копий в основном хранилище (новые первыми).
+  Future<List<BackupFileInfo>> listBackups() async {
+    final dir = await primaryDirectory();
+    final result = <BackupFileInfo>[];
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File || !entity.path.toLowerCase().endsWith('.lsyncbackup')) {
+          continue;
+        }
+        try {
+          final content = await entity.readAsString();
+          final decoded = jsonDecode(content);
+          if (decoded is! Map) {
+            continue;
+          }
+          final metadata = _decodeMeta(Map<String, dynamic>.from(decoded));
+          result.add(BackupFileInfo(
+            path: entity.path,
+            fileName: p.basename(entity.path),
+            sizeBytes: await entity.length(),
+            createdAt: metadata.createdAt,
+            deviceName: metadata.deviceName,
+            appVersion: metadata.appVersion,
+            tableCounts: metadata.tableCounts,
+          ));
+        } catch (_) {
+          // Повреждённый файл пропускается.
+        }
+      }
+    } catch (_) {}
+    result.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return result;
+  }
+
+  BackupFileInfo _decodeMeta(Map<String, dynamic> envelope) {
+    final createdRaw = envelope['createdAt'];
+    final counts = <String, int>{};
+    final rawCounts = envelope['counts'];
+    if (rawCounts is Map) {
+      rawCounts.forEach((key, value) {
+        counts['$key'] = (value as num?)?.toInt() ?? 0;
+      });
+    }
+    return BackupFileInfo(
+      path: '',
+      fileName: '',
+      sizeBytes: 0,
+      createdAt: createdRaw is num
+          ? DateTime.fromMillisecondsSinceEpoch(createdRaw.toInt(), isUtc: true)
+          : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      deviceName: '${envelope['deviceName'] ?? ''}',
+      appVersion: '${envelope['appVersion'] ?? ''}',
+      tableCounts: counts,
+    );
+  }
+
+  /// Восстанавливает базу из файла `.lsyncbackup` (заменяет данные таблиц).
+  Future<BackupRestoreResult> restoreBackup({
+    required String filePath,
+    required String passphrase,
+  }) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw const BackupException('Файл резервной копии не найден');
+    }
+    Map<String, dynamic> envelope;
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) {
+        throw const FormatException('Ожидался JSON-объект');
+      }
+      envelope = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const BackupException('Файл резервной копии повреждён или имеет неверный формат');
+    }
+    if (envelope['format'] != format) {
+      throw const BackupException('Это не резервная копия LAN Sync');
+    }
+    final saltRaw = '${envelope['salt'] ?? ''}';
+    final dataRaw = '${envelope['data'] ?? ''}';
+    if (saltRaw.isEmpty || dataRaw.isEmpty) {
+      throw const BackupException('В резервной копии отсутствуют данные шифрования');
+    }
+    final iterations = ((envelope['iterations'] as num?)?.toInt() ?? _pbkdf2Iterations)
+        .clamp(1000, 1000000);
+    Map<String, dynamic> payload;
+    try {
+      final salt = base64Decode(saltRaw);
+      final key = await _crypto.derivePasswordKey(
+        passphrase,
+        salt,
+        iterations: iterations,
+      );
+      final compressed = await _crypto.decryptBytes(
+        base64Decode(dataRaw),
+        key,
+        aad: utf8.encode(_aadText),
+      );
+      final raw = gzip.decode(compressed);
+      final decoded = jsonDecode(utf8.decode(raw));
+      if (decoded is! Map) {
+        throw const FormatException('Повреждённое содержимое');
+      }
+      payload = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const BackupException(
+        'Не удалось расшифровать резервную копию: неверная парольная фраза или повреждённые данные',
+      );
+    }
+    final rawTables = payload['tables'];
+    if (rawTables is! Map) {
+      throw const BackupException('В резервной копии нет таблиц данных');
+    }
+    final now = _clock().toUtc();
+    var rowsRestored = 0;
+    var tablesRestored = 0;
+    await _db.transaction(() async {
+      for (final entry in rawTables.entries) {
+        final table = '${entry.key}';
+        if (!backupTables.contains(table)) {
+          continue;
+        }
+        final rowsRaw = entry.value;
+        if (rowsRaw is! List) {
+          continue;
+        }
+        await _db.customStatement('DELETE FROM "$table"');
+        for (final rawRow in rowsRaw) {
+          if (rawRow is! Map) {
+            continue;
+          }
+          final row = _decodeRow(Map<String, dynamic>.from(rawRow));
+          if (row.isEmpty) {
+            continue;
+          }
+          final columns = row.keys.toList(growable: false);
+          final columnSql = columns.map((name) => '"$name"').join(', ');
+          final placeholders = List<String>.filled(columns.length, '?').join(', ');
+          await _db.customStatement(
+            'INSERT OR REPLACE INTO "$table" ($columnSql) VALUES ($placeholders)',
+            columns.map((name) => row[name]).toList(growable: false),
+          );
+          rowsRestored++;
+        }
+        tablesRestored++;
+      }
+    });
+    await _db.setKv(KvKeys.backupLastAt, '${now.millisecondsSinceEpoch}');
+    try {
+      await _db.addLog(
+        category: 'system',
+        fileName: p.basename(filePath),
+        direction: 'backup',
+        status: 'success',
+        message: 'База восстановлена из резервной копии: таблиц $tablesRestored, строк $rowsRestored.',
+      );
+    } catch (_) {}
+    final createdRaw = payload['createdAt'];
+    return BackupRestoreResult(
+      tablesRestored: tablesRestored,
+      rowsRestored: rowsRestored,
+      createdAt: createdRaw is num
+          ? DateTime.fromMillisecondsSinceEpoch(createdRaw.toInt(), isUtc: true)
+          : now,
+      deviceName: '${payload['deviceName'] ?? ''}',
+    );
+  }
+
+  Map<String, dynamic> _encodeRow(Map<String, dynamic> row) {
+    final result = <String, dynamic>{};
+    row.forEach((key, value) {
+      if (value is Uint8List) {
+        result[key] = <String, dynamic>{
+          '__bytes__': base64Encode(value),
+        };
+      } else {
+        result[key] = value;
+      }
+    });
+    return result;
+  }
+
+  Map<String, dynamic> _decodeRow(Map<String, dynamic> row) {
+    final result = <String, dynamic>{};
+    row.forEach((key, value) {
+      if (value is Map && value['__bytes__'] is String) {
+        result[key] = base64Decode('${value['__bytes__']}');
+      } else {
+        result[key] = value;
+      }
+    });
+    return result;
+  }
+
+  /// Удаляет старую резервную копию из основного хранилища.
+  Future<void> deleteBackup(String filePath) async {
+    try {
+      final file = File(filePath);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
+}

@@ -53,6 +53,16 @@ class SettingsBackupService {
     KvKeys.quietHoursStart,
     KvKeys.quietHoursEnd,
     KvKeys.maxReceiveFileSizeMb,
+    KvKeys.syncDaysMask,
+    KvKeys.syncOnlyWhileCharging,
+    KvKeys.automationRules,
+    KvKeys.transportProfile,
+    KvKeys.compressionEnabled,
+    KvKeys.breachMonitorEnabled,
+    KvKeys.remoteQueueAuto,
+    KvKeys.backupSecondaryDir,
+    KvKeys.backupTertiaryDir,
+    KvKeys.backupRetentionCount,
   ];
 
   final AppDatabase _db;
@@ -82,6 +92,7 @@ class SettingsBackupService {
         'bandwidthLimitMbPerSec': settings.bandwidthLimitMbPerSec,
         'trashRetentionDays': settings.trashRetentionDays,
         'clipboardAutoClearSeconds': settings.clipboardAutoClearSeconds,
+        'parallelTransfers': settings.parallelTransfers,
       },
       'rules': rules
           .map((rule) => <String, dynamic>{
@@ -165,6 +176,9 @@ class SettingsBackupService {
         ),
         clipboardAutoClearSeconds: Value(
           intOf('clipboardAutoClearSeconds', current.clipboardAutoClearSeconds).clamp(5, 3600),
+        ),
+        parallelTransfers: Value(
+          intOf('parallelTransfers', current.parallelTransfers).clamp(1, 4),
         ),
       ));
 

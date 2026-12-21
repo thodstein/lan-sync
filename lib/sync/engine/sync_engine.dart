@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -15,7 +16,9 @@ import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
+import '../../core/rules/rules_engine.dart';
 import '../../core/utils/device_conditions.dart';
+import '../../core/utils/native_bridge.dart';
 import '../../core/utils/path_sanitizer.dart';
 import '../../network/discovery/discovery_service.dart';
 import '../../network/transport/file_transfer.dart';
@@ -135,6 +138,7 @@ class _ReceivePlan {
     required this.totalBytes,
     required this.skippedVideos,
     this.skippedOversized = 0,
+    this.skippedByRules = 0,
   });
 
   final List<_PlanItem> items;
@@ -142,6 +146,7 @@ class _ReceivePlan {
   final int totalBytes;
   final int skippedVideos;
   final int skippedOversized;
+  final int skippedByRules;
 }
 
 class _TargetPath {
@@ -174,6 +179,7 @@ class _SyncOutcome {
   int conflicts = 0;
   int skippedVideos = 0;
   int skippedOversized = 0;
+  int skippedByRules = 0;
   bool cancelled = false;
   final List<String> errors = <String>[];
 }
@@ -362,6 +368,13 @@ class SyncEngine {
     _chatService = chatService ?? _chatService;
     _notificationMirror = notificationMirror ?? _notificationMirror;
     _chatService?.attachConnectionProvider(_ensureServiceConnection);
+    _chatService?.attachPeerConnectionProvider((peerId) async {
+      try {
+        return await _ensureServiceConnection(peerId: peerId);
+      } catch (_) {
+        return null;
+      }
+    });
     _chatService?.attachAttachmentUploader(_uploadChatAttachment);
     _notificationMirror?.attachConnectionProvider(_ensureServiceConnection);
     final current = activeConnection;
@@ -380,6 +393,7 @@ class SyncEngine {
       // При появлении соединения отправляем накопленную очередь чата.
       unawaited(chat.flushPendingMessages());
     }
+    unawaited(processRemoteQueue(peerId: connection.remoteDeviceId));
   }
 
   /// Возвращает защищённое соединение с сопряжённым устройством (при
@@ -400,6 +414,20 @@ class SyncEngine {
   /// Публичный доступ к установлению соединения для сервисов (чат/проводник).
   Future<SecureConnection> ensureConnection({String? peerId}) =>
       _ensureServiceConnection(peerId: peerId);
+
+  /// Подключает готовое E2EE-соединение, установленное через relay-туннель
+  /// (вне LAN), и инициирует синхронизацию с этим устройством.
+  void attachRelayConnection(SecureConnection connection) {
+    _attachConnection(connection);
+    final peerId = connection.remoteDeviceId;
+    if (peerId == null || peerId.isEmpty) {
+      return;
+    }
+    _bindActiveConnection(connection);
+    if (_activeSync == null && !_paused) {
+      unawaited(syncNow(peerId: peerId));
+    }
+  }
 
   /// Подписывается на новые соединения сервера и применяет лимит скорости.
   Future<void> initialize() async {
@@ -487,11 +515,54 @@ class SyncEngine {
       final message = await chat.handleIncomingPush(connection, params);
       return <String, dynamic>{'ok': true, 'id': message.id};
     });
+    connection.registerMethodHandler('chat_delete', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingDelete(params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('chat_read', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingRead(params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('chat_react', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingReaction(params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('chat_presence', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingPresence(connection, params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
     connection.registerMethodHandler('notification_push', (params) async {
       await _notificationMirror?.handleIncomingPush(connection, params);
       return <String, dynamic>{'ok': true};
     });
+    connection.registerMethodHandler('notification_reply', (params) async {
+      final replyKey = _paramString(params, 'replyKey').trim();
+      final text = _paramString(params, 'text').trim();
+      if (replyKey.isEmpty || text.isEmpty) {
+        return <String, dynamic>{'ok': false, 'error': 'Пустой ответ'};
+      }
+      final ok = await NativeBridge.replyToNotification(
+        replyKey: replyKey,
+        text: text,
+      );
+      return <String, dynamic>{'ok': ok};
+    });
     connection.registerMethodHandler('remote_list', _handleRemoteList);
+    connection.registerMethodHandler('remote_mkdir', _handleRemoteMkdir);
+    connection.registerMethodHandler('remote_rename', _handleRemoteRename);
+    connection.registerMethodHandler('remote_delete', _handleRemoteDelete);
     connection.registerMethodHandler(
       'remote_upload_begin',
       (params) => _handleRemoteUploadBegin(connection, params),
@@ -672,6 +743,26 @@ class SyncEngine {
           _emit(_snapshot.copyWith(limitNotice: quiet));
           return false;
         }
+        final daysMask = int.tryParse(
+              await _db.getKv(KvKeys.syncDaysMask, defaultValue: '127') ?? '127',
+            ) ??
+            127;
+        final weekday = _clock().toLocal().weekday;
+        final dayBit = 1 << (weekday - 1);
+        if ((daysMask & dayBit) == 0) {
+          _emit(_snapshot.copyWith(
+            limitNotice: 'Автосинхронизация отключена на сегодня по расписанию дней недели',
+          ));
+          return false;
+        }
+        final chargingOnly =
+            (await _db.getKv(KvKeys.syncOnlyWhileCharging, defaultValue: 'false')) == 'true';
+        if (chargingOnly && !await _power.isCharging()) {
+          _emit(_snapshot.copyWith(
+            limitNotice: 'Автосинхронизация выполняется только при подключении к зарядке',
+          ));
+          return false;
+        }
       } catch (_) {
         // Ошибка чтения расписания не блокирует автосинхронизацию.
       }
@@ -681,8 +772,32 @@ class SyncEngine {
           _emit(_snapshot.copyWith(limitNotice: network.message));
           return false;
         }
+        int batteryLevel = 100;
+        var charging = false;
+        try {
+          batteryLevel = await _power.batteryLevel();
+          charging = await _power.isCharging();
+        } catch (_) {
+          // Датчики питания недоступны — правило оценивается с безопасными значениями.
+        }
+        final localNow = _clock().toLocal();
+        final rulesEngine = RulesEngine(db: _db, clock: _clock);
+        final decision = await rulesEngine.evaluateAutoSyncFromDb(
+          SyncRuleContext(
+            weekday: localNow.weekday,
+            minuteOfDay: localNow.hour * 60 + localNow.minute,
+            ssid: network.ssid ?? '',
+            trustedNetwork: network.trusted,
+            charging: charging,
+            batteryLevel: batteryLevel,
+          ),
+        );
+        if (!decision.allowed) {
+          _emit(_snapshot.copyWith(limitNotice: decision.reason));
+          return false;
+        }
       } catch (_) {
-        // Если не удалось проверить сеть — автосинхронизация не блокируется.
+        // Если не удалось проверить сеть/правила — автосинхронизация не блокируется.
       }
     }
 
@@ -968,7 +1083,9 @@ class SyncEngine {
           ? 'Видео синхронизируется только на зарядке'
           : (outcome.skippedOversized > 0
               ? 'Пропущено крупных файлов: ${outcome.skippedOversized} (лимит размера при приёме)'
-              : limits),
+              : (outcome.skippedByRules > 0
+                  ? 'Пропущено правилами автоматизации: ${outcome.skippedByRules}'
+                  : (outcome.reason ?? limits))),
       lastSyncAt: now,
       lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
     ));
@@ -1194,6 +1311,24 @@ class SyncEngine {
     final peer = connection.peer!;
     final rules = await _db.getRules();
     final settings = await _db.getSettings();
+    final chunkCompression =
+        (await _db.getKv(KvKeys.compressionEnabled, defaultValue: 'true')) != 'false';
+    final rulesEngine = RulesEngine(db: _db, clock: _clock);
+    final automationRules = await rulesEngine.loadRules();
+    if (!rulesEngine.allowsPeer(
+      automationRules,
+      FileRuleContext(peerName: peer.name, peerPlatform: peer.platform),
+    )) {
+      await _log(
+        category: 'system',
+        fileName: peer.name,
+        direction: _receiveDirectionName(FileCategory.custom),
+        status: SyncLogStatus.success.name,
+        message: 'Синхронизация с устройством ${peer.name} отключена правилом автоматизации.',
+      );
+      outcome.reason = 'Синхронизация с устройством ${peer.name} отключена правилом автоматизации';
+      return outcome;
+    }
 
     final receiveCategories = <FileCategory>{};
     for (final rule in rules) {
@@ -1248,12 +1383,39 @@ class SyncEngine {
           }
         }
       }
-      plan = await _buildReceivePlan(
-        remoteEntries: remoteEntries,
+      final allowedEntries = <ManifestEntry>[];
+      var skippedByRules = 0;
+      for (final entry in remoteEntries) {
+        final skip = rulesEngine.shouldSkipFile(
+          automationRules,
+          FileRuleContext(
+            peerName: peer.name,
+            peerPlatform: peer.platform,
+            category: entry.category.name,
+            relativePath: entry.relativePath,
+            sizeBytes: entry.size,
+          ),
+        );
+        if (skip) {
+          skippedByRules++;
+        } else {
+          allowedEntries.add(entry);
+        }
+      }
+      final builtPlan = await _buildReceivePlan(
+        remoteEntries: allowedEntries,
         rules: rules,
         receiveCategories: receiveCategories,
         allowVideos: gate.allowVideos,
         peerName: peer.name,
+      );
+      plan = _ReceivePlan(
+        items: builtPlan.items,
+        confirmSyncedRowIds: builtPlan.confirmSyncedRowIds,
+        totalBytes: builtPlan.totalBytes,
+        skippedVideos: builtPlan.skippedVideos,
+        skippedOversized: builtPlan.skippedOversized,
+        skippedByRules: skippedByRules,
       );
     }
 
@@ -1265,6 +1427,16 @@ class SyncEngine {
     }
     outcome.skippedVideos += plan.skippedVideos;
     outcome.skippedOversized += plan.skippedOversized;
+    outcome.skippedByRules += plan.skippedByRules;
+    if (plan.skippedByRules > 0) {
+      await _log(
+        category: 'system',
+        fileName: peer.name,
+        direction: _receiveDirectionName(FileCategory.custom),
+        status: SyncLogStatus.success.name,
+        message: 'Пропущено файлов по правилам автоматизации: ${plan.skippedByRules}',
+      );
+    }
 
     final totalItems = plan.items.length;
     if (totalItems == 0) {
@@ -1299,26 +1471,42 @@ class SyncEngine {
 
     var completedBytes = 0;
     var processed = 0;
+    final activeBytes = <int, int>{};
     final thresholdBytes = settings.diskSpaceThresholdMb * 1024 * 1024;
+    final maxParallel = settings.parallelTransfers.clamp(1, 4);
+    final workerCount = totalItems < 1
+        ? 1
+        : (maxParallel < totalItems ? maxParallel : totalItems);
+    var nextIndex = 0;
 
-    for (var index = 0; index < totalItems; index++) {
-      if (_cancelRequested) {
-        outcome.cancelled = true;
-        break;
-      }
-      final item = plan.items[index];
-      await _waitIfPaused();
-      if (_cancelRequested) {
-        outcome.cancelled = true;
-        break;
-      }
-      gate = await _evaluateBatteryGate(settings);
-      if (gate.pauseAll) {
-        outcome.phase = EnginePhase.waitingForCharge;
-        outcome.reason = gate.message;
-        break;
-      }
-      if (item.category == FileCategory.videos && !gate.allowVideos) {
+    Future<void> worker() async {
+      while (true) {
+        if (_cancelRequested ||
+            outcome.phase != EnginePhase.idle ||
+            connection.isClosed) {
+          if (_cancelRequested) {
+            outcome.cancelled = true;
+          }
+          break;
+        }
+        final index = nextIndex;
+        if (index >= totalItems) {
+          break;
+        }
+        nextIndex++;
+        final item = plan.items[index];
+        await _waitIfPaused();
+        if (_cancelRequested) {
+          outcome.cancelled = true;
+          break;
+        }
+        final itemGate = await _evaluateBatteryGate(settings);
+        if (itemGate.pauseAll) {
+          outcome.phase = EnginePhase.waitingForCharge;
+          outcome.reason = itemGate.message;
+          break;
+        }
+        if (item.category == FileCategory.videos && !itemGate.allowVideos) {
         outcome.skippedVideos++;
         processed++;
         completedBytes += item.entry.size;
@@ -1415,6 +1603,8 @@ class SyncEngine {
             expectedSize: entry.size,
             targetAbsolutePath: ioPath,
             chunkSize: _crypto.chunkSize,
+            allowDelta: true,
+            compress: chunkCompression,
             beforeFinalize: () async {
               if (_localIsPc) {
                 try {
@@ -1435,7 +1625,9 @@ class SyncEngine {
                   status: TransferRecordStatus.active,
                 ),
               );
-              var overall = completedBytes + receivedBytes;
+              activeBytes[index] = receivedBytes;
+              var overall = completedBytes +
+                  activeBytes.values.fold<int>(0, (sum, value) => sum + value);
               if (overall > plan.totalBytes) {
                 overall = plan.totalBytes;
               }
@@ -1482,6 +1674,9 @@ class SyncEngine {
           final resumedNote = received.resumedFromOffset > 0
               ? ', докачано с ${received.resumedFromOffset} байт'
               : '';
+          final deltaNote = received.deltaSkippedBlocks > 0
+              ? ', дельта: переиспользовано ${_formatBytes(received.deltaReusedBytes)} (${received.deltaSkippedBlocks} блоков)'
+              : '';
           if (item.action == _PlanAction.conflict) {
             outcome.conflicts++;
             await _log(
@@ -1490,7 +1685,7 @@ class SyncEngine {
               direction: _receiveDirectionName(category),
               status: SyncLogStatus.conflict.name,
               message:
-                  'Конфликт: локальная версия не перезаписана, копия сохранена как ${PathSanitizer.fileNameOf(item.indexRelativePath)}$resumedNote',
+                  'Конфликт: локальная версия не перезаписана, копия сохранена как ${PathSanitizer.fileNameOf(item.indexRelativePath)}$resumedNote$deltaNote',
             );
           } else {
             await _log(
@@ -1499,7 +1694,7 @@ class SyncEngine {
               direction: _receiveDirectionName(category),
               status: SyncLogStatus.success.name,
               message:
-                  '${item.action == _PlanAction.overwrite ? 'Файл обновлён' : 'Получен файл'} (${_formatBytes(entry.size)})$resumedNote',
+                  '${item.action == _PlanAction.overwrite ? 'Файл обновлён' : 'Получен файл'} (${_formatBytes(entry.size)})$resumedNote$deltaNote',
             );
           }
         } on FileTransferException catch (error) {
@@ -1619,6 +1814,7 @@ class SyncEngine {
         }
       }
 
+      activeBytes.remove(index);
       processed++;
       if (item.action != _PlanAction.deleteLocal) {
         completedBytes += item.entry.size;
@@ -1638,7 +1834,10 @@ class SyncEngine {
         paused: _paused,
         pauseReason: _paused ? 'Пауза пользователя' : _snapshot.pauseReason,
       ));
+      }
     }
+
+    await Future.wait(List<Future<void>>.generate(workerCount, (_) => worker()));
 
     if (outcome.phase == EnginePhase.idle && !outcome.cancelled && !_cancelRequested) {
       await _syncVaultServices(connection, rules, outcome);
@@ -2181,6 +2380,14 @@ class SyncEngine {
     final category = fileCategoryFromWire(_paramString(params, 'category'));
     final relativePath = _paramString(params, 'relativePath');
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
+    final compress = params['compress'] != false;
+    final delta = params['delta'] == true;
+    final deltaBlockSize = (params['deltaBlockSize'] as num?)?.toInt() ?? 256 * 1024;
+    List<String>? deltaHashes;
+    final rawDeltaHashes = params['deltaHashes'];
+    if (delta && rawDeltaHashes is List) {
+      deltaHashes = rawDeltaHashes.map((item) => '$item').toList(growable: false);
+    }
 
     FileIndexEntry? row = await _db.findIndexEntry(relativePath, category.name);
     if (row == null ||
@@ -2220,7 +2427,13 @@ class SyncEngine {
       size: row.size,
       startOffset: offset,
       chunkSize: _crypto.chunkSize,
+      compress: compress,
+      deltaBlockHashes: deltaHashes,
+      deltaBlockSize: deltaBlockSize,
     );
+    final deltaNote = result['deltaUsed'] == true
+        ? ', дельта: переиспользовано ${_formatBytes((result['bytesReused'] as num?)?.toInt() ?? 0)}'
+        : '';
     await _log(
       category: row.category,
       fileName: PathSanitizer.fileNameOf(row.relativePath),
@@ -2228,7 +2441,7 @@ class SyncEngine {
           ? SyncDirection.pcToPhone.name
           : SyncDirection.phoneToPc.name,
       status: SyncLogStatus.success.name,
-      message: 'Отправлен файл (${_formatBytes(row.size)})',
+      message: 'Отправлен файл (${_formatBytes(row.size)})$deltaNote',
     );
     return result;
   }
@@ -2242,16 +2455,25 @@ class SyncEngine {
   // Удалённый проводник: список файлов партнёра и скачивание по требованию
   // ---------------------------------------------------------------------------
 
+  String _normalizeRemoteFolder(String raw) {
+    final segments = PathSanitizer.splitRelativeSegments(raw)
+        .map(PathSanitizer.sanitizeFileName)
+        .toList(growable: false);
+    return segments.join('/');
+  }
+
   Future<Map<String, dynamic>> _handleRemoteList(Map<String, dynamic> params) async {
     final query = _paramString(params, 'query').trim().toLowerCase();
     final categoryFilter = _paramString(params, 'category').trim();
+    final hasFolder = params.containsKey('folder');
+    final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
     final rules = await _db.getRules();
     final enabledCategories = <String>{
       for (final rule in rules)
         if (rule.enabled) rule.category,
     };
     final rows = await _db.getAllIndexEntries();
-    final matching = <Map<String, dynamic>>[];
+    final matching = <FileIndexEntry>[];
     for (final row in rows) {
       if (row.syncState == SyncFileState.deleted.name ||
           row.syncState == SyncFileState.failed.name ||
@@ -2267,30 +2489,169 @@ class SyncEngine {
       if (query.isNotEmpty && !row.relativePath.toLowerCase().contains(query)) {
         continue;
       }
-      matching.add(<String, dynamic>{
-        'relativePath': row.relativePath,
-        'category': row.category,
-        'size': row.size,
-        'modifiedAt': row.modifiedAt.toUtc().millisecondsSinceEpoch,
-        'sha256': row.sha256,
-      });
+      matching.add(row);
     }
-    matching.sort((a, b) {
-      final aTime = (a['modifiedAt'] as int?) ?? 0;
-      final bTime = (b['modifiedAt'] as int?) ?? 0;
-      return bTime.compareTo(aTime);
-    });
-    final total = matching.length;
-    final limited = matching.length > 1000
-        ? matching.sublist(0, 1000)
-        : matching;
+    matching.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+
+    // Старый формат (без параметра folder): плоский список всех файлов.
+    if (!hasFolder) {
+      final limited = matching.length > 1000 ? matching.sublist(0, 1000) : matching;
+      return <String, dynamic>{
+        'entries': limited.map(_remoteFileJson).toList(growable: false),
+        'total': matching.length,
+      };
+    }
+
+    final folders = <String, ({int count, DateTime modifiedAt})>{};
+    final entries = <Map<String, dynamic>>[];
+    for (final row in matching) {
+      final relative = row.relativePath.replaceAll('\\', '/');
+      String remainder;
+      if (folder.isEmpty) {
+        remainder = relative;
+      } else if (relative == folder) {
+        continue;
+      } else if (relative.startsWith('$folder/')) {
+        remainder = relative.substring(folder.length + 1);
+      } else {
+        continue;
+      }
+      final slash = remainder.indexOf('/');
+      if (slash > 0) {
+        final childName = remainder.substring(0, slash);
+        final childPath = folder.isEmpty ? childName : '$folder/$childName';
+        final existing = folders[childPath];
+        folders[childPath] = (
+          count: (existing?.count ?? 0) + 1,
+          modifiedAt: existing == null || row.modifiedAt.isAfter(existing.modifiedAt)
+              ? row.modifiedAt
+              : existing.modifiedAt,
+        );
+      } else if (remainder.isNotEmpty) {
+        entries.add(_remoteFileJson(row));
+      }
+    }
+    // Физические подпапки (включая только что созданные пустые).
+    try {
+      final root = await _scanner.resolveRootFolderPath();
+      if (root.trim().isNotEmpty) {
+        final basePath = folder.isEmpty
+            ? root
+            : p.joinAll(<String>[root, ...folder.split('/')]);
+        final dir = Directory(_ioPath(basePath));
+        if (await dir.exists()) {
+          await for (final entity in dir.list(followLinks: false)) {
+            if (entity is! Directory) {
+              continue;
+            }
+            final name = p.basename(entity.path);
+            if (name.isEmpty || name.startsWith('.')) {
+              continue;
+            }
+            final childPath = folder.isEmpty ? name : '$folder/$name';
+            folders.putIfAbsent(
+              childPath,
+              () => (count: 0, modifiedAt: _clock()),
+            );
+          }
+        }
+      }
+    } catch (_) {
+      // Физический каталог недоступен — показываем только индекс.
+    }
+    final folderList = folders.entries
+        .map(
+          (entry) => <String, dynamic>{
+            'path': entry.key,
+            'name': entry.key.contains('/')
+                ? entry.key.substring(entry.key.lastIndexOf('/') + 1)
+                : entry.key,
+            'count': entry.value.count,
+            'modifiedAt': entry.value.modifiedAt.toUtc().millisecondsSinceEpoch,
+          },
+        )
+        .toList()
+      ..sort(
+        (a, b) => '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()),
+      );
+    if (entries.length > 1000) {
+      entries.removeRange(1000, entries.length);
+    }
     return <String, dynamic>{
-      'entries': limited,
-      'total': total,
+      'folder': folder,
+      'folders': folderList,
+      'entries': entries,
+      'total': folderList.length + entries.length,
     };
   }
 
-  /// Запрашивает список файлов на сопряжённом устройстве (удалённый проводник).
+  Map<String, dynamic> _remoteFileJson(FileIndexEntry row) {
+    return <String, dynamic>{
+      'relativePath': row.relativePath,
+      'category': row.category,
+      'size': row.size,
+      'modifiedAt': row.modifiedAt.toUtc().millisecondsSinceEpoch,
+      'sha256': row.sha256,
+    };
+  }
+
+  /// Запрашивает содержимое папки на сопряжённом устройстве.
+  Future<RemoteListing> browseRemoteDirectory({
+    String? peerId,
+    String folder = '',
+    String query = '',
+    String? category,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_list',
+      params: <String, dynamic>{
+        'folder': _normalizeRemoteFolder(folder),
+        'query': query.trim(),
+        'category': category ?? '',
+      },
+      timeout: const Duration(seconds: 20),
+    );
+    final entries = <RemoteFileEntry>[];
+    final rawEntries = response['entries'];
+    if (rawEntries is List) {
+      for (final item in rawEntries) {
+        if (item is Map) {
+          try {
+            final entry = RemoteFileEntry.fromJson(Map<String, dynamic>.from(item));
+            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
+              entries.add(entry);
+            }
+          } catch (_) {
+            // Повреждённая запись пропускается.
+          }
+        }
+      }
+    }
+    final folders = <RemoteFolderEntry>[];
+    final rawFolders = response['folders'];
+    if (rawFolders is List) {
+      for (final item in rawFolders) {
+        if (item is Map) {
+          try {
+            final folderEntry = RemoteFolderEntry.fromJson(
+              Map<String, dynamic>.from(item),
+            );
+            if (folderEntry.path.isNotEmpty) {
+              folders.add(folderEntry);
+            }
+          } catch (_) {}
+        }
+      }
+    }
+    return RemoteListing(
+      entries: entries,
+      folders: folders,
+      total: (response['total'] as num?)?.toInt() ?? entries.length + folders.length,
+    );
+  }
+
+  /// Запрашивает список файлов на сопряжённом устройстве (плоский список).
   Future<List<RemoteFileEntry>> browseRemoteFiles({
     String? peerId,
     String query = '',
@@ -2324,6 +2685,304 @@ class SyncEngine {
       }
     }
     return result;
+  }
+
+  Future<FileIndexEntry?> _findRemoteRow(String relativePath) async {
+    final normalized = relativePath.replaceAll('\\', '/');
+    final rows = await _db.getAllIndexEntries();
+    for (final row in rows) {
+      if (row.syncState != SyncFileState.deleted.name &&
+          row.relativePath.replaceAll('\\', '/') == normalized) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>> _handleRemoteMkdir(Map<String, dynamic> params) async {
+    final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
+    final rawName = _paramString(params, 'name').trim();
+    if (rawName.isEmpty) {
+      return <String, dynamic>{'ok': false, 'error': 'Не указано имя папки'};
+    }
+    final safeName = PathSanitizer.sanitizeFileName(rawName);
+    if (safeName.isEmpty || safeName == 'unnamed') {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
+    }
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.trim().isEmpty) {
+      return <String, dynamic>{'ok': false, 'error': 'Корневая папка не выбрана'};
+    }
+    final relativeParts = <String>[
+      if (folder.isNotEmpty) ...folder.split('/'),
+      safeName,
+    ];
+    final relativePath = relativeParts.join('/');
+    final absolutePath = PathSanitizer.joinAbsolute(root, relativeParts);
+    try {
+      final dir = Directory(_ioPath(absolutePath));
+      if (await dir.exists()) {
+        return <String, dynamic>{'ok': false, 'error': 'Папка уже существует'};
+      }
+      await dir.create(recursive: true);
+      await _log(
+        category: FileCategory.custom.name,
+        fileName: safeName,
+        direction: 'remote',
+        status: SyncLogStatus.success.name,
+        message: 'Создана папка через удалённый проводник: $relativePath',
+      );
+      return <String, dynamic>{'ok': true, 'path': relativePath};
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  Future<Map<String, dynamic>> _handleRemoteRename(Map<String, dynamic> params) async {
+    final relativePath = _paramString(params, 'relativePath').replaceAll('\\', '/');
+    final rawName = _paramString(params, 'newName').trim();
+    if (relativePath.isEmpty || rawName.isEmpty) {
+      return <String, dynamic>{'ok': false, 'error': 'Не указан файл или новое имя'};
+    }
+    final row = await _findRemoteRow(relativePath);
+    if (row == null) {
+      return <String, dynamic>{'ok': false, 'error': 'Файл не найден в индексе'};
+    }
+    final safeName = PathSanitizer.sanitizeFileName(rawName);
+    if (safeName.isEmpty || safeName == 'unnamed') {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя файла'};
+    }
+    final dirRelative = PathSanitizer.directoryOf(relativePath);
+    final newRelative = dirRelative.isEmpty ? safeName : '$dirRelative/$safeName';
+    if (newRelative == relativePath) {
+      return <String, dynamic>{'ok': true, 'relativePath': relativePath};
+    }
+    final duplicate = await _db.findIndexEntry(newRelative, row.category);
+    if (duplicate != null && duplicate.id != row.id) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Файл с таким именем уже существует в индексе',
+      };
+    }
+    final source = File(_ioPath(row.absolutePath));
+    if (!await source.exists()) {
+      return <String, dynamic>{'ok': false, 'error': 'Файл отсутствует на диске'};
+    }
+    final newAbsolute = p.join(p.dirname(row.absolutePath), safeName);
+    if (await File(_ioPath(newAbsolute)).exists()) {
+      return <String, dynamic>{'ok': false, 'error': 'Файл с таким именем уже существует'};
+    }
+    try {
+      await source.rename(_ioPath(newAbsolute));
+      await _db.renameIndexEntry(
+        row.id,
+        relativePath: newRelative,
+        absolutePath: newAbsolute,
+        category: row.category,
+      );
+      await _log(
+        category: row.category,
+        fileName: safeName,
+        direction: 'remote',
+        status: SyncLogStatus.success.name,
+        message: 'Файл переименован через удалённый проводник: $relativePath → $newRelative',
+      );
+      return <String, dynamic>{
+        'ok': true,
+        'relativePath': newRelative,
+        'absolutePath': newAbsolute,
+      };
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  Future<Map<String, dynamic>> _handleRemoteDelete(Map<String, dynamic> params) async {
+    final relativePath = _paramString(params, 'relativePath').replaceAll('\\', '/');
+    if (relativePath.isEmpty) {
+      return <String, dynamic>{'ok': false, 'error': 'Не указан файл'};
+    }
+    final row = await _findRemoteRow(relativePath);
+    if (row == null) {
+      return <String, dynamic>{'ok': false, 'error': 'Файл не найден в индексе'};
+    }
+    try {
+      final absolute = row.absolutePath;
+      final file = File(_ioPath(absolute));
+      if (await file.exists()) {
+        if (_localIsPc) {
+          await _moveToTrash(absolute);
+        } else {
+          await file.delete();
+        }
+      }
+      await _db.markIndexDeleted(row.id);
+      await _log(
+        category: row.category,
+        fileName: PathSanitizer.fileNameOf(row.relativePath),
+        direction: 'remote',
+        status: SyncLogStatus.success.name,
+        message: 'Файл удалён через удалённый проводник: $relativePath${_localIsPc ? ' (перемещён в корзину версий)' : ''}',
+      );
+      return <String, dynamic>{'ok': true};
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  /// Создаёт папку на сопряжённом устройстве через удалённый проводник.
+  Future<String> createRemoteFolder({
+    required String parentFolder,
+    required String name,
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_mkdir',
+      params: <String, dynamic>{'folder': parentFolder, 'name': name},
+      timeout: const Duration(seconds: 15),
+    );
+    if (response['ok'] != true) {
+      throw SyncException('${response['error'] ?? 'Не удалось создать папку'}');
+    }
+    return '${response['path'] ?? name}';
+  }
+
+  /// Переименовывает файл на сопряжённом устройстве.
+  Future<String> renameRemoteEntry({
+    required RemoteFileEntry entry,
+    required String newName,
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_rename',
+      params: <String, dynamic>{
+        'relativePath': entry.relativePath,
+        'newName': newName,
+      },
+      timeout: const Duration(seconds: 15),
+    );
+    if (response['ok'] != true) {
+      throw SyncException('${response['error'] ?? 'Не удалось переименовать файл'}');
+    }
+    return '${response['relativePath'] ?? entry.relativePath}';
+  }
+
+  /// Удаляет файл на сопряжённом устройстве (на ПК — в корзину версий).
+  Future<void> deleteRemoteEntry(RemoteFileEntry entry, {String? peerId}) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_delete',
+      params: <String, dynamic>{'relativePath': entry.relativePath},
+      timeout: const Duration(seconds: 15),
+    );
+    if (response['ok'] != true) {
+      throw SyncException('${response['error'] ?? 'Не удалось удалить файл'}');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Офлайн-очередь удалённого проводника
+  // ---------------------------------------------------------------------------
+
+  bool _processingRemoteQueue = false;
+
+  Future<int> enqueueRemoteOperation({
+    String? peerId,
+    required String type,
+    required Map<String, dynamic> payload,
+  }) {
+    return _db.insertRemoteQueueEntry(
+      peerId: peerId ?? '',
+      type: type,
+      payloadJson: jsonEncode(payload),
+      createdAt: _clock(),
+    );
+  }
+
+  Future<int> processRemoteQueue({String? peerId}) async {
+    if (_processingRemoteQueue) {
+      return 0;
+    }
+    _processingRemoteQueue = true;
+    var done = 0;
+    try {
+      final rows = await _db.getRemoteQueueEntries(status: 'pending');
+      for (final row in rows) {
+        final targetPeer = (peerId != null && peerId.isNotEmpty)
+            ? peerId
+            : (row.peerId.isEmpty ? null : row.peerId);
+        try {
+          final payload = Map<String, dynamic>.from(
+            jsonDecode(row.payloadJson) as Map,
+          );
+          switch (row.type) {
+            case 'upload':
+              await uploadFileToRemote(
+                localPath: '${payload['localPath'] ?? ''}',
+                peerId: targetPeer,
+                category: _categoryFromName('${payload['category'] ?? ''}'),
+              );
+            case 'download':
+              final entry = RemoteFileEntry.fromJson(payload);
+              await downloadRemoteFile(entry, peerId: targetPeer);
+            case 'mkdir':
+              await createRemoteFolder(
+                parentFolder: '${payload['folder'] ?? ''}',
+                name: '${payload['name'] ?? ''}',
+                peerId: targetPeer,
+              );
+            case 'rename':
+              final entry = RemoteFileEntry.fromJson(payload);
+              await renameRemoteEntry(
+                entry: entry,
+                newName: '${payload['newName'] ?? ''}',
+                peerId: targetPeer,
+              );
+            case 'delete':
+              final entry = RemoteFileEntry.fromJson(payload);
+              await deleteRemoteEntry(entry, peerId: targetPeer);
+            default:
+              throw SyncException('Неизвестный тип операции очереди: ${row.type}');
+          }
+          await _db.deleteRemoteQueueEntry(row.id);
+          done++;
+        } catch (error) {
+          await _db.updateRemoteQueueEntry(
+            row.id,
+            status: 'failed',
+            error: '$error',
+          );
+        }
+      }
+      if (done > 0) {
+        await _log(
+          category: FileCategory.custom.name,
+          fileName: 'Удалённый проводник',
+          direction: 'remote',
+          status: SyncLogStatus.success.name,
+          message: 'Выполнено операций из офлайн-очереди: $done',
+        );
+      }
+    } finally {
+      _processingRemoteQueue = false;
+    }
+    return done;
+  }
+
+  FileCategory? _categoryFromName(String name) {
+    for (final category in FileCategory.values) {
+      if (category.isFileCategory && category.name == name) {
+        return category;
+      }
+    }
+    return null;
+  }
+
+  Future<int> pendingRemoteQueueCount() async {
+    final rows = await _db.getRemoteQueueEntries(status: 'pending');
+    return rows.length;
   }
 
   FileCategory _inferCategoryFromPath(String path) {
@@ -3157,6 +3816,31 @@ class SyncEngine {
       return items.sublist(0, limit);
     }
     return items;
+  }
+
+  /// Возвращает абсолютный путь к файлу конкретной версии в .lansync_trash
+  /// (для предпросмотра в «Машине времени»).
+  Future<String> trashItemFilePath(TrashItem item) async {
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.isEmpty) {
+      throw const SyncException('Не выбрана корневая папка ПК');
+    }
+    final trashPath = p.join(root, '.lansync_trash');
+    final String path;
+    if (item.legacy || item.batchName.isEmpty) {
+      path = p.join(trashPath, item.relativePath);
+    } else {
+      path = p.joinAll(<String>[
+        trashPath,
+        item.batchName,
+        ...item.relativePath.split('/'),
+      ]);
+    }
+    final file = File(_ioPath(path));
+    if (!await file.exists()) {
+      throw const SyncException('Файл уже отсутствует в корзине');
+    }
+    return path;
   }
 
   /// Восстанавливает файл из .lansync_trash на исходное место (или в Restored/

@@ -1,14 +1,19 @@
-/// Потоковая чанковая передача файлов с докачкой (.part) и проверкой SHA-256.
+/// Потоковая чанковая передача файлов с докачкой (.part), дельта-синхронизацией
+/// блоками, сжатием чанков и проверкой SHA-256.
 library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:crypto/crypto.dart' as crypto;
 
 import '../../core/crypto/crypto_service.dart';
 import '../../core/models/enums.dart';
 import '../../core/utils/path_sanitizer.dart';
 import 'protocol.dart';
 import 'secure_connection.dart';
+import 'transfer_tuning.dart';
 
 /// Результат успешного приёма файла.
 class ReceivedFile {
@@ -17,12 +22,20 @@ class ReceivedFile {
     required this.size,
     required this.sha256,
     required this.resumedFromOffset,
+    this.deltaSkippedBlocks = 0,
+    this.deltaReusedBytes = 0,
   });
 
   final String path;
   final int size;
   final String sha256;
   final int resumedFromOffset;
+
+  /// Количество блоков, переиспользованных из локальной версии (дельта).
+  final int deltaSkippedBlocks;
+
+  /// Сколько байт не пришлось передавать по сети благодаря дельте.
+  final int deltaReusedBytes;
 }
 
 /// Отправка файла по защищённому соединению (вызывается на стороне-источнике).
@@ -39,6 +52,9 @@ class FileTransferSender {
     required int size,
     int startOffset = 0,
     int chunkSize = CryptoService.defaultChunkSize,
+    bool compress = true,
+    List<String>? deltaBlockHashes,
+    int deltaBlockSize = defaultDeltaBlockSize,
     void Function(int sentBytes, int totalBytes, int chunkIndex)? onProgress,
   }) async {
     var alignedOffset = startOffset < 0 ? 0 : startOffset;
@@ -53,21 +69,72 @@ class FileTransferSender {
     }
     final raf = await file.open(mode: FileMode.read);
     try {
-      var offset = startIndex * chunkSize;
-      for (var index = startIndex; index < totalChunks; index++) {
-        await raf.setPosition(offset);
-        final remaining = size - offset;
-        final length = remaining < chunkSize ? remaining : chunkSize;
-        final bytes = await raf.read(length);
-        if (bytes.length != length) {
+      final ranges = <({int index, int offset, int length})>[];
+      final expectedBlocks =
+          deltaBlockSize > 0 ? blockCountForSize(size, deltaBlockSize) : 0;
+      final useDelta = deltaBlockHashes != null &&
+          size > 0 &&
+          deltaBlockSize > 0 &&
+          deltaBlockHashes.length == expectedBlocks;
+      var skippedBlocks = 0;
+      var bytesReused = 0;
+      var deltaTotalBytes = 0;
+      if (useDelta) {
+        var covered = 0;
+        for (var block = 0; block < expectedBlocks; block++) {
+          final blockOffset = block * deltaBlockSize;
+          final blockLength = math.min(deltaBlockSize, size - blockOffset);
+          await raf.setPosition(blockOffset);
+          final blockBytes = await raf.read(blockLength);
+          if (blockBytes.length != blockLength) {
+            throw FileTransferException(
+              'Файл изменился во время передачи: прочитано ${blockBytes.length} из $blockLength байт',
+            );
+          }
+          final blockHash = crypto.sha256.convert(blockBytes).toString();
+          covered += blockLength;
+          if (blockHash == deltaBlockHashes[block]) {
+            skippedBlocks++;
+            bytesReused += blockLength;
+            onProgress?.call(covered, size, blockOffset ~/ chunkSize);
+            continue;
+          }
+          var inner = 0;
+          while (inner < blockLength) {
+            final length = math.min(chunkSize, blockLength - inner);
+            final offset = blockOffset + inner;
+            ranges.add((
+              index: offset ~/ chunkSize,
+              offset: offset,
+              length: length,
+            ));
+            deltaTotalBytes += length;
+            inner += length;
+          }
+        }
+      } else {
+        var offset = startIndex * chunkSize;
+        for (var index = startIndex; index < totalChunks; index++) {
+          final remaining = size - offset;
+          final length = remaining < chunkSize ? remaining : chunkSize;
+          ranges.add((index: index, offset: offset, length: length));
+          offset += length;
+        }
+      }
+
+      var bytesSent = 0;
+      for (final range in ranges) {
+        await raf.setPosition(range.offset);
+        final bytes = await raf.read(range.length);
+        if (bytes.length != range.length) {
           throw FileTransferException(
-            'Файл изменился во время передачи: прочитано ${bytes.length} из $length байт',
+            'Файл изменился во время передачи: прочитано ${bytes.length} из ${range.length} байт',
           );
         }
         final header = <String, dynamic>{
           'transferId': transferId,
-          'index': index,
-          'offset': offset,
+          'index': range.index,
+          'offset': range.offset,
           'length': bytes.length,
           'totalChunks': totalChunks,
           'sha256': sha256,
@@ -75,17 +142,36 @@ class FileTransferSender {
           'category': category.name,
           'fileName': PathSanitizer.fileNameOf(remoteRelativePath),
         };
-        await connection.sendChunkFrame(header, bytes);
-        offset += bytes.length;
-        onProgress?.call(offset, size, index);
+        if (useDelta) {
+          header['delta'] = true;
+          header['deltaTotalBytes'] = deltaTotalBytes;
+        }
+        var payload = bytes;
+        if (compress) {
+          final result = compressChunk(bytes);
+          if (result.compressed) {
+            payload = result.data;
+            header['encoding'] = 'gzip';
+          }
+        }
+        await connection.sendChunkFrame(header, payload);
+        bytesSent += bytes.length;
+        final done = useDelta
+            ? (bytesReused + bytesSent).clamp(0, size)
+            : range.offset + bytes.length;
+        onProgress?.call(done, size, range.index);
       }
       return <String, dynamic>{
         'ok': true,
         'sha256': sha256,
         'size': size,
         'totalChunks': totalChunks,
-        'startOffset': alignedOffset,
-        'chunksSent': totalChunks - startIndex,
+        'startOffset': useDelta ? 0 : alignedOffset,
+        'chunksSent': ranges.length,
+        'deltaUsed': useDelta,
+        'skippedBlocks': skippedBlocks,
+        'bytesReused': bytesReused,
+        'bytesSent': bytesSent,
       };
     } finally {
       await raf.close();
@@ -93,7 +179,8 @@ class FileTransferSender {
   }
 }
 
-/// Приём файла с докачкой через `.part` и атомарным переименованием.
+/// Приём файла с докачкой через `.part`, дельта-блоками и атомарным
+/// переименованием.
 class FileTransferReceiver {
   FileTransferReceiver._();
 
@@ -108,32 +195,127 @@ class FileTransferReceiver {
     required String targetAbsolutePath,
     String? partialPath,
     int chunkSize = CryptoService.defaultChunkSize,
+    bool allowDelta = true,
+    bool compress = true,
+    int deltaBlockSize = defaultDeltaBlockSize,
     Future<void> Function()? beforeFinalize,
     void Function(int receivedBytes, int totalBytes, double speedBytesPerSecond)?
         onProgress,
   }) async {
     final target = File(targetAbsolutePath);
     final partFile = File(partialPath ?? '$targetAbsolutePath.part');
+    var tryDelta = allowDelta && expectedSize > 0 && deltaBlockSize > 0;
+    if (tryDelta) {
+      final partHasData =
+          await partFile.exists() && await partFile.length() > 0;
+      if (partHasData) {
+        tryDelta = false;
+      } else if (!await target.exists() ||
+          await target.length() != expectedSize) {
+        tryDelta = false;
+      }
+    }
+    if (tryDelta) {
+      try {
+        return await _receiveInternal(
+          connection: connection,
+          crypto: crypto,
+          transferId: transferId,
+          remoteRelativePath: remoteRelativePath,
+          category: category,
+          expectedSha256: expectedSha256,
+          expectedSize: expectedSize,
+          target: target,
+          partFile: partFile,
+          chunkSize: chunkSize,
+          compress: compress,
+          deltaBlockSize: deltaBlockSize,
+          useDelta: true,
+          beforeFinalize: beforeFinalize,
+          onProgress: onProgress,
+        );
+      } on FileTransferException {
+        // Дельта не сошлась по контрольной сумме — .part удалён, повторяем
+        // обычной полной передачей с докачкой.
+        if (await partFile.exists()) {
+          try {
+            await partFile.delete();
+          } catch (_) {}
+        }
+      }
+    }
+    return _receiveInternal(
+      connection: connection,
+      crypto: crypto,
+      transferId: transferId,
+      remoteRelativePath: remoteRelativePath,
+      category: category,
+      expectedSha256: expectedSha256,
+      expectedSize: expectedSize,
+      target: target,
+      partFile: partFile,
+      chunkSize: chunkSize,
+      compress: compress,
+      deltaBlockSize: deltaBlockSize,
+      useDelta: false,
+      beforeFinalize: beforeFinalize,
+      onProgress: onProgress,
+    );
+  }
+
+  static Future<ReceivedFile> _receiveInternal({
+    required SecureConnection connection,
+    required CryptoService crypto,
+    required String transferId,
+    required String remoteRelativePath,
+    required FileCategory category,
+    required String expectedSha256,
+    required int expectedSize,
+    required File target,
+    required File partFile,
+    required int chunkSize,
+    required bool compress,
+    required int deltaBlockSize,
+    required bool useDelta,
+    Future<void> Function()? beforeFinalize,
+    void Function(int receivedBytes, int totalBytes, double speedBytesPerSecond)?
+        onProgress,
+  }) async {
     await target.parent.create(recursive: true);
     await partFile.parent.create(recursive: true);
 
-    var existingLength = await partFile.exists() ? await partFile.length() : 0;
-    if (existingLength > expectedSize) {
-      // Повреждённый или чужой .part — начинаем заново.
-      existingLength = 0;
+    List<String>? deltaHashes;
+    int alignedOffset;
+    if (useDelta) {
+      await target.copy(partFile.path);
+      deltaHashes = await computeBlockHashes(partFile, deltaBlockSize);
+      alignedOffset = 0;
+    } else {
+      var existingLength = await partFile.exists() ? await partFile.length() : 0;
+      if (existingLength > expectedSize) {
+        // Повреждённый или чужой .part — начинаем заново.
+        existingLength = 0;
+      }
+      alignedOffset = (existingLength ~/ chunkSize) * chunkSize;
     }
-    final alignedOffset = (existingLength ~/ chunkSize) * chunkSize;
 
     final raf = await partFile.open(mode: FileMode.append);
     try {
-      await raf.truncate(alignedOffset);
-      await raf.setPosition(alignedOffset);
+      if (useDelta) {
+        await raf.setPosition(0);
+      } else {
+        await raf.truncate(alignedOffset);
+        await raf.setPosition(alignedOffset);
+      }
     } catch (_) {
       await raf.close();
       rethrow;
     }
 
-    var receivedBytes = alignedOffset;
+    var receivedBytes = useDelta ? 0 : alignedOffset;
+    var deltaWireBytes = 0;
+    int? deltaTotalBytes;
+    var deltaBaseBytes = expectedSize;
     String? chunkError;
     final stopwatch = Stopwatch()..start();
     var lastProgressAt = 0;
@@ -151,23 +333,71 @@ class FileTransferReceiver {
           chunkError = 'SHA-256 в заголовке чанка не совпадает с ожидаемым';
           return;
         }
+        var payload = frame.data;
+        if (frame.header['encoding'] == 'gzip') {
+          try {
+            payload = decompressChunk(frame.data);
+          } catch (_) {
+            chunkError = 'Не удалось распаковать сжатый чанк';
+            return;
+          }
+        }
+        final declaredLength = (frame.header['length'] as num?)?.toInt();
+        if (declaredLength != null && declaredLength != payload.length) {
+          chunkError = 'Длина чанка не совпадает с заголовком';
+          return;
+        }
+        if (useDelta) {
+          final headerTotal = (frame.header['deltaTotalBytes'] as num?)?.toInt();
+          if (headerTotal != null && headerTotal >= 0) {
+            deltaTotalBytes = headerTotal;
+          }
+          if (frame.offset < 0 || frame.offset + payload.length > expectedSize) {
+            chunkError = 'Чанк дельты выходит за пределы файла';
+            return;
+          }
+          try {
+            raf.setPositionSync(frame.offset);
+            raf.writeFromSync(payload);
+          } catch (error) {
+            chunkError = 'Ошибка записи .part: $error';
+            return;
+          }
+          deltaWireBytes += payload.length;
+          final totalWire = deltaTotalBytes ?? 0;
+          final virtualReceived = totalWire > 0
+              ? (deltaBaseBytes +
+                      (totalWire - deltaWireBytes.clamp(0, totalWire)))
+                  .clamp(0, expectedSize)
+              : 0;
+          final nowMicros = stopwatch.elapsedMicroseconds;
+          if (onProgress != null &&
+              (nowMicros - lastProgressAt >= 100000 ||
+                  deltaWireBytes >= totalWire)) {
+            lastProgressAt = nowMicros;
+            final seconds = nowMicros / 1000000.0;
+            final speed = seconds > 0 ? deltaWireBytes / seconds : 0.0;
+            onProgress(virtualReceived, expectedSize, speed);
+          }
+          return;
+        }
         if (frame.offset != receivedBytes) {
           chunkError =
               'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes';
           return;
         }
-        final declaredLength = (frame.header['length'] as num?)?.toInt();
-        if (declaredLength != null && declaredLength != frame.data.length) {
-          chunkError = 'Длина чанка не совпадает с заголовком';
-          return;
-        }
         try {
-          raf.writeFromSync(frame.data);
+          raf.writeFromSync(payload);
         } catch (error) {
           chunkError = 'Ошибка записи .part: $error';
           return;
         }
-        receivedBytes += frame.data.length;
+        receivedBytes += payload.length;
+        if (receivedBytes > expectedSize) {
+          chunkError =
+              'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)';
+          return;
+        }
         final nowMicros = stopwatch.elapsedMicroseconds;
         if (onProgress != null &&
             (receivedBytes >= expectedSize || nowMicros - lastProgressAt >= 100000)) {
@@ -192,6 +422,12 @@ class FileTransferReceiver {
           'category': category.name,
           'relativePath': remoteRelativePath,
           'offset': alignedOffset,
+          'compress': compress,
+          if (useDelta && deltaHashes != null) ...<String, dynamic>{
+            'delta': true,
+            'deltaBlockSize': deltaBlockSize,
+            'deltaHashes': deltaHashes,
+          },
         },
         timeout: null,
       );
@@ -202,17 +438,34 @@ class FileTransferReceiver {
         await raf.flush();
         await raf.close();
       } catch (_) {}
+      if (useDelta) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
       rethrow;
     }
 
     await subscription.cancel();
-    await raf.flush();
-    await raf.close();
+    try {
+      await raf.flush();
+      await raf.close();
+    } catch (_) {}
 
     if (chunkError != null) {
+      if (useDelta) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
       throw FileTransferException(chunkError!);
     }
     if (result['ok'] != true) {
+      if (useDelta) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
       throw FileTransferException(
         'Отправитель не подтвердил передачу: ${result['error'] ?? result}',
       );
@@ -225,12 +478,17 @@ class FileTransferReceiver {
     }
     final actualLength = await partFile.exists() ? await partFile.length() : -1;
     if (actualLength != expectedSize) {
+      if (useDelta) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
       throw FileTransferException(
         'Размер собранного файла ($actualLength) не совпадает с ожидаемым ($expectedSize)',
       );
     }
     final actualSha = await crypto.sha256File(partFile.path);
-    if (actualSha != expectedSha256) {
+    if (actualSha.toLowerCase() != expectedSha256.toLowerCase()) {
       // Повреждённые данные нельзя использовать для докачки — удаляем .part.
       await partFile.delete();
       throw const FileTransferException(
@@ -254,11 +512,23 @@ class FileTransferReceiver {
       await partFile.delete();
     }
 
+    final skippedBlocks = (result['skippedBlocks'] as num?)?.toInt() ?? 0;
+    final bytesReused = (result['bytesReused'] as num?)?.toInt() ?? 0;
+    if (useDelta && onProgress != null) {
+      final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
+      onProgress(
+        expectedSize,
+        expectedSize,
+        seconds > 0 ? math.max(deltaWireBytes, bytesReused) / seconds : 0.0,
+      );
+    }
     return ReceivedFile(
       path: target.path,
       size: expectedSize,
       sha256: actualSha,
-      resumedFromOffset: alignedOffset,
+      resumedFromOffset: useDelta ? 0 : alignedOffset,
+      deltaSkippedBlocks: skippedBlocks,
+      deltaReusedBytes: bytesReused,
     );
   }
 }
@@ -352,18 +622,27 @@ class FilePushReceiver {
           ));
           return;
         }
+        var payload = frame.data;
+        if (frame.header['encoding'] == 'gzip') {
+          try {
+            payload = decompressChunk(frame.data);
+          } catch (_) {
+            fail(const FileTransferException('Не удалось распаковать сжатый чанк'));
+            return;
+          }
+        }
         final declaredLength = (frame.header['length'] as num?)?.toInt();
-        if (declaredLength != null && declaredLength != frame.data.length) {
+        if (declaredLength != null && declaredLength != payload.length) {
           fail(const FileTransferException('Длина чанка не совпадает с заголовком'));
           return;
         }
         try {
-          raf.writeFromSync(frame.data);
+          raf.writeFromSync(payload);
         } catch (error) {
           fail(FileTransferException('Ошибка записи .part: $error'));
           return;
         }
-        receivedBytes += frame.data.length;
+        receivedBytes += payload.length;
         if (receivedBytes > expectedSize) {
           fail(FileTransferException(
             'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',

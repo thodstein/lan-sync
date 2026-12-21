@@ -6,7 +6,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n_ui.dart' hide DiagnosticLevel;
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -21,6 +23,9 @@ import '../../core/utils/native_bridge.dart';
 import '../../l10n/l10n.dart';
 import '../../network/discovery/wifi_direct_service.dart';
 import '../../network/pairing/pairing_service.dart';
+import '../../network/web/web_access_service.dart';
+import 'automation_rules_section.dart';
+import 'reliability_sections.dart';
 import '../../vault/passwords/password_vault_service.dart';
 import '../providers.dart';
 import '../theme.dart';
@@ -72,8 +77,14 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   bool _quietEnabled = false;
   String _quietStart = '22:00';
   String _quietEnd = '07:00';
+  int _syncDaysMask = 127;
+  bool _syncOnlyWhileCharging = false;
   final TextEditingController _maxFileSizeController = TextEditingController(text: '0');
   bool _settingsBusy = false;
+  bool _webEnabled = false;
+  bool _webBusy = false;
+  String _webToken = '';
+  List<String> _webUrls = const <String>[];
 
   List<WifiDirectPeer> _p2pPeers = const <WifiDirectPeer>[];
   WifiDirectConnection _p2pConnection = const WifiDirectConnection();
@@ -110,8 +121,206 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
       _refreshAutofill(),
       _refreshConflictPolicy(),
       _refreshQuietHours(),
+      _refreshWebAccess(),
       _refreshWifiDirect(),
     ]);
+  }
+
+  Future<void> _refreshWebAccess() async {
+    final service = ref.read(appServicesProvider).webAccess;
+    final enabled = await service.isPersistentEnabled();
+    final token = await service.persistentToken();
+    final urls = enabled ? await service.persistentUrls() : const <String>[];
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _webEnabled = enabled;
+      _webToken = token;
+      _webUrls = urls;
+    });
+  }
+
+  Future<void> _toggleWebAccess(bool value) async {
+    if (_webBusy) {
+      return;
+    }
+    setState(() => _webBusy = true);
+    try {
+      final service = ref.read(appServicesProvider).webAccess;
+      final token = await service.setPersistentEnabled(value);
+      final urls = value ? await service.persistentUrls() : const <String>[];
+      if (mounted) {
+        setState(() {
+          _webEnabled = value;
+          _webToken = token;
+          _webUrls = urls;
+        });
+      }
+      _snack(value
+          ? 'Веб-доступ включён. Ссылка содержит токен — не передавайте её посторонним.'
+          : 'Веб-доступ выключен.');
+    } catch (error) {
+      await _showMessage('Не удалось изменить веб-доступ', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _webBusy = false);
+      }
+    }
+  }
+
+  Future<void> _regenerateWebToken() async {
+    if (_webBusy) {
+      return;
+    }
+    setState(() => _webBusy = true);
+    try {
+      final service = ref.read(appServicesProvider).webAccess;
+      final token = await service.regenerateToken();
+      final urls = await service.isPersistentEnabled()
+          ? await service.persistentUrls()
+          : const <String>[];
+      if (mounted) {
+        setState(() {
+          _webToken = token;
+          _webUrls = urls;
+        });
+      }
+      _snack('Токен веб-доступа обновлён — старые ссылки перестали работать.');
+    } catch (error) {
+      await _showMessage('Не удалось обновить токен', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _webBusy = false);
+      }
+    }
+  }
+
+  Future<void> _startGuestSession() async {
+    if (_webBusy) {
+      return;
+    }
+    setState(() => _webBusy = true);
+    try {
+      final service = ref.read(appServicesProvider).webAccess;
+      final session = await service.startGuest();
+      if (!mounted) {
+        return;
+      }
+      await _showGuestSessionDialog(session);
+    } catch (error) {
+      await _showMessage('Не удалось запустить гостевой приём', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _webBusy = false);
+      }
+    }
+  }
+
+  Future<void> _showGuestSessionDialog(GuestSession session) async {
+    final service = ref.read(appServicesProvider).webAccess;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              icon: const Icon(Icons.qr_code_2_rounded),
+              title: const Text('Гостевой приём файлов (5 минут)'),
+              content: SizedBox(
+                width: 440,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Отсканируйте QR-код или откройте ссылку на любом устройстве в этой сети и выберите файл. '
+                        'Действует до ${formatTime(session.expiresAt)}, код сессии: ${session.code}.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      if (session.urls.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: QrImageView(
+                            data: session.urls.first,
+                            version: QrVersions.auto,
+                            size: 220,
+                            backgroundColor: Colors.white,
+                          ),
+                        ),
+                      const SizedBox(height: 10),
+                      if (session.urls.isNotEmpty)
+                        SelectableText(
+                          session.urls.first,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontFamily: 'monospace'),
+                        ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Файлы сохраняются в: ${session.folderPath}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final files = await service.listGuestFiles();
+                          if (!context.mounted) {
+                            return;
+                          }
+                          setDialogState(() {});
+                          await showDialog<void>(
+                            context: context,
+                            builder: (listContext) => AlertDialog(
+                              title: const Text('Принятые файлы'),
+                              content: SizedBox(
+                                width: 420,
+                                height: 280,
+                                child: files.isEmpty
+                                    ? const Center(child: Text('Файлов пока нет'))
+                                    : ListView(
+                                        children: <Widget>[
+                                          for (final name in files)
+                                            ListTile(
+                                              dense: true,
+                                              leading: const Icon(Icons.insert_drive_file_outlined),
+                                              title: Text(name),
+                                            ),
+                                        ],
+                                      ),
+                              ),
+                              actions: <Widget>[
+                                FilledButton(
+                                  onPressed: () => Navigator.of(listContext).pop(),
+                                  child: const Text('Закрыть'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.folder_open_rounded),
+                        label: const Text('Показать принятые файлы'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: <Widget>[
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Закрыть'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _refreshQuietHours() async {
@@ -119,6 +328,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     final enabled = (await db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) == 'true';
     final start = await db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ?? '22:00';
     final end = await db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
+    final daysMask = int.tryParse(await db.getKv(KvKeys.syncDaysMask, defaultValue: '127') ?? '127') ?? 127;
+    final chargingOnly =
+        (await db.getKv(KvKeys.syncOnlyWhileCharging, defaultValue: 'false')) == 'true';
     if (!mounted) {
       return;
     }
@@ -126,7 +338,83 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
       _quietEnabled = enabled;
       _quietStart = start;
       _quietEnd = end;
+      _syncDaysMask = daysMask;
+      _syncOnlyWhileCharging = chargingOnly;
     });
+  }
+
+  Future<void> _toggleSyncDay(int weekday) async {
+    final bit = 1 << (weekday - 1);
+    final next = _syncDaysMask ^ bit;
+    await ref.read(appServicesProvider).db.setKv(KvKeys.syncDaysMask, '$next');
+    if (mounted) {
+      setState(() => _syncDaysMask = next);
+    }
+  }
+
+  Future<void> _setSyncOnlyWhileCharging(bool value) async {
+    await ref
+        .read(appServicesProvider)
+        .db
+        .setKv(KvKeys.syncOnlyWhileCharging, value ? 'true' : 'false');
+    if (mounted) {
+      setState(() => _syncOnlyWhileCharging = value);
+    }
+  }
+
+  Future<void> _applySyncProfile(String profile) async {
+    final services = ref.read(appServicesProvider);
+    AppSettingsCompanion patch;
+    bool chargingOnly = false;
+    switch (profile) {
+      case 'economy':
+        patch = const AppSettingsCompanion(
+          batteryThreshold: Value(40),
+          syncVideoOnlyWhileCharging: Value(true),
+          bandwidthLimitMbPerSec: Value(2),
+        );
+        chargingOnly = true;
+      case 'max':
+        patch = const AppSettingsCompanion(
+          batteryThreshold: Value(10),
+          syncVideoOnlyWhileCharging: Value(false),
+          bandwidthLimitMbPerSec: Value(0),
+        );
+      default:
+        patch = const AppSettingsCompanion(
+          batteryThreshold: Value(20),
+          syncVideoOnlyWhileCharging: Value(false),
+          bandwidthLimitMbPerSec: Value(0),
+        );
+    }
+    await services.db.updateSettings(patch);
+    await services.db.setKv(KvKeys.syncOnlyWhileCharging, chargingOnly ? 'true' : 'false');
+    await services.engine.reloadSettings();
+    await _refreshQuietHours();
+    _snack(profile == 'economy'
+        ? 'Профиль «Экономия»: зарядка для автосинка и видео, лимит 2 МБ/с.'
+        : profile == 'max'
+            ? 'Профиль «Максимум»: минимальные ограничения, полная скорость.'
+            : 'Профиль «Баланс»: стандартные ограничения LAN Sync.');
+  }
+
+  String _weekdayLabel(int weekday) {
+    switch (weekday) {
+      case DateTime.monday:
+        return 'Пн';
+      case DateTime.tuesday:
+        return 'Вт';
+      case DateTime.wednesday:
+        return 'Ср';
+      case DateTime.thursday:
+        return 'Чт';
+      case DateTime.friday:
+        return 'Пт';
+      case DateTime.saturday:
+        return 'Сб';
+      default:
+        return 'Вс';
+    }
   }
 
   TimeOfDay _parseTimeOfDay(String raw, {required TimeOfDay fallback}) {
@@ -1383,6 +1671,112 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     );
   }
 
+  Widget _buildWebAccessSection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.public_rounded,
+          title: 'Веб-доступ и гостевой приём файлов',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Встроенный веб-кабинет открывается в браузере любого устройства в локальной сети (или через VPN/проброс порта '
+                  '${WebAccessService.defaultPort}/TCP): список проиндексированных файлов, скачивание и загрузка в корневую папку синхронизации. '
+                  'Доступ защищён случайным токеном в ссылке.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Включить веб-доступ (браузерный кабинет)'),
+                  subtitle: const Text('Слушает TCP-порт на всех сетевых интерфейсах, пока LAN Sync запущен.'),
+                  value: _webEnabled,
+                  onChanged: _webBusy ? null : (value) => unawaited(_toggleWebAccess(value)),
+                ),
+                if (_webEnabled && _webUrls.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: SelectableText(
+                          'Токен доступа: $_webToken',
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  for (final url in _webUrls)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: SelectableText(
+                              url,
+                              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Скопировать'),
+                            icon: const Icon(Icons.copy_rounded, size: 18),
+                            onPressed: () async {
+                              await Clipboard.setData(ClipboardData(text: url));
+                              _snack('Ссылка веб-доступа скопирована.');
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      OutlinedButton.icon(
+                        onPressed: _webBusy ? null : () => unawaited(_regenerateWebToken()),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Обновить токен'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _webBusy
+                            ? null
+                            : () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: _webUrls.join('\n')),
+                                );
+                                _snack('Ссылки веб-доступа скопированы.');
+                              },
+                        icon: const Icon(Icons.copy_all_rounded),
+                        label: const Text('Копировать все ссылки'),
+                      ),
+                    ],
+                  ),
+                ],
+                const Divider(),
+                Text(
+                  'Гостевой режим «Отправить рядом»: временная сессия на 5 минут с одноразовым 6-значным кодом и QR. '
+                  'Гость открывает страницу в браузере и загружает файлы без сопряжения; они сохраняются в «Загрузки/LAN Sync Guest».',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  onPressed: _webBusy ? null : _startGuestSession,
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  label: const Text('Гостевой приём файлов (5 минут)'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSettingsBackupSection(ThemeData theme) {
     final scheme = theme.colorScheme;
     return Column(
@@ -1474,10 +1868,64 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Text(
+                  'Дни автосинхронизации:',
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (var weekday = 1; weekday <= 7; weekday++)
+                      FilterChip(
+                        label: Text(_weekdayLabel(weekday)),
+                        selected: (_syncDaysMask & (1 << (weekday - 1))) != 0,
+                        onSelected: (_) => unawaited(_toggleSyncDay(weekday)),
+                      ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Автосинхронизация только на зарядке'),
+                  subtitle: const Text(
+                    'Ручная синхронизация продолжает работать; автосинхронизация ждёт подключения питания.',
+                  ),
+                  value: _syncOnlyWhileCharging,
+                  onChanged: (value) => unawaited(_setSyncOnlyWhileCharging(value)),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Профили ограничений:',
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      onPressed: () => unawaited(_applySyncProfile('economy')),
+                      icon: const Icon(Icons.battery_saver_rounded),
+                      label: const Text('Экономия'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => unawaited(_applySyncProfile('balanced')),
+                      icon: const Icon(Icons.balance_rounded),
+                      label: const Text('Баланс'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => unawaited(_applySyncProfile('max')),
+                      icon: const Icon(Icons.bolt_rounded),
+                      label: const Text('Максимум'),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 Text(
-                  'В тихие часы автосинхронизация (таймер, watcher и фоновая служба) откладывается; '
-                  'на дашборде появится уведомление «Тихие часы».',
+                  'В тихие часы и дни вне расписания автосинхронизация (таймер, watcher и фоновая служба) откладывается; '
+                  'на дашборде появится уведомление. Ручная синхронизация работает всегда.',
                   style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
@@ -2007,6 +2455,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
         if (services.isAndroid) _buildAutofillSection(theme),
         _buildConflictPolicySection(theme),
         _buildQuietHoursSection(theme),
+        const AutomationRulesSection(),
         if (services.wifiDirect.isSupported) _buildWifiDirectSection(theme),
         const _SectionHeader(icon: Icons.health_and_safety_outlined, title: 'Диагностика, разрешения и автозапуск'),
         Card(
@@ -2074,6 +2523,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
+        _buildWebAccessSection(theme),
+        const RelayAccessSection(),
+        const ReliabilitySection(),
         _buildSettingsBackupSection(theme),
         const UpdateSection(),
         const SizedBox(height: 24),

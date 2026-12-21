@@ -226,6 +226,8 @@ class UpdateSection extends ConsumerStatefulWidget {
 class _UpdateSectionState extends ConsumerState<UpdateSection> {
   bool _autoCheck = true;
   bool _autoCheckLoaded = false;
+  String _channel = 'stable';
+  String _previousVersion = '';
 
   @override
   void initState() {
@@ -238,13 +240,45 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
   Future<void> _loadSettings() async {
     final update = ref.read(appServicesProvider).update;
     final enabled = await update.isAutoCheckEnabled();
+    final channel = await update.updateChannel();
+    final previous = await update.previousVersion();
     if (mounted) {
       setState(() {
         _autoCheck = enabled;
         _autoCheckLoaded = true;
+        _channel = channel;
+        _previousVersion = previous;
       });
     }
     await update.maybeAutoCheck();
+  }
+
+  Future<void> _setChannel(String value) async {
+    setState(() => _channel = value);
+    await ref.read(appServicesProvider).update.setUpdateChannel(value);
+  }
+
+  Future<void> _rollback() async {
+    final update = ref.read(appServicesProvider).update;
+    final state = await update.prepareRollback();
+    if (!mounted) {
+      return;
+    }
+    if (state.phase == UpdatePhase.available) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Откат к v${state.latest?.version ?? _previousVersion} готов: нажмите «Скачать», затем «Установить».',
+            ),
+          ),
+        );
+    } else if (state.message != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(state.message!)));
+    }
   }
 
   Future<void> _toggleAutoCheck(bool value) async {
@@ -327,6 +361,39 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                   subtitle: const Text('Не чаще одного раза в 6 часов; уведомление появится на дашборде.'),
                   value: _autoCheckLoaded ? _autoCheck : true,
                   onChanged: _autoCheckLoaded ? _toggleAutoCheck : null,
+                ),
+                Row(
+                  children: <Widget>[
+                    const Icon(Icons.swap_vert_rounded, size: 18),
+                    const SizedBox(width: 8),
+                    const Text('Канал обновлений:'),
+                    const SizedBox(width: 10),
+                    DropdownButton<String>(
+                      value: _channel,
+                      items: const <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: 'stable',
+                          child: Text('Стабильный (stable)'),
+                        ),
+                        DropdownMenuItem<String>(
+                          value: 'beta',
+                          child: Text('Бета-канал (beta, пре-релизы)'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          _setChannel(value);
+                        }
+                      },
+                    ),
+                    const Spacer(),
+                    if (_previousVersion.isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: state.isBusy ? null : _rollback,
+                        icon: const Icon(Icons.undo_rounded, size: 18),
+                        label: Text('Откатить к v$_previousVersion'),
+                      ),
+                  ],
                 ),
                 Wrap(
                   spacing: 10,

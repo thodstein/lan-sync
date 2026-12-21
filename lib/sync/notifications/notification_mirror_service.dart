@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 
 import '../../core/database/app_database.dart';
@@ -155,6 +156,8 @@ class NotificationMirrorService {
     if (target == null) {
       return;
     }
+    final replyKey = '${raw['replyKey'] ?? raw['key'] ?? ''}'.trim();
+    final canReply = raw['canReply'] == true && replyKey.isNotEmpty;
     try {
       await target.request(
         'notification_push',
@@ -164,6 +167,8 @@ class NotificationMirrorService {
           'title': title,
           'body': body,
           'postedAt': postedAt.millisecondsSinceEpoch,
+          if (canReply) 'canReply': true,
+          if (canReply) 'replyKey': replyKey,
         },
         timeout: const Duration(seconds: 8),
       );
@@ -241,6 +246,26 @@ class NotificationMirrorService {
       _incomingController.add(notification);
     }
     final sender = connection.peer?.name ?? 'Android';
+    final replyKey = '${params['replyKey'] ?? ''}'.trim();
+    final canReply = params['canReply'] == true && replyKey.isNotEmpty;
+    try {
+      await _db.upsertNotificationEntry(
+        NotificationEntriesCompanion.insert(
+          id:
+              '${connection.remoteDeviceId ?? 'peer'}-${postedAt.millisecondsSinceEpoch}-${notification.displayTitle.hashCode}',
+          deviceName: Value(sender),
+          packageName: Value(packageName),
+          appName: Value(appName),
+          title: Value(title),
+          body: Value(body),
+          postedAt: postedAt,
+          canReply: Value(canReply),
+          replyKey: Value(canReply ? replyKey : ''),
+        ),
+      );
+    } catch (_) {
+      // История уведомлений не критична.
+    }
     await NativeBridge.showSystemNotification(
       title: notification.displayTitle,
       body: body.isEmpty ? 'Уведомление с устройства $sender' : body,
@@ -252,10 +277,41 @@ class NotificationMirrorService {
         fileName: notification.displayTitle,
         direction: 'notification',
         status: SyncLogStatus.success.name,
-        message: 'Уведомление с устройства $sender показано на этом устройстве.',
+        message:
+            '${notification.displayTitle}${body.isEmpty ? '' : ' — $body'} (устройство: $sender)',
       );
     } catch (_) {
       // Журнал не критичен.
+    }
+  }
+
+  /// Отправляет ответ на зеркалированное уведомление (текст уходит на телефон,
+  /// где NotificationListenerService применяет RemoteInput к оригинальному
+  /// уведомлению приложения).
+  Future<bool> replyToNotification(NotificationEntry entry, String text) async {
+    final replyKey = entry.replyKey.trim();
+    final body = text.trim();
+    if (replyKey.isEmpty || body.isEmpty) {
+      return false;
+    }
+    final current = _activeConnection;
+    final target = (current != null &&
+            !current.isClosed &&
+            current.isHandshakeComplete)
+        ? current
+        : await _tryProvider();
+    if (target == null) {
+      return false;
+    }
+    try {
+      final result = await target.request(
+        'notification_reply',
+        params: <String, dynamic>{'replyKey': replyKey, 'text': body},
+        timeout: const Duration(seconds: 10),
+      );
+      return result['ok'] == true;
+    } catch (_) {
+      return false;
     }
   }
 

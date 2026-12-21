@@ -1,8 +1,10 @@
-/// LAN-чат между сопряжёнными устройствами по E2EE-каналу: текст, вложения,
-/// офлайн-очередь и статусы доставки (история в Drift).
+/// LAN-чат между сопряжёнными устройствами по E2EE-каналу: текст, ответы,
+/// реакции, голосовые сообщения, вложения, групповые чаты, статусы присутствия,
+/// офлайн-очередь и статусы доставки/прочтения (история в Drift).
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -31,6 +33,100 @@ typedef ChatAttachmentUploader = Future<void> Function(
   String localPath,
 );
 
+/// Получение соединения с конкретным сопряжённым устройством (для групп).
+typedef ChatPeerConnectionProvider = Future<SecureConnection?> Function(
+  String peerId,
+);
+
+/// Групповой чат (локальная модель, список участников — deviceId).
+class ChatGroup {
+  const ChatGroup({
+    required this.id,
+    required this.name,
+    required this.memberIds,
+    this.memberNames = const <String, String>{},
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final List<String> memberIds;
+  final Map<String, String> memberNames;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'name': name,
+        'memberIds': memberIds,
+        'memberNames': memberNames,
+        'createdAt': createdAt.toUtc().millisecondsSinceEpoch,
+      };
+
+  factory ChatGroup.fromJson(Map<String, dynamic> json) {
+    final rawIds = json['memberIds'];
+    final ids = rawIds is List
+        ? rawIds.map((item) => '$item').where((item) => item.isNotEmpty).toList()
+        : <String>[];
+    final rawNames = json['memberNames'];
+    final names = <String, String>{};
+    if (rawNames is Map) {
+      rawNames.forEach((key, value) => names['$key'] = '$value');
+    }
+    final createdRaw = json['createdAt'];
+    return ChatGroup(
+      id: '${json['id'] ?? ''}',
+      name: '${json['name'] ?? 'Группа'}',
+      memberIds: ids,
+      memberNames: names,
+      createdAt: createdRaw is num
+          ? DateTime.fromMillisecondsSinceEpoch(createdRaw.toInt(), isUtc: true)
+          : DateTime.now().toUtc(),
+    );
+  }
+}
+
+/// Статус присутствия устройства в чате.
+class ChatPresence {
+  const ChatPresence({
+    required this.status,
+    this.text = '',
+    required this.updatedAt,
+  });
+
+  final String status;
+  final String text;
+  final DateTime updatedAt;
+
+  String get label {
+    switch (status) {
+      case 'busy':
+        return text.isEmpty ? 'Занят' : 'Занят · $text';
+      case 'dnd':
+        return text.isEmpty ? 'Не беспокоить' : 'Не беспокоить · $text';
+      case 'available':
+      default:
+        return text.isEmpty ? 'На связи' : text;
+    }
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'status': status,
+        'text': text,
+        'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
+      };
+
+  factory ChatPresence.fromJson(Map<String, dynamic> json) {
+    final updatedRaw = json['updatedAt'];
+    return ChatPresence(
+      status: '${json['status'] ?? 'available'}',
+      text: '${json['text'] ?? ''}',
+      updatedAt: updatedRaw is num
+          ? DateTime.fromMillisecondsSinceEpoch(updatedRaw.toInt(), isUtc: true)
+          : DateTime.now().toUtc(),
+    );
+  }
+}
+
 /// Отправка и приём сообщений и вложений между сопряжёнными устройствами.
 class LanChatService {
   LanChatService({
@@ -48,22 +144,37 @@ class LanChatService {
 
   final StreamController<ChatMessageRow> _eventsController =
       StreamController<ChatMessageRow>.broadcast();
+  final StreamController<ChatPresence> _presenceController =
+      StreamController<ChatPresence>.broadcast();
   SecureConnection? _activeConnection;
   Future<SecureConnection> Function()? _connectionProvider;
+  ChatPeerConnectionProvider? _peerConnectionProvider;
   ChatAttachmentUploader? _attachmentUploader;
   bool _flushing = false;
+  final Map<String, ChatPresence> _remotePresence = <String, ChatPresence>{};
 
   /// Поток новых сообщений (исходящих и входящих).
   Stream<ChatMessageRow> get events => _eventsController.stream;
 
+  /// Поток обновлений статуса присутствия.
+  Stream<ChatPresence> get presenceEvents => _presenceController.stream;
+
   /// Задаёт активное соединение (вызывается движком синхронизации).
   void setActiveConnection(SecureConnection? connection) {
     _activeConnection = connection;
+    if (connection != null && !connection.isClosed) {
+      unawaited(pushPresence(connection));
+    }
   }
 
   /// Задаёт поставщик соединения (ленивое подключение к сопряжённому устройству).
   void attachConnectionProvider(Future<SecureConnection> Function() provider) {
     _connectionProvider = provider;
+  }
+
+  /// Задаёт поставщик соединения по deviceId (для групповых чатов).
+  void attachPeerConnectionProvider(ChatPeerConnectionProvider provider) {
+    _peerConnectionProvider = provider;
   }
 
   /// Задаёт загрузчик вложений (push-протокол движка).
@@ -92,17 +203,199 @@ class LanChatService {
       return current;
     }
     final provider = _connectionProvider;
-    if (provider != null) {
-      try {
-        final fresh = await provider();
-        _activeConnection = fresh;
-        return fresh;
-      } catch (_) {
+    if (provider == null) {
+      return null;
+    }
+    try {
+      final connection = await provider();
+      if (connection.isClosed) {
         return null;
       }
+      _activeConnection = connection;
+      return connection;
+    } catch (_) {
+      return null;
     }
-    return null;
   }
+
+  Future<List<SecureConnection>> _groupConnections(ChatGroup group) async {
+    final provider = _peerConnectionProvider;
+    final result = <SecureConnection>[];
+    final seen = <String>{};
+    for (final memberId in group.memberIds) {
+      if (memberId.isEmpty || !seen.add(memberId)) {
+        continue;
+      }
+      SecureConnection? connection;
+      final active = _activeConnection;
+      if (active != null &&
+          !active.isClosed &&
+          active.remoteDeviceId == memberId) {
+        connection = active;
+      } else if (provider != null) {
+        try {
+          connection = await provider(memberId);
+        } catch (_) {
+          connection = null;
+        }
+      }
+      if (connection != null && !connection.isClosed) {
+        result.add(connection);
+      }
+    }
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Группы и присутствие
+  // ---------------------------------------------------------------------------
+
+  Future<List<ChatGroup>> loadGroups() async {
+    final raw = await _db.getKv(KvKeys.chatGroups);
+    if (raw == null || raw.trim().isEmpty) {
+      return const <ChatGroup>[];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return const <ChatGroup>[];
+      }
+      final groups = <ChatGroup>[];
+      for (final item in decoded) {
+        if (item is Map) {
+          final group = ChatGroup.fromJson(Map<String, dynamic>.from(item));
+          if (group.id.isNotEmpty) {
+            groups.add(group);
+          }
+        }
+      }
+      return groups;
+    } catch (_) {
+      return const <ChatGroup>[];
+    }
+  }
+
+  Future<void> _saveGroups(List<ChatGroup> groups) async {
+    await _db.setKv(
+      KvKeys.chatGroups,
+      jsonEncode(groups.map((group) => group.toJson()).toList(growable: false)),
+    );
+  }
+
+  Future<ChatGroup> createGroup({
+    required String name,
+    required List<String> memberIds,
+    Map<String, String> memberNames = const <String, String>{},
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ChatException('Введите название группы');
+    }
+    final uniqueIds = <String>[];
+    for (final id in memberIds) {
+      if (id.trim().isNotEmpty && !uniqueIds.contains(id)) {
+        uniqueIds.add(id);
+      }
+    }
+    if (uniqueIds.isEmpty) {
+      throw const ChatException('Выберите хотя бы одно устройство для группы');
+    }
+    final group = ChatGroup(
+      id: 'grp-${_clock().toUtc().microsecondsSinceEpoch}-${_random.nextInt(9999)}',
+      name: trimmed,
+      memberIds: uniqueIds,
+      memberNames: Map<String, String>.of(memberNames),
+      createdAt: _clock().toUtc(),
+    );
+    final groups = List<ChatGroup>.of(await loadGroups())..add(group);
+    await _saveGroups(groups);
+    return group;
+  }
+
+  Future<void> deleteGroup(String groupId) async {
+    final groups = List<ChatGroup>.of(await loadGroups())
+      ..removeWhere((group) => group.id == groupId);
+    await _saveGroups(groups);
+    await _db.deleteGroupChatMessages(groupId);
+  }
+
+  Future<ChatPresence> getLocalPresence() async {
+    final raw = await _db.getKv(KvKeys.chatPresence);
+    if (raw == null || raw.trim().isEmpty) {
+      return ChatPresence(status: 'available', updatedAt: _clock().toUtc());
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return ChatPresence.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+    return ChatPresence(status: 'available', updatedAt: _clock().toUtc());
+  }
+
+  /// Устанавливает собственный статус и рассылает его активным соединениям.
+  Future<ChatPresence> setLocalPresence(String status, String text) async {
+    final presence = ChatPresence(
+      status: status,
+      text: text.trim(),
+      updatedAt: _clock().toUtc(),
+    );
+    await _db.setKv(KvKeys.chatPresence, jsonEncode(presence.toJson()));
+    final connections = <SecureConnection>{
+      if (_activeConnection != null && !_activeConnection!.isClosed)
+        _activeConnection!,
+    };
+    for (final connection in connections) {
+      await pushPresence(connection);
+    }
+    if (!_presenceController.isClosed) {
+      _presenceController.add(presence);
+    }
+    return presence;
+  }
+
+  /// Отправляет локальный статус конкретному соединению.
+  Future<void> pushPresence(SecureConnection connection) async {
+    if (connection.isClosed || !connection.isHandshakeComplete) {
+      return;
+    }
+    try {
+      final presence = await getLocalPresence();
+      await connection.request(
+        'chat_presence',
+        params: <String, dynamic>{
+          'status': presence.status,
+          'text': presence.text,
+          'updatedAt': presence.updatedAt.millisecondsSinceEpoch,
+        },
+        timeout: const Duration(seconds: 6),
+      );
+    } catch (_) {
+      // Статус присутствия не критичен для связи.
+    }
+  }
+
+  ChatPresence? remotePresenceFor(String deviceId) => _remotePresence[deviceId];
+
+  /// Обрабатывает входящий RPC `chat_presence`.
+  Future<void> handleIncomingPresence(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final presence = ChatPresence.fromJson(params);
+    final deviceId = connection.remoteDeviceId ?? '';
+    if (deviceId.isEmpty) {
+      return;
+    }
+    _remotePresence[deviceId] = presence;
+    if (!_presenceController.isClosed) {
+      _presenceController.add(presence);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Отправка сообщений
+  // ---------------------------------------------------------------------------
 
   ChatMessageRow _buildMessage({
     required String id,
@@ -113,6 +406,12 @@ class LanChatService {
     String attachmentName = '',
     String attachmentPath = '',
     int attachmentSize = 0,
+    String replyToId = '',
+    String replyPreview = '',
+    String reaction = '',
+    String kind = 'text',
+    int voiceDurationMs = 0,
+    String groupId = '',
   }) {
     return ChatMessageRow(
       id: id,
@@ -125,6 +424,12 @@ class LanChatService {
       attachmentPath: attachmentPath,
       attachmentSize: attachmentSize,
       sentAt: sentAt,
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      reaction: reaction,
+      kind: kind,
+      voiceDurationMs: voiceDurationMs,
+      groupId: groupId,
     );
   }
 
@@ -140,6 +445,12 @@ class LanChatService {
       attachmentPath: Value(message.attachmentPath),
       attachmentSize: Value(message.attachmentSize),
       sentAt: message.sentAt,
+      replyToId: Value(message.replyToId),
+      replyPreview: Value(message.replyPreview),
+      reaction: Value(message.reaction),
+      kind: Value(message.kind),
+      voiceDurationMs: Value(message.voiceDurationMs),
+      groupId: Value(message.groupId),
     );
   }
 
@@ -159,6 +470,14 @@ class LanChatService {
     required DateTime sentAt,
     String attachmentName = '',
     int attachmentSize = 0,
+    String replyToId = '',
+    String replyPreview = '',
+    String kind = 'text',
+    int voiceDurationMs = 0,
+    String groupId = '',
+    String groupName = '',
+    List<String> groupMemberIds = const <String>[],
+    Map<String, String> groupMemberNames = const <String, String>{},
   }) {
     return <String, dynamic>{
       'id': id,
@@ -167,25 +486,66 @@ class LanChatService {
       'sentAt': sentAt.millisecondsSinceEpoch,
       if (attachmentName.isNotEmpty) 'attachmentName': attachmentName,
       if (attachmentSize > 0) 'attachmentSize': attachmentSize,
+      if (replyToId.isNotEmpty) 'replyToId': replyToId,
+      if (replyPreview.isNotEmpty) 'replyPreview': replyPreview,
+      if (kind != 'text') 'kind': kind,
+      if (voiceDurationMs > 0) 'voiceDurationMs': voiceDurationMs,
+      if (groupId.isNotEmpty) 'groupId': groupId,
+      if (groupId.isNotEmpty) 'groupName': groupName,
+      if (groupId.isNotEmpty) 'groupMemberIds': groupMemberIds,
+      if (groupId.isNotEmpty) 'groupMemberNames': groupMemberNames,
     };
   }
 
+  Future<ChatGroup?> _groupById(String groupId) async {
+    if (groupId.isEmpty) {
+      return null;
+    }
+    for (final group in await loadGroups()) {
+      if (group.id == groupId) {
+        return group;
+      }
+    }
+    return null;
+  }
+
   /// Отправляет текстовое сообщение. Если соединения нет или отправка не
-  /// удалась, сообщение сохраняется в очередь (`status == 'pending'`) и будет
+  /// удалась, сообщение сохраняется в очереди (`status == 'pending'`) и будет
   /// отправлено автоматически при следующем подключении к партнёру.
-  Future<ChatMessageRow> sendMessage(String text) async {
+  Future<ChatMessageRow> sendMessage(
+    String text, {
+    String replyToId = '',
+    String replyPreview = '',
+    String groupId = '',
+  }) async {
     final body = text.trim();
     if (body.isEmpty) {
       throw const ChatException('Введите текст сообщения');
     }
     final id = _newId();
     final now = _clock().toUtc();
+    if (groupId.isNotEmpty) {
+      return _sendGroupText(
+        id: id,
+        groupId: groupId,
+        body: body,
+        sentAt: now,
+        replyToId: replyToId,
+        replyPreview: replyPreview,
+      );
+    }
     final connection = await _connectionOrNull();
     if (connection != null) {
       try {
         await connection.request(
           'chat_push',
-          params: _pushParams(id: id, body: body, sentAt: now),
+          params: _pushParams(
+            id: id,
+            body: body,
+            sentAt: now,
+            replyToId: replyToId,
+            replyPreview: replyPreview,
+          ),
           timeout: const Duration(seconds: 12),
         );
         final message = _buildMessage(
@@ -194,6 +554,8 @@ class LanChatService {
           body: body,
           sentAt: now,
           status: 'sent',
+          replyToId: replyToId,
+          replyPreview: replyPreview,
         );
         await _persist(message);
         _emitMessage(message);
@@ -215,6 +577,8 @@ class LanChatService {
       body: body,
       sentAt: now,
       status: 'pending',
+      replyToId: replyToId,
+      replyPreview: replyPreview,
     );
     await _persist(pending);
     _emitMessage(pending);
@@ -226,8 +590,71 @@ class LanChatService {
     return pending;
   }
 
+  Future<ChatMessageRow> _sendGroupText({
+    required String id,
+    required String groupId,
+    required String body,
+    required DateTime sentAt,
+    String replyToId = '',
+    String replyPreview = '',
+  }) async {
+    final group = await _groupById(groupId);
+    final connections = group == null
+        ? const <SecureConnection>[]
+        : await _groupConnections(group);
+    var delivered = 0;
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_push',
+          params: _pushParams(
+            id: id,
+            body: body,
+            sentAt: sentAt,
+            replyToId: replyToId,
+            replyPreview: replyPreview,
+            groupId: groupId,
+            groupName: group?.name ?? '',
+            groupMemberIds: group?.memberIds ?? const <String>[],
+            groupMemberNames: group?.memberNames ?? const <String, String>{},
+          ),
+          timeout: const Duration(seconds: 12),
+        );
+        delivered++;
+      } catch (_) {
+        // Недоступному участнику сообщение уйдёт при следующей отправке очереди.
+      }
+    }
+    final message = _buildMessage(
+      id: id,
+      connection: delivered > 0 ? connections.first : null,
+      body: body,
+      sentAt: sentAt,
+      status: delivered > 0 ? 'sent' : 'pending',
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      groupId: groupId,
+    );
+    await _persist(message);
+    _emitMessage(message);
+    await _log(
+      fileName: group?.name ?? 'Групповой чат',
+      direction: 'chat',
+      message: 'Сообщение отправлено участникам группы ($delivered из ${group?.memberIds.length ?? 0}).',
+    );
+    return message;
+  }
+
   /// Отправляет файл как вложение чата с необязательной подписью.
-  Future<ChatMessageRow> sendAttachment(String localPath, {String caption = ''}) async {
+  Future<ChatMessageRow> sendAttachment(
+    String localPath, {
+    String caption = '',
+    String replyToId = '',
+    String replyPreview = '',
+    String groupId = '',
+    String kind = 'file',
+    int voiceDurationMs = 0,
+  }) async {
     final file = File(localPath);
     if (!await file.exists()) {
       throw ChatException('Файл не найден: $localPath');
@@ -240,6 +667,21 @@ class LanChatService {
     final body = caption.trim();
     final id = _newId();
     final now = _clock().toUtc();
+    if (groupId.isNotEmpty) {
+      return _sendGroupAttachment(
+        id: id,
+        groupId: groupId,
+        localPath: localPath,
+        fileName: fileName,
+        size: size,
+        body: body,
+        sentAt: now,
+        replyToId: replyToId,
+        replyPreview: replyPreview,
+        kind: kind,
+        voiceDurationMs: voiceDurationMs,
+      );
+    }
     final connection = await _connectionOrNull();
     if (connection == null) {
       final pending = _buildMessage(
@@ -251,6 +693,10 @@ class LanChatService {
         attachmentName: fileName,
         attachmentPath: localPath,
         attachmentSize: size,
+        replyToId: replyToId,
+        replyPreview: replyPreview,
+        kind: kind,
+        voiceDurationMs: voiceDurationMs,
       );
       await _persist(pending);
       _emitMessage(pending);
@@ -266,6 +712,10 @@ class LanChatService {
           sentAt: now,
           attachmentName: fileName,
           attachmentSize: size,
+          replyToId: replyToId,
+          replyPreview: replyPreview,
+          kind: kind,
+          voiceDurationMs: voiceDurationMs,
         ),
         timeout: const Duration(seconds: 12),
       );
@@ -284,13 +734,19 @@ class LanChatService {
         attachmentName: fileName,
         attachmentPath: localPath,
         attachmentSize: size,
+        replyToId: replyToId,
+        replyPreview: replyPreview,
+        kind: kind,
+        voiceDurationMs: voiceDurationMs,
       );
       await _persist(message);
       _emitMessage(message);
       await _log(
         fileName: fileName,
         direction: 'chat',
-        message: 'Вложение отправлено в LAN-чат ($size байт).',
+        message: kind == 'voice'
+            ? 'Голосовое сообщение отправлено в LAN-чат ($size байт).'
+            : 'Вложение отправлено в LAN-чат ($size байт).',
       );
       return message;
     } catch (error) {
@@ -305,6 +761,10 @@ class LanChatService {
         attachmentName: fileName,
         attachmentPath: localPath,
         attachmentSize: size,
+        replyToId: replyToId,
+        replyPreview: replyPreview,
+        kind: kind,
+        voiceDurationMs: voiceDurationMs,
       );
       await _persist(message);
       _emitMessage(message);
@@ -319,6 +779,97 @@ class LanChatService {
     }
   }
 
+  /// Отправляет голосовое сообщение (аудиофайл + длительность).
+  Future<ChatMessageRow> sendVoice(
+    String localPath, {
+    required int durationMs,
+    String groupId = '',
+    String replyToId = '',
+    String replyPreview = '',
+  }) {
+    return sendAttachment(
+      localPath,
+      groupId: groupId,
+      kind: 'voice',
+      voiceDurationMs: durationMs,
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+    );
+  }
+
+  Future<ChatMessageRow> _sendGroupAttachment({
+    required String id,
+    required String groupId,
+    required String localPath,
+    required String fileName,
+    required int size,
+    required String body,
+    required DateTime sentAt,
+    String replyToId = '',
+    String replyPreview = '',
+    String kind = 'file',
+    int voiceDurationMs = 0,
+  }) async {
+    final group = await _groupById(groupId);
+    final connections = group == null
+        ? const <SecureConnection>[]
+        : await _groupConnections(group);
+    final uploader = _attachmentUploader;
+    var delivered = 0;
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_push',
+          params: _pushParams(
+            id: id,
+            body: body,
+            sentAt: sentAt,
+            attachmentName: fileName,
+            attachmentSize: size,
+            replyToId: replyToId,
+            replyPreview: replyPreview,
+            kind: kind,
+            voiceDurationMs: voiceDurationMs,
+            groupId: groupId,
+            groupName: group?.name ?? '',
+            groupMemberIds: group?.memberIds ?? const <String>[],
+            groupMemberNames: group?.memberNames ?? const <String, String>{},
+          ),
+          timeout: const Duration(seconds: 12),
+        );
+        if (uploader != null) {
+          await uploader(connection, id, localPath);
+        }
+        delivered++;
+      } catch (_) {
+        // Пропускаем недоступного участника.
+      }
+    }
+    final message = _buildMessage(
+      id: id,
+      connection: delivered > 0 ? connections.first : null,
+      body: body,
+      sentAt: sentAt,
+      status: delivered > 0 ? 'sent' : 'pending',
+      attachmentName: fileName,
+      attachmentPath: localPath,
+      attachmentSize: size,
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      kind: kind,
+      voiceDurationMs: voiceDurationMs,
+      groupId: groupId,
+    );
+    await _persist(message);
+    _emitMessage(message);
+    await _log(
+      fileName: group?.name ?? 'Групповой чат',
+      direction: 'chat',
+      message: 'Вложение отправлено участникам группы ($delivered из ${group?.memberIds.length ?? 0}).',
+    );
+    return message;
+  }
+
   /// Пытается отправить все сообщения со статусом `pending` при появлении
   /// защищённого соединения.
   Future<void> flushPendingMessages() async {
@@ -326,7 +877,7 @@ class LanChatService {
       return;
     }
     final connection = await _connectionOrNull();
-    if (connection == null) {
+    if (connection == null || connection.isClosed) {
       return;
     }
     _flushing = true;
@@ -338,6 +889,10 @@ class LanChatService {
         }
         if (connection.isClosed) {
           break;
+        }
+        if (message.groupId.isNotEmpty) {
+          await _flushGroupMessage(message);
+          continue;
         }
         if (message.attachmentName.isNotEmpty) {
           final localPath = message.attachmentPath;
@@ -354,6 +909,10 @@ class LanChatService {
                 sentAt: message.sentAt,
                 attachmentName: message.attachmentName,
                 attachmentSize: message.attachmentSize,
+                replyToId: message.replyToId,
+                replyPreview: message.replyPreview,
+                kind: message.kind,
+                voiceDurationMs: message.voiceDurationMs,
               ),
               timeout: const Duration(seconds: 12),
             );
@@ -379,6 +938,8 @@ class LanChatService {
                 id: message.id,
                 body: message.body,
                 sentAt: message.sentAt,
+                replyToId: message.replyToId,
+                replyPreview: message.replyPreview,
               ),
               timeout: const Duration(seconds: 12),
             );
@@ -401,6 +962,54 @@ class LanChatService {
     }
   }
 
+  Future<void> _flushGroupMessage(ChatMessageRow message) async {
+    final group = await _groupById(message.groupId);
+    if (group == null) {
+      return;
+    }
+    final connections = await _groupConnections(group);
+    var delivered = 0;
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_push',
+          params: _pushParams(
+            id: message.id,
+            body: message.body,
+            sentAt: message.sentAt,
+            attachmentName: message.attachmentName,
+            attachmentSize: message.attachmentSize,
+            replyToId: message.replyToId,
+            replyPreview: message.replyPreview,
+            kind: message.kind,
+            voiceDurationMs: message.voiceDurationMs,
+            groupId: message.groupId,
+            groupName: group.name,
+            groupMemberIds: group.memberIds,
+            groupMemberNames: group.memberNames,
+          ),
+          timeout: const Duration(seconds: 12),
+        );
+        if (message.attachmentName.isNotEmpty) {
+          final localPath = message.attachmentPath;
+          final uploader = _attachmentUploader;
+          if (uploader != null &&
+              localPath.isNotEmpty &&
+              await File(localPath).exists()) {
+            await uploader(connection, message.id, localPath);
+          }
+        }
+        delivered++;
+      } catch (_) {
+        // Участник недоступен — повторим позже.
+      }
+    }
+    await _db.setChatMessageStatus(
+      message.id,
+      delivered > 0 ? 'sent' : 'pending',
+    );
+  }
+
   /// Повторная отправка сообщения со статусом `pending`/`failed`.
   Future<void> retryMessage(String id) async {
     final existing = await _db.getChatMessage(id);
@@ -410,6 +1019,10 @@ class LanChatService {
     await _db.setChatMessageStatus(id, 'pending');
     await flushPendingMessages();
   }
+
+  // ---------------------------------------------------------------------------
+  // Входящие события
+  // ---------------------------------------------------------------------------
 
   /// Обрабатывает входящий `chat_push` от партнёра.
   Future<ChatMessageRow> handleIncomingPush(
@@ -432,6 +1045,20 @@ class LanChatService {
     final sentAt = sentRaw is num
         ? DateTime.fromMillisecondsSinceEpoch(sentRaw.toInt(), isUtc: true)
         : _clock().toUtc();
+    final groupId = '${params['groupId'] ?? ''}'.trim();
+    final kindRaw = '${params['kind'] ?? ''}'.trim();
+    final kind = kindRaw.isEmpty ? 'text' : kindRaw;
+    final replyToId = '${params['replyToId'] ?? ''}'.trim();
+    final replyPreview = '${params['replyPreview'] ?? ''}'.trim();
+    final voiceDurationMs = (params['voiceDurationMs'] as num?)?.toInt() ?? 0;
+    if (groupId.isNotEmpty) {
+      await _rememberIncomingGroup(
+        groupId: groupId,
+        params: params,
+        senderName: senderName,
+        senderId: connection.remoteDeviceId ?? '',
+      );
+    }
     final existing = await _db.getChatMessage(id);
     final preservePath = existing != null &&
             existing.attachmentName == attachmentName &&
@@ -449,6 +1076,12 @@ class LanChatService {
       attachmentPath: preservePath,
       attachmentSize: attachmentSize,
       sentAt: sentAt,
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      reaction: existing?.reaction ?? '',
+      kind: kind,
+      voiceDurationMs: voiceDurationMs,
+      groupId: groupId,
     );
     await _db.upsertChatMessage(_toCompanion(message));
     _emitMessage(message);
@@ -462,12 +1095,197 @@ class LanChatService {
     return message;
   }
 
+  Future<void> _rememberIncomingGroup({
+    required String groupId,
+    required Map<String, dynamic> params,
+    required String senderName,
+    required String senderId,
+  }) async {
+    final groups = List<ChatGroup>.of(await loadGroups());
+    final index = groups.indexWhere((group) => group.id == groupId);
+    if (index >= 0) {
+      return;
+    }
+    final rawIds = params['groupMemberIds'];
+    final rawNames = params['groupMemberNames'];
+    final memberIds = <String>[];
+    final memberNames = <String, String>{};
+    if (rawIds is List) {
+      for (final item in rawIds) {
+        final value = '$item'.trim();
+        if (value.isNotEmpty && !memberIds.contains(value)) {
+          memberIds.add(value);
+        }
+      }
+    }
+    if (rawNames is Map) {
+      rawNames.forEach((key, value) => memberNames['$key'] = '$value');
+    }
+    if (senderId.isNotEmpty && !memberIds.contains(senderId)) {
+      memberIds.add(senderId);
+    }
+    memberNames.putIfAbsent(senderId, () => senderName);
+    final groupName = '${params['groupName'] ?? ''}'.trim();
+    groups.add(
+      ChatGroup(
+        id: groupId,
+        name: groupName.isEmpty ? 'Группа' : groupName,
+        memberIds: memberIds,
+        memberNames: memberNames,
+        createdAt: _clock().toUtc(),
+      ),
+    );
+    await _saveGroups(groups);
+  }
+
+  /// Устанавливает реакцию-эмодзи на сообщение и синхронизирует её с партнёром.
+  Future<void> setReaction(String messageId, String emoji) async {
+    final message = await _db.getChatMessage(messageId);
+    if (message == null) {
+      return;
+    }
+    final normalized = message.reaction == emoji ? '' : emoji;
+    await _db.setChatReaction(messageId, normalized);
+    final connections = <SecureConnection>[];
+    if (message.groupId.isNotEmpty) {
+      final group = await _groupById(message.groupId);
+      if (group != null) {
+        connections.addAll(await _groupConnections(group));
+      }
+    } else {
+      final connection = await _connectionOrNull();
+      if (connection != null) {
+        connections.add(connection);
+      }
+    }
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_react',
+          params: <String, dynamic>{'id': messageId, 'reaction': normalized},
+          timeout: const Duration(seconds: 8),
+        );
+      } catch (_) {
+        // Реакция синхронизируется при следующем обмене, если партнёр офлайн.
+      }
+    }
+    final updated = await _db.getChatMessage(messageId);
+    if (updated != null) {
+      _emitMessage(updated);
+    }
+  }
+
+  /// Обрабатывает RPC `chat_react`.
+  Future<void> handleIncomingReaction(Map<String, dynamic> params) async {
+    final id = '${params['id'] ?? ''}'.trim();
+    final reaction = '${params['reaction'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    if (await _db.getChatMessage(id) == null) {
+      return;
+    }
+    await _db.setChatReaction(id, reaction);
+    final updated = await _db.getChatMessage(id);
+    if (updated != null) {
+      _emitMessage(updated);
+    }
+  }
+
   /// Сохраняет путь к принятому вложению чата (вызывается движком после push).
   Future<void> setAttachmentPath(String messageId, String path) async {
     await _db.setChatAttachmentPath(messageId, path);
     final updated = await _db.getChatMessage(messageId);
     if (updated != null) {
       _emitMessage(updated);
+    }
+  }
+
+  /// Удаляет сообщение локально и (если есть соединение) на сопряжённом устройстве.
+  Future<void> deleteMessage(String id) async {
+    final message = await _db.getChatMessage(id);
+    final connections = <SecureConnection>[];
+    if (message != null && message.groupId.isNotEmpty) {
+      final group = await _groupById(message.groupId);
+      if (group != null) {
+        connections.addAll(await _groupConnections(group));
+      }
+    } else {
+      final connection = await _connectionOrNull();
+      if (connection != null) {
+        connections.add(connection);
+      }
+    }
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_delete',
+          params: <String, dynamic>{'id': id},
+          timeout: const Duration(seconds: 8),
+        );
+      } catch (_) {
+        // Удалим локально, даже если партнёр сейчас недоступен.
+      }
+    }
+    await _db.deleteChatMessage(id);
+  }
+
+  /// Обрабатывает RPC `chat_delete` от партнёра.
+  Future<void> handleIncomingDelete(Map<String, dynamic> params) async {
+    final id = '${params['id'] ?? ''}'.trim();
+    if (id.isNotEmpty) {
+      await _db.deleteChatMessage(id);
+    }
+  }
+
+  /// Помечает входящие сообщения прочитанными и отправляет квитанцию `chat_read`.
+  Future<void> markIncomingRead() async {
+    final connection = await _connectionOrNull();
+    if (connection == null) {
+      return;
+    }
+    final rows = await _db.getChatMessages();
+    final ids = rows
+        .where((message) => !message.outgoing && message.status != 'read')
+        .map((message) => message.id)
+        .toList(growable: false);
+    if (ids.isEmpty) {
+      return;
+    }
+    try {
+      await connection.request(
+        'chat_read',
+        params: <String, dynamic>{'ids': ids},
+        timeout: const Duration(seconds: 8),
+      );
+      for (final id in ids) {
+        await _db.setChatMessageStatus(id, 'read');
+      }
+    } catch (_) {
+      // Квитанция отправится при следующем открытии чата/появлении связи.
+    }
+  }
+
+  /// Обрабатывает RPC `chat_read`: помечает исходящие сообщения прочитанными.
+  Future<void> handleIncomingRead(Map<String, dynamic> params) async {
+    final raw = params['ids'];
+    if (raw is! List) {
+      return;
+    }
+    for (final item in raw) {
+      final id = '$item';
+      final existing = await _db.getChatMessage(id);
+      if (existing != null &&
+          existing.outgoing &&
+          existing.status != 'pending' &&
+          existing.status != 'failed' &&
+          existing.status != 'read') {
+        await _db.setChatMessageStatus(id, 'read');
+        final updated = await _db.getChatMessage(id);
+        if (updated != null) {
+          _emitMessage(updated);
+        }
+      }
     }
   }
 
@@ -492,10 +1310,13 @@ class LanChatService {
     }
   }
 
-  /// Освобождает поток событий.
+  /// Освобождает потоки событий.
   Future<void> dispose() async {
     if (!_eventsController.isClosed) {
       await _eventsController.close();
+    }
+    if (!_presenceController.isClosed) {
+      await _presenceController.close();
     }
   }
 }

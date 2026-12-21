@@ -78,6 +78,14 @@ class RemoteFileEntry {
     return index == -1 ? normalized : normalized.substring(index + 1);
   }
 
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'relativePath': relativePath,
+        'category': category.name,
+        'size': size,
+        'modifiedAt': modifiedAt.toUtc().millisecondsSinceEpoch,
+        'sha256': sha256,
+      };
+
   factory RemoteFileEntry.fromJson(Map<String, dynamic> json) {
     final modifiedRaw = json['modifiedAt'];
     final modifiedAt = modifiedRaw is int
@@ -91,6 +99,46 @@ class RemoteFileEntry {
       sha256: '${json['sha256'] ?? ''}',
     );
   }
+}
+
+/// Папка на сопряжённом устройстве (удалённый проводник 2.0).
+class RemoteFolderEntry {
+  const RemoteFolderEntry({
+    required this.path,
+    required this.name,
+    required this.count,
+    required this.modifiedAt,
+  });
+
+  final String path;
+  final String name;
+  final int count;
+  final DateTime modifiedAt;
+
+  factory RemoteFolderEntry.fromJson(Map<String, dynamic> json) {
+    final raw = json['modifiedAt'];
+    return RemoteFolderEntry(
+      path: '${json['path'] ?? ''}',
+      name: '${json['name'] ?? ''}',
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      modifiedAt: raw is num
+          ? DateTime.fromMillisecondsSinceEpoch(raw.toInt(), isUtc: true)
+          : DateTime.now().toUtc(),
+    );
+  }
+}
+
+/// Содержимое одной папки удалённого проводника.
+class RemoteListing {
+  const RemoteListing({
+    required this.entries,
+    required this.folders,
+    required this.total,
+  });
+
+  final List<RemoteFileEntry> entries;
+  final List<RemoteFolderEntry> folders;
+  final int total;
 }
 
 /// Статус передачи в центре передач.

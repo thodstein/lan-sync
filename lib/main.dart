@@ -12,22 +12,29 @@ import 'package:path/path.dart' as p;
 
 import 'app.dart';
 import 'core/auth/auth_service.dart';
+import 'core/backup/backup_service.dart';
 import 'core/crypto/crypto_service.dart';
 import 'core/crypto/secret_store.dart';
 import 'core/database/app_database.dart';
+import 'core/diagnostics/crash_reporting_service.dart';
+import 'core/health/self_healing_service.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart';
+import 'core/rules/rules_engine.dart';
+import 'core/security/security_audit_service.dart';
 import 'core/updates/update_service.dart';
 import 'core/utils/native_bridge.dart';
 import 'network/diagnostics/network_diagnostics_service.dart';
 import 'network/discovery/discovery_service.dart';
 import 'network/discovery/wifi_direct_service.dart';
 import 'network/pairing/pairing_service.dart';
+import 'network/relay/relay_tunnel_service.dart';
 import 'network/transport/peer_lookup.dart';
 import 'network/transport/protocol.dart';
 import 'network/transport/secure_connection.dart';
 import 'network/transport/transport_client.dart';
 import 'network/transport/transport_server.dart';
+import 'network/web/web_access_service.dart';
 import 'sync/background/android_background_service.dart';
 import 'sync/background/auto_sync_coordinator.dart';
 import 'sync/background/windows_tray_service.dart';
@@ -41,6 +48,7 @@ import 'sync/scanner/file_scanner.dart';
 import 'ui/providers.dart';
 import 'vault/contacts/contacts_sync_service.dart';
 import 'vault/passwords/password_vault_service.dart';
+import 'vault/vault_bridge_service.dart';
 
 List<String> _extractSendPaths(List<String> args) {
   final paths = <String>[];
@@ -86,8 +94,15 @@ Future<AppServices> _bootstrapLanSync({
   final isAndroid = !kIsWeb && Platform.isAndroid;
   final isWindows = !kIsWeb && Platform.isWindows;
 
-  final db = await AppDatabase.open();
   final secretStore = SecureSecretStore();
+  final dbOpen = await AppDatabase.openWithEncryption(secretStore: secretStore);
+  final db = dbOpen.db;
+  final dbEncryption = dbOpen.encryption;
+  final crashReporting = CrashReportingService(
+    db: db,
+    appVersion: AppVersion.version,
+  );
+  crashReporting.initialize();
   final crypto = CryptoService(secretStore: secretStore);
   final identity = await crypto.loadOrCreateIdentity();
 
@@ -140,6 +155,17 @@ Future<AppServices> _bootstrapLanSync({
     localPlatform: localPlatform,
   );
 
+  final rules = RulesEngine(db: db);
+  final relay = RelayTunnelService(
+    db: db,
+    crypto: crypto,
+    lookupPairedPeer: lookup,
+    localName: deviceName,
+    localPlatform: localPlatform,
+    localDeviceId: identity.deviceId,
+    onConnection: engine.attachRelayConnection,
+  );
+
   final auth = AuthService(db: db, crypto: crypto, secretStore: secretStore);
   await auth.initialize();
 
@@ -167,6 +193,21 @@ Future<AppServices> _bootstrapLanSync({
   final cleaner = StorageCleanerService(db: db, crypto: crypto, engine: engine);
   final duplicateFinder = DuplicateFinderService(db: db);
   final updateService = UpdateService(db: db, crypto: crypto);
+  unawaited(updateService.recordLaunchVersion());
+  final securityAudit = SecurityAuditService(
+    db: db,
+    vault: vault,
+    auth: auth,
+    encryptionStatus: dbEncryption,
+  );
+  final backup = BackupService(
+    db: db,
+    crypto: crypto,
+    deviceName: deviceName,
+    appVersion: AppVersion.version,
+  );
+  final selfHealing = SelfHealingService(db: db);
+  final vaultBridge = VaultBridgeService(db: db, vault: vault);
   final diagnostics = NetworkDiagnosticsService(
     db: db,
     discovery: discovery,
@@ -218,6 +259,11 @@ Future<AppServices> _bootstrapLanSync({
     engine: engine,
     discovery: discovery,
   );
+  final webAccess = WebAccessService(
+    db: db,
+    scanner: scanner,
+    localName: deviceName,
+  );
   final backgroundService = AndroidBackgroundService(
     onWakeTick: () {
       unawaited(autoSync.tick());
@@ -253,9 +299,34 @@ Future<AppServices> _bootstrapLanSync({
   );
 
   Timer? pendingSendTimer;
+  Timer? maintenanceTimer;
+
+  Future<void> runMaintenance() async {
+    try {
+      final now = DateTime.now().toUtc();
+      final lastHeal = await selfHealing.lastRunAt();
+      if (lastHeal == null || now.difference(lastHeal) > const Duration(hours: 24)) {
+        await selfHealing.run();
+      }
+      if (await vault.isBreachMonitorEnabled()) {
+        final lastCheck = await vault.lastBreachCheckAt();
+        if (lastCheck == null || now.difference(lastCheck) > const Duration(hours: 24)) {
+          try {
+            await vault.runBackgroundBreachCheck();
+          } catch (_) {
+            // Нет сети или HIBP недоступен — повторим при следующей проверке.
+          }
+        }
+      }
+    } catch (_) {
+      // Обслуживание не должно влиять на работу приложения.
+    }
+  }
 
   Future<void> shutdown() async {
     autoSync.stop();
+    maintenanceTimer?.cancel();
+    maintenanceTimer = null;
     pendingSendTimer?.cancel();
     pendingSendTimer = null;
     await autofillSubscription.cancel();
@@ -268,6 +339,9 @@ Future<AppServices> _bootstrapLanSync({
     if (isAndroid) {
       await backgroundService.stop();
     }
+    await relay.dispose();
+    await vaultBridge.dispose();
+    await webAccess.dispose();
     await discovery.dispose();
     await engine.dispose();
     await updateService.dispose();
@@ -304,13 +378,38 @@ Future<AppServices> _bootstrapLanSync({
     // Ошибки mDNS отображаются в диагностике сети.
   }
   autoSync.start();
+  try {
+    await webAccess.initialize();
+  } catch (_) {
+    // Веб-доступ не критичен для основной синхронизации.
+  }
+  try {
+    await vaultBridge.initialize();
+  } catch (_) {
+    // Мост автозаполнения Vault не критичен при старте.
+  }
+  try {
+    await relay.initialize();
+  } catch (_) {
+    // Relay-туннель не критичен при старте (настройки можно изменить позже).
+  }
+  maintenanceTimer = Timer.periodic(const Duration(hours: 1), (_) {
+    unawaited(runMaintenance());
+  });
+  Timer(const Duration(seconds: 15), () {
+    unawaited(runMaintenance());
+  });
 
   if (isWindows) {
     await trayService.initialize();
     engine.stateStream.listen((snapshot) {
       final peer = snapshot.peerName == null ? '' : ' · ${snapshot.peerName}';
+      final progress = snapshot.phase == EnginePhase.syncing && snapshot.totalBytes > 0
+          ? ' · ${(snapshot.bytesTransferred / snapshot.totalBytes * 100).clamp(0, 100).round()}%'
+              '${snapshot.currentFile == null ? '' : ' (${snapshot.currentFile})'}'
+          : '';
       unawaited(
-        trayService.setStatusText('${snapshot.phase.label}$peer'),
+        trayService.setStatusText('${snapshot.phase.label}$peer$progress'),
       );
     });
   }
@@ -427,6 +526,15 @@ Future<AppServices> _bootstrapLanSync({
     backgroundService: backgroundService,
     trayService: trayService,
     autoSync: autoSync,
+    webAccess: webAccess,
+    rules: rules,
+    relay: relay,
+    vaultBridge: vaultBridge,
+    securityAudit: securityAudit,
+    backup: backup,
+    selfHealing: selfHealing,
+    crashReporting: crashReporting,
+    dbEncryption: dbEncryption,
     deviceName: deviceName,
     deviceId: identity.deviceId,
     isAndroid: isAndroid,

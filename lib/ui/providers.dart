@@ -6,17 +6,25 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/auth_service.dart';
+import '../core/backup/backup_service.dart';
 import '../core/crypto/crypto_service.dart';
 import '../core/crypto/secret_store.dart';
 import '../core/database/app_database.dart';
+import '../core/database/db_encryption.dart';
+import '../core/diagnostics/crash_reporting_service.dart';
+import '../core/health/self_healing_service.dart';
 import '../core/models/enums.dart';
 import '../core/models/file_models.dart';
+import '../core/rules/rules_engine.dart';
+import '../core/security/security_audit_service.dart';
 import '../core/updates/update_service.dart';
 import '../network/diagnostics/network_diagnostics_service.dart';
 import '../network/discovery/discovery_service.dart';
 import '../network/discovery/wifi_direct_service.dart';
 import '../network/pairing/pairing_service.dart';
+import '../network/relay/relay_tunnel_service.dart';
 import '../network/transport/transport_client.dart';
+import '../network/web/web_access_service.dart';
 import '../network/transport/transport_server.dart';
 import '../sync/background/android_background_service.dart';
 import '../sync/background/auto_sync_coordinator.dart';
@@ -30,6 +38,7 @@ import '../sync/notifications/notification_mirror_service.dart';
 import '../sync/scanner/file_scanner.dart';
 import '../vault/contacts/contacts_sync_service.dart';
 import '../vault/passwords/password_vault_service.dart';
+import '../vault/vault_bridge_service.dart';
 
 /// Контейнер всех долгоживущих сервисов LAN Sync.
 class AppServices {
@@ -58,6 +67,15 @@ class AppServices {
     required this.backgroundService,
     required this.trayService,
     required this.autoSync,
+    required this.webAccess,
+    required this.rules,
+    required this.relay,
+    required this.vaultBridge,
+    required this.securityAudit,
+    required this.backup,
+    required this.selfHealing,
+    required this.crashReporting,
+    required this.dbEncryption,
     required this.deviceName,
     required this.deviceId,
     required this.isAndroid,
@@ -89,6 +107,15 @@ class AppServices {
   final AndroidBackgroundService backgroundService;
   final WindowsTrayService trayService;
   final AutoSyncCoordinator autoSync;
+  final WebAccessService webAccess;
+  final RulesEngine rules;
+  final RelayTunnelService relay;
+  final VaultBridgeService vaultBridge;
+  final SecurityAuditService securityAudit;
+  final BackupService backup;
+  final SelfHealingService selfHealing;
+  final CrashReportingService crashReporting;
+  final DbEncryptionStatus dbEncryption;
   final String deviceName;
   final String deviceId;
   final bool isAndroid;

@@ -17,6 +17,11 @@ if ($Uninstall) {
     } else {
         Write-Host 'Пункт «Отправить в LAN Sync» не был установлен.'
     }
+    $sendToLink = Join-Path ([Environment]::GetFolderPath('SendTo')) 'LAN Sync.lnk'
+    if (Test-Path $sendToLink) {
+        Remove-Item $sendToLink -Force
+        Write-Host 'Ярлык LAN Sync удалён из меню «Отправить».'
+    }
     exit 0
 }
 
@@ -45,4 +50,24 @@ $commandPath = Join-Path $keyPath 'command'
 New-Item -Path $commandPath -Force | Out-Null
 Set-ItemProperty -Path $commandPath -Name '(Default)' -Value "`"$ExePath`" --send `"%1`""
 Write-Host "Пункт «Отправить в LAN Sync» добавлен для файлов. EXE: $ExePath"
+
+# Ярлык в меню «Отправить» (SendTo): Проводник → ПКМ → Отправить → LAN Sync
+$sendToDir = [Environment]::GetFolderPath('SendTo')
+if (-not $sendToDir) {
+    $sendToDir = Join-Path $env:APPDATA 'Microsoft\Windows\SendTo'
+}
+$sendToLink = Join-Path $sendToDir 'LAN Sync.lnk'
+try {
+    New-Item -ItemType Directory -Path $sendToDir -Force | Out-Null
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($sendToLink)
+    $shortcut.TargetPath = $ExePath
+    $shortcut.Arguments = '--send "%1"'
+    $shortcut.IconLocation = "$ExePath,0"
+    $shortcut.Description = 'Отправить файл через LAN Sync'
+    $shortcut.Save()
+    Write-Host "Ярлык SendTo добавлен: $sendToLink"
+} catch {
+    Write-Warning "Не удалось создать ярлык SendTo: $($_.Exception.Message)"
+}
 Write-Host 'Файл будет отправлен на сопряжённое устройство через E2EE-канал (работает и при уже запущенном LAN Sync).'

@@ -3,12 +3,14 @@ library;
 
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'l10n_ui.dart';
 
 import '../core/database/app_database.dart';
 import '../core/models/enums.dart';
+import '../core/utils/native_bridge.dart';
 import 'auth/lock_screen.dart';
 import 'chat/chat_screen.dart';
 import 'dashboard/dashboard_screen.dart';
@@ -107,11 +109,54 @@ class LanSyncRoot extends ConsumerWidget {
       },
       child: Focus(
         autofocus: true,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: state.isLocked
-              ? const LockScreen(key: ValueKey<String>('lock-screen'))
-              : const AppShell(key: ValueKey<String>('app-shell')),
+        child: DropTarget(
+          onDragDone: (detail) {
+            final paths = detail.files
+                .map((file) => file.path)
+                .where((path) => path.trim().isNotEmpty)
+                .toList(growable: false);
+            if (paths.isEmpty) {
+              return;
+            }
+            final services = ref.read(appServicesProvider);
+            unawaited(() async {
+              try {
+                final added = await services.engine.handleSharedFiles(
+                  paths,
+                  senderHint: 'Drag-and-drop',
+                );
+                if (!context.mounted) {
+                  return;
+                }
+                final messenger = ScaffoldMessenger.maybeOf(context);
+                messenger
+                  ?..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        added > 0
+                            ? 'Файлов добавлено перетаскиванием: $added. Запущена отправка на сопряжённое устройство.'
+                            : 'Не удалось добавить файлы: проверьте путь и права доступа.',
+                      ),
+                    ),
+                  );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)
+                    ?..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(content: Text('Ошибка drag-and-drop: $error')),
+                    );
+                }
+              }
+            }());
+          },
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: state.isLocked
+                ? const LockScreen(key: ValueKey<String>('lock-screen'))
+                : const AppShell(key: ValueKey<String>('app-shell')),
+          ),
         ),
       ),
     );
@@ -140,7 +185,25 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       // Автопроверка обновлений после разблокировки (не чаще раза в 6 часов).
       unawaited(ref.read(appServicesProvider).update.maybeAutoCheck());
       unawaited(_maybeShowOnboarding());
+      unawaited(_consumeLaunchAction());
     });
+  }
+
+  Future<void> _consumeLaunchAction() async {
+    final action = await NativeBridge.consumeLaunchAction();
+    if (!mounted || action == null) {
+      return;
+    }
+    if (action == 'clipboard') {
+      setState(() => _selectedIndex = 0);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('LAN Sync Clipboard: карточка общего буфера находится на дашборде.'),
+          ),
+        );
+    }
   }
 
   Future<void> _maybeShowOnboarding() async {

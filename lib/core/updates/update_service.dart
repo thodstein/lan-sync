@@ -29,9 +29,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.9.0',
+    defaultValue: '2.0.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 11);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 12);
 
   static String get display => 'v$version (сборка $build)';
 }
@@ -320,6 +320,229 @@ class UpdateService {
     }
   }
 
+  /// Канал обновлений: `stable` (по умолчанию) или `beta` (пре-релизы).
+  Future<String> updateChannel() async {
+    try {
+      return (await _store.get(KvKeys.updateChannel)) == 'beta' ? 'beta' : 'stable';
+    } catch (_) {
+      return 'stable';
+    }
+  }
+
+  /// Переключает канал обновлений.
+  Future<void> setUpdateChannel(String channel) async {
+    final normalized = channel == 'beta' ? 'beta' : 'stable';
+    await _store.set(KvKeys.updateChannel, normalized);
+  }
+
+  /// Запоминает текущую версию при запуске: если она отличается от прошлой,
+  /// прошлая версия становится доступной для отката.
+  Future<void> recordLaunchVersion() async {
+    try {
+      final recorded = (await _store.get(KvKeys.updateLastInstalledVersion) ?? '').trim();
+      if (recorded.isNotEmpty && recorded != AppVersion.version) {
+        await _store.set(KvKeys.updatePreviousVersion, recorded);
+      }
+      await _store.set(KvKeys.updateLastInstalledVersion, AppVersion.version);
+    } catch (_) {
+      // Не критично.
+    }
+  }
+
+  /// Предыдущая установленная версия (для отката), если известна.
+  Future<String> previousVersion() async {
+    try {
+      return (await _store.get(KvKeys.updatePreviousVersion) ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Доступен ли откат на предыдущую версию.
+  Future<bool> isRollbackAvailable() async {
+    final previous = await previousVersion();
+    return isSupported && previous.isNotEmpty && previous != AppVersion.version;
+  }
+
+  Map<String, String> get _githubHeaders => const <String, String>{
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': 'LAN-Sync-Updater',
+      };
+
+  /// Выбирает релиз GitHub с учётом канала: stable — только стабильные,
+  /// beta — включая пре-релизы (первый подходящий из списка).
+  Future<Map<String, dynamic>> _fetchReleaseForChannel({String? tag}) async {
+    if (tag != null && tag.isNotEmpty) {
+      final uri = Uri.parse(
+        'https://api.github.com/repos/$_repository/releases/tags/$tag',
+      );
+      final response = await _http
+          .get(uri, headers: _githubHeaders)
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode == 404) {
+        throw UpdateException('Релиз $tag не найден на GitHub');
+      }
+      if (response.statusCode != 200) {
+        throw UpdateException('GitHub API вернул код ${response.statusCode}');
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map) {
+        throw const UpdateException('Некорректный ответ GitHub Releases API');
+      }
+      return Map<String, dynamic>.from(decoded);
+    }
+    final channel = await updateChannel();
+    if (channel == 'beta') {
+      final uri = Uri.parse(
+        'https://api.github.com/repos/$_repository/releases?per_page=20',
+      );
+      final response = await _http
+          .get(uri, headers: _githubHeaders)
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) {
+        throw UpdateException('GitHub API вернул код ${response.statusCode}');
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) {
+        throw const UpdateException('Некорректный ответ GitHub Releases API');
+      }
+      for (final raw in decoded) {
+        if (raw is! Map) {
+          continue;
+        }
+        final release = Map<String, dynamic>.from(raw);
+        if (release['draft'] == true) {
+          continue;
+        }
+        final assets = release['assets'];
+        if (assets is List &&
+            assets.any(
+              (asset) => asset is Map && '${asset['name']}' == updateManifestAssetName,
+            )) {
+          return release;
+        }
+      }
+      throw const UpdateException('На beta-канале пока нет релизов с обновлениями');
+    }
+    final uri = Uri.parse(
+      'https://api.github.com/repos/$_repository/releases/latest',
+    );
+    final response = await _http
+        .get(uri, headers: _githubHeaders)
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode == 404) {
+      throw const UpdateException('Релизы с обновлениями ещё не опубликованы');
+    }
+    if (response.statusCode != 200) {
+      throw UpdateException('GitHub API вернул код ${response.statusCode}');
+    }
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    if (decoded is! Map) {
+      throw const UpdateException('Некорректный ответ GitHub Releases API');
+    }
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  /// Загружает и разбирает манифест и ассеты конкретного релиза GitHub.
+  Future<UpdateInfo> _loadReleaseInfo(Map<String, dynamic> releaseJson) async {
+    final assets = <String, Map<String, dynamic>>{};
+    final assetsRaw = releaseJson['assets'];
+    if (assetsRaw is List) {
+      for (final raw in assetsRaw) {
+        if (raw is Map) {
+          final item = Map<String, dynamic>.from(raw);
+          final name = '${item['name'] ?? ''}';
+          if (name.isNotEmpty) {
+            assets[name] = item;
+          }
+        }
+      }
+    }
+    final manifestAsset = assets[updateManifestAssetName];
+    if (manifestAsset == null) {
+      throw const UpdateException(
+        'В релизе нет манифеста обновления ($updateManifestAssetName)',
+      );
+    }
+    final manifestUrl = '${manifestAsset['browser_download_url'] ?? ''}';
+    if (manifestUrl.isEmpty) {
+      throw const UpdateException('Не указан URL манифеста обновления');
+    }
+    final manifestResponse = await _http.get(
+      Uri.parse(manifestUrl),
+      headers: const <String, String>{
+        'Accept': 'application/octet-stream',
+        'User-Agent': 'LAN-Sync-Updater',
+      },
+    ).timeout(const Duration(seconds: 20));
+    if (manifestResponse.statusCode != 200) {
+      throw UpdateException(
+        'Не удалось загрузить манифест обновления (код ${manifestResponse.statusCode})',
+      );
+    }
+    final manifestDecoded = jsonDecode(utf8.decode(manifestResponse.bodyBytes));
+    if (manifestDecoded is! Map) {
+      throw const UpdateException('Некорректный манифест обновления');
+    }
+    return _parseManifest(
+      Map<String, dynamic>.from(manifestDecoded),
+      assets,
+    );
+  }
+
+  /// Откат на предыдущую установленную версию: находит её релиз на GitHub,
+  /// скачивает манифест и переводит сервис в состояние «доступно обновление»
+  /// (далее — обычные downloadLatest/installDownloaded).
+  Future<UpdateState> prepareRollback() async {
+    if (!isSupported) {
+      return _state;
+    }
+    final previous = await previousVersion();
+    if (previous.isEmpty || previous == AppVersion.version) {
+      final next = _state.copyWith(
+        phase: UpdatePhase.error,
+        message: 'Предыдущая версия не найдена — откат недоступен',
+      );
+      _emit(next);
+      return next;
+    }
+    _emit(_state.copyWith(
+      phase: UpdatePhase.checking,
+      message: 'Поиск релиза v$previous для отката…',
+    ));
+    try {
+      final release = await _fetchReleaseForChannel(tag: 'v$previous');
+      final info = await _loadReleaseInfo(release);
+      final asset = info.assetFor(android: isAndroid);
+      if (asset == null) {
+        throw UpdateException(
+          'В релизе v${info.version} нет сборки для ${isAndroid ? 'Android' : 'Windows'}',
+        );
+      }
+      final next = UpdateState(
+        phase: UpdatePhase.available,
+        latest: info,
+        asset: asset,
+        message: 'Доступен откат к v${info.version} (сборка ${info.build})',
+        totalBytes: asset.size,
+        checkedAt: _clock(),
+      );
+      _emit(next);
+      await _log(
+        status: SyncLogStatus.success.name,
+        message: 'Подготовлен откат на предыдущую версию v${info.version}.',
+      );
+      return next;
+    } catch (error) {
+      final message = error is UpdateException
+          ? error.message
+          : 'Не удалось подготовить откат: $error';
+      final next = _state.copyWith(phase: UpdatePhase.error, message: message);
+      _emit(next);
+      return next;
+    }
+  }
+
   /// Автопроверка при запуске: не чаще раза в [autoCheckInterval] (6 часов).
   Future<void> maybeAutoCheck() async {
     if (_checking || _downloading || !isSupported) {
@@ -368,72 +591,8 @@ class UpdateService {
           'Обновления поддерживаются только для Android и Windows',
         );
       }
-      final releaseUri = Uri.parse(
-        'https://api.github.com/repos/$_repository/releases/latest',
-      );
-      final releaseResponse = await _http.get(
-        releaseUri,
-        headers: const <String, String>{
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'LAN-Sync-Updater',
-        },
-      ).timeout(const Duration(seconds: 20));
-      if (releaseResponse.statusCode == 404) {
-        throw const UpdateException('Релизы с обновлениями ещё не опубликованы');
-      }
-      if (releaseResponse.statusCode != 200) {
-        throw UpdateException(
-          'GitHub API вернул код ${releaseResponse.statusCode}',
-        );
-      }
-      final dynamic releaseDecoded = jsonDecode(utf8.decode(releaseResponse.bodyBytes));
-      if (releaseDecoded is! Map) {
-        throw const UpdateException('Некорректный ответ GitHub Releases API');
-      }
-      final releaseJson = Map<String, dynamic>.from(releaseDecoded);
-      final assets = <String, Map<String, dynamic>>{};
-      final assetsRaw = releaseJson['assets'];
-      if (assetsRaw is List) {
-        for (final raw in assetsRaw) {
-          if (raw is Map) {
-            final item = Map<String, dynamic>.from(raw);
-            final name = '${item['name'] ?? ''}';
-            if (name.isNotEmpty) {
-              assets[name] = item;
-            }
-          }
-        }
-      }
-      final manifestAsset = assets[updateManifestAssetName];
-      if (manifestAsset == null) {
-        throw const UpdateException(
-          'В последнем релизе нет манифеста обновления ($updateManifestAssetName)',
-        );
-      }
-      final manifestUrl = '${manifestAsset['browser_download_url'] ?? ''}';
-      if (manifestUrl.isEmpty) {
-        throw const UpdateException('Не указан URL манифеста обновления');
-      }
-      final manifestResponse = await _http.get(
-        Uri.parse(manifestUrl),
-        headers: const <String, String>{
-          'Accept': 'application/octet-stream',
-          'User-Agent': 'LAN-Sync-Updater',
-        },
-      ).timeout(const Duration(seconds: 20));
-      if (manifestResponse.statusCode != 200) {
-        throw UpdateException(
-          'Не удалось загрузить манифест обновления (код ${manifestResponse.statusCode})',
-        );
-      }
-      final dynamic manifestDecoded = jsonDecode(utf8.decode(manifestResponse.bodyBytes));
-      if (manifestDecoded is! Map) {
-        throw const UpdateException('Некорректный манифест обновления');
-      }
-      final info = _parseManifest(
-        Map<String, dynamic>.from(manifestDecoded),
-        assets,
-      );
+      final releaseJson = await _fetchReleaseForChannel();
+      final info = await _loadReleaseInfo(releaseJson);
       final checkedAt = _clock();
       try {
         await _store.set(KvKeys.lastUpdateCheckAt, '${checkedAt.millisecondsSinceEpoch}');

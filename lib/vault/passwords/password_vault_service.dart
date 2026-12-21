@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:cryptography/cryptography.dart' as cryptography;
 import 'package:drift/drift.dart' show Value;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -946,6 +947,127 @@ class PasswordVaultService {
         // Некоторые ОС запрещают чтение буфера из фона — попытка очистки выполнена.
       }
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Шифрованный шаринг отдельной записи (Vault 3.0)
+  // ---------------------------------------------------------------------------
+
+  static const String _shareFormat = 'lsync-share';
+
+  /// Экспортирует запись Vault в самодостаточный зашифрованный пакет
+  /// (base64 JSON), зашифрованный парольной фразой [passphrase] через
+  /// PBKDF2-HMAC-SHA256 + AES-256-GCM. Вызывать после re-auth.
+  Future<String> exportEntryShare(String entryId, String passphrase) async {
+    if (passphrase.trim().length < 8) {
+      throw const VaultException(
+        'Парольная фраза для шаринга должна быть не короче 8 символов',
+      );
+    }
+    final key = await _requireMasterKey();
+    final entry = await _db.getPasswordEntry(entryId);
+    if (entry == null || entry.isDeleted) {
+      throw const VaultException('Запись пароля не найдена');
+    }
+    final password = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
+    final payload = <String, dynamic>{
+      'title': entry.title,
+      'username': entry.username,
+      'password': password,
+      'url': entry.url,
+      'notes': entry.notes,
+      'category': entry.category,
+      'tags': entry.tags,
+    };
+    final salt = _crypto.randomBytes(16);
+    const iterations = 100000;
+    final shareKey = await _crypto.derivePasswordKey(
+      passphrase,
+      salt,
+      iterations: iterations,
+    );
+    final envelope = await _crypto.encryptBytes(
+      utf8.encode(jsonEncode(payload)),
+      shareKey,
+      aad: utf8.encode('lansync-share-v1'),
+    );
+    final wrapper = <String, dynamic>{
+      'format': _shareFormat,
+      'version': 1,
+      'salt': base64Encode(salt),
+      'iterations': iterations,
+      'data': base64Encode(envelope),
+    };
+    return base64Encode(utf8.encode(jsonEncode(wrapper)));
+  }
+
+  /// Импортирует запись из пакета `exportEntryShare`, расшифровывая его
+  /// парольной фразой [passphrase]. Создаёт новую запись Vault.
+  Future<PasswordEntry> importEntryShare(
+    String sharePayload,
+    String passphrase,
+  ) async {
+    await _requireMasterKey();
+    Map<String, dynamic> wrapper;
+    try {
+      final decodedText = utf8.decode(base64Decode(sharePayload.trim()));
+      final decoded = jsonDecode(decodedText);
+      if (decoded is! Map) {
+        throw const FormatException('Ожидался JSON-объект');
+      }
+      wrapper = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const VaultException('Код шаринга повреждён или имеет неверный формат');
+    }
+    if (wrapper['format'] != _shareFormat) {
+      throw const VaultException('Это не код шаринга LAN Sync Vault');
+    }
+    final saltRaw = '${wrapper['salt'] ?? ''}';
+    final dataRaw = '${wrapper['data'] ?? ''}';
+    final iterations = (wrapper['iterations'] as num?)?.toInt() ?? 100000;
+    if (saltRaw.isEmpty || dataRaw.isEmpty) {
+      throw const VaultException('В коде шаринга отсутствуют данные шифрования');
+    }
+    try {
+      final salt = base64Decode(saltRaw);
+      final shareKey = await _crypto.derivePasswordKey(
+        passphrase,
+        salt,
+        iterations: iterations.clamp(1000, 1000000),
+      );
+      final clear = await _crypto.decryptBytes(
+        base64Decode(dataRaw),
+        shareKey,
+        aad: utf8.encode('lansync-share-v1'),
+      );
+      final decoded = jsonDecode(utf8.decode(clear));
+      if (decoded is! Map) {
+        throw const FormatException('Некорректное содержимое');
+      }
+      final data = Map<String, dynamic>.from(decoded);
+      final saved = await saveEntry(
+        title: '${data['title'] ?? ''}'.trim().isEmpty
+            ? 'Импортированная запись'
+            : '${data['title']}',
+        username: '${data['username'] ?? ''}',
+        password: '${data['password'] ?? ''}',
+        url: '${data['url'] ?? ''}',
+        notes: '${data['notes'] ?? ''}',
+        category: '${data['category'] ?? ''}',
+        tags: '${data['tags'] ?? ''}',
+      );
+      await _log(
+        fileName: saved.title,
+        message: 'Запись импортирована из зашифрованного кода шаринга Vault.',
+      );
+      return saved;
+    } on VaultException {
+      rethrow;
+    } catch (_) {
+      throw const VaultException(
+        'Не удалось расшифровать код шаринга: неверная парольная фраза или повреждённые данные',
+      );
+    }
   }
 
   /// Отменяет запланированную автоочистку буфера.
@@ -1985,6 +2107,345 @@ class PasswordVaultService {
       if (ownClient) {
         httpClient.close();
       }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vault 3.0: passkeys, защищённые заметки, вложения, фоновый мониторинг
+  // ---------------------------------------------------------------------------
+
+  static const String _passkeyAadPrefix = 'lansync-passkey-v1|';
+  static const String _noteAadPrefix = 'lansync-note-v1|';
+  static const String _noteAttachmentAadPrefix = 'lansync-note-attachment-v1|';
+
+  /// Создаёт passkey (WebAuthn-совместимую пару ключей ECDSA P-256) для
+  /// сайта [rpId]. Приватный ключ шифруется мастер-ключом Vault (AES-256-GCM).
+  Future<PasskeyEntry> createPasskey({
+    required String rpId,
+    String rpName = '',
+    required String username,
+    String userId = '',
+  }) async {
+    final key = await _requireMasterKey();
+    final domain = rpId.trim().toLowerCase();
+    if (domain.isEmpty) {
+      throw const VaultException('Укажите домен сайта (rpId), например example.com');
+    }
+    final account = username.trim();
+    if (account.isEmpty) {
+      throw const VaultException('Укажите имя пользователя для passkey');
+    }
+    final algorithm = cryptography.Ecdsa.p256(
+      cryptography.Sha256(),
+    );
+    final keyPair = await algorithm.newKeyPair();
+    final keyData = await keyPair.extract();
+    final d = keyData.d;
+    final x = keyData.x;
+    final y = keyData.y;
+    final publicBytes = <int>[0x04, ...x, ...y];
+    final id = _newUuid();
+    final credentialId = base64UrlEncode(_crypto.randomBytes(32)).replaceAll('=', '');
+    final privatePayload = jsonEncode(<String, dynamic>{
+      'd': base64UrlEncode(d),
+      'x': base64UrlEncode(x),
+      'y': base64UrlEncode(y),
+      'credentialId': credentialId,
+    });
+    final encryptedPrivate = base64Encode(
+      await _crypto.encryptBytes(
+        utf8.encode(privatePayload),
+        key,
+        aad: utf8.encode('$_passkeyAadPrefix$id'),
+      ),
+    );
+    final now = _clock().toUtc();
+    await _db.upsertPasskeyEntry(
+      PasskeyEntriesCompanion.insert(
+        id: id,
+        rpId: domain,
+        rpName: Value(rpName.trim()),
+        username: Value(account),
+        userId: Value(userId.trim().isEmpty ? account : userId.trim()),
+        credentialId: credentialId,
+        publicKey: base64UrlEncode(publicBytes),
+        encryptedPrivateKey: encryptedPrivate,
+        algorithm: const Value('ES256'),
+        signCount: const Value(0),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await _touchVaultUpdatedAt();
+    await _log(
+      fileName: '$domain ($account)',
+      message: 'Создан passkey (ECDSA P-256) для $domain.',
+    );
+    return (await _db.getPasskeyEntry(id))!;
+  }
+
+  /// Список сохранённых passkeys (без приватных ключей).
+  Future<List<PasskeyEntry>> listPasskeys() => _db.getPasskeyEntries();
+
+  /// Удаляет passkey из Vault.
+  Future<void> deletePasskey(String id) async {
+    await _db.deletePasskeyEntryHard(id);
+    await _touchVaultUpdatedAt();
+    await _log(fileName: 'Passkeys', message: 'Passkey удалён из Vault.');
+  }
+
+  /// Подписывает challenge приватным ключом passkey (ECDSA P-256 / SHA-256)
+  /// и увеличивает счётчик подписей. Возвращает подпись в base64url (IEEE P1363).
+  Future<String> signPasskeyChallenge(String id, List<int> challenge) async {
+    final key = await _requireMasterKey();
+    final entry = await _db.getPasskeyEntry(id);
+    if (entry == null || entry.isDeleted) {
+      throw const VaultException('Passkey не найден');
+    }
+    final clear = await _crypto.decryptBytes(
+      base64Decode(entry.encryptedPrivateKey),
+      key,
+      aad: utf8.encode('$_passkeyAadPrefix$id'),
+    );
+    final payload = Map<String, dynamic>.from(jsonDecode(utf8.decode(clear)) as Map);
+    final d = base64Url.decode(base64Url.normalize('${payload['d']}'));
+    final x = base64Url.decode(base64Url.normalize('${payload['x']}'));
+    final y = base64Url.decode(base64Url.normalize('${payload['y']}'));
+    final algorithm = cryptography.Ecdsa.p256(cryptography.Sha256());
+    final keyPair = cryptography.EcKeyPairData(
+      d: d,
+      x: x,
+      y: y,
+      type: cryptography.KeyPairType.p256,
+    );
+    final signature = await algorithm.sign(challenge, keyPair: keyPair);
+    final publicRaw = <int>[0x04, ...x, ...y];
+    await _db.upsertPasskeyEntry(
+      PasskeyEntriesCompanion(
+        id: Value(entry.id),
+        rpId: Value(entry.rpId),
+        rpName: Value(entry.rpName),
+        username: Value(entry.username),
+        userId: Value(entry.userId),
+        credentialId: Value(entry.credentialId),
+        publicKey: Value(base64UrlEncode(publicRaw)),
+        encryptedPrivateKey: Value(entry.encryptedPrivateKey),
+        algorithm: Value(entry.algorithm),
+        signCount: Value(entry.signCount + 1),
+        createdAt: Value(entry.createdAt),
+        updatedAt: Value(_clock().toUtc()),
+        isDeleted: Value(entry.isDeleted),
+      ),
+    );
+    return base64UrlEncode(signature.bytes).replaceAll('=', '');
+  }
+
+  /// Возвращает публичный дескриптор passkey в формате JSON (без секрета).
+  Future<String> exportPasskeyDescriptor(String id) async {
+    final entry = await _db.getPasskeyEntry(id);
+    if (entry == null || entry.isDeleted) {
+      throw const VaultException('Passkey не найден');
+    }
+    return jsonEncode(<String, dynamic>{
+      'type': 'public-key',
+      'id': entry.credentialId,
+      'algorithm': entry.algorithm,
+      'rpId': entry.rpId,
+      'rpName': entry.rpName,
+      'username': entry.username,
+      'userId': entry.userId,
+      'publicKey': entry.publicKey,
+      'signCount': entry.signCount,
+    });
+  }
+
+  Future<VaultNote> saveNote({
+    String? id,
+    required String title,
+    required String content,
+    bool isFavorite = false,
+  }) async {
+    final key = await _requireMasterKey();
+    final noteId = (id == null || id.isEmpty) ? _newUuid() : id;
+    final now = _clock().toUtc();
+    final existing = await _db.getVaultNote(noteId);
+    final encrypted = base64Encode(
+      await _crypto.encryptBytes(
+        utf8.encode(content),
+        key,
+        aad: utf8.encode('$_noteAadPrefix$noteId'),
+      ),
+    );
+    await _db.upsertVaultNote(
+      VaultNotesCompanion.insert(
+        id: noteId,
+        title: Value(title.trim().isEmpty ? 'Без названия' : title.trim()),
+        encryptedContent: encrypted,
+        isFavorite: Value(isFavorite || (existing?.isFavorite ?? false)),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      ),
+    );
+    await _touchVaultUpdatedAt();
+    return (await _db.getVaultNote(noteId))!;
+  }
+
+  Future<String> revealNoteContent(String noteId) async {
+    final key = await _requireMasterKey();
+    final note = await _db.getVaultNote(noteId);
+    if (note == null || note.isDeleted) {
+      throw const VaultException('Заметка не найдена');
+    }
+    final clear = await _crypto.decryptBytes(
+      base64Decode(note.encryptedContent),
+      key,
+      aad: utf8.encode('$_noteAadPrefix$noteId'),
+    );
+    return utf8.decode(clear);
+  }
+
+  Future<List<VaultNote>> listNotes() => _db.getVaultNotes();
+
+  Future<void> deleteNote(String noteId) async {
+    await _db.deleteVaultNoteHard(noteId);
+    await _touchVaultUpdatedAt();
+    await _log(fileName: 'Заметки', message: 'Защищённая заметка удалена из Vault.');
+  }
+
+  /// Добавляет зашифрованное вложение к заметке (байты шифруются AES-256-GCM).
+  Future<VaultNoteAttachment> addNoteAttachment({
+    required String noteId,
+    required String name,
+    required List<int> bytes,
+    String mimeType = 'application/octet-stream',
+  }) async {
+    final key = await _requireMasterKey();
+    final note = await _db.getVaultNote(noteId);
+    if (note == null || note.isDeleted) {
+      throw const VaultException('Заметка не найдена');
+    }
+    final id = _newUuid();
+    final encrypted = base64Encode(
+      await _crypto.encryptBytes(
+        bytes,
+        key,
+        aad: utf8.encode('$_noteAttachmentAadPrefix$id'),
+      ),
+    );
+    await _db.upsertVaultNoteAttachment(
+      VaultNoteAttachmentsCompanion.insert(
+        id: id,
+        noteId: noteId,
+        name: name.trim().isEmpty ? 'attachment.bin' : name.trim(),
+        mimeType: Value(mimeType),
+        size: Value(bytes.length),
+        encryptedData: encrypted,
+        createdAt: _clock().toUtc(),
+      ),
+    );
+    await _touchVaultUpdatedAt();
+    return (await _db.getVaultNoteAttachments(noteId))
+        .firstWhere((item) => item.id == id);
+  }
+
+  Future<List<VaultNoteAttachment>> listNoteAttachments(String noteId) =>
+      _db.getVaultNoteAttachments(noteId);
+
+  Future<Uint8List> readNoteAttachment(String attachmentId) async {
+    final key = await _requireMasterKey();
+    final all = await _db.getAllVaultNoteAttachments();
+    final attachment = all.where((item) => item.id == attachmentId).firstOrNull;
+    if (attachment == null) {
+      throw const VaultException('Вложение не найдено');
+    }
+    final clear = await _crypto.decryptBytes(
+      base64Decode(attachment.encryptedData),
+      key,
+      aad: utf8.encode('$_noteAttachmentAadPrefix$attachmentId'),
+    );
+    return Uint8List.fromList(clear);
+  }
+
+  Future<void> deleteNoteAttachment(String attachmentId) async {
+    await _db.deleteVaultNoteAttachment(attachmentId);
+    await _touchVaultUpdatedAt();
+  }
+
+  /// Включён ли фоновый мониторинг утечек HIBP.
+  Future<bool> isBreachMonitorEnabled() async =>
+      (await _db.getKv(KvKeys.breachMonitorEnabled, defaultValue: 'false')) == 'true';
+
+  Future<void> setBreachMonitorEnabled(bool enabled) async {
+    await _db.setKv(KvKeys.breachMonitorEnabled, enabled ? 'true' : 'false');
+  }
+
+  Future<DateTime?> lastBreachCheckAt() async {
+    final raw = await _db.getKv(KvKeys.breachLastCheckAt);
+    final ms = int.tryParse(raw ?? '');
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
+  /// Последние сохранённые результаты фоновой проверки утечек.
+  Future<List<BreachedPasswordInfo>> lastBreachFindings() async {
+    final raw = await _db.getKv(KvKeys.breachLastFindings);
+    if (raw == null || raw.trim().isEmpty) {
+      return const <BreachedPasswordInfo>[];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return const <BreachedPasswordInfo>[];
+      }
+      final result = <BreachedPasswordInfo>[];
+      for (final item in decoded) {
+        if (item is Map) {
+          result.add(BreachedPasswordInfo(
+            entryId: '${item['entryId'] ?? ''}',
+            title: '${item['title'] ?? ''}',
+            username: '${item['username'] ?? ''}',
+            count: (item['count'] as num?)?.toInt() ?? 0,
+          ));
+        }
+      }
+      return result;
+    } catch (_) {
+      return const <BreachedPasswordInfo>[];
+    }
+  }
+
+  /// Фоновая проверка утечек (вызывается координатором автосинхронизации):
+  /// сохраняет время и результаты, пишет сводку в журнал.
+  Future<List<BreachedPasswordInfo>> runBackgroundBreachCheck({
+    http.Client? client,
+  }) async {
+    if (!await isInitialized()) {
+      return const <BreachedPasswordInfo>[];
+    }
+    final now = _clock().toUtc();
+    try {
+      final findings = await checkBreachedPasswords(client: client);
+      await _db.setKv(KvKeys.breachLastCheckAt, '${now.millisecondsSinceEpoch}');
+      await _db.setKv(
+        KvKeys.breachLastFindings,
+        jsonEncode(findings
+            .map((item) => <String, dynamic>{
+                  'entryId': item.entryId,
+                  'title': item.title,
+                  'username': item.username,
+                  'count': item.count,
+                })
+            .toList(growable: false)),
+      );
+      await _log(
+        fileName: 'Мониторинг утечек',
+        message: findings.isEmpty
+            ? 'Фоновая проверка HIBP завершена: утечек не найдено.'
+            : 'Фоновая проверка HIBP: найдено паролей в утечках — ${findings.length}.',
+      );
+      return findings;
+    } on VaultException {
+      await _db.setKv(KvKeys.breachLastCheckAt, '${now.millisecondsSinceEpoch}');
+      rethrow;
     }
   }
 

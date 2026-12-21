@@ -3,7 +3,7 @@
 ; поэтому встроенное автообновление (замена файлов в папке установки) работает
 ; без прав администратора. Версия передаётся параметром /DMyAppVersion=x.y.z.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.9.0"
+  #define MyAppVersion "2.0.0"
 #endif
 
 #define MyAppName "LAN Sync"
@@ -47,9 +47,13 @@ Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignore
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "LANSync.App"
 Name: "{group}\Удалить {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "LANSync.App"; Tasks: desktopicon
+Name: "{sendto}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--send ""%1"""; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Отправить файл через LAN Sync"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LAN Sync"; ValueData: """{app}\{#MyAppExeName}"" --autostart"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Classes\*\shell\LANSync"; ValueType: string; ValueName: ""; ValueData: "Отправить в LAN Sync"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\LANSync"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\LANSync\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --send ""%1"""; Flags: uninsdeletekey

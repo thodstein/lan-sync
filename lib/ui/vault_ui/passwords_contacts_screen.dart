@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../l10n_ui.dart';
@@ -21,6 +22,8 @@ import '../providers.dart';
 import '../ui_formatters.dart';
 import '../widgets/reauth_dialog.dart';
 import 'password_widgets.dart';
+
+import 'vault_extras_tabs.dart';
 
 class PasswordsContactsScreen extends ConsumerStatefulWidget {
   const PasswordsContactsScreen({super.key});
@@ -55,14 +58,17 @@ class _PasswordsContactsScreenState extends ConsumerState<PasswordsContactsScree
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 5,
       child: Column(
         children: <Widget>[
           Material(
             color: Theme.of(context).colorScheme.surface,
             child: TabBar(
+              isScrollable: true,
               tabs: <Widget>[
                 Tab(icon: const Icon(Icons.key_rounded), text: context.tr('Пароли (Vault)')),
+                Tab(icon: const Icon(Icons.vpn_key_rounded), text: context.tr('Passkeys')),
+                Tab(icon: const Icon(Icons.sticky_note_2_outlined), text: context.tr('Заметки')),
                 Tab(icon: const Icon(Icons.password_rounded), text: context.tr('TOTP')),
                 Tab(icon: const Icon(Icons.contacts_rounded), text: context.tr('Контакты')),
               ],
@@ -72,6 +78,8 @@ class _PasswordsContactsScreenState extends ConsumerState<PasswordsContactsScree
             child: TabBarView(
               children: <Widget>[
                 _PasswordsTab(),
+                PasskeysTab(),
+                VaultNotesTab(),
                 _TotpTab(),
                 _ContactsTab(),
               ],
@@ -784,6 +792,217 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
   }
 
+  Future<String?> _askSharePassphrase({required String title}) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.lock_outline_rounded),
+        title: Text(title),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'Введите парольную фразу (минимум 8 символов). Она нужна для расшифровки кода шаринга на другом устройстве; '
+                'передайте её отдельно от кода.',
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                obscureText: false,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: context.tr('Парольная фраза'),
+                  prefixIcon: const Icon(Icons.key_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Продолжить'),
+          ),
+        ],
+      ),
+    );
+    return result;
+  }
+
+  Future<void> _shareEntry(PasswordEntry entry) async {
+    final ok = await _reauth('Подтвердите личность для экспорта записи в код шаринга');
+    if (!ok || !mounted) {
+      return;
+    }
+    final passphrase = await _askSharePassphrase(
+      title: 'Шаринг записи «${entry.title.isEmpty ? 'Без названия' : entry.title}»',
+    );
+    if (passphrase == null || !mounted) {
+      return;
+    }
+    try {
+      final payload = await ref
+          .read(appServicesProvider)
+          .vault
+          .exportEntryShare(entry.id, passphrase);
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.share_rounded),
+          title: const Text('Код шаринга записи Vault'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text(
+                    'Передайте код шаринга получателю, а парольную фразу — отдельным защищённым каналом. '
+                    'Код зашифрован AES-256-GCM (ключ из парольной фразы, PBKDF2-HMAC-SHA256).',
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SelectableText(
+                      payload,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: <Widget>[
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: payload));
+                          _snack('Код шаринга скопирован в буфер обмена.');
+                        },
+                        icon: const Icon(Icons.copy_rounded),
+                        label: const Text('Копировать код'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: passphrase));
+                          _snack('Парольная фраза скопирована в буфер обмена.');
+                        },
+                        icon: const Icon(Icons.key_rounded),
+                        label: const Text('Копировать фразу'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        ),
+      );
+    } on VaultException catch (error) {
+      await _showMessage('Ошибка шаринга', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка шаринга', '$error');
+    }
+  }
+
+  Future<void> _importShare() async {
+    if (!_initialized) {
+      _snack('Сначала создайте хранилище паролей.');
+      return;
+    }
+    if (!await _reauth('Подтвердите личность для импорта записи из кода шаринга')) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final payloadController = TextEditingController();
+    final phraseController = TextEditingController();
+    final data = await showDialog<List<String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.input_rounded),
+        title: const Text('Импорт записи из кода шаринга'),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: payloadController,
+                minLines: 3,
+                maxLines: 5,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: context.tr('Код шаринга'),
+                  prefixIcon: const Icon(Icons.qr_code_2_rounded),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phraseController,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: context.tr('Парольная фраза'),
+                  prefixIcon: const Icon(Icons.key_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(
+              <String>[payloadController.text, phraseController.text],
+            ),
+            child: const Text('Импортировать'),
+          ),
+        ],
+      ),
+    );
+    if (data == null || !mounted) {
+      return;
+    }
+    try {
+      final saved = await ref
+          .read(appServicesProvider)
+          .vault
+          .importEntryShare(data[0], data[1]);
+      await _refreshStatus();
+      _snack('Запись «${saved.title}» импортирована из кода шаринга.');
+    } on VaultException catch (error) {
+      await _showMessage('Не удалось импортировать запись', error.message);
+    } catch (error) {
+      await _showMessage('Не удалось импортировать запись', '$error');
+    }
+  }
+
   Future<void> _deleteEntry(PasswordEntry entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1017,6 +1236,23 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       onPressed: _busy ? null : _checkBreaches,
                       icon: const Icon(Icons.gpp_maybe_outlined),
                       label: const Text('Проверить утечки'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _importShare,
+                      icon: const Icon(Icons.input_rounded),
+                      label: const Text('Импорт из кода шаринга'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => showDialog<void>(
+                                context: context,
+                                builder: (_) => const VaultBridgeDialog(),
+                              ),
+                      icon: const Icon(Icons.extension_rounded),
+                      label: const Text('Автозаполнение в браузере'),
                     ),
                   ],
                 ),
@@ -1255,6 +1491,8 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                               unawaited(_openEditor(entry));
                                             case 'history':
                                               unawaited(_showHistory(entry));
+                                            case 'share':
+                                              unawaited(_shareEntry(entry));
                                             case 'delete':
                                               unawaited(_deleteEntry(entry));
                                           }
@@ -1276,6 +1514,15 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                               contentPadding: EdgeInsets.zero,
                                               leading: Icon(Icons.history_rounded),
                                               title: Text('История паролей'),
+                                            ),
+                                          ),
+                                          PopupMenuItem<String>(
+                                            value: 'share',
+                                            child: ListTile(
+                                              dense: true,
+                                              contentPadding: EdgeInsets.zero,
+                                              leading: Icon(Icons.share_rounded),
+                                              title: Text('Поделиться записью (код)'),
                                             ),
                                           ),
                                           PopupMenuItem<String>(

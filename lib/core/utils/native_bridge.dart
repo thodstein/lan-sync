@@ -234,6 +234,28 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
     }
   }
 
+  /// Отправляет текстовый ответ на зеркалированное уведомление Android
+  /// через RemoteInput исходного приложения.
+  static Future<bool> replyToNotification({
+    required String replyKey,
+    required String text,
+  }) async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'replyNotification',
+        <String, dynamic>{'replyKey': replyKey, 'text': text},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Открывает системный экран «Доступ к уведомлениям» (Android).
   static Future<void> openNotificationListenerSettings() async {
     if (!isAndroid) {
@@ -245,6 +267,22 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
       // Канал недоступен в тестовой среде.
     } on PlatformException {
       // Настройки недоступны.
+    }
+  }
+
+  /// Забирает отложенное действие запуска (например, плитка быстрых настроек
+  /// `clipboard`); возвращает null, если запуск обычный.
+  static Future<String?> consumeLaunchAction() async {
+    if (!isAndroid) {
+      return null;
+    }
+    try {
+      final action = await channel.invokeMethod<String>('consumeLaunchAction');
+      return action == null || action.isEmpty ? null : action;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 

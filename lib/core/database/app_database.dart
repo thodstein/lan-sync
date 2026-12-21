@@ -8,9 +8,22 @@ import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../crypto/secret_store.dart';
 import '../models/enums.dart';
+import 'db_encryption.dart';
 
 part 'app_database.g.dart';
+
+/// Результат открытия базы данных вместе со статусом SQLCipher.
+class AppDatabaseOpenResult {
+  const AppDatabaseOpenResult({
+    required this.db,
+    required this.encryption,
+  });
+
+  final AppDatabase db;
+  final DbEncryptionStatus encryption;
+}
 
 /// Сопряжённые устройства (TOFU: публичный ключ Ed25519 хранится после QR-сопряжения).
 @DataClassName('PairedDevice')
@@ -107,6 +120,102 @@ class ChatMessages extends Table {
   IntColumn get attachmentSize => integer().withDefault(const Constant(0))();
   DateTimeColumn get sentAt => dateTime()();
 
+  /// Ответ на сообщение (id цитируемого сообщения) и его краткий предпросмотр.
+  TextColumn get replyToId => text().withDefault(const Constant(''))();
+  TextColumn get replyPreview => text().withDefault(const Constant(''))();
+
+  /// Реакция-эмодзи на сообщение (одна на сообщение в LAN-чате).
+  TextColumn get reaction => text().withDefault(const Constant(''))();
+
+  /// Тип сообщения: text / voice / file.
+  TextColumn get kind => text().withDefault(const Constant('text'))();
+
+  /// Длительность голосового сообщения в миллисекундах.
+  IntColumn get voiceDurationMs => integer().withDefault(const Constant(0))();
+
+  /// Идентификатор группового чата (пусто — личный диалог).
+  TextColumn get groupId => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Записи passkeys (WebAuthn-совместимые ключи; приватный ключ шифруется Vault).
+@DataClassName('PasskeyEntry')
+class PasskeyEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get rpId => text()();
+  TextColumn get rpName => text().withDefault(const Constant(''))();
+  TextColumn get username => text().withDefault(const Constant(''))();
+  TextColumn get userId => text().withDefault(const Constant(''))();
+  TextColumn get credentialId => text()();
+  TextColumn get publicKey => text()();
+  TextColumn get encryptedPrivateKey => text()();
+  TextColumn get algorithm => text().withDefault(const Constant('ES256'))();
+  IntColumn get signCount => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Защищённые заметки Vault (содержимое шифруется мастер-ключом).
+@DataClassName('VaultNote')
+class VaultNotes extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get encryptedContent => text()();
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Зашифрованные вложения защищённых заметок Vault.
+@DataClassName('VaultNoteAttachment')
+class VaultNoteAttachments extends Table {
+  TextColumn get id => text()();
+  TextColumn get noteId => text()();
+  TextColumn get name => text()();
+  TextColumn get mimeType => text().withDefault(const Constant('application/octet-stream'))();
+  IntColumn get size => integer().withDefault(const Constant(0))();
+  TextColumn get encryptedData => text()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Очередь отложенных операций удалённого проводника (офлайн-режим).
+@DataClassName('RemoteQueueEntry')
+class RemoteQueueEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get peerId => text().withDefault(const Constant(''))();
+  TextColumn get type => text()();
+  TextColumn get payloadJson => text().withDefault(const Constant('{}'))();
+  DateTimeColumn get createdAt => dateTime()();
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+  TextColumn get error => text().withDefault(const Constant(''))();
+}
+
+/// История зеркалированных уведомлений (с поддержкой ответа с ПК).
+@DataClassName('NotificationEntry')
+class NotificationEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get deviceName => text().withDefault(const Constant(''))();
+  TextColumn get packageName => text().withDefault(const Constant(''))();
+  TextColumn get appName => text().withDefault(const Constant(''))();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get body => text().withDefault(const Constant(''))();
+  DateTimeColumn get postedAt => dateTime()();
+  BoolColumn get canReply => boolean().withDefault(const Constant(false))();
+  TextColumn get replyKey => text().withDefault(const Constant(''))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -133,6 +242,7 @@ class AppSettings extends Table {
   IntColumn get trashRetentionDays => integer().withDefault(const Constant(14))();
   IntColumn get clipboardAutoClearSeconds =>
       integer().withDefault(const Constant(30))();
+  IntColumn get parallelTransfers => integer().withDefault(const Constant(2))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -230,6 +340,37 @@ class KvKeys {
   static const String notificationIgnores = 'notification_ignores';
   static const String notificationImportantOnly = 'notification_important_only';
   static const String maxReceiveFileSizeMb = 'max_receive_file_size_mb';
+  static const String syncDaysMask = 'sync_days_mask';
+  static const String syncOnlyWhileCharging = 'sync_only_while_charging';
+  static const String updateChannel = 'update_channel';
+  static const String webAccessEnabled = 'web_access_enabled';
+  static const String webAccessToken = 'web_access_token';
+  static const String webAccessPort = 'web_access_port';
+  static const String automationRules = 'automation_rules';
+  static const String relayEnabled = 'relay_enabled';
+  static const String relayUrl = 'relay_url';
+  static const String vaultBridgeEnabled = 'vault_bridge_enabled';
+  static const String vaultBridgeToken = 'vault_bridge_token';
+  static const String breachMonitorEnabled = 'breach_monitor_enabled';
+  static const String breachLastCheckAt = 'breach_last_check_at';
+  static const String breachLastFindings = 'breach_last_findings';
+  static const String chatPresence = 'chat_presence';
+  static const String transportProfile = 'transport_profile';
+  static const String compressionEnabled = 'compression_enabled';
+  static const String crashReportingEnabled = 'crash_reporting_enabled';
+  static const String backupSecondaryDir = 'backup_secondary_dir';
+  static const String backupTertiaryDir = 'backup_tertiary_dir';
+  static const String backupRetentionCount = 'backup_retention_count';
+  static const String backupLastAt = 'backup_last_at';
+  static const String selfHealLastAt = 'self_heal_last_at';
+  static const String remoteQueueAuto = 'remote_queue_auto';
+  static const String updatePreviousVersion = 'update_previous_version';
+  static const String updatePreviousAssetUrl = 'update_previous_asset_url';
+  static const String updatePreviousAssetName = 'update_previous_asset_name';
+  static const String updateLastInstalledVersion = 'update_last_installed_version';
+  static const String dbEncryptionEnabled = 'db_encryption_enabled';
+  static const String securityAuditLastAt = 'security_audit_last_at';
+  static const String chatGroups = 'chat_groups';
 }
 
 /// Список шаблонов по умолчанию.
@@ -269,21 +410,64 @@ const List<String> defaultIgnorePatterns = <String>[
     PasswordHistories,
     ChatMessages,
     TotpEntries,
+    PasskeyEntries,
+    VaultNotes,
+    VaultNoteAttachments,
+    RemoteQueueEntries,
+    NotificationEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   /// Открывает (или создаёт) файл БД в каталоге поддержки приложения.
+  /// При доступности SQLCipher база шифруется ключом из защищённого хранилища.
   static Future<AppDatabase> open() async {
+    final result = await openWithEncryption();
+    return result.db;
+  }
+
+  /// Открывает БД и возвращает статус шифрования (SQLCipher).
+  static Future<AppDatabaseOpenResult> openWithEncryption({
+    SecretStore? secretStore,
+  }) async {
     final dir = await getApplicationSupportDirectory();
     await dir.create(recursive: true);
     final file = File(p.join(dir.path, 'lan_sync.sqlite'));
-    return AppDatabase(NativeDatabase.createInBackground(file));
+    final store = secretStore ?? SecureSecretStore();
+    DbEncryptionStatus status;
+    Uint8List? key;
+    try {
+      final candidateKey = await DbEncryptionManager.loadOrCreateKey(store);
+      status = await DbEncryptionManager.prepare(
+        dbPath: file.path,
+        key: candidateKey,
+      );
+      if (status.encrypted) {
+        key = candidateKey;
+      }
+    } catch (error) {
+      status = DbEncryptionStatus(
+        encrypted: false,
+        warning: 'Ошибка подготовки шифрования БД: $error',
+      );
+    }
+    final activeKey = key;
+    final database = AppDatabase(
+      NativeDatabase.createInBackground(
+        file,
+        setup: activeKey == null
+            ? null
+            : (raw) {
+                raw.execute(DbEncryptionManager.pragmaKeySql(activeKey));
+              },
+      ),
+    );
+    return AppDatabaseOpenResult(db: database, encryption: status);
   }
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration {
@@ -323,6 +507,24 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(chatMessages, chatMessages.attachmentSize);
           }
           await m.addColumn(contactRecords, contactRecords.photoBase64);
+        }
+        if (from < 5) {
+          await m.createTable(passkeyEntries);
+          await m.createTable(vaultNotes);
+          await m.createTable(vaultNoteAttachments);
+          await m.createTable(remoteQueueEntries);
+          await m.createTable(notificationEntries);
+          await m.addColumn(appSettings, appSettings.parallelTransfers);
+          // chatMessages с v2 создана с актуальной схемой — новые колонки
+          // добавляем только при обновлении с уже существующих версий 2–4.
+          if (from >= 2) {
+            await m.addColumn(chatMessages, chatMessages.replyToId);
+            await m.addColumn(chatMessages, chatMessages.replyPreview);
+            await m.addColumn(chatMessages, chatMessages.reaction);
+            await m.addColumn(chatMessages, chatMessages.kind);
+            await m.addColumn(chatMessages, chatMessages.voiceDurationMs);
+            await m.addColumn(chatMessages, chatMessages.groupId);
+          }
         }
       },
       beforeOpen: (details) async {
@@ -690,6 +892,23 @@ class AppDatabase extends _$AppDatabase {
       FileIndexCompanion(
         syncState: Value(SyncFileState.synced.name),
         lastSyncedAt: Value(syncedAt ?? DateTime.now()),
+      ),
+    );
+  }
+
+  /// Переименовывает/перемещает запись индекса (смена relativePath/absolutePath).
+  Future<void> renameIndexEntry(
+    int id, {
+    required String relativePath,
+    required String absolutePath,
+    String? category,
+  }) async {
+    await (update(fileIndex)..where((t) => t.id.equals(id))).write(
+      FileIndexCompanion(
+        relativePath: Value(relativePath),
+        absolutePath: Value(absolutePath),
+        category: category == null ? const Value.absent() : Value(category),
+        syncState: const Value('pending'),
       ),
     );
   }
@@ -1120,4 +1339,200 @@ class AppDatabase extends _$AppDatabase {
   Future<void> removeKv(String key) {
     return (delete(keyValueStore)..where((t) => t.key.equals(key))).go();
   }
+
+  // ---------------------------------------------------------------------------
+  // ChatMessages: реакции, групповые чаты
+  // ---------------------------------------------------------------------------
+
+  Future<void> setChatReaction(String id, String reaction) async {
+    await (update(chatMessages)..where((t) => t.id.equals(id)))
+        .write(ChatMessagesCompanion(reaction: Value(reaction)));
+  }
+
+  Future<List<ChatMessageRow>> getChatMessagesForGroup(String groupId) async {
+    final query = select(chatMessages)
+      ..where((t) => t.groupId.equals(groupId));
+    final rows = await query.get();
+    rows.sort((a, b) {
+      final byTime = a.sentAt.compareTo(b.sentAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+    return rows;
+  }
+
+  /// Удаляет сообщения группы во всех направлениях.
+  Future<void> deleteGroupChatMessages(String groupId) async {
+    await (delete(chatMessages)..where((t) => t.groupId.equals(groupId))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // PasskeyEntries
+  // ---------------------------------------------------------------------------
+
+  Future<List<PasskeyEntry>> getPasskeyEntries({bool includeDeleted = false}) {
+    final query = select(passkeyEntries)
+      ..orderBy(<OrderClauseGenerator<$PasskeyEntriesTable>>[
+        (t) => OrderingTerm(expression: t.rpId),
+        (t) => OrderingTerm(expression: t.username),
+      ]);
+    if (!includeDeleted) {
+      query.where((t) => t.isDeleted.equals(false));
+    }
+    return query.get();
+  }
+
+  Future<PasskeyEntry?> getPasskeyEntry(String id) {
+    return (select(passkeyEntries)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+  }
+
+  Future<void> upsertPasskeyEntry(PasskeyEntriesCompanion companion) async {
+    await into(passkeyEntries).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> deletePasskeyEntryHard(String id) {
+    return (delete(passkeyEntries)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<void> clearPasskeyEntries() => delete(passkeyEntries).go();
+
+  // ---------------------------------------------------------------------------
+  // VaultNotes + вложения
+  // ---------------------------------------------------------------------------
+
+  Future<List<VaultNote>> getVaultNotes({bool includeDeleted = false}) {
+    final query = select(vaultNotes)
+      ..orderBy(<OrderClauseGenerator<$VaultNotesTable>>[
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    if (!includeDeleted) {
+      query.where((t) => t.isDeleted.equals(false));
+    }
+    return query.get();
+  }
+
+  Future<VaultNote?> getVaultNote(String id) {
+    return (select(vaultNotes)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<void> upsertVaultNote(VaultNotesCompanion companion) async {
+    await into(vaultNotes).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> deleteVaultNoteHard(String id) async {
+    await (delete(vaultNoteAttachments)..where((t) => t.noteId.equals(id))).go();
+    await (delete(vaultNotes)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<void> clearVaultNotes() async {
+    await delete(vaultNoteAttachments).go();
+    await delete(vaultNotes).go();
+  }
+
+  Future<List<VaultNoteAttachment>> getVaultNoteAttachments(String noteId) {
+    return (select(vaultNoteAttachments)
+          ..where((t) => t.noteId.equals(noteId))
+          ..orderBy(<OrderClauseGenerator<$VaultNoteAttachmentsTable>>[
+            (t) => OrderingTerm(expression: t.createdAt),
+          ]))
+        .get();
+  }
+
+  Future<List<VaultNoteAttachment>> getAllVaultNoteAttachments() =>
+      select(vaultNoteAttachments).get();
+
+  Future<void> upsertVaultNoteAttachment(
+    VaultNoteAttachmentsCompanion companion,
+  ) async {
+    await into(vaultNoteAttachments).insertOnConflictUpdate(companion);
+  }
+
+  Future<void> deleteVaultNoteAttachment(String id) {
+    return (delete(vaultNoteAttachments)..where((t) => t.id.equals(id))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // RemoteQueueEntries (офлайн-очередь удалённого проводника)
+  // ---------------------------------------------------------------------------
+
+  Future<int> insertRemoteQueueEntry({
+    required String peerId,
+    required String type,
+    required String payloadJson,
+    DateTime? createdAt,
+  }) {
+    return into(remoteQueueEntries).insert(
+      RemoteQueueEntriesCompanion.insert(
+        peerId: Value(peerId),
+        type: type,
+        payloadJson: Value(payloadJson),
+        createdAt: createdAt ?? DateTime.now(),
+      ),
+    );
+  }
+
+  Future<List<RemoteQueueEntry>> getRemoteQueueEntries({String? status}) {
+    final query = select(remoteQueueEntries)
+      ..orderBy(<OrderClauseGenerator<$RemoteQueueEntriesTable>>[
+        (t) => OrderingTerm(expression: t.id),
+      ]);
+    if (status != null && status.isNotEmpty) {
+      query.where((t) => t.status.equals(status));
+    }
+    return query.get();
+  }
+
+  Future<void> updateRemoteQueueEntry(
+    int id, {
+    String? status,
+    String? error,
+  }) async {
+    await (update(remoteQueueEntries)..where((t) => t.id.equals(id))).write(
+      RemoteQueueEntriesCompanion(
+        status: status == null ? const Value.absent() : Value(status),
+        error: error == null ? const Value.absent() : Value(error),
+      ),
+    );
+  }
+
+  Future<void> deleteRemoteQueueEntry(int id) {
+    return (delete(remoteQueueEntries)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<void> clearRemoteQueueEntries() => delete(remoteQueueEntries).go();
+
+  // ---------------------------------------------------------------------------
+  // NotificationEntries (история уведомлений с ответом)
+  // ---------------------------------------------------------------------------
+
+  Future<void> upsertNotificationEntry(NotificationEntriesCompanion companion) async {
+    await into(notificationEntries).insertOnConflictUpdate(companion);
+  }
+
+  Future<List<NotificationEntry>> getNotificationEntries({int limit = 200}) async {
+    final rows = await (select(notificationEntries)
+          ..orderBy(<OrderClauseGenerator<$NotificationEntriesTable>>[
+            (t) => OrderingTerm(expression: t.postedAt, mode: OrderingMode.desc),
+          ]))
+        .get();
+    if (rows.length > limit) {
+      return rows.sublist(0, limit);
+    }
+    return rows;
+  }
+
+  Stream<List<NotificationEntry>> watchNotificationEntries({int limit = 200}) {
+    return (select(notificationEntries)
+          ..orderBy(<OrderClauseGenerator<$NotificationEntriesTable>>[
+            (t) => OrderingTerm(expression: t.postedAt, mode: OrderingMode.desc),
+          ])
+          ..limit(limit))
+        .watch();
+  }
+
+  Future<void> deleteNotificationEntry(String id) {
+    return (delete(notificationEntries)..where((t) => t.id.equals(id))).go();
+  }
+
+  Future<void> clearNotificationEntries() => delete(notificationEntries).go();
 }

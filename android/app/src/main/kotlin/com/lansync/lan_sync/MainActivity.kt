@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
@@ -40,6 +41,25 @@ class MainActivity : FlutterFragmentActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var pendingDirectoryResult: MethodChannel.Result? = null
     private var wifiDirectManager: WifiDirectManager? = null
+    private var pendingLaunchAction: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(LanQuickTileService.EXTRA_OPEN_CLIPBOARD, false) == true) {
+            pendingLaunchAction = "clipboard"
+            intent.removeExtra(LanQuickTileService.EXTRA_OPEN_CLIPBOARD)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -69,6 +89,21 @@ class MainActivity : FlutterFragmentActivity() {
                 "clearAutofillEntries" -> {
                     LanAutofillStore.clear()
                     result.success(true)
+                }
+                "consumeLaunchAction" -> {
+                    val action = pendingLaunchAction
+                    pendingLaunchAction = null
+                    result.success(action)
+                }
+                "replyNotification" -> {
+                    val replyKey = call.argument<String>("replyKey") ?: ""
+                    val text = call.argument<String>("text") ?: ""
+                    val ok = if (replyKey.isEmpty() || text.isEmpty()) {
+                        false
+                    } else {
+                        LanNotificationListenerService.sendReply(applicationContext, replyKey, text)
+                    }
+                    result.success(ok)
                 }
                 else -> result.notImplemented()
             }

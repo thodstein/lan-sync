@@ -1,7 +1,7 @@
 name: lan_sync
 description: "LAN Sync — автоматическая локальная синхронизация файлов, контактов и паролей между Windows и Android без облака."
 publish_to: 'none'
-version: 1.9.0+11
+version: 2.0.0+12
 
 environment:
   sdk: ^3.14.3
@@ -15,9 +15,8 @@ dependencies:
   # State management
   flutter_riverpod: ^3.5.0
 
-  # Local database
+  # Local database (SQLite + SQLCipher через hooks-сборку sqlite3 3.x)
   drift: ^2.36.0
-  sqlite3_flutter_libs: 0.6.0+eol
   sqlite3: ^3.9.3
 
   # Paths and files
@@ -53,6 +52,10 @@ dependencies:
   window_manager: ^0.7.2
   launch_at_startup: ^0.6.0
   intl: ^0.20.3
+  desktop_drop: ^0.8.4
+  record: ^7.2.0
+  audioplayers: ^6.8.1
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:
@@ -65,3 +68,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/tray_icon.ico
+
+# Сборка sqlite3 3.x с шифрованием SQLCipher (используется PRAGMA key в AppDatabase).
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

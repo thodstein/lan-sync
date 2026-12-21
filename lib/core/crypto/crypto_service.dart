@@ -666,6 +666,21 @@ class CryptoService {
     return ByteUtilsHex.constantTimeEquals(actual, expected);
   }
 
+  /// Публичный вывод ключа из парольной фразы (PBKDF2-HMAC-SHA256, 256 бит)
+  /// для шифрованных пакетов шаринга записей Vault.
+  Future<Uint8List> derivePasswordKey(
+    String password,
+    List<int> salt, {
+    int iterations = 100000,
+  }) {
+    return _derivePbkdf2(
+      utf8.encode(password),
+      salt,
+      iterations: iterations,
+      length: 32,
+    );
+  }
+
   Future<Uint8List> _derivePbkdf2(
     List<int> password,
     List<int> salt, {
