@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -332,6 +333,19 @@ class _ChatBubble extends StatelessWidget {
     final status = message.status;
     final pending = outgoing && status == 'pending';
     final failed = outgoing && status == 'failed';
+    final attachmentLower = message.attachmentName.toLowerCase();
+    final isImageAttachment = attachmentLower.endsWith('.jpg') ||
+        attachmentLower.endsWith('.jpeg') ||
+        attachmentLower.endsWith('.png') ||
+        attachmentLower.endsWith('.gif') ||
+        attachmentLower.endsWith('.webp') ||
+        attachmentLower.endsWith('.bmp');
+    final localAttachmentFile = message.attachmentPath.isEmpty
+        ? null
+        : File(message.attachmentPath);
+    final hasLocalImage = isImageAttachment &&
+        localAttachmentFile != null &&
+        localAttachmentFile.existsSync();
     return Align(
       alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -370,35 +384,63 @@ class _ChatBubble extends StatelessWidget {
                         : scheme.surface,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(Icons.attach_file_rounded, size: 18, color: textColor),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              message.attachmentName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: textColor,
-                                fontWeight: FontWeight.w700,
-                              ),
+                      if (hasLocalImage) ...<Widget>[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 260, maxHeight: 190),
+                            child: Image.file(
+                              localAttachmentFile,
+                              fit: BoxFit.cover,
+                              cacheWidth: 520,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const SizedBox.shrink(),
                             ),
-                            Text(
-                              '${formatBytes(message.attachmentSize)}'
-                              '${message.attachmentPath.isEmpty ? '' : '\n${message.attachmentPath}'}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: textColor.withValues(alpha: 0.75),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
+                        const SizedBox(height: 6),
+                      ],
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            hasLocalImage
+                                ? Icons.image_outlined
+                                : Icons.attach_file_rounded,
+                            size: 18,
+                            color: textColor,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  message.attachmentName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: textColor,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${formatBytes(message.attachmentSize)}'
+                                  '${message.attachmentPath.isEmpty ? '' : '\n${message.attachmentPath}'}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: textColor.withValues(alpha: 0.75),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

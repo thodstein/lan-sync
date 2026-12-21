@@ -34,6 +34,7 @@ class WindowsTrayService
   bool _trayReady = false;
   bool _windowReady = false;
   bool _autoStartEnabled = false;
+  String _statusText = 'локальная синхронизация';
 
   bool get isSupported => Platform.isWindows;
   bool get isInitialized => _initialized;
@@ -85,8 +86,7 @@ class WindowsTrayService
     try {
       tray_legacy.trayManager.addListener(this);
       await tray_legacy.trayManager.setIcon('assets/tray_icon.ico');
-      await tray_legacy.trayManager
-          .setToolTip('LAN Sync — локальная синхронизация');
+      await tray_legacy.trayManager.setToolTip('LAN Sync — $_statusText');
       await _refreshMenu();
       _trayReady = true;
     } catch (_) {
@@ -115,6 +115,20 @@ class WindowsTrayService
   Future<void> setPaused(bool paused) async {
     _paused = paused;
     await _refreshMenu();
+  }
+
+  /// Обновляет всплывающую подсказку трея текущим статусом синхронизации.
+  Future<void> setStatusText(String text) async {
+    final normalized = text.trim();
+    _statusText = normalized.isEmpty ? 'локальная синхронизация' : normalized;
+    if (!_trayReady) {
+      return;
+    }
+    try {
+      await tray_legacy.trayManager.setToolTip('LAN Sync — $_statusText');
+    } catch (_) {
+      // Трей может быть недоступен.
+    }
   }
 
   /// Показывает и фокусирует главное окно.

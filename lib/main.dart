@@ -307,6 +307,12 @@ Future<AppServices> _bootstrapLanSync({
 
   if (isWindows) {
     await trayService.initialize();
+    engine.stateStream.listen((snapshot) {
+      final peer = snapshot.peerName == null ? '' : ' · ${snapshot.peerName}';
+      unawaited(
+        trayService.setStatusText('${snapshot.phase.label}$peer'),
+      );
+    });
   }
   if (sendPaths.isNotEmpty) {
     unawaited(_processCliSend(engine: engine, db: db, paths: sendPaths));
