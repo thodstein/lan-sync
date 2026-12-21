@@ -227,7 +227,7 @@ void main() {
         final publicWifi = engine.evaluateAutoSyncRules(
           rules,
           const SyncRuleContext(
-            weekday: DateTime.saturday,
+            weekday: DateTime.monday,
             minuteOfDay: 12 * 60,
             trustedNetwork: false,
           ),

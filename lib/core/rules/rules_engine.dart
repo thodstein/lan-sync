@@ -544,14 +544,36 @@ class RulesEngine {
   }
 
   bool _matchesNetwork(AutomationRule rule, SyncRuleContext ctx) {
-    if (rule.requireTrusted && !ctx.trustedNetwork) {
-      return false;
+    final pattern = rule.ssidPattern.trim();
+    if (rule.action == AutomationRuleAction.allow) {
+      // Разрешающее правило срабатывает, когда сеть удовлетворяет условиям
+      // (например, «Офис» при SSID Office*).
+      if (rule.requireTrusted && !ctx.trustedNetwork) {
+        return false;
+      }
+      if (pattern.isNotEmpty && !ruleGlobMatch(pattern, ctx.ssid)) {
+        return false;
+      }
+      return rule.requireTrusted || pattern.isNotEmpty;
     }
-    if (rule.ssidPattern.trim().isNotEmpty &&
-        !ruleGlobMatch(rule.ssidPattern, ctx.ssid)) {
-      return false;
+    // Запрещающее правило описывает требования к сети и срабатывает при их
+    // нарушении: «только доверенные сети» → блокировка в недоверенной сети;
+    // маска SSID → блокировка вне разрешённых сетей.
+    var hasRequirement = false;
+    var violated = false;
+    if (rule.requireTrusted) {
+      hasRequirement = true;
+      if (!ctx.trustedNetwork) {
+        violated = true;
+      }
     }
-    return true;
+    if (pattern.isNotEmpty) {
+      hasRequirement = true;
+      if (!ruleGlobMatch(pattern, ctx.ssid)) {
+        violated = true;
+      }
+    }
+    return hasRequirement && violated;
   }
 
   /// Проверяет, разрешено ли синхронизировать конкретное устройство
