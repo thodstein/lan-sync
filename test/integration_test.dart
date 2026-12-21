@@ -468,8 +468,8 @@ void main() {
       expect(replaced.restoredEntries, 1);
       final replacedEntries = await vaultB.searchEntries();
       expect(replacedEntries.map((entry) => entry.title).toSet(), <String>{'BackupEntry'});
-      expect(
-        () => vaultB.revealPassword(localB.id),
+      await expectLater(
+        vaultB.revealPassword(localB.id),
         throwsA(isA<VaultException>()),
       );
     } finally {

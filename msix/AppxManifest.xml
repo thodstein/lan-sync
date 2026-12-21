@@ -5,7 +5,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap rescap">
   <Identity
-    Name="LAN Sync"
+    Name="LAN-Sync"
     Publisher="__PUBLISHER__"
     Version="__VERSION__"
     ProcessorArchitecture="x64" />
@@ -32,7 +32,7 @@
       <uap:VisualElements
         DisplayName="LAN Sync"
         Description="Локальная синхронизация файлов, контактов и паролей без облака"
-        BackgroundColor="transparent"
+        BackgroundColor="#00695C"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile

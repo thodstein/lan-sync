@@ -176,15 +176,18 @@ jobs:
         env:
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
-          $args = @('-Version', '${{ steps.version.outputs.version }}')
+          $msixArgs = @('-Version', '${{ steps.version.outputs.version }}')
           if ($env:WINDOWS_CERT_PFX_BASE64 -and $env:WINDOWS_CERT_PFX_BASE64.Length -gt 0) {
             $pfx = Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx'
             [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
-            $args += @('-CertPath', $pfx, '-CertPassword', $env:WINDOWS_CERT_PASSWORD)
+            $msixArgs += @('-CertPath', $pfx, '-CertPassword', $env:WINDOWS_CERT_PASSWORD)
           }
-          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_msix.ps1 @args
-          if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки MSIX' }
-          if (Test-Path (Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx')) { Remove-Item (Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx') -Force }
+          try {
+            & (Join-Path (Get-Location) 'scripts\build_msix.ps1') @msixArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки MSIX' }
+          } finally {
+            if (Test-Path (Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx')) { Remove-Item (Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx') -Force }
+          }
           if (-not (Test-Path 'dist\lan-sync-windows-x64.msix')) { throw 'MSIX не создан' }
 
       - name: Sign Windows installer (optional code signing certificate)
