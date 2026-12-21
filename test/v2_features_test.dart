@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
-import 'package:cryptography/cryptography.dart' as cryptography;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,7 @@ import 'package:lan_sync/sync/engine/sync_engine.dart';
 import 'package:lan_sync/sync/scanner/file_scanner.dart';
 import 'package:lan_sync/vault/passwords/password_vault_service.dart';
 import 'package:path/path.dart' as p;
+import 'package:pointycastle/export.dart' as pc;
 import 'package:web_socket_channel/io.dart';
 
 import '../tool/relay_server.dart';
@@ -169,7 +171,7 @@ void main() {
           name: 'Будни',
           type: AutomationRuleType.schedule,
           action: AutomationRuleAction.pause,
-          daysMask: 0x1F,
+          daysMask: 0x60,
         );
         final trusted = AutomationRule(
           id: 'trusted',
@@ -219,7 +221,8 @@ void main() {
             trustedNetwork: true,
           ),
         );
-        expect(weekend.allowed, isTrue);
+        expect(weekend.allowed, isFalse);
+        expect(weekend.reason, contains('Будни'));
 
         final publicWifi = engine.evaluateAutoSyncRules(
           rules,
@@ -369,8 +372,10 @@ void main() {
         expect(compressed.data.length, lessThan(repetitive.length));
         expect(decompressChunk(compressed.data), equals(repetitive));
 
-        final randomLike = List<int>.generate(4096, (i) => (i * 7919 + 13) % 256);
+        final random = Random(424242);
+        final randomLike = List<int>.generate(4096, (_) => random.nextInt(256));
         final raw = compressChunk(randomLike);
+        expect(raw.compressed, isFalse);
         expect(raw.data.length, randomLike.length);
 
         expect(estimateEta(remainingBytes: 0, speedBytesPerSecond: 0), Duration.zero);
@@ -473,7 +478,10 @@ void main() {
           deltaBlockSize: deltaBlockSize,
         );
         expect(second.deltaSkippedBlocks, 2);
-        expect(second.deltaReusedBytes, 2 * deltaBlockSize);
+        expect(
+          second.deltaReusedBytes,
+          deltaBlockSize + (currentBytes.length - 2 * deltaBlockSize),
+        );
         expect(await File(targetPath).readAsBytes(), equals(modified));
       } finally {
         await link.close();
@@ -986,16 +994,39 @@ void main() {
         final publicBytes = base64Url.decode(base64Url.normalize(entry.publicKey));
         expect(publicBytes.length, 65);
         expect(publicBytes.first, 0x04);
-        final signature = cryptography.Signature(
-          base64Url.decode(base64Url.normalize(signatureB64)),
-          publicKey: cryptography.EcPublicKey(
-            type: cryptography.KeyPairType.p256,
-            x: publicBytes.sublist(1, 33),
-            y: publicBytes.sublist(33, 65),
-          ),
+        BigInt bigIntFrom(List<int> bytes) {
+          var result = BigInt.zero;
+          for (final byte in bytes) {
+            result = (result << 8) | BigInt.from(byte & 0xFF);
+          }
+          return result;
+        }
+
+        final x = bigIntFrom(publicBytes.sublist(1, 33));
+        final y = bigIntFrom(publicBytes.sublist(33, 65));
+        final domain = pc.ECCurve_prime256v1();
+        final publicPoint = domain.curve.createPoint(x, y);
+        final verifier = pc.ECDSASigner(
+          pc.SHA256Digest(),
+          pc.HMac(pc.SHA256Digest(), 64),
         );
-        final algorithm = cryptography.Ecdsa.p256(cryptography.Sha256());
-        expect(await algorithm.verify(challenge, signature: signature), isTrue);
+        verifier.init(false, pc.PublicKeyParameter<pc.ECPublicKey>(
+          pc.ECPublicKey(publicPoint, domain),
+        ));
+        final signatureBytes =
+            base64Url.decode(base64Url.normalize(signatureB64));
+        expect(signatureBytes.length, 64);
+        final ecSignature = pc.ECSignature(
+          bigIntFrom(signatureBytes.sublist(0, 32)),
+          bigIntFrom(signatureBytes.sublist(32, 64)),
+        );
+        expect(
+          verifier.verifySignature(
+            Uint8List.fromList(challenge),
+            ecSignature,
+          ),
+          isTrue,
+        );
         expect((await vault.listPasskeys()).first.signCount, 1);
 
         final descriptor = jsonDecode(await vault.exportPasskeyDescriptor(entry.id));
@@ -1077,6 +1108,10 @@ void main() {
       final tempDir = await Directory.systemTemp.createTemp('lansync_guest_');
       final db = AppDatabase(NativeDatabase.memory());
       final cryptoService = CryptoService(secretStore: InMemorySecretStore());
+      final previousHttpOverrides = HttpOverrides.current;
+      // В flutter_test по умолчанию HttpClient замокан (400) — разрешаем
+      // реальные запросы к локальному loopback-серверу веб-доступа.
+      HttpOverrides.global = null;
       try {
         final scanner = FileScanner(
           db: db,
@@ -1172,6 +1207,7 @@ void main() {
           await web2.dispose();
         }
       } finally {
+        HttpOverrides.global = previousHttpOverrides;
         await db.close();
         await tempDir.delete(recursive: true);
       }

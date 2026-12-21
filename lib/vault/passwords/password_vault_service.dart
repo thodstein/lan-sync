@@ -8,10 +8,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
-import 'package:cryptography/cryptography.dart' as cryptography;
 import 'package:drift/drift.dart' show Value;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:pointycastle/export.dart' as pc;
 
 import '../../core/crypto/crypto_service.dart';
 import '../../core/crypto/secret_store.dart';
@@ -2135,21 +2135,20 @@ class PasswordVaultService {
     if (account.isEmpty) {
       throw const VaultException('Укажите имя пользователя для passkey');
     }
-    final algorithm = cryptography.Ecdsa.p256(
-      cryptography.Sha256(),
-    );
-    final keyPair = await algorithm.newKeyPair();
-    final keyData = await keyPair.extract();
-    final d = keyData.d;
-    final x = keyData.x;
-    final y = keyData.y;
-    final publicBytes = <int>[0x04, ...x, ...y];
+    final curve = pc.ECCurve_prime256v1();
+    final d = _generateP256Scalar(curve.n);
+    final point = curve.G * d;
+    final x = point!.x!.toBigInteger()!;
+    final y = point.y!.toBigInteger()!;
+    final xBytes = _bigIntToFixedBytes(x, 32);
+    final yBytes = _bigIntToFixedBytes(y, 32);
+    final publicBytes = <int>[0x04, ...xBytes, ...yBytes];
     final id = _newUuid();
     final credentialId = base64UrlEncode(_crypto.randomBytes(32)).replaceAll('=', '');
     final privatePayload = jsonEncode(<String, dynamic>{
-      'd': base64UrlEncode(d),
-      'x': base64UrlEncode(x),
-      'y': base64UrlEncode(y),
+      'd': base64UrlEncode(_bigIntToFixedBytes(d, 32)),
+      'x': base64UrlEncode(xBytes),
+      'y': base64UrlEncode(yBytes),
       'credentialId': credentialId,
     });
     final encryptedPrivate = base64Encode(
@@ -2208,18 +2207,32 @@ class PasswordVaultService {
       aad: utf8.encode('$_passkeyAadPrefix$id'),
     );
     final payload = Map<String, dynamic>.from(jsonDecode(utf8.decode(clear)) as Map);
-    final d = base64Url.decode(base64Url.normalize('${payload['d']}'));
-    final x = base64Url.decode(base64Url.normalize('${payload['x']}'));
-    final y = base64Url.decode(base64Url.normalize('${payload['y']}'));
-    final algorithm = cryptography.Ecdsa.p256(cryptography.Sha256());
-    final keyPair = cryptography.EcKeyPairData(
-      d: d,
-      x: x,
-      y: y,
-      type: cryptography.KeyPairType.p256,
+    final d = _bigIntFromBytes(
+      base64Url.decode(base64Url.normalize('${payload['d']}')),
     );
-    final signature = await algorithm.sign(challenge, keyPair: keyPair);
-    final publicRaw = <int>[0x04, ...x, ...y];
+    final x = _bigIntFromBytes(
+      base64Url.decode(base64Url.normalize('${payload['x']}')),
+    );
+    final y = _bigIntFromBytes(
+      base64Url.decode(base64Url.normalize('${payload['y']}')),
+    );
+    final domain = pc.ECCurve_prime256v1();
+    final signer = pc.ECDSASigner(pc.SHA256Digest(), pc.HMac(pc.SHA256Digest(), 64));
+    signer.init(true, pc.PrivateKeyParameter<pc.ECPrivateKey>(
+      pc.ECPrivateKey(d, domain),
+    ));
+    final ecSig = signer.generateSignature(
+      Uint8List.fromList(challenge),
+    ) as pc.ECSignature;
+    final signatureBytes = <int>[
+      ..._bigIntToFixedBytes(ecSig.r, 32),
+      ..._bigIntToFixedBytes(ecSig.s, 32),
+    ];
+    final publicRaw = <int>[
+      0x04,
+      ..._bigIntToFixedBytes(x, 32),
+      ..._bigIntToFixedBytes(y, 32),
+    ];
     await _db.upsertPasskeyEntry(
       PasskeyEntriesCompanion(
         id: Value(entry.id),
@@ -2237,7 +2250,33 @@ class PasswordVaultService {
         isDeleted: Value(entry.isDeleted),
       ),
     );
-    return base64UrlEncode(signature.bytes).replaceAll('=', '');
+    return base64UrlEncode(signatureBytes).replaceAll('=', '');
+  }
+
+  BigInt _generateP256Scalar(BigInt order) {
+    while (true) {
+      final candidate = _bigIntFromBytes(_crypto.randomBytes(32));
+      if (candidate > BigInt.zero && candidate < order) {
+        return candidate;
+      }
+    }
+  }
+
+  Uint8List _bigIntToFixedBytes(BigInt value, int length) {
+    final hex = value.toRadixString(16).padLeft(length * 2, '0');
+    final result = Uint8List(length);
+    for (var i = 0; i < length; i++) {
+      result[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return result;
+  }
+
+  BigInt _bigIntFromBytes(List<int> bytes) {
+    var result = BigInt.zero;
+    for (final byte in bytes) {
+      result = (result << 8) | BigInt.from(byte & 0xFF);
+    }
+    return result;
   }
 
   /// Возвращает публичный дескриптор passkey в формате JSON (без секрета).
