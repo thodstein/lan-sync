@@ -154,6 +154,10 @@ class ContactRecords extends Table {
   TextColumn get emailsJson => text().withDefault(const Constant('[]'))();
   TextColumn get company => text().nullable()();
   TextColumn get notes => text().nullable()();
+  TextColumn get address => text().nullable()();
+  TextColumn get birthday => text().nullable()();
+  TextColumn get website => text().nullable()();
+  TextColumn get groupsJson => text().withDefault(const Constant('[]'))();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
   TextColumn get systemId => text().nullable()();
@@ -169,6 +173,9 @@ class TotpEntries extends Table {
   TextColumn get issuer => text().withDefault(const Constant(''))();
   TextColumn get account => text().withDefault(const Constant(''))();
   TextColumn get encryptedSecret => text()();
+  TextColumn get algorithm => text().withDefault(const Constant('SHA1'))();
+  IntColumn get digits => integer().withDefault(const Constant(6))();
+  IntColumn get period => integer().withDefault(const Constant(30))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
@@ -210,6 +217,11 @@ class KvKeys {
   static const String appAccent = 'app_accent';
   static const String notificationMirroring = 'notification_mirroring';
   static const String chatUnread = 'chat_unread';
+  static const String autofillEnabled = 'autofill_enabled';
+  static const String conflictPolicy = 'conflict_policy';
+  static const String quietHoursEnabled = 'quiet_hours_enabled';
+  static const String quietHoursStart = 'quiet_hours_start';
+  static const String quietHoursEnd = 'quiet_hours_end';
 }
 
 /// Список шаблонов по умолчанию.
@@ -263,7 +275,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration {
@@ -279,6 +291,19 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(passwordEntries, passwordEntries.category);
           await m.addColumn(passwordEntries, passwordEntries.tags);
           await m.addColumn(passwordEntries, passwordEntries.isFavorite);
+        }
+        if (from < 3) {
+          // Таблица totpEntries создана в v2 без новых колонок — добавляем их
+          // только при обновлении с уже существующей версии 2.
+          if (from >= 2) {
+            await m.addColumn(totpEntries, totpEntries.algorithm);
+            await m.addColumn(totpEntries, totpEntries.digits);
+            await m.addColumn(totpEntries, totpEntries.period);
+          }
+          await m.addColumn(contactRecords, contactRecords.address);
+          await m.addColumn(contactRecords, contactRecords.birthday);
+          await m.addColumn(contactRecords, contactRecords.website);
+          await m.addColumn(contactRecords, contactRecords.groupsJson);
         }
       },
       beforeOpen: (details) async {
@@ -792,6 +817,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> clearPasswordHistories() => delete(passwordHistories).go();
+
+  Future<List<PasswordHistoryEntry>> getAllPasswordHistories() =>
+      select(passwordHistories).get();
 
   Future<void> trimPasswordHistory(String entryId, {int keep = 20}) async {
     final rows = await getPasswordHistory(entryId);

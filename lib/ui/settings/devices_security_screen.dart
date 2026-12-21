@@ -14,6 +14,7 @@ import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
+import '../../core/utils/native_bridge.dart';
 import '../../l10n/l10n.dart';
 import '../../network/discovery/wifi_direct_service.dart';
 import '../../network/pairing/pairing_service.dart';
@@ -21,6 +22,7 @@ import '../../vault/passwords/password_vault_service.dart';
 import '../providers.dart';
 import '../theme.dart';
 import '../ui_formatters.dart';
+import '../widgets/reauth_dialog.dart';
 import 'update_section.dart';
 
 class DevicesSecurityScreen extends ConsumerStatefulWidget {
@@ -59,6 +61,13 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   bool _mirrorEnabled = true;
   bool _mirrorPermission = false;
 
+  bool _autofillEnabled = false;
+  bool _autofillPermission = false;
+  String _conflictPolicy = 'keepBoth';
+  bool _quietEnabled = false;
+  String _quietStart = '22:00';
+  String _quietEnd = '07:00';
+
   List<WifiDirectPeer> _p2pPeers = const <WifiDirectPeer>[];
   WifiDirectConnection _p2pConnection = const WifiDirectConnection();
   bool _p2pBusy = false;
@@ -89,8 +98,161 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
       _refreshAutoStart(),
       _refreshAppearance(),
       _refreshNotificationMirror(),
+      _refreshAutofill(),
+      _refreshConflictPolicy(),
+      _refreshQuietHours(),
       _refreshWifiDirect(),
     ]);
+  }
+
+  Future<void> _refreshQuietHours() async {
+    final db = ref.read(appServicesProvider).db;
+    final enabled = (await db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) == 'true';
+    final start = await db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ?? '22:00';
+    final end = await db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _quietEnabled = enabled;
+      _quietStart = start;
+      _quietEnd = end;
+    });
+  }
+
+  TimeOfDay _parseTimeOfDay(String raw, {required TimeOfDay fallback}) {
+    final parts = raw.split(':');
+    if (parts.length == 2) {
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1]);
+      if (hour != null && minute != null && hour >= 0 && hour < 24 && minute >= 0 && minute < 60) {
+        return TimeOfDay(hour: hour, minute: minute);
+      }
+    }
+    return fallback;
+  }
+
+  String _formatTimeOfDay(TimeOfDay time) =>
+      '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _setQuietEnabled(bool enabled) async {
+    await ref
+        .read(appServicesProvider)
+        .db
+        .setKv(KvKeys.quietHoursEnabled, enabled ? 'true' : 'false');
+    if (mounted) {
+      setState(() => _quietEnabled = enabled);
+    }
+  }
+
+  Future<void> _pickQuietTime({required bool isStart}) async {
+    final db = ref.read(appServicesProvider).db;
+    final initial = _parseTimeOfDay(
+      isStart ? _quietStart : _quietEnd,
+      fallback: isStart ? const TimeOfDay(hour: 22, minute: 0) : const TimeOfDay(hour: 7, minute: 0),
+    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked == null || !mounted) {
+      return;
+    }
+    final formatted = _formatTimeOfDay(picked);
+    await db.setKv(isStart ? KvKeys.quietHoursStart : KvKeys.quietHoursEnd, formatted);
+    if (mounted) {
+      setState(() {
+        if (isStart) {
+          _quietStart = formatted;
+        } else {
+          _quietEnd = formatted;
+        }
+      });
+    }
+  }
+
+  Future<void> _refreshAutofill() async {
+    final services = ref.read(appServicesProvider);
+    final enabled = await services.vault.isAutofillEnabled();
+    final granted = await NativeBridge.isAutofillServiceEnabled();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _autofillEnabled = enabled;
+      _autofillPermission = granted;
+    });
+  }
+
+  Future<void> _refreshConflictPolicy() async {
+    final policy = await ref
+            .read(appServicesProvider)
+            .db
+            .getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ??
+        'keepBoth';
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _conflictPolicy =
+          const <String>{'keepBoth', 'preferLocal', 'preferRemote'}.contains(policy)
+              ? policy
+              : 'keepBoth';
+    });
+  }
+
+  Future<void> _setConflictPolicy(String value) async {
+    await ref.read(appServicesProvider).db.setKv(KvKeys.conflictPolicy, value);
+    if (mounted) {
+      setState(() => _conflictPolicy = value);
+    }
+  }
+
+  Future<void> _setAutofillEnabled(bool value) async {
+    final services = ref.read(appServicesProvider);
+    if (value) {
+      final ok = await requireReauth(
+        context,
+        ref,
+        reason: 'Подтвердите личность, чтобы включить автозаполнение паролей в других приложениях',
+      );
+      if (!ok || !mounted) {
+        return;
+      }
+    }
+    await services.vault.setAutofillEnabled(value);
+    final granted = await NativeBridge.isAutofillServiceEnabled();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _autofillEnabled = value;
+      _autofillPermission = granted;
+    });
+    if (value && !granted) {
+      await NativeBridge.openAutofillSettings();
+    }
+  }
+
+  Future<void> _connectToP2pOwner(WifiDirectConnection connection) async {
+    final ip = connection.groupOwnerAddress;
+    if (ip == null || ip.trim().isEmpty) {
+      _snack('IP владельца группы ещё не определён.');
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    services.discovery.addManualEndpoint(
+      ip: ip,
+      port: LanSyncPort.defaultPort,
+      name: 'Wi-Fi Direct',
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _ipController.text = ip;
+      _portController.text = '${LanSyncPort.defaultPort}';
+      _p2pStatus =
+          'IP владельца группы $ip добавлен как ручная точка подключения. На владельце группы создайте QR/6-значный код, затем введите код и нажмите «Сопрячь по 6-значному коду».';
+    });
+    _snack('IP владельца группы $ip подставлен в поле подключения.');
   }
 
   Future<void> _refreshAppearance() async {
@@ -248,8 +410,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   Future<void> _disconnectWifiDirect() async {
     final services = ref.read(appServicesProvider);
+    final ownerIp = _p2pConnection.groupOwnerAddress;
     try {
       await services.wifiDirect.disconnect();
+      if (ownerIp != null && ownerIp.isNotEmpty) {
+        services.discovery.removeManualEndpoint(ownerIp, LanSyncPort.defaultPort);
+      }
       await _refreshWifiDirect();
       if (mounted) {
         setState(() => _p2pStatus = 'P2P-соединение разорвано.');
@@ -918,6 +1084,181 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     );
   }
 
+  Widget _buildAutofillSection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.keyboard_alt_outlined,
+          title: 'Автозаполнение Android (Autofill)',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Автозаполнение логинов и паролей из Vault'),
+                  subtitle: const Text(
+                    'LAN Sync появляется в подсказках над полями входа в других приложениях и браузерах (Android AutofillService). '
+                    'Расшифрованные записи хранятся только в памяти и очищаются при блокировке приложения.',
+                  ),
+                  value: _autofillEnabled,
+                  onChanged: _setAutofillEnabled,
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(
+                      _autofillPermission
+                          ? Icons.verified_user_rounded
+                          : Icons.warning_amber_rounded,
+                      color: _autofillPermission ? scheme.primary : scheme.error,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _autofillPermission
+                            ? 'Служба автозаполнения LAN Sync выбрана в системе.'
+                            : 'Служба автозаполнения LAN Sync ещё не выбрана в системе — нажмите кнопку и выберите LAN Sync в списке.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await NativeBridge.openAutofillSettings();
+                        await Future<void>.delayed(const Duration(milliseconds: 500));
+                        await _refreshAutofill();
+                      },
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('Выбрать службу'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConflictPolicySection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.merge_type_rounded,
+          title: 'Конфликты файлов',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Политика при одновременном изменении файла с одинаковым именем на двух устройствах (двусторонняя синхронизация). '
+                  'Для ручных копий и фоновой синхронизации правило применяется автоматически.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 10),
+                DropdownButton<String>(
+                  value: _conflictPolicy,
+                  items: const <DropdownMenuItem<String>>[
+                    DropdownMenuItem<String>(
+                      value: 'keepBoth',
+                      child: Text('Сохранять обе копии (конфликтный файл)'),
+                    ),
+                    DropdownMenuItem<String>(
+                      value: 'preferLocal',
+                      child: Text('Оставлять локальную версию'),
+                    ),
+                    DropdownMenuItem<String>(
+                      value: 'preferRemote',
+                      child: Text('Заменять удалённой версией (локальная в корзину)'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      unawaited(_setConflictPolicy(value));
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuietHoursSection(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const _SectionHeader(
+          icon: Icons.bedtime_outlined,
+          title: 'Расписание и тихие часы',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Не запускать автосинхронизацию в тихие часы'),
+                  subtitle: const Text(
+                    'Ручная синхронизация и передачи по требованию продолжают работать. '
+                    'Интервал может переходить через полночь (например, 22:00–07:00).',
+                  ),
+                  value: _quietEnabled,
+                  onChanged: _setQuietEnabled,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text('Начало:', style: theme.textTheme.bodyMedium),
+                    OutlinedButton.icon(
+                      onPressed: () => _pickQuietTime(isStart: true),
+                      icon: const Icon(Icons.bedtime_rounded),
+                      label: Text(_quietStart),
+                    ),
+                    Text('Окончание:', style: theme.textTheme.bodyMedium),
+                    OutlinedButton.icon(
+                      onPressed: () => _pickQuietTime(isStart: false),
+                      icon: const Icon(Icons.wb_sunny_outlined),
+                      label: Text(_quietEnd),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'В тихие часы автосинхронизация (таймер, watcher и фоновая служба) откладывается; '
+                  'на дашборде появится уведомление «Тихие часы».',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildWifiDirectSection(ThemeData theme) {
     final scheme = theme.colorScheme;
     final connection = _p2pConnection;
@@ -973,6 +1314,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       icon: const Icon(Icons.refresh_rounded),
                       label: const Text('Проверить состояние'),
                     ),
+                    if (connection.connected)
+                      FilledButton.tonalIcon(
+                        onPressed: () => _connectToP2pOwner(connection),
+                        icon: const Icon(Icons.lan_outlined),
+                        label: const Text('Подключиться по IP владельца'),
+                      ),
                     if (connection.connected)
                       OutlinedButton.icon(
                         onPressed: _disconnectWifiDirect,
@@ -1428,6 +1775,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
           ),
         ),
         _buildMirrorSection(theme, services),
+        if (services.isAndroid) _buildAutofillSection(theme),
+        _buildConflictPolicySection(theme),
+        _buildQuietHoursSection(theme),
         if (services.wifiDirect.isSupported) _buildWifiDirectSection(theme),
         const _SectionHeader(icon: Icons.health_and_safety_outlined, title: 'Диагностика, разрешения и автозапуск'),
         Card(

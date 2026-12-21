@@ -171,6 +171,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки установщика Inno Setup' }
           if (-not (Test-Path 'dist\lan-sync-setup-x64.exe')) { throw 'Установщик не создан' }
 
+      - name: Build MSIX package (signed when certificate is configured)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $args = @('-Version', '${{ steps.version.outputs.version }}')
+          if ($env:WINDOWS_CERT_PFX_BASE64 -and $env:WINDOWS_CERT_PFX_BASE64.Length -gt 0) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $args += @('-CertPath', $pfx, '-CertPassword', $env:WINDOWS_CERT_PASSWORD)
+          }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_msix.ps1 @args
+          if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки MSIX' }
+          if (Test-Path (Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx')) { Remove-Item (Join-Path $env:RUNNER_TEMP 'lansync-msix.pfx') -Force }
+          if (-not (Test-Path 'dist\lan-sync-windows-x64.msix')) { throw 'MSIX не создан' }
+
       - name: Sign Windows installer (optional code signing certificate)
         if: env.WINDOWS_CERT_PFX_BASE64 != ''
         shell: pwsh
@@ -192,6 +208,7 @@ jobs:
           path: |
             dist/lan-sync-windows-x64.zip
             dist/lan-sync-setup-x64.exe
+            dist/lan-sync-windows-x64.msix
           if-no-files-found: error
 
   publish-release:
@@ -225,6 +242,7 @@ jobs:
           X64_SHA=$(sha256sum dist/lan-sync-android-x86_64.apk | awk '{print $1}')
           WIN_SHA=$(sha256sum dist/lan-sync-windows-x64.zip | awk '{print $1}')
           SETUP_SHA=$(sha256sum dist/lan-sync-setup-x64.exe | awk '{print $1}')
+          MSIX_SHA=$(sha256sum dist/lan-sync-windows-x64.msix | awk '{print $1}')
           NOTES="Автообновление LAN Sync v$APP_VERSION (сборка $APP_BUILD): установка поверх текущей версии, все данные и настройки сохраняются."
           cat > dist/lan-sync-update.json <<EOF
           {
@@ -238,7 +256,8 @@ jobs:
               "androidArm": { "name": "lan-sync-android-armeabi-v7a.apk", "sha256": "$ARM_SHA" },
               "androidX64": { "name": "lan-sync-android-x86_64.apk", "sha256": "$X64_SHA" },
               "windows": { "name": "lan-sync-windows-x64.zip", "sha256": "$WIN_SHA" },
-              "windowsInstaller": { "name": "lan-sync-setup-x64.exe", "sha256": "$SETUP_SHA" }
+              "windowsInstaller": { "name": "lan-sync-setup-x64.exe", "sha256": "$SETUP_SHA" },
+              "windowsMsix": { "name": "lan-sync-windows-x64.msix", "sha256": "$MSIX_SHA" }
             }
           }
           EOF
@@ -249,7 +268,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          FILES="dist/lan-sync-update.json dist/lan-sync-android-universal.apk dist/lan-sync-android-arm64-v8a.apk dist/lan-sync-android-armeabi-v7a.apk dist/lan-sync-android-x86_64.apk dist/lan-sync-windows-x64.zip dist/lan-sync-setup-x64.exe"
+          FILES="dist/lan-sync-update.json dist/lan-sync-android-universal.apk dist/lan-sync-android-arm64-v8a.apk dist/lan-sync-android-armeabi-v7a.apk dist/lan-sync-android-x86_64.apk dist/lan-sync-windows-x64.zip dist/lan-sync-setup-x64.exe dist/lan-sync-windows-x64.msix"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber
           else

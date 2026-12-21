@@ -16,6 +16,7 @@ import '../ui_formatters.dart';
 import 'cleanup_candidates_dialog.dart';
 import 'duplicates_dialog.dart';
 import 'remote_browser_dialog.dart';
+import 'transfer_center_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -267,12 +268,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // Перерисовка истории LAN Clipboard при каждом новом событии.
     ref.watch(clipboardEventsProvider);
     final history = services.clipboard.history;
+    final transfers = ref.watch(transfersProvider).asData?.value ?? services.engine.transfers;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         const UpdateBanner(),
         _buildStatusCard(context, theme, snapshot),
+        _buildTransfersCard(context, theme, transfers, snapshot),
         _buildLimitsCard(context, theme, settings, snapshot),
         _buildClipboardCard(context, theme, settings),
         _buildRemoteBrowserCard(context, theme),
@@ -475,6 +478,92 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                   label: Text(snapshot.paused ? 'Возобновить' : 'Пауза'),
                 ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTransfersCard(
+    BuildContext context,
+    ThemeData theme,
+    List<TransferRecord> transfers,
+    SyncEngineSnapshot snapshot,
+  ) {
+    final scheme = theme.colorScheme;
+    final services = ref.read(appServicesProvider);
+    final active = transfers
+        .where((record) => record.status == TransferRecordStatus.active)
+        .toList(growable: false);
+    final failed = transfers
+        .where((record) => record.status == TransferRecordStatus.failed)
+        .toList(growable: false);
+    final recent = transfers.take(3).toList(growable: false);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.swap_vert_circle_outlined, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Центр передач',
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                if (active.isNotEmpty)
+                  Chip(
+                    avatar: const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    label: Text('Активных: ${active.length}'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (transfers.isEmpty)
+              Text(
+                'Пока нет передач. Здесь появится очередь файлов, скорость, история и ошибки с возможностью отмены и повтора.',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              )
+            else
+              for (final record in recent) TransferRecordTile(record: record),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: <Widget>[
+                if (snapshot.isBusy || active.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () => unawaited(services.engine.cancelCurrentSync()),
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: const Text('Отменить синхронизацию'),
+                  ),
+                if (transfers.isNotEmpty)
+                  FilledButton.tonalIcon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) =>
+                          TransferCenterDialog(records: transfers),
+                    ),
+                    icon: const Icon(Icons.list_alt_rounded),
+                    label: Text('Открыть центр (${transfers.length})'),
+                  ),
+                if (snapshot.phase == EnginePhase.error || failed.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () => unawaited(services.engine.syncAllPeers()),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Повторить'),
+                  ),
               ],
             ),
           ],

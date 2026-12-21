@@ -59,6 +59,13 @@ class MainActivity : FlutterFragmentActivity() {
                 "showNotification" -> showNotification(call, result)
                 "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
                 "openNotificationListenerSettings" -> openNotificationListenerSettings(result)
+                "isAutofillServiceEnabled" -> result.success(isAutofillServiceEnabled())
+                "openAutofillSettings" -> openAutofillSettings(result)
+                "setAutofillEntries" -> setAutofillEntries(call, result)
+                "clearAutofillEntries" -> {
+                    LanAutofillStore.clear()
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -458,6 +465,55 @@ class MainActivity : FlutterFragmentActivity() {
                     null
                 )
             }
+        }
+    }
+
+    private fun isAutofillServiceEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, "autofill_service") ?: return false
+        val component = ComponentName(this, LanAutofillService::class.java)
+        return enabled.split(":").any {
+            it == component.flattenToString() || it == component.flattenToShortString()
+        }
+    }
+
+    private fun openAutofillSettings(result: MethodChannel.Result) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                Uri.parse("package:$packageName")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            result.success(true)
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+                result.success(true)
+            } catch (error: Exception) {
+                result.error(
+                    "SETTINGS_ERROR",
+                    "Не удалось открыть настройки автозаполнения: ${error.message}",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun setAutofillEntries(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            val raw = call.argument<List<*>>("entries") ?: emptyList<Any>()
+            LanAutofillStore.setEntries(raw)
+            result.success(true)
+        } catch (error: Exception) {
+            result.error(
+                "AUTOFILL_ERROR",
+                "Не удалось обновить данные автозаполнения: ${error.message}",
+                null
+            )
         }
     }
 

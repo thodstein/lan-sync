@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../l10n_ui.dart';
 
 import '../../core/crypto/crypto_service.dart';
@@ -447,34 +448,55 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       if (!mounted) {
         return;
       }
-      final confirmed = await showDialog<bool>(
+      // null — отмена, false — заменить, true — объединить с текущим Vault.
+      final mergeChoice = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Заменить локальное хранилище?'),
-          content: const Text(
-            'Текущие записи Vault на этом устройстве будут заменены данными из файла .lsyncvault. '
-            'Мастер-ключ будет восстановлен по введённой фразе Recovery Key.',
+          title: const Text('Восстановление из .lsyncvault'),
+          content: Text(
+            _initialized
+                ? 'Выберите способ восстановления:\n\n'
+                    '• «Объединить» — локальные записи, TOTP и история объединятся с файлом '
+                    '(побеждает более свежая запись; мастер-ключом станет ключ файла).\n'
+                    '• «Заменить» — текущие данные Vault на этом устройстве будут заменены данными из файла.'
+                : 'Текущие записи Vault на этом устройстве будут заменены данными из файла .lsyncvault. '
+                    'Мастер-ключ будет восстановлен по введённой фразе Recovery Key.',
           ),
           actions: <Widget>[
             TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('Отмена'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Восстановить'),
-            ),
+            if (_initialized) ...<Widget>[
+              OutlinedButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Заменить'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Объединить'),
+              ),
+            ] else
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Восстановить'),
+              ),
           ],
         ),
       );
-      if (confirmed != true || !mounted) {
+      if (mergeChoice == null || !mounted) {
         return;
       }
       final services = ref.read(appServicesProvider);
-      final result = await services.vault.restoreVaultFile(content, phrase);
+      final result = await services.vault.restoreVaultFile(
+        content,
+        phrase,
+        merge: mergeChoice,
+      );
       await _refreshStatus();
       _snack(
-        'Хранилище восстановлено из .lsyncvault: активных записей ${result.restoredEntries} '
+        '${mergeChoice ? 'Хранилище объединено с .lsyncvault' : 'Хранилище восстановлено из .lsyncvault'}: '
+        'активных записей ${result.restoredEntries} '
         '(всего с tombstones: ${result.totalEntries}), TOTP-записей: ${result.totpRestored}.',
       );
     } on VaultException catch (error) {
@@ -632,6 +654,101 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       await _showMessage('Не удалось загрузить историю', error.message);
     } catch (error) {
       await _showMessage('Не удалось загрузить историю', '$error');
+    }
+  }
+
+  Future<void> _checkBreaches() async {
+    if (!_initialized || _busy) {
+      return;
+    }
+    final ok = await _reauth('Подтвердите личность для проверки паролей по базе утечек HIBP');
+    if (!ok || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final found = await ref.read(appServicesProvider).vault.checkBreachedPasswords();
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final theme = Theme.of(dialogContext);
+          return AlertDialog(
+            icon: Icon(
+              found.isEmpty ? Icons.verified_user_rounded : Icons.gpp_bad_rounded,
+              color: found.isEmpty ? theme.colorScheme.primary : theme.colorScheme.error,
+            ),
+            title: const Text('Проверка утечек HIBP'),
+            content: SizedBox(
+              width: 500,
+              height: 360,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    found.isEmpty
+                        ? 'Паролей, найденных в публичных утечках Have I Been Pwned, не обнаружено.'
+                        : 'Найдено паролей в утечках: ${found.length}. Замените их с помощью генератора паролей.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: found.isEmpty ? null : theme.colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: found.isEmpty
+                        ? const SizedBox.shrink()
+                        : ListView.separated(
+                            itemCount: found.length,
+                            separatorBuilder: (_, _) => const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final item = found[index];
+                              return ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.warning_amber_rounded),
+                                title: Text(item.title.isEmpty ? 'Без названия' : item.title),
+                                subtitle: Text(item.username.isEmpty ? '—' : item.username),
+                                trailing: Text(
+                                  '${item.count} раз',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: theme.colorScheme.error,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Проверка выполняется по k-anonymity: на сервер HIBP отправляются только первые 5 символов SHA-1-хеша; '
+                    'сами пароли не покидают устройство.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Закрыть'),
+              ),
+            ],
+          );
+        },
+      );
+    } on VaultException catch (error) {
+      await _showMessage('Ошибка проверки утечек', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка проверки утечек', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -862,6 +979,12 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       onPressed: _busy ? null : _exportVaultFileWithReauth,
                       icon: const Icon(Icons.backup_outlined),
                       label: const Text('Экспорт .lsyncvault'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _checkBreaches,
+                      icon: const Icon(Icons.gpp_maybe_outlined),
+                      label: const Text('Проверить утечки'),
                     ),
                   ],
                 ),
@@ -1156,11 +1279,17 @@ class _TotpFormData {
     required this.issuer,
     required this.account,
     required this.secret,
+    required this.algorithm,
+    required this.digits,
+    required this.period,
   });
 
   final String issuer;
   final String account;
   final String secret;
+  final TotpAlgorithm algorithm;
+  final int digits;
+  final int period;
 }
 
 class _TotpEditDialog extends StatefulWidget {
@@ -1178,6 +1307,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
   late final TextEditingController _accountController;
   late final TextEditingController _secretController;
   bool _obscure = true;
+  late TotpAlgorithm _algorithm;
+  late int _digits;
+  late int _period;
   String? _error;
 
   @override
@@ -1186,6 +1318,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
     _issuerController = TextEditingController(text: widget.item?.issuer ?? '');
     _accountController = TextEditingController(text: widget.item?.account ?? '');
     _secretController = TextEditingController(text: widget.initialSecret);
+    _algorithm = widget.item?.algorithm ?? TotpAlgorithm.sha1;
+    _digits = widget.item?.digits ?? TotpGenerator.defaultDigits;
+    _period = widget.item?.period ?? TotpGenerator.defaultPeriod;
   }
 
   @override
@@ -1211,6 +1346,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
         issuer: _issuerController.text.trim(),
         account: _accountController.text.trim(),
         secret: secret,
+        algorithm: _algorithm,
+        digits: _digits,
+        period: _period,
       ),
     );
   }
@@ -1264,9 +1402,76 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: DropdownButtonFormField<TotpAlgorithm>(
+                      initialValue: _algorithm,
+                      decoration: const InputDecoration(labelText: 'Алгоритм'),
+                      items: <DropdownMenuItem<TotpAlgorithm>>[
+                        for (final algorithm in TotpAlgorithm.values)
+                          DropdownMenuItem<TotpAlgorithm>(
+                            value: algorithm,
+                            child: Text(algorithm.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _algorithm = value);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 110,
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _digits,
+                      decoration: const InputDecoration(labelText: 'Цифры'),
+                      items: <DropdownMenuItem<int>>[
+                        for (final digits in TotpGenerator.supportedDigits)
+                          DropdownMenuItem<int>(
+                            value: digits,
+                            child: Text('$digits'),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _digits = value);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 120,
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _period,
+                      decoration: const InputDecoration(labelText: 'Период'),
+                      items: <DropdownMenuItem<int>>[
+                        for (final period in <int>{
+                          ...TotpGenerator.supportedPeriods,
+                          if (!TotpGenerator.supportedPeriods.contains(_period)) _period,
+                        })
+                          DropdownMenuItem<int>(
+                            value: period,
+                            child: Text('$period с'),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _period = value);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 10),
               Text(
-                'Поддерживается TOTP (RFC 6238, SHA-1, 6 цифр, период 30 с). Секрет шифруется AES-256-GCM мастер-ключом Vault и синхронизируется между устройствами.',
+                'Поддерживается TOTP (RFC 6238): HMAC-SHA1/SHA256/SHA512, 6 или 8 цифр, период 15/30/60 с. '
+                'Секрет шифруется AES-256-GCM мастер-ключом Vault и синхронизируется между устройствами.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -1397,6 +1602,9 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
             issuer: form.issuer,
             account: form.account,
             secret: form.secret,
+            algorithm: form.algorithm,
+            digits: form.digits,
+            period: form.period,
           );
       await _load();
       _snack('TOTP-запись сохранена в Vault (секрет зашифрован AES-256-GCM).');
@@ -1436,6 +1644,9 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
             issuer: form.issuer,
             account: form.account,
             secret: form.secret,
+            algorithm: form.algorithm,
+            digits: form.digits,
+            period: form.period,
           );
       await _load();
       _snack('TOTP-запись обновлена.');
@@ -1555,7 +1766,12 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
 
   Future<void> _copyCode(TotpItem item) async {
     try {
-      final code = TotpGenerator.current(item.secret).code;
+      final code = TotpGenerator.current(
+        item.secret,
+        algorithm: item.algorithm,
+        digits: item.digits,
+        period: item.period,
+      ).code;
       final seconds = await ref.read(appServicesProvider).vault.copySecret(code);
       _snack('Код TOTP скопирован. Буфер обмена очистится через $seconds с.');
     } on TotpException catch (error) {
@@ -1565,11 +1781,90 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
     }
   }
 
+  Future<void> _showTotpQr(TotpItem item) async {
+    final ok = await _reauth('Подтвердите личность для показа QR-кода TOTP');
+    if (!ok || !mounted) {
+      return;
+    }
+    String uri;
+    try {
+      uri = TotpGenerator.buildOtpAuthUri(
+        issuer: item.issuer,
+        account: item.account,
+        secret: item.secret,
+        algorithm: item.algorithm,
+        digits: item.digits,
+        period: item.period,
+      );
+    } on TotpException catch (error) {
+      _snack(error.message);
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.qr_code_2_rounded),
+        title: Text('QR-код TOTP: ${item.title}'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: QrImageView(
+                    data: uri,
+                    version: QrVersions.auto,
+                    size: 260,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${item.algorithm.label} · ${item.digits} цифр · ${item.period} с. '
+                  'Отсканируйте QR в другом TOTP-приложении — секрет будет перенесён.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  uri,
+                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTotpCard(ThemeData theme, TotpItem item) {
     final scheme = theme.colorScheme;
     TotpCode? code;
     try {
-      code = TotpGenerator.current(item.secret);
+      code = TotpGenerator.current(
+        item.secret,
+        algorithm: item.algorithm,
+        digits: item.digits,
+        period: item.period,
+      );
     } on TotpException {
       code = null;
     }
@@ -1598,11 +1893,10 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                         item.title,
                         style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      if (item.account.isNotEmpty)
-                        Text(
-                          item.account,
-                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                        ),
+                      Text(
+                        '${item.account.isEmpty ? '—' : item.account} · ${item.algorithm.label} · ${item.digits} цифр · ${item.period} с',
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
                     ],
                   ),
                 ),
@@ -1615,6 +1909,8 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                   tooltip: 'Действия',
                   onSelected: (action) {
                     switch (action) {
+                      case 'qr':
+                        unawaited(_showTotpQr(item));
                       case 'edit':
                         unawaited(_edit(item));
                       case 'delete':
@@ -1622,6 +1918,15 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                     }
                   },
                   itemBuilder: (menuContext) => const <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(
+                      value: 'qr',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.qr_code_2_rounded),
+                        title: Text('Показать QR-код'),
+                      ),
+                    ),
                     PopupMenuItem<String>(
                       value: 'edit',
                       child: ListTile(
@@ -1776,8 +2081,8 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Одноразовые 6-значные коды (RFC 6238: HMAC-SHA1, период 30 с) обновляются каждую секунду. '
-                  'Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами. '
+                  'Одноразовые коды (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 или 8 цифр, период 15/30/60 с) обновляются каждую секунду. '
+                  'Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами; QR-код доступен в меню записи. '
                   'Записи: ${_items.length}.',
                   style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 ),
@@ -2026,6 +2331,10 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
         emails: form.emails,
         company: form.company.isEmpty ? null : form.company,
         notes: form.notes.isEmpty ? null : form.notes,
+        address: form.address.isEmpty ? null : form.address,
+        birthday: form.birthday.isEmpty ? null : form.birthday,
+        website: form.website.isEmpty ? null : form.website,
+        groups: form.groups,
         updatedAt: DateTime.now().toUtc(),
         isDeleted: false,
         systemId: existing.systemId,
@@ -2214,6 +2523,10 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                     final lines = <String>[
                       if (details.isNotEmpty) details,
                       if ((record.company ?? '').trim().isNotEmpty) record.company!.trim(),
+                      if ((record.address ?? '').trim().isNotEmpty) record.address!.trim(),
+                      if ((record.birthday ?? '').trim().isNotEmpty) 'День рождения: ${record.birthday!.trim()}',
+                      if ((record.website ?? '').trim().isNotEmpty) record.website!.trim(),
+                      if (record.groups.isNotEmpty) 'Группы: ${record.groups.join(', ')}',
                       'Обновлён: ${formatDateTime(record.updatedAt)}',
                     ];
                     return Card(
@@ -2697,6 +3010,10 @@ class _ContactFormData {
     required this.emails,
     required this.company,
     required this.notes,
+    required this.address,
+    required this.birthday,
+    required this.website,
+    required this.groups,
   });
 
   final String displayName;
@@ -2706,6 +3023,10 @@ class _ContactFormData {
   final List<String> emails;
   final String company;
   final String notes;
+  final String address;
+  final String birthday;
+  final String website;
+  final List<String> groups;
 }
 
 class _ContactEditDialog extends StatefulWidget {
@@ -2725,6 +3046,10 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
   late final TextEditingController _emailsController;
   late final TextEditingController _companyController;
   late final TextEditingController _notesController;
+  late final TextEditingController _addressController;
+  late final TextEditingController _birthdayController;
+  late final TextEditingController _websiteController;
+  late final TextEditingController _groupsController;
   String? _error;
 
   @override
@@ -2738,6 +3063,10 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
     _emailsController = TextEditingController(text: record?.emails.join(', ') ?? '');
     _companyController = TextEditingController(text: record?.company ?? '');
     _notesController = TextEditingController(text: record?.notes ?? '');
+    _addressController = TextEditingController(text: record?.address ?? '');
+    _birthdayController = TextEditingController(text: record?.birthday ?? '');
+    _websiteController = TextEditingController(text: record?.website ?? '');
+    _groupsController = TextEditingController(text: record?.groups.join(', ') ?? '');
   }
 
   @override
@@ -2749,6 +3078,10 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
     _emailsController.dispose();
     _companyController.dispose();
     _notesController.dispose();
+    _addressController.dispose();
+    _birthdayController.dispose();
+    _websiteController.dispose();
+    _groupsController.dispose();
     super.dispose();
   }
 
@@ -2775,6 +3108,10 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
         emails: _splitList(_emailsController.text),
         company: _companyController.text.trim(),
         notes: _notesController.text.trim(),
+        address: _addressController.text.trim(),
+        birthday: _birthdayController.text.trim(),
+        website: _websiteController.text.trim(),
+        groups: _splitList(_groupsController.text),
       ),
     );
   }
@@ -2835,6 +3172,49 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               TextField(
                 controller: _companyController,
                 decoration: const InputDecoration(labelText: 'Организация'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _addressController,
+                decoration: const InputDecoration(
+                  labelText: 'Адрес',
+                  prefixIcon: Icon(Icons.location_on_outlined),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: _birthdayController,
+                      decoration: const InputDecoration(
+                        labelText: 'День рождения',
+                        hintText: 'ГГГГ-ММ-ДД',
+                        prefixIcon: Icon(Icons.cake_outlined),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _groupsController,
+                      decoration: const InputDecoration(
+                        labelText: 'Группы (через запятую)',
+                        hintText: 'Семья, Работа',
+                        prefixIcon: Icon(Icons.groups_outlined),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _websiteController,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Сайт',
+                  prefixIcon: Icon(Icons.language_rounded),
+                ),
               ),
               const SizedBox(height: 10),
               TextField(

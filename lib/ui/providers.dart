@@ -147,6 +147,13 @@ final logsProvider = StreamProvider<List<SyncLogEntry>>((ref) {
   return ref.watch(appServicesProvider).db.watchLogs(limit: 400);
 });
 
+/// Центр передач: активные, завершённые и ошибочные файлы.
+final transfersProvider = StreamProvider<List<TransferRecord>>((ref) async* {
+  final engine = ref.watch(appServicesProvider).engine;
+  yield engine.transfers;
+  yield* engine.transfersStream;
+});
+
 /// События LAN Clipboard (для перерисовки истории и уведомлений).
 final clipboardEventsProvider = StreamProvider<ClipboardEvent>((ref) {
   return ref.watch(appServicesProvider).clipboard.events;

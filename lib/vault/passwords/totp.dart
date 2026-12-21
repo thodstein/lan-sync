@@ -1,4 +1,7 @@
-/// TOTP (RFC 6238): генерация 6-значных кодов из Base32-секрета (HMAC-SHA1, период 30 с).
+/// TOTP (RFC 6238): генерация кодов из Base32-секрета.
+///
+/// Поддерживаются алгоритмы HMAC-SHA1 / HMAC-SHA256 / HMAC-SHA512,
+/// 6 или 8 цифр и произвольный период (по умолчанию 30 секунд).
 library;
 
 import 'dart:typed_data';
@@ -13,6 +16,53 @@ class TotpException implements Exception {
 
   @override
   String toString() => 'TotpException: $message';
+}
+
+/// Алгоритм HMAC для TOTP.
+enum TotpAlgorithm { sha1, sha256, sha512 }
+
+extension TotpAlgorithmX on TotpAlgorithm {
+  /// Имя алгоритма в otpauth:// (верхний регистр: SHA1/SHA256/SHA512).
+  String get wireName {
+    switch (this) {
+      case TotpAlgorithm.sha1:
+        return 'SHA1';
+      case TotpAlgorithm.sha256:
+        return 'SHA256';
+      case TotpAlgorithm.sha512:
+        return 'SHA512';
+    }
+  }
+
+  String get label => wireName;
+
+  static TotpAlgorithm parse(String? raw, {TotpAlgorithm fallback = TotpAlgorithm.sha1}) {
+    final normalized = (raw ?? '').trim().toUpperCase().replaceAll('-', '');
+    switch (normalized) {
+      case 'SHA1':
+      case 'SHA-1':
+        return TotpAlgorithm.sha1;
+      case 'SHA256':
+      case 'SHA-256':
+        return TotpAlgorithm.sha256;
+      case 'SHA512':
+      case 'SHA-512':
+        return TotpAlgorithm.sha512;
+      default:
+        return fallback;
+    }
+  }
+
+  crypto.Hash get _hash {
+    switch (this) {
+      case TotpAlgorithm.sha1:
+        return crypto.sha1;
+      case TotpAlgorithm.sha256:
+        return crypto.sha256;
+      case TotpAlgorithm.sha512:
+        return crypto.sha512;
+    }
+  }
 }
 
 /// Текущий код TOTP и оставшееся время.
@@ -34,11 +84,21 @@ class TotpCode {
 
 /// Данные из ссылки `otpauth://totp/...`.
 class TotpImportInfo {
-  const TotpImportInfo({required this.issuer, required this.account, required this.secret});
+  const TotpImportInfo({
+    required this.issuer,
+    required this.account,
+    required this.secret,
+    this.algorithm = TotpAlgorithm.sha1,
+    this.digits = TotpGenerator.defaultDigits,
+    this.period = TotpGenerator.defaultPeriod,
+  });
 
   final String issuer;
   final String account;
   final String secret;
+  final TotpAlgorithm algorithm;
+  final int digits;
+  final int period;
 }
 
 class TotpGenerator {
@@ -47,6 +107,12 @@ class TotpGenerator {
   static const int defaultPeriod = 30;
   static const int defaultDigits = 6;
   static const String _alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+  /// Допустимые значения количества цифр.
+  static const List<int> supportedDigits = <int>[6, 8];
+
+  /// Популярные периоды (секунды) для UI.
+  static const List<int> supportedPeriods = <int>[15, 30, 60];
 
   /// Очищает Base32-секрет от пробелов, дефисов и padding.
   static String normalizeBase32(String input) {
@@ -83,6 +149,25 @@ class TotpGenerator {
     return Uint8List.fromList(out);
   }
 
+  /// Кодирует байты в Base32 без padding (для QR/otpauth-ссылок).
+  static String encodeBase32(List<int> bytes) {
+    final buffer = StringBuffer();
+    var value = 0;
+    var bits = 0;
+    for (final byte in bytes) {
+      value = (value << 8) | (byte & 0xFF);
+      bits += 8;
+      while (bits >= 5) {
+        bits -= 5;
+        buffer.write(_alphabet[(value >> bits) & 0x1F]);
+      }
+    }
+    if (bits > 0) {
+      buffer.write(_alphabet[(value << (5 - bits)) & 0x1F]);
+    }
+    return buffer.toString();
+  }
+
   static int _pow10(int digits) {
     var result = 1;
     for (var i = 0; i < digits; i++) {
@@ -91,13 +176,24 @@ class TotpGenerator {
     return result;
   }
 
+  static void _validateParameters(int digits, int period) {
+    if (digits < 6 || digits > 8) {
+      throw const TotpException('Количество цифр TOTP должно быть от 6 до 8');
+    }
+    if (period < 1 || period > 300) {
+      throw const TotpException('Период TOTP должен быть от 1 до 300 секунд');
+    }
+  }
+
   /// Вычисляет код TOTP для секрета [secretBase32] на момент [now].
   static String generateCode(
     String secretBase32, {
     DateTime? now,
     int digits = defaultDigits,
     int period = defaultPeriod,
+    TotpAlgorithm algorithm = TotpAlgorithm.sha1,
   }) {
+    _validateParameters(digits, period);
     final key = decodeBase32(secretBase32);
     final seconds = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000;
     final counter = seconds ~/ period;
@@ -107,7 +203,7 @@ class TotpGenerator {
       counterBytes[i] = value & 0xFF;
       value >>= 8;
     }
-    final hmac = crypto.Hmac(crypto.sha1, key).convert(counterBytes).bytes;
+    final hmac = crypto.Hmac(algorithm._hash, key).convert(counterBytes).bytes;
     final offset = hmac[hmac.length - 1] & 0x0F;
     final binary = ((hmac[offset] & 0x7F) << 24) |
         ((hmac[offset + 1] & 0xFF) << 16) |
@@ -123,12 +219,19 @@ class TotpGenerator {
     DateTime? now,
     int digits = defaultDigits,
     int period = defaultPeriod,
+    TotpAlgorithm algorithm = TotpAlgorithm.sha1,
   }) {
     final time = (now ?? DateTime.now()).toUtc();
     final seconds = time.millisecondsSinceEpoch ~/ 1000;
     final elapsed = seconds % period;
     return TotpCode(
-      code: generateCode(secretBase32, now: time, digits: digits, period: period),
+      code: generateCode(
+        secretBase32,
+        now: time,
+        digits: digits,
+        period: period,
+        algorithm: algorithm,
+      ),
       remainingSeconds: period - elapsed,
       period: period,
       progress: elapsed / period,
@@ -150,7 +253,17 @@ class TotpGenerator {
     }
     final secret = normalizeBase32(secretRaw);
     decodeBase32(secret);
-    final issuerParam = uri.queryParameters['issuer']?.trim() ?? '';
+    final params = uri.queryParameters;
+    final algorithm = TotpAlgorithmX.parse(params['algorithm']);
+    final digitsRaw = int.tryParse(params['digits'] ?? '');
+    final digits = digitsRaw == null
+        ? defaultDigits
+        : (digitsRaw >= 6 && digitsRaw <= 8 ? digitsRaw : defaultDigits);
+    final periodRaw = int.tryParse(params['period'] ?? '');
+    final period = periodRaw == null
+        ? defaultPeriod
+        : (periodRaw >= 1 && periodRaw <= 300 ? periodRaw : defaultPeriod);
+    final issuerParam = params['issuer']?.trim() ?? '';
     var account = '';
     if (uri.pathSegments.isNotEmpty) {
       final label = Uri.decodeComponent(uri.pathSegments.last);
@@ -161,14 +274,55 @@ class TotpGenerator {
           issuer: issuerParam.isNotEmpty ? issuerParam : label.substring(0, colon).trim(),
           account: account,
           secret: secret,
+          algorithm: algorithm,
+          digits: digits,
+          period: period,
         );
       }
       account = label.trim();
     }
-    return TotpImportInfo(issuer: issuerParam, account: account, secret: secret);
+    return TotpImportInfo(
+      issuer: issuerParam,
+      account: account,
+      secret: secret,
+      algorithm: algorithm,
+      digits: digits,
+      period: period,
+    );
   }
 
-  /// Код в удобном для чтения виде: `123 456`.
+  /// Формирует стандартную ссылку `otpauth://totp/...` для QR-экспорта.
+  static String buildOtpAuthUri({
+    required String issuer,
+    required String account,
+    required String secret,
+    TotpAlgorithm algorithm = TotpAlgorithm.sha1,
+    int digits = defaultDigits,
+    int period = defaultPeriod,
+  }) {
+    final normalizedSecret = normalizeBase32(secret);
+    decodeBase32(normalizedSecret);
+    final labelIssuer = issuer.trim();
+    final labelAccount = account.trim();
+    final label = labelIssuer.isEmpty
+        ? labelAccount
+        : (labelAccount.isEmpty ? labelIssuer : '$labelIssuer:$labelAccount');
+    final query = <String, String>{
+      'secret': normalizedSecret,
+      if (labelIssuer.isNotEmpty) 'issuer': labelIssuer,
+      'algorithm': algorithm.wireName,
+      'digits': '$digits',
+      'period': '$period',
+    };
+    return Uri(
+      scheme: 'otpauth',
+      host: 'totp',
+      path: '/${Uri.encodeComponent(label.isEmpty ? 'TOTP' : label)}',
+      queryParameters: query,
+    ).toString();
+  }
+
+  /// Код в удобном для чтения виде: `123 456` или `1234 5678`.
   static String formatCode(String code) {
     if (code.length == 6) {
       return '${code.substring(0, 3)} ${code.substring(3)}';

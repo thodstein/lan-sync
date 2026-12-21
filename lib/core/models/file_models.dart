@@ -93,6 +93,97 @@ class RemoteFileEntry {
   }
 }
 
+/// Статус передачи в центре передач.
+enum TransferRecordStatus { active, completed, failed, cancelled }
+
+extension TransferRecordStatusX on TransferRecordStatus {
+  String get label {
+    switch (this) {
+      case TransferRecordStatus.active:
+        return 'Передача…';
+      case TransferRecordStatus.completed:
+        return 'Завершено';
+      case TransferRecordStatus.failed:
+        return 'Ошибка';
+      case TransferRecordStatus.cancelled:
+        return 'Отменено';
+    }
+  }
+
+  static TransferRecordStatus parse(String raw) {
+    for (final value in TransferRecordStatus.values) {
+      if (value.name == raw) {
+        return value;
+      }
+    }
+    return TransferRecordStatus.failed;
+  }
+}
+
+/// Запись центра передач (активные, завершённые и ошибочные файлы).
+class TransferRecord {
+  const TransferRecord({
+    required this.id,
+    required this.peerName,
+    required this.fileName,
+    required this.category,
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.speedBytesPerSecond,
+    required this.incoming,
+    required this.startedAt,
+    required this.updatedAt,
+    required this.status,
+    this.error,
+  });
+
+  final String id;
+  final String peerName;
+  final String fileName;
+  final FileCategory category;
+  final int receivedBytes;
+  final int totalBytes;
+  final double speedBytesPerSecond;
+  final bool incoming;
+  final DateTime startedAt;
+  final DateTime updatedAt;
+  final TransferRecordStatus status;
+  final String? error;
+
+  double get fraction {
+    if (totalBytes <= 0) {
+      return status == TransferRecordStatus.completed ? 1 : 0;
+    }
+    return (receivedBytes / totalBytes).clamp(0.0, 1.0).toDouble();
+  }
+
+  TransferRecord copyWith({
+    int? receivedBytes,
+    int? totalBytes,
+    double? speedBytesPerSecond,
+    DateTime? updatedAt,
+    TransferRecordStatus? status,
+    Object? error = _transferUnset,
+  }) {
+    return TransferRecord(
+      id: id,
+      peerName: peerName,
+      fileName: fileName,
+      category: category,
+      receivedBytes: receivedBytes ?? this.receivedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      speedBytesPerSecond: speedBytesPerSecond ?? this.speedBytesPerSecond,
+      incoming: incoming,
+      startedAt: startedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      status: status ?? this.status,
+      error: identical(error, _transferUnset) ? this.error : error as String?,
+    );
+  }
+
+  static const Object _transferUnset = Object();
+}
+
 /// Прогресс передачи файла для UI.
 class TransferProgress {
   const TransferProgress({

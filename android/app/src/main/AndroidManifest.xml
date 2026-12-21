@@ -117,6 +117,20 @@
             </intent-filter>
         </service>
 
+        <!-- AutofillService: автозаполнение логинов и паролей из Vault -->
+        <service
+            android:name=".LanAutofillService"
+            android:label="LAN Sync"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+
         <!-- FileProvider для безопасной передачи скачанного APK системному установщику -->
         <provider
             android:name="androidx.core.content.FileProvider"

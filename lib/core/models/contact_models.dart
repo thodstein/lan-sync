@@ -18,6 +18,10 @@ class ContactRecord {
     this.emails = const <String>[],
     this.company,
     this.notes,
+    this.address,
+    this.birthday,
+    this.website,
+    this.groups = const <String>[],
     required this.updatedAt,
     this.isDeleted = false,
     this.systemId,
@@ -31,6 +35,10 @@ class ContactRecord {
   final List<String> emails;
   final String? company;
   final String? notes;
+  final String? address;
+  final String? birthday;
+  final String? website;
+  final List<String> groups;
   final DateTime updatedAt;
   final bool isDeleted;
 
@@ -67,6 +75,10 @@ class ContactRecord {
     List<String>? emails,
     Object? company = _unset,
     Object? notes = _unset,
+    Object? address = _unset,
+    Object? birthday = _unset,
+    Object? website = _unset,
+    List<String>? groups,
     DateTime? updatedAt,
     bool? isDeleted,
     Object? systemId = _unset,
@@ -80,6 +92,10 @@ class ContactRecord {
       emails: emails ?? this.emails,
       company: identical(company, _unset) ? this.company : company as String?,
       notes: identical(notes, _unset) ? this.notes : notes as String?,
+      address: identical(address, _unset) ? this.address : address as String?,
+      birthday: identical(birthday, _unset) ? this.birthday : birthday as String?,
+      website: identical(website, _unset) ? this.website : website as String?,
+      groups: groups ?? this.groups,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
       systemId: identical(systemId, _unset) ? this.systemId : systemId as String?,
@@ -95,6 +111,10 @@ class ContactRecord {
         'emails': emails,
         'company': company,
         'notes': notes,
+        'address': address,
+        'birthday': birthday,
+        'website': website,
+        'groups': groups,
         'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
         'isDeleted': isDeleted,
         'systemId': systemId,
@@ -111,6 +131,10 @@ class ContactRecord {
       emails: _stringList(json['emails']),
       company: json['company'] as String?,
       notes: json['notes'] as String?,
+      address: json['address'] as String?,
+      birthday: json['birthday'] as String?,
+      website: json['website'] as String?,
+      groups: _stringList(json['groups']),
       updatedAt: updatedRaw is int
           ? DateTime.fromMillisecondsSinceEpoch(updatedRaw, isUtc: true)
           : DateTime.tryParse('$updatedRaw') ?? DateTime.now().toUtc(),
@@ -136,6 +160,10 @@ class ContactRecord {
       emails: _stringList(jsonDecode(row.emailsJson.isEmpty ? '[]' : row.emailsJson)),
       company: row.company,
       notes: row.notes,
+      address: row.address,
+      birthday: row.birthday,
+      website: row.website,
+      groups: _stringList(jsonDecode(row.groupsJson.isEmpty ? '[]' : row.groupsJson)),
       updatedAt: row.updatedAt,
       isDeleted: row.isDeleted,
       systemId: row.systemId,
@@ -152,6 +180,10 @@ class ContactRecord {
       emailsJson: Value(jsonEncode(emails)),
       company: Value(company),
       notes: Value(notes),
+      address: Value(address),
+      birthday: Value(birthday),
+      website: Value(website),
+      groupsJson: Value(jsonEncode(groups)),
       updatedAt: Value(updatedAt),
       isDeleted: Value(isDeleted),
       systemId: Value(systemId),

@@ -7,7 +7,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:drift/drift.dart' show Value;
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../../core/crypto/crypto_service.dart';
@@ -15,6 +17,7 @@ import '../../core/crypto/secret_store.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/utils/clipboard_port.dart';
+import '../../core/utils/native_bridge.dart';
 import '../../network/transport/secure_connection.dart';
 import 'totp.dart';
 
@@ -60,6 +63,9 @@ class TotpItem {
     required this.secret,
     required this.createdAt,
     required this.updatedAt,
+    this.algorithm = TotpAlgorithm.sha1,
+    this.digits = TotpGenerator.defaultDigits,
+    this.period = TotpGenerator.defaultPeriod,
   });
 
   final String id;
@@ -68,6 +74,9 @@ class TotpItem {
   final String secret;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final TotpAlgorithm algorithm;
+  final int digits;
+  final int period;
 
   String get title => issuer.isEmpty ? (account.isEmpty ? 'TOTP' : account) : issuer;
 }
@@ -224,6 +233,57 @@ class _TaggedEntry {
 
   final PasswordEntry entry;
   final Uint8List? key;
+}
+
+/// Строка истории паролей для синхронизации/резервной копии.
+class _HistoryRow {
+  const _HistoryRow({
+    required this.entryId,
+    required this.encryptedPassword,
+    required this.changedAt,
+  });
+
+  final String entryId;
+  final String encryptedPassword;
+  final DateTime changedAt;
+}
+
+/// Запись о найденном в утечке пароле (без раскрытия самого пароля).
+class BreachedPasswordInfo {
+  const BreachedPasswordInfo({
+    required this.entryId,
+    required this.title,
+    required this.username,
+    required this.count,
+  });
+
+  final String entryId;
+  final String title;
+  final String username;
+
+  /// Сколько раз пароль встречался в утечках по данным HIBP.
+  final int count;
+}
+
+/// Чистая функция разбора ответа HIBP range API: возвращает количество утечек
+/// для SHA-1-суффикса [suffix] из [rangeResponse] (строки `SUFFIX:COUNT`).
+int hibpCountForSuffix(String suffix, String rangeResponse) {
+  final wanted = suffix.trim().toUpperCase();
+  for (final rawLine in rangeResponse.split(RegExp(r'\r?\n'))) {
+    final line = rawLine.trim();
+    if (line.isEmpty) {
+      continue;
+    }
+    final colon = line.indexOf(':');
+    if (colon <= 0) {
+      continue;
+    }
+    final candidate = line.substring(0, colon).trim().toUpperCase();
+    if (candidate == wanted) {
+      return int.tryParse(line.substring(colon + 1).trim()) ?? 0;
+    }
+  }
+  return 0;
 }
 
 /// Сервис Vault: мастер-ключ, Recovery Key, CRUD, CSV, .lsyncvault и синхронизация.
@@ -577,6 +637,7 @@ class PasswordVaultService {
       await _db.upsertPasswordEntry(_entryToCompanion(entry));
       await _touchVaultUpdatedAt(now);
       _scheduleAutoBackup();
+      unawaited(refreshAutofillCache());
       return entry;
     }
     final existing = await _db.getPasswordEntry(id);
@@ -616,6 +677,7 @@ class PasswordVaultService {
     await _db.upsertPasswordEntry(_entryToCompanion(updated));
     await _touchVaultUpdatedAt(now);
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
     return updated;
   }
 
@@ -668,6 +730,7 @@ class PasswordVaultService {
     await _db.upsertPasswordEntry(_entryToCompanion(tombstone));
     await _touchVaultUpdatedAt(now);
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
   }
 
   // ---------------------------------------------------------------------------
@@ -722,6 +785,9 @@ class PasswordVaultService {
             secret: secret,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
+            algorithm: TotpAlgorithmX.parse(row.algorithm),
+            digits: row.digits,
+            period: row.period,
           ),
         );
       } catch (_) {
@@ -741,13 +807,21 @@ class PasswordVaultService {
     required String issuer,
     String account = '',
     required String secret,
+    TotpAlgorithm algorithm = TotpAlgorithm.sha1,
+    int digits = TotpGenerator.defaultDigits,
+    int period = TotpGenerator.defaultPeriod,
   }) async {
     final key = await _requireMasterKey();
     final String normalizedSecret;
     try {
       normalizedSecret = TotpGenerator.normalizeBase32(secret);
       TotpGenerator.decodeBase32(normalizedSecret);
-      TotpGenerator.generateCode(normalizedSecret);
+      TotpGenerator.generateCode(
+        normalizedSecret,
+        algorithm: algorithm,
+        digits: digits,
+        period: period,
+      );
     } on TotpException catch (error) {
       throw VaultException(error.message);
     }
@@ -768,19 +842,14 @@ class PasswordVaultService {
       issuer: issuer.trim(),
       account: account.trim(),
       encryptedSecret: encrypted,
+      algorithm: algorithm.wireName,
+      digits: digits,
+      period: period,
       createdAt: createdAt,
       updatedAt: now,
       isDeleted: false,
     );
-    await _db.upsertTotpEntry(TotpEntriesCompanion(
-      id: Value(entry.id),
-      issuer: Value(entry.issuer),
-      account: Value(entry.account),
-      encryptedSecret: Value(entry.encryptedSecret),
-      createdAt: Value(entry.createdAt),
-      updatedAt: Value(entry.updatedAt),
-      isDeleted: Value(entry.isDeleted),
-    ));
+    await _db.upsertTotpEntry(_totpToCompanion(entry));
     await _touchVaultUpdatedAt(now);
     await _log(
       fileName: entry.issuer.isEmpty ? entry.account : entry.issuer,
@@ -796,6 +865,9 @@ class PasswordVaultService {
       secret: normalizedSecret,
       createdAt: createdAt,
       updatedAt: now,
+      algorithm: algorithm,
+      digits: digits,
+      period: period,
     );
   }
 
@@ -811,6 +883,9 @@ class PasswordVaultService {
       issuer: info.issuer,
       account: info.account,
       secret: info.secret,
+      algorithm: info.algorithm,
+      digits: info.digits,
+      period: info.period,
     );
   }
 
@@ -828,14 +903,8 @@ class PasswordVaultService {
       return;
     }
     final now = _clock().toUtc();
-    await _db.upsertTotpEntry(TotpEntriesCompanion(
-      id: Value(existing.id),
-      issuer: Value(existing.issuer),
-      account: Value(existing.account),
-      encryptedSecret: Value(existing.encryptedSecret),
-      createdAt: Value(existing.createdAt),
-      updatedAt: Value(now),
-      isDeleted: const Value(true),
+    await _db.upsertTotpEntry(_totpToCompanion(
+      existing.copyWith(updatedAt: now, isDeleted: true),
     ));
     await _touchVaultUpdatedAt(now);
     _scheduleAutoBackup();
@@ -956,6 +1025,7 @@ class PasswordVaultService {
         message: 'Импортировано записей паролей из CSV: ${newEntries.length}.',
       );
       _scheduleAutoBackup();
+      unawaited(refreshAutofillCache());
     }
     return newEntries.length;
   }
@@ -980,9 +1050,10 @@ class PasswordVaultService {
     }
     final entries = await _db.getPasswordEntries(includeDeleted: true);
     final totpRows = await _db.getTotpEntries();
+    final historyRows = await _loadHistoryRows();
     final payload = <String, dynamic>{
       'format': _vaultFileFormat,
-      'version': 2,
+      'version': 3,
       'createdAt': _clock().toUtc().toIso8601String(),
       if (deviceName != null && deviceName.isNotEmpty) 'deviceName': deviceName,
       'recovery': <String, dynamic>{
@@ -993,17 +1064,22 @@ class PasswordVaultService {
       },
       'entries': entries.map(_entryToJson).toList(growable: false),
       'totpEntries': totpRows.map(_totpToJson).toList(growable: false),
+      'history': historyRows.map(_historyRowToJson).toList(growable: false),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
   /// Восстановление хранилища из .lsyncvault по фразе Recovery Key.
   ///
-  /// Текущие локальные записи Vault заменяются данными из резервного файла.
+  /// При `merge == false` локальные данные заменяются данными из файла.
+  /// При `merge == true` локальные записи объединяются с файлом по правилам
+  /// Vault (более свежий updatedAt/tombstone побеждает), а мастер-ключом
+  /// становится ключ восстановленного файла.
   Future<VaultRestoreResult> restoreVaultFile(
     String content,
-    String recoveryPhrase,
-  ) async {
+    String recoveryPhrase, {
+    bool merge = false,
+  }) async {
     final Map<String, dynamic> map;
     try {
       final decoded = jsonDecode(content);
@@ -1059,6 +1135,57 @@ class PasswordVaultService {
         break;
       }
     }
+    final oldKey = await _readMasterKey();
+    final localEntries = oldKey == null
+        ? const <PasswordEntry>[]
+        : await _db.getPasswordEntries(includeDeleted: true);
+    final localTotp = oldKey == null ? const <TotpEntry>[] : await _db.getTotpEntries();
+    final localHistory = oldKey == null ? const <_HistoryRow>[] : await _loadHistoryRows();
+    final incomingTotp = _parseTotpEntries(map['totpEntries']);
+    final incomingHistory = _parseHistoryRows(map['history']);
+
+    var mergedEntries = entries;
+    var mergedTotp = incomingTotp;
+    var mergedHistory = incomingHistory;
+    if (merge && oldKey != null) {
+      final mergedMap = <String, PasswordEntry>{
+        for (final entry in entries) entry.id: entry,
+      };
+      for (final local in localEntries) {
+        final incoming = mergedMap[local.id];
+        if (incoming == null) {
+          mergedMap[local.id] = await _reencryptEntry(
+            local,
+            fromKey: oldKey,
+            toKey: master,
+          );
+          continue;
+        }
+        if (_localEntryWins(local, incoming)) {
+          mergedMap[local.id] = await _reencryptEntry(
+            local,
+            fromKey: oldKey,
+            toKey: master,
+          );
+        }
+      }
+      mergedEntries = mergedMap.values.toList(growable: false);
+      mergedTotp = await _mergeTotpAcrossKeys(
+        localRows: localTotp,
+        localKey: oldKey,
+        remoteRows: incomingTotp,
+        remoteKey: master,
+        winnerKey: master,
+      );
+      mergedHistory = await _mergeHistoryAcrossKeys(
+        localRows: localHistory,
+        localKey: oldKey,
+        remoteRows: incomingHistory,
+        remoteKey: master,
+        winnerKey: master,
+      );
+    }
+
     await _setMasterKey(master);
     await _store.write(_recoverySaltKey, saltB64);
     await _store.write(_recoveryWrapKey, wrapB64);
@@ -1071,24 +1198,24 @@ class PasswordVaultService {
     for (final old in existing) {
       await _db.deletePasswordEntryHard(old.id);
     }
-    if (entries.isNotEmpty) {
-      await _db.upsertPasswordEntries(entries.map(_entryToCompanion));
+    if (mergedEntries.isNotEmpty) {
+      await _db.upsertPasswordEntries(mergedEntries.map(_entryToCompanion));
     }
-    await _db.clearPasswordHistories();
-    final totpEntries = _parseTotpEntries(map['totpEntries']);
-    await _replaceTotpEntries(totpEntries);
+    await _replaceHistoryRows(mergedHistory);
+    await _replaceTotpEntries(mergedTotp);
     await _touchVaultUpdatedAt(_clock().toUtc());
-    final activeCount = entries.where((entry) => !entry.isDeleted).length;
-    final activeTotp = totpEntries.where((row) => !row.isDeleted).length;
+    final activeCount = mergedEntries.where((entry) => !entry.isDeleted).length;
+    final activeTotp = mergedTotp.where((row) => !row.isDeleted).length;
     await _log(
       fileName: '.lsyncvault',
       message:
-          'Хранилище восстановлено из .lsyncvault по Recovery Key (активных записей: $activeCount, TOTP: $activeTotp).',
+          '${merge ? 'Хранилище объединено с .lsyncvault' : 'Хранилище восстановлено из .lsyncvault'} по Recovery Key (активных записей: $activeCount, TOTP: $activeTotp, история: ${mergedHistory.length}).',
     );
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
     return VaultRestoreResult(
       restoredEntries: activeCount,
-      totalEntries: entries.length,
+      totalEntries: mergedEntries.length,
       recoveryKeyVerified: true,
       totpRestored: activeTotp,
     );
@@ -1305,6 +1432,7 @@ class PasswordVaultService {
     }
     final entries = await _db.getPasswordEntries(includeDeleted: true);
     final totpRows = await _db.getTotpEntries();
+    final historyRows = await _loadHistoryRows();
     return <String, dynamic>{
       'initialized': true,
       'masterKey': base64Encode(key),
@@ -1312,6 +1440,7 @@ class PasswordVaultService {
       'updatedAt': await _vaultUpdatedAtMs(),
       'entries': entries.map(_entryToJson).toList(growable: false),
       'totpEntries': totpRows.map(_totpToJson).toList(growable: false),
+      'history': historyRows.map(_historyRowToJson).toList(growable: false),
     };
   }
 
@@ -1382,17 +1511,29 @@ class PasswordVaultService {
         );
       }
     }
+    final localHistory = await _loadHistoryRows();
+    final incomingHistory = _parseHistoryRows(params['history']);
+    final mergedHistory = await _mergeHistoryAcrossKeys(
+      localRows: localHistory,
+      localKey: localKey,
+      remoteRows: incomingHistory,
+      remoteKey: incomingKey,
+      winnerKey: incomingKey,
+    );
     await _setMasterKey(incomingKey);
     await _db.upsertPasswordEntries(merged.values.map(_entryToCompanion));
     await _replaceTotpEntries(mergedTotp.values.toList(growable: false));
+    await _replaceHistoryRows(mergedHistory);
     final incomingUpdatedAt = (params['updatedAt'] as num?)?.toInt() ?? 0;
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
     await _writeVaultUpdatedAtMs(math.max(incomingUpdatedAt, nowMs));
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
     return <String, dynamic>{
       'applied': true,
       'count': merged.length,
       'totpCount': mergedTotp.values.where((row) => !row.isDeleted).length,
+      'historyCount': mergedHistory.length,
       'fingerprint': _fingerprint(incomingKey),
     };
   }
@@ -1424,6 +1565,7 @@ class PasswordVaultService {
       if (localInitialized && canSend) {
         final localEntries = await _db.getPasswordEntries(includeDeleted: true);
         final localTotp = await _db.getTotpEntries();
+        final localHistory = await _loadHistoryRows();
         await connection.request(
           'vault_apply',
           params: <String, dynamic>{
@@ -1432,6 +1574,7 @@ class PasswordVaultService {
             'updatedAt': await _vaultUpdatedAtMs(),
             'entries': localEntries.map(_entryToJson).toList(growable: false),
             'totpEntries': localTotp.map(_totpToJson).toList(growable: false),
+            'history': localHistory.map(_historyRowToJson).toList(growable: false),
           },
           timeout: const Duration(seconds: 25),
         );
@@ -1495,14 +1638,25 @@ class PasswordVaultService {
       remoteKey: remoteKey,
       winnerKey: winnerKey,
     );
+    final remoteHistory = _parseHistoryRows(remote['history']);
+    final localHistory = await _loadHistoryRows();
+    final mergedHistory = await _mergeHistoryAcrossKeys(
+      localRows: localHistory,
+      localKey: localKey,
+      remoteRows: remoteHistory,
+      remoteKey: remoteKey,
+      winnerKey: winnerKey,
+    );
     if (!weWin) {
       await _setMasterKey(remoteKey);
     }
     await _db.upsertPasswordEntries(merged.map(_entryToCompanion));
     await _replaceTotpEntries(mergedTotp);
+    await _replaceHistoryRows(mergedHistory);
     if (!sameKey ||
         _hasEntryDifferences(localEntries, merged) ||
-        _hasTotpDifferences(localTotp, mergedTotp)) {
+        _hasTotpDifferences(localTotp, mergedTotp) ||
+        _hasHistoryDifferences(localHistory, mergedHistory)) {
       await _touchVaultUpdatedAt(_clock().toUtc());
     }
     if (canSend) {
@@ -1515,11 +1669,13 @@ class PasswordVaultService {
           'updatedAt': updatedAt,
           'entries': merged.map(_entryToJson).toList(growable: false),
           'totpEntries': mergedTotp.map(_totpToJson).toList(growable: false),
+          'history': mergedHistory.map(_historyRowToJson).toList(growable: false),
         },
         timeout: const Duration(seconds: 25),
       );
     }
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
   }
 
   Future<void> _adoptRemoteSnapshot(Map<String, dynamic> remote) async {
@@ -1538,6 +1694,7 @@ class PasswordVaultService {
     }
     final entries = _parseEntries(remote['entries']);
     final totpRows = _parseTotpEntries(remote['totpEntries']);
+    final historyRows = _parseHistoryRows(remote['history']);
     await _setMasterKey(key);
     final existing = await _db.getPasswordEntries(includeDeleted: true);
     for (final old in existing) {
@@ -1546,7 +1703,7 @@ class PasswordVaultService {
     if (entries.isNotEmpty) {
       await _db.upsertPasswordEntries(entries.map(_entryToCompanion));
     }
-    await _db.clearPasswordHistories();
+    await _replaceHistoryRows(historyRows);
     await _replaceTotpEntries(totpRows);
     final remoteUpdatedAt = (remote['updatedAt'] as num?)?.toInt() ?? 0;
     final nowMs = _clock().toUtc().millisecondsSinceEpoch;
@@ -1554,9 +1711,10 @@ class PasswordVaultService {
     await _log(
       fileName: 'Vault',
       message:
-          'Хранилище паролей подключено к общему Vault сопряжённого устройства (записей: ${entries.where((e) => !e.isDeleted).length}, TOTP: ${totpRows.where((e) => !e.isDeleted).length}).',
+          'Хранилище паролей подключено к общему Vault сопряжённого устройства (записей: ${entries.where((e) => !e.isDeleted).length}, TOTP: ${totpRows.where((e) => !e.isDeleted).length}, история: ${historyRows.length}).',
     );
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
   }
 
   Future<List<PasswordEntry>> _mergeAcrossKeys({
@@ -1688,6 +1846,279 @@ class PasswordVaultService {
   }
 
   // ---------------------------------------------------------------------------
+  // Автозаполнение Android и проверка утечек HIBP
+  // ---------------------------------------------------------------------------
+
+  /// Включено ли автозаполнение форм Android (AutofillService).
+  Future<bool> isAutofillEnabled() async =>
+      (await _db.getKv(KvKeys.autofillEnabled, defaultValue: 'false')) == 'true';
+
+  /// Включает/выключает автозаполнение и синхронизирует кэш в нативную службу.
+  Future<void> setAutofillEnabled(bool enabled) async {
+    await _db.setKv(KvKeys.autofillEnabled, enabled ? 'true' : 'false');
+    if (enabled) {
+      await refreshAutofillCache();
+    } else {
+      await NativeBridge.clearAutofillEntries();
+    }
+  }
+
+  /// Передаёт расшифрованные записи в Android AutofillService (только пока
+  /// приложение разблокировано и функция включена); при блокировке кэш чистится.
+  Future<void> refreshAutofillCache() async {
+    if (!NativeBridge.isAndroid) {
+      return;
+    }
+    try {
+      if (!await isAutofillEnabled()) {
+        await NativeBridge.clearAutofillEntries();
+        return;
+      }
+      final key = await _readMasterKey();
+      if (key == null) {
+        await NativeBridge.clearAutofillEntries();
+        return;
+      }
+      final entries = await _db.getPasswordEntries();
+      final payload = <Map<String, String>>[];
+      for (final entry in entries) {
+        if (payload.length >= 100) {
+          break;
+        }
+        try {
+          final password = await _decryptWithKey(
+            entry.encryptedPassword,
+            key,
+            entry.id,
+          );
+          if (password.isEmpty) {
+            continue;
+          }
+          payload.add(<String, String>{
+            'title': entry.title,
+            'username': entry.username,
+            'password': password,
+            'url': entry.url,
+          });
+        } catch (_) {
+          // Повреждённая запись пропускается.
+        }
+      }
+      await NativeBridge.setAutofillEntries(payload);
+    } catch (_) {
+      // Автозаполнение не должно ломать работу Vault.
+    }
+  }
+
+  /// Проверяет активные пароли по базе утечек Have I Been Pwned (k-anonymity:
+  /// наружу отправляются только первые 5 символов SHA-1, сам пароль не покидает
+  /// устройство). Возвращает список найденных утечек без раскрытия паролей.
+  Future<List<BreachedPasswordInfo>> checkBreachedPasswords({
+    http.Client? client,
+  }) async {
+    final key = await _requireMasterKey();
+    final entries = await _db.getPasswordEntries();
+    final httpClient = client ?? http.Client();
+    final ownClient = client == null;
+    try {
+      final responses = <String, String>{};
+      final checkedHashes = <String, int>{};
+      final result = <BreachedPasswordInfo>[];
+      for (final entry in entries) {
+        String plain;
+        try {
+          plain = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
+        } catch (_) {
+          continue;
+        }
+        if (plain.isEmpty) {
+          continue;
+        }
+        final sha1 = crypto.sha1.convert(utf8.encode(plain)).toString().toUpperCase();
+        final prefix = sha1.substring(0, 5);
+        final suffix = sha1.substring(5);
+        if (checkedHashes.containsKey(sha1)) {
+          final known = checkedHashes[sha1]!;
+          if (known > 0) {
+            result.add(BreachedPasswordInfo(
+              entryId: entry.id,
+              title: entry.title,
+              username: entry.username,
+              count: known,
+            ));
+          }
+          continue;
+        }
+        var body = responses[prefix];
+        if (body == null) {
+          final response = await httpClient
+              .get(
+                Uri.parse('https://api.pwnedpasswords.com/range/$prefix'),
+                headers: const <String, String>{
+                  'User-Agent': 'LAN-Sync-Vault',
+                  'Add-Padding': 'true',
+                },
+              )
+              .timeout(const Duration(seconds: 15));
+          if (response.statusCode != 200) {
+            throw VaultException('HIBP вернул код ${response.statusCode}');
+          }
+          body = response.body;
+          responses[prefix] = body;
+        }
+        final count = hibpCountForSuffix(suffix, body);
+        checkedHashes[sha1] = count;
+        if (count > 0) {
+          result.add(BreachedPasswordInfo(
+            entryId: entry.id,
+            title: entry.title,
+            username: entry.username,
+            count: count,
+          ));
+        }
+      }
+      result.sort((a, b) => b.count.compareTo(a.count));
+      return result;
+    } on TimeoutException {
+      throw const VaultException('Истёк таймаут проверки утечек HIBP');
+    } finally {
+      if (ownClient) {
+        httpClient.close();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // История паролей (синхронизация и резервные копии)
+  // ---------------------------------------------------------------------------
+
+  Future<List<_HistoryRow>> _loadHistoryRows() async {
+    final rows = await _db.getAllPasswordHistories();
+    return rows
+        .map((row) => _HistoryRow(
+              entryId: row.entryId,
+              encryptedPassword: row.encryptedPassword,
+              changedAt: row.changedAt,
+            ))
+        .toList(growable: false);
+  }
+
+  Map<String, dynamic> _historyRowToJson(_HistoryRow row) => <String, dynamic>{
+        'entryId': row.entryId,
+        'encryptedPassword': row.encryptedPassword,
+        'changedAt': row.changedAt.toUtc().millisecondsSinceEpoch,
+      };
+
+  List<_HistoryRow> _parseHistoryRows(dynamic raw) {
+    final result = <_HistoryRow>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final entryId = '${map['entryId'] ?? ''}';
+          final encrypted = '${map['encryptedPassword'] ?? ''}';
+          if (entryId.isEmpty || encrypted.isEmpty) {
+            continue;
+          }
+          final changedRaw = map['changedAt'];
+          final changedAt = changedRaw is int
+              ? DateTime.fromMillisecondsSinceEpoch(changedRaw, isUtc: true)
+              : DateTime.tryParse('$changedRaw') ?? DateTime.now().toUtc();
+          result.add(_HistoryRow(
+            entryId: entryId,
+            encryptedPassword: encrypted,
+            changedAt: changedAt,
+          ));
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<void> _replaceHistoryRows(List<_HistoryRow> rows) async {
+    await _db.clearPasswordHistories();
+    for (final row in rows) {
+      if (row.entryId.isEmpty || row.encryptedPassword.isEmpty) {
+        continue;
+      }
+      await _db.insertPasswordHistory(
+        entryId: row.entryId,
+        encryptedPassword: row.encryptedPassword,
+        changedAt: row.changedAt.toUtc(),
+      );
+    }
+  }
+
+  Future<List<_HistoryRow>> _mergeHistoryAcrossKeys({
+    required List<_HistoryRow> localRows,
+    required Uint8List? localKey,
+    required List<_HistoryRow> remoteRows,
+    required Uint8List? remoteKey,
+    required Uint8List winnerKey,
+  }) async {
+    final merged = <String, _HistoryRow>{};
+    Future<void> addRow(_HistoryRow row, Uint8List? sourceKey) async {
+      if (sourceKey == null ||
+          row.entryId.isEmpty ||
+          row.encryptedPassword.isEmpty) {
+        return;
+      }
+      String plain;
+      try {
+        plain = await _decryptWithKey(
+          row.encryptedPassword,
+          sourceKey,
+          row.entryId,
+        );
+      } catch (_) {
+        return;
+      }
+      final changedAt = row.changedAt.toUtc();
+      final keyId =
+          '${row.entryId}|${changedAt.millisecondsSinceEpoch}|$plain';
+      if (merged.containsKey(keyId)) {
+        return;
+      }
+      final encrypted = _bytesEqual(sourceKey, winnerKey)
+          ? row.encryptedPassword
+          : await _encryptWithKey(plain, winnerKey, row.entryId);
+      merged[keyId] = _HistoryRow(
+        entryId: row.entryId,
+        encryptedPassword: encrypted,
+        changedAt: changedAt,
+      );
+    }
+
+    for (final row in localRows) {
+      await addRow(row, localKey);
+    }
+    for (final row in remoteRows) {
+      await addRow(row, remoteKey);
+    }
+    final result = merged.values.toList()
+      ..sort((a, b) => a.changedAt.compareTo(b.changedAt));
+    return result;
+  }
+
+  bool _hasHistoryDifferences(List<_HistoryRow> before, List<_HistoryRow> after) {
+    if (before.length != after.length) {
+      return true;
+    }
+    final beforeKeys = before
+        .map((row) =>
+            '${row.entryId}|${row.changedAt.toUtc().millisecondsSinceEpoch}|${row.encryptedPassword}')
+        .toSet();
+    for (final row in after) {
+      final key =
+          '${row.entryId}|${row.changedAt.toUtc().millisecondsSinceEpoch}|${row.encryptedPassword}';
+      if (!beforeKeys.contains(key)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
   // Вспомогательные методы
   // ---------------------------------------------------------------------------
 
@@ -1729,6 +2160,9 @@ class PasswordVaultService {
         'issuer': entry.issuer,
         'account': entry.account,
         'encryptedSecret': entry.encryptedSecret,
+        'algorithm': entry.algorithm,
+        'digits': entry.digits,
+        'period': entry.period,
         'createdAt': entry.createdAt.toUtc().millisecondsSinceEpoch,
         'updatedAt': entry.updatedAt.toUtc().millisecondsSinceEpoch,
         'isDeleted': entry.isDeleted,
@@ -1749,6 +2183,9 @@ class PasswordVaultService {
       issuer: '${json['issuer'] ?? ''}',
       account: '${json['account'] ?? ''}',
       encryptedSecret: '${json['encryptedSecret'] ?? ''}',
+      algorithm: TotpAlgorithmX.parse('${json['algorithm'] ?? 'SHA1'}').wireName,
+      digits: ((json['digits'] as num?)?.toInt() ?? 6).clamp(6, 8),
+      period: ((json['period'] as num?)?.toInt() ?? 30).clamp(1, 300),
       createdAt: created,
       updatedAt: parseTime(json['updatedAt'], created),
       isDeleted: json['isDeleted'] == true,
@@ -1780,6 +2217,9 @@ class PasswordVaultService {
       issuer: Value(entry.issuer),
       account: Value(entry.account),
       encryptedSecret: Value(entry.encryptedSecret),
+      algorithm: Value(entry.algorithm),
+      digits: Value(entry.digits),
+      period: Value(entry.period),
       createdAt: Value(entry.createdAt),
       updatedAt: Value(entry.updatedAt),
       isDeleted: Value(entry.isDeleted),
@@ -1888,7 +2328,10 @@ class PasswordVaultService {
       if (old == null ||
           old.updatedAt.toUtc() != row.updatedAt.toUtc() ||
           old.isDeleted != row.isDeleted ||
-          old.encryptedSecret != row.encryptedSecret) {
+          old.encryptedSecret != row.encryptedSecret ||
+          old.algorithm != row.algorithm ||
+          old.digits != row.digits ||
+          old.period != row.period) {
         return true;
       }
     }

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/core/models/contact_models.dart';
 import 'package:lan_sync/l10n/l10n.dart';
@@ -261,6 +264,85 @@ void main() {
       expect(codeAt(59, digits: 6), '287082');
     });
 
+    test('совпадает с контрольными векторами RFC 6238 (HMAC-SHA256/SHA512)', () {
+      String asciiSecret(int length) {
+        final base = '1234567890';
+        final buffer = StringBuffer();
+        while (buffer.length < length) {
+          buffer.write(base);
+        }
+        return buffer.toString().substring(0, length);
+      }
+
+      final sha256Secret = TotpGenerator.encodeBase32(utf8.encode(asciiSecret(32)));
+      final sha512Secret = TotpGenerator.encodeBase32(utf8.encode(asciiSecret(64)));
+      expect(sha256Secret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA');
+      expect(
+        TotpGenerator.generateCode(
+          sha256Secret,
+          now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
+          algorithm: TotpAlgorithm.sha256,
+          digits: 8,
+        ),
+        '46119246',
+      );
+      expect(
+        TotpGenerator.generateCode(
+          sha256Secret,
+          now: DateTime.fromMillisecondsSinceEpoch(1111111109 * 1000, isUtc: true),
+          algorithm: TotpAlgorithm.sha256,
+          digits: 8,
+        ),
+        '68084774',
+      );
+      expect(
+        TotpGenerator.generateCode(
+          sha512Secret,
+          now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
+          algorithm: TotpAlgorithm.sha512,
+          digits: 8,
+        ),
+        '90693936',
+      );
+      expect(
+        TotpGenerator.generateCode(
+          sha512Secret,
+          now: DateTime.fromMillisecondsSinceEpoch(1234567890 * 1000, isUtc: true),
+          algorithm: TotpAlgorithm.sha512,
+          digits: 8,
+        ),
+        '93441116',
+      );
+    });
+
+    test('buildOtpAuthUri сохраняет алгоритм/цифры/период и парсится обратно', () {
+      final uri = TotpGenerator.buildOtpAuthUri(
+        issuer: 'GitHub',
+        account: 'user@example.com',
+        secret: 'jbsw y3dp ehpk3pxp',
+        algorithm: TotpAlgorithm.sha256,
+        digits: 8,
+        period: 60,
+      );
+      expect(uri, startsWith('otpauth://totp/'));
+      final parsed = TotpGenerator.parseOtpAuthUri(uri);
+      expect(parsed.issuer, 'GitHub');
+      expect(parsed.account, 'user@example.com');
+      expect(parsed.secret, 'JBSWY3DPEHPK3PXP');
+      expect(parsed.algorithm, TotpAlgorithm.sha256);
+      expect(parsed.digits, 8);
+      expect(parsed.period, 60);
+    });
+
+    test('HIBP: разбор ответа range API и подсчёт суффикса', () {
+      const response = '0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n'
+          '00D4F6E8FA9A21B1DD35A7C0CC5A6D8B7C5:0\r\n'
+          'AABBCCDDEEFF00112233445566778899AABB:42\r\n';
+      expect(hibpCountForSuffix('aabbccddeeff00112233445566778899aabb', response), 42);
+      expect(hibpCountForSuffix('0018A45C4D1DEF81644B54AB7F969B88D65', response), 1);
+      expect(hibpCountForSuffix('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF', response), 0);
+    });
+
     test('current возвращает код, остаток периода и прогресс', () {
       final current = TotpGenerator.current(
         rfcSecret,
@@ -301,6 +383,80 @@ void main() {
         () => TotpGenerator.parseOtpAuthUri('otpauth://hotp/test?secret=JBSWY3DPEHPK3PXP'),
         throwsA(isA<TotpException>()),
       );
+    });
+  });
+
+  group('Расширенные поля контактов (vCard)', () {
+    test('адрес, день рождения, сайт и группы сохраняются в vCard', () {
+      final record = ContactRecord(
+        id: 'contact-1',
+        displayName: 'Иван Иванов',
+        firstName: 'Иван',
+        lastName: 'Иванов',
+        phones: const <String>['+7 900 000-00-00'],
+        emails: const <String>['ivan@example.com'],
+        company: 'ACME',
+        notes: 'Заметка',
+        address: 'Москва, ул. Примерная, 1',
+        birthday: '1990-05-15',
+        website: 'https://example.com',
+        groups: const <String>['Семья', 'Работа'],
+        updatedAt: DateTime.utc(2026, 12, 21),
+      );
+      final encoded = VCardCodec.encode(record);
+      expect(encoded, contains('ADR;TYPE=HOME:'));
+      expect(encoded, contains('BDAY:1990-05-15'));
+      expect(encoded, contains('URL:https://example.com'));
+      expect(encoded, contains('CATEGORIES:Семья,Работа'));
+      final decoded = VCardCodec.decodeAll(encoded);
+      expect(decoded, hasLength(1));
+      final restored = decoded.single;
+      expect(restored.address, 'Москва, ул. Примерная, 1');
+      expect(restored.birthday, '1990-05-15');
+      expect(restored.website, 'https://example.com');
+      expect(restored.groups, <String>['Семья', 'Работа']);
+    });
+  });
+
+  group('Фаззинг санитайзера и CSV', () {
+    test('PathSanitizer выдерживает случайные строки и не пропускает ..', () {
+      final random = Random(20261221);
+      const alphabet = 'abcABC0123<>:"/\\|?*\x00../ конец_';
+      for (var i = 0; i < 300; i++) {
+        final length = random.nextInt(60);
+        final input = String.fromCharCodes(List<int>.generate(
+          length,
+          (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
+        ));
+        final fileName = PathSanitizer.sanitizeFileName(input);
+        expect(fileName, isNot(contains(RegExp(r'[<>:"/\\|?*\x00-\x1F]'))));
+        expect(fileName, isNotEmpty);
+        final relative = PathSanitizer.sanitizeRelativePath(input);
+        expect(
+          PathSanitizer.splitRelativeSegments(relative.sanitizedPath)
+              .any((segment) => segment == '..' || segment == '.'),
+          isFalse,
+        );
+        expect(PathSanitizer.isSafeRelativePath(relative.sanitizedPath), isTrue);
+      }
+    });
+
+    test('CSV кодирование/декодирование устойчиво к случайным полям', () {
+      final random = Random(42);
+      const alphabet = 'ab,;"\n\r\t !@#';
+      for (var i = 0; i < 100; i++) {
+        final rows = List<List<String>>.generate(3, (_) {
+          return List<String>.generate(5, (_) {
+            final length = random.nextInt(20);
+            return String.fromCharCodes(List<int>.generate(
+              length,
+              (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
+            ));
+          });
+        });
+        final parsed = parseCsv(encodeCsv(rows));
+        expect(parsed, rows);
+      }
     });
   });
 

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
@@ -43,6 +44,13 @@ import 'vault/passwords/password_vault_service.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && Platform.isAndroid) {
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } catch (_) {
+      // Режим edge-to-edge поддерживается не всеми прошивками.
+    }
+  }
   final services = await _bootstrapLanSync(
     startHidden: args.contains('--autostart'),
   );
@@ -151,6 +159,15 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
     chatService: chat,
     notificationMirror: notificationMirror,
   );
+  // Автозаполнение Android: кэш расшифрованных записей живёт только пока
+  // приложение разблокировано; при блокировке немедленно очищается.
+  final autofillSubscription = auth.stateStream.listen((state) {
+    if (state.isLocked) {
+      unawaited(NativeBridge.clearAutofillEntries());
+    } else if (!state.initializing) {
+      unawaited(vault.refreshAutofillCache());
+    }
+  });
   final chatAlertSubscription = chat.events.listen((message) {
     if (message.outgoing) {
       return;
@@ -172,6 +189,16 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
   final backgroundService = AndroidBackgroundService(
     onWakeTick: () {
       unawaited(autoSync.tick());
+    },
+    onTimeout: () {
+      // Android 15: dataSync-служба остановлена системой по лимиту 6 ч/24 ч.
+      unawaited(
+        NativeBridge.showSystemNotification(
+          title: 'Фоновая синхронизация приостановлена',
+          body: 'Android ограничил фоновую службу (лимит 6 ч за 24 ч). Откройте LAN Sync, чтобы продолжить синхронизацию — таймер сбросится.',
+          id: 48731,
+        ),
+      );
     },
   );
   final shareListener = ShareIntentListener(
@@ -195,6 +222,8 @@ Future<AppServices> _bootstrapLanSync({bool startHidden = false}) async {
 
   Future<void> shutdown() async {
     autoSync.stop();
+    await autofillSubscription.cancel();
+    await NativeBridge.clearAutofillEntries();
     await chatAlertSubscription.cancel();
     await shareListener.dispose();
     if (isWindows) {

@@ -56,10 +56,13 @@ class LanSyncTaskHandler extends TaskHandler {
 
 /// Управление постоянным уведомлением и фоновой службой dataSync на Android.
 class AndroidBackgroundService {
-  AndroidBackgroundService({this.onWakeTick});
+  AndroidBackgroundService({this.onWakeTick, this.onTimeout});
 
   /// Колбэк при тике фоновой задачи (вызывается в main-изоляте).
   final void Function()? onWakeTick;
+
+  /// Колбэк при остановке службы системой по лимиту Android 15 (6 ч/24 ч).
+  final void Function()? onTimeout;
 
   static const String channelId = 'lan_sync_sync_service';
   static const int serviceId = 48720;
@@ -110,6 +113,9 @@ class AndroidBackgroundService {
       final event = data['event'];
       if (event == 'tick' || event == 'started') {
         onWakeTick?.call();
+      } else if (event == 'destroyed' && data['timeout'] == true) {
+        _running = false;
+        onTimeout?.call();
       }
     }
   }

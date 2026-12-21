@@ -16,6 +16,7 @@ import 'package:lan_sync/network/transport/transport_server.dart';
 import 'package:lan_sync/sync/engine/sync_engine.dart';
 import 'package:lan_sync/sync/scanner/file_scanner.dart';
 import 'package:lan_sync/vault/passwords/password_vault_service.dart';
+import 'package:lan_sync/vault/passwords/totp.dart';
 import 'package:path/path.dart' as p;
 
 Future<int> _freePort() async {
@@ -175,6 +176,9 @@ void main() {
         issuer: 'GitHub',
         account: 'a@example.com',
         secret: 'JBSWY3DPEHPK3PXP',
+        algorithm: TotpAlgorithm.sha256,
+        digits: 8,
+        period: 60,
       );
       await vaultB.saveTotpItem(
         issuer: 'Google',
@@ -206,11 +210,16 @@ void main() {
       expect(await vaultB.revealPassword(entryA.id), 'NewPa55!A');
       final historyA = await vaultA.revealPasswordHistory(entryA.id);
       expect(historyA.map((item) => item.password), contains('Pa55word!A'));
+      final historyB = await vaultB.revealPasswordHistory(entryA.id);
+      expect(historyB.map((item) => item.password), contains('Pa55word!A'));
       for (final vault in <PasswordVaultService>[vaultA, vaultB]) {
         final totp = await vault.listTotpItems();
         expect(totp.map((item) => item.issuer).toSet(), <String>{'GitHub', 'Google'});
         final github = totp.firstWhere((item) => item.issuer == 'GitHub');
         expect(github.secret, 'JBSWY3DPEHPK3PXP');
+        expect(github.algorithm, TotpAlgorithm.sha256);
+        expect(github.digits, 8);
+        expect(github.period, 60);
       }
       await vaultA.waitForAutoBackup();
       vaultA.dispose();
@@ -378,6 +387,96 @@ void main() {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
+    }
+  });
+
+  test('Vault: восстановление .lsyncvault с merge сохраняет локальные данные, историю и TOTP', () async {
+    final dbA = AppDatabase(NativeDatabase.memory());
+    final dbB = AppDatabase(NativeDatabase.memory());
+    final storeA = InMemorySecretStore();
+    final storeB = InMemorySecretStore();
+    final cryptoA = CryptoService(secretStore: storeA);
+    final cryptoB = CryptoService(secretStore: storeB);
+    var clockA = DateTime.utc(2026, 12, 21, 10);
+    final clockB = DateTime.utc(2026, 12, 21, 11);
+    final vaultA = PasswordVaultService(
+      db: dbA,
+      crypto: cryptoA,
+      secretStore: storeA,
+      recoveryIterations: 2000,
+      clock: () => clockA,
+    );
+    final vaultB = PasswordVaultService(
+      db: dbB,
+      crypto: cryptoB,
+      secretStore: storeB,
+      recoveryIterations: 2000,
+      clock: () => clockB,
+    );
+    try {
+      final initA = await vaultA.createVault();
+      final entryA = await vaultA.saveEntry(
+        title: 'BackupEntry',
+        username: 'a',
+        password: 'oldA',
+      );
+      clockA = DateTime.utc(2026, 12, 21, 12);
+      await vaultA.saveEntry(
+        id: entryA.id,
+        title: 'BackupEntry',
+        username: 'a',
+        password: 'newA',
+      );
+      await vaultA.saveTotpItem(
+        issuer: 'BackupTOTP',
+        account: 'a',
+        secret: 'JBSWY3DPEHPK3PXP',
+        algorithm: TotpAlgorithm.sha256,
+        digits: 8,
+        period: 30,
+      );
+      await vaultB.createVault();
+      final localB = await vaultB.saveEntry(
+        title: 'LocalEntry',
+        username: 'b',
+        password: 'localB',
+      );
+      final exported = await vaultA.exportVaultFile(deviceName: 'A');
+      final merged = await vaultB.restoreVaultFile(
+        exported,
+        initA.recoveryKey.phrase,
+        merge: true,
+      );
+      expect(merged.restoredEntries, 2);
+      final entries = await vaultB.searchEntries();
+      expect(entries.map((entry) => entry.title).toSet(), <String>{'BackupEntry', 'LocalEntry'});
+      expect(await vaultB.revealPassword(entryA.id), 'newA');
+      expect(await vaultB.revealPassword(localB.id), 'localB');
+      final totp = await vaultB.listTotpItems();
+      expect(totp, hasLength(1));
+      expect(totp.single.issuer, 'BackupTOTP');
+      expect(totp.single.algorithm, TotpAlgorithm.sha256);
+      expect(totp.single.digits, 8);
+      final history = await vaultB.revealPasswordHistory(entryA.id);
+      expect(history.map((item) => item.password), contains('oldA'));
+
+      final replaced = await vaultB.restoreVaultFile(
+        exported,
+        initA.recoveryKey.phrase,
+        merge: false,
+      );
+      expect(replaced.restoredEntries, 1);
+      final replacedEntries = await vaultB.searchEntries();
+      expect(replacedEntries.map((entry) => entry.title).toSet(), <String>{'BackupEntry'});
+      expect(
+        () => vaultB.revealPassword(localB.id),
+        throwsA(isA<VaultException>()),
+      );
+    } finally {
+      vaultA.dispose();
+      vaultB.dispose();
+      await dbA.close();
+      await dbB.close();
     }
   });
 }

@@ -92,6 +92,20 @@ class VCardCodec {
     if (record.notes != null && record.notes!.isNotEmpty) {
       lines.add('NOTE:${_escape(record.notes!)}');
     }
+    if (record.address != null && record.address!.isNotEmpty) {
+      lines.add('ADR;TYPE=HOME:;;${_escape(record.address!)};;;;');
+    }
+    if (record.birthday != null && record.birthday!.isNotEmpty) {
+      lines.add('BDAY:${_escape(record.birthday!)}');
+    }
+    if (record.website != null && record.website!.isNotEmpty) {
+      lines.add('URL:${_escape(record.website!)}');
+    }
+    if (record.groups.isNotEmpty) {
+      lines.add(
+        'CATEGORIES:${record.groups.map(_escape).join(',')}',
+      );
+    }
     lines.add('X-LANSYNC-ID:${_escape(record.id)}');
     lines.add('X-LANSYNC-UPDATED:${record.updatedAt.toUtc().millisecondsSinceEpoch}');
     lines.add('REV:${record.updatedAt.toUtc().toIso8601String()}');
@@ -130,6 +144,10 @@ class VCardCodec {
     final emails = <String>[];
     String? company;
     String? notes;
+    String? address;
+    String? birthday;
+    String? website;
+    final groups = <String>[];
     String? id;
     DateTime? updatedAt;
     final now = DateTime.now().toUtc();
@@ -143,6 +161,10 @@ class VCardCodec {
       emails.clear();
       company = null;
       notes = null;
+      address = null;
+      birthday = null;
+      website = null;
+      groups.clear();
       id = null;
       updatedAt = null;
     }
@@ -180,6 +202,10 @@ class VCardCodec {
             emails: List<String>.from(emails),
             company: company,
             notes: notes,
+            address: address,
+            birthday: birthday,
+            website: website,
+            groups: List<String>.from(groups),
             updatedAt: updatedAt ?? now,
           ));
         }
@@ -219,6 +245,29 @@ class VCardCodec {
           company = _unescape(value);
         case 'NOTE':
           notes = _unescape(value);
+        case 'ADR':
+          final parts = value.split(';');
+          final cleaned = parts.map(_unescape).map((part) => part.trim()).where((part) => part.isNotEmpty).join(', ');
+          if (cleaned.isNotEmpty) {
+            address = cleaned;
+          }
+        case 'BDAY':
+          final parsed = _unescape(value).trim();
+          if (parsed.isNotEmpty) {
+            birthday = parsed;
+          }
+        case 'URL':
+          final parsed = _unescape(value).trim();
+          if (parsed.isNotEmpty) {
+            website = parsed;
+          }
+        case 'CATEGORIES':
+          for (final rawGroup in value.split(RegExp(r'(?<!\\),'))) {
+            final group = _unescape(rawGroup).trim();
+            if (group.isNotEmpty && !groups.contains(group)) {
+              groups.add(group);
+            }
+          }
         case 'X-LANSYNC-ID':
           id = _unescape(value).trim();
         case 'X-LANSYNC-UPDATED':
@@ -877,11 +926,21 @@ class ContactsSyncService {
         (a.firstName ?? '') != (b.firstName ?? '') ||
         (a.lastName ?? '') != (b.lastName ?? '') ||
         (a.company ?? '') != (b.company ?? '') ||
-        (a.notes ?? '') != (b.notes ?? '')) {
+        (a.notes ?? '') != (b.notes ?? '') ||
+        (a.address ?? '') != (b.address ?? '') ||
+        (a.birthday ?? '') != (b.birthday ?? '') ||
+        (a.website ?? '') != (b.website ?? '')) {
       return false;
     }
-    if (a.phones.length != b.phones.length || a.emails.length != b.emails.length) {
+    if (a.phones.length != b.phones.length ||
+        a.emails.length != b.emails.length ||
+        a.groups.length != b.groups.length) {
       return false;
+    }
+    for (var i = 0; i < a.groups.length; i++) {
+      if (a.groups[i] != b.groups[i]) {
+        return false;
+      }
     }
     for (var i = 0; i < a.phones.length; i++) {
       if (a.phones[i] != b.phones[i]) {

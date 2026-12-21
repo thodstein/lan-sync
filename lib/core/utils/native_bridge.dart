@@ -173,7 +173,7 @@ $xmlString = "<toast><visual><binding template='ToastGeneric'><text>" + (Esc $ti
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
 $xml.LoadXml($xmlString)
 $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('LAN Sync').Show($toast)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('LANSync.App').Show($toast)
 '''
             .replaceAll('__TITLE__', titleB64)
             .replaceAll('__BODY__', bodyB64);
@@ -228,6 +228,66 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
       // Канал недоступен в тестовой среде.
     } on PlatformException {
       // Настройки недоступны.
+    }
+  }
+
+  /// Включена ли служба автозаполнения LAN Sync (Android AutofillService).
+  static Future<bool> isAutofillServiceEnabled() async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      return await channel.invokeMethod<bool>('isAutofillServiceEnabled') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Открывает системный экран выбора AutofillService (Android).
+  static Future<void> openAutofillSettings() async {
+    if (!isAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('openAutofillSettings');
+    } on MissingPluginException {
+      // Канал недоступен в тестовой среде.
+    } on PlatformException {
+      // Настройки недоступны.
+    }
+  }
+
+  /// Передаёт расшифрованные записи в нативный AutofillService (только Android).
+  static Future<bool> setAutofillEntries(List<Map<String, String>> entries) async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      return await channel.invokeMethod<bool>(
+            'setAutofillEntries',
+            <String, dynamic>{'entries': entries},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Очищает кэш автозаполнения (при блокировке/выключении).
+  static Future<void> clearAutofillEntries() async {
+    if (!isAndroid) {
+      return;
+    }
+    try {
+      await channel.invokeMethod<void>('clearAutofillEntries');
+    } on MissingPluginException {
+      // Канал недоступен.
+    } on PlatformException {
+      // Игнорируем.
     }
   }
 

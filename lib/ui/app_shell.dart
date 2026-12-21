@@ -247,7 +247,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
     if (isDesktop) {
       return Scaffold(
-        body: Row(
+        body: SafeArea(
+          child: Row(
           children: <Widget>[
             NavigationRail(
               selectedIndex: _selectedIndex,
@@ -314,6 +315,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
               ),
             ),
           ],
+          ),
         ),
       );
     }
@@ -347,7 +349,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
           ),
         ],
       ),
-      body: screen,
+      body: SafeArea(top: false, bottom: false, child: screen),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onSelect,

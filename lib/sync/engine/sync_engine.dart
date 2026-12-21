@@ -56,6 +56,18 @@ class _ConnectionSession {
   final bool reused;
 }
 
+class _PeerConnectResult {
+  const _PeerConnectResult({
+    required this.endpoint,
+    this.session,
+    this.error,
+  });
+
+  final DiscoveredPeer endpoint;
+  final _ConnectionSession? session;
+  final Object? error;
+}
+
 enum _PlanAction { pull, overwrite, conflict, deleteLocal }
 
 class _PlanItem {
@@ -121,6 +133,7 @@ class _SyncOutcome {
   int deleted = 0;
   int conflicts = 0;
   int skippedVideos = 0;
+  bool cancelled = false;
   final List<String> errors = <String>[];
 }
 
@@ -173,6 +186,11 @@ class SyncEngine {
 
   final StreamController<SyncEngineSnapshot> _stateController =
       StreamController<SyncEngineSnapshot>.broadcast();
+  final StreamController<List<TransferRecord>> _transfersController =
+      StreamController<List<TransferRecord>>.broadcast();
+  final List<TransferRecord> _transfers = <TransferRecord>[];
+  static const int _maxTransferHistory = 150;
+  bool _cancelRequested = false;
   SyncEngineSnapshot _snapshot = const SyncEngineSnapshot();
   final Set<SecureConnection> _attachedConnections = <SecureConnection>{};
   final Set<StreamSubscription<dynamic>> _subscriptions =
@@ -192,8 +210,77 @@ class SyncEngine {
   /// Текущее состояние движка.
   SyncEngineSnapshot get snapshot => _snapshot;
 
+  /// История и активные передачи центра передач (новые первыми).
+  List<TransferRecord> get transfers => List<TransferRecord>.unmodifiable(
+        _transfers.reversed,
+      );
+
+  /// Поток обновлений центра передач.
+  Stream<List<TransferRecord>> get transfersStream => _transfersController.stream;
+
   bool get isPaused => _paused;
   bool get isSyncing => _activeSync != null;
+
+  void _emitTransfers() {
+    if (!_disposed && !_transfersController.isClosed) {
+      _transfersController.add(List<TransferRecord>.unmodifiable(_transfers.reversed));
+    }
+  }
+
+  void _upsertTransfer(TransferRecord record) {
+    final index = _transfers.indexWhere((item) => item.id == record.id);
+    if (index >= 0) {
+      _transfers[index] = record;
+    } else {
+      _transfers.add(record);
+      if (_transfers.length > _maxTransferHistory) {
+        _transfers.removeRange(0, _transfers.length - _maxTransferHistory);
+      }
+    }
+    _emitTransfers();
+  }
+
+  void _updateTransfer(String id, TransferRecord Function(TransferRecord) update) {
+    final index = _transfers.indexWhere((item) => item.id == id);
+    if (index < 0) {
+      return;
+    }
+    _transfers[index] = update(_transfers[index]);
+    _emitTransfers();
+  }
+
+  /// Отменяет текущую синхронизацию (активный файл прерывается, .part
+  /// сохраняется для докачки при следующем запуске).
+  Future<void> cancelCurrentSync() async {
+    _cancelRequested = true;
+    final active = _transfers
+        .where((item) => item.status == TransferRecordStatus.active)
+        .toList(growable: false);
+    for (final record in active) {
+      _upsertTransfer(record.copyWith(
+        status: TransferRecordStatus.cancelled,
+        speedBytesPerSecond: 0,
+        updatedAt: _clock(),
+        error: 'Отменено пользователем',
+      ));
+    }
+    _emit(_snapshot.copyWith(
+      speedBytesPerSecond: 0,
+      currentFile: null,
+      currentCategory: null,
+      pauseReason: 'Синхронизация отменена пользователем',
+      lastError: null,
+      paused: _paused,
+    ));
+    final connection = _lastActiveConnection;
+    if (connection != null && !connection.isClosed) {
+      try {
+        await connection.close(reason: 'cancelled');
+      } catch (_) {
+        // Соединение уже закрыто.
+      }
+    }
+  }
 
   /// Сканер файлов (используется координатором автосинхронизации для watcher).
   FileScanner get scanner => _scanner;
@@ -496,12 +583,22 @@ class SyncEngine {
   }
 
   Future<bool> _prepareSyncCycle({required bool auto}) async {
+    _cancelRequested = false;
     if (_paused) {
       _emit(_snapshot.copyWith(paused: true, pauseReason: 'Пауза пользователя'));
       return false;
     }
     await reloadSettings();
     if (auto) {
+      try {
+        final quiet = await _checkQuietHours();
+        if (quiet != null) {
+          _emit(_snapshot.copyWith(limitNotice: quiet));
+          return false;
+        }
+      } catch (_) {
+        // Ошибка чтения расписания не блокирует автосинхронизацию.
+      }
       try {
         final network = await _discovery.getTrustedNetworkStatus();
         if (!network.allowed) {
@@ -606,20 +703,49 @@ class SyncEngine {
       }
       final failures = <String>[];
       var succeeded = 0;
-      for (final endpoint in candidates) {
-        final existing = endpoint.deviceId.isNotEmpty &&
-                !endpoint.deviceId.startsWith('manual:')
-            ? _findConnectionForPeer(endpoint.deviceId)
-            : null;
+      // Подключения ко всем сопряжённым устройствам устанавливаются параллельно,
+      // затем синхронизация выполняется по каждому доступному пиру.
+      final attempts = await Future.wait<_PeerConnectResult>(
+        candidates.map((endpoint) async {
+          final existing = endpoint.deviceId.isNotEmpty &&
+                  !endpoint.deviceId.startsWith('manual:')
+              ? _findConnectionForPeer(endpoint.deviceId)
+              : null;
+          try {
+            final session = existing != null
+                ? _ConnectionSession(
+                    connection: existing,
+                    host: endpoint.ip,
+                    port: endpoint.port,
+                    reused: true,
+                  )
+                : await _connectEndpoint(endpoint);
+            return _PeerConnectResult(endpoint: endpoint, session: session);
+          } catch (error) {
+            return _PeerConnectResult(endpoint: endpoint, error: error);
+          }
+        }),
+      );
+      for (final attempt in attempts) {
+        if (_cancelRequested) {
+          break;
+        }
+        final endpoint = attempt.endpoint;
+        final session = attempt.session;
+        if (session == null) {
+          final error = attempt.error;
+          final message = error is SyncException ? error.message : '$error';
+          failures.add('${endpoint.name}: $message');
+          await _log(
+            category: 'system',
+            fileName: endpoint.name,
+            direction: 'local',
+            status: SyncLogStatus.error.name,
+            message: 'Ошибка подключения к ${endpoint.name}: $message',
+          );
+          continue;
+        }
         try {
-          final session = existing != null
-              ? _ConnectionSession(
-                  connection: existing,
-                  host: endpoint.ip,
-                  port: endpoint.port,
-                  reused: true,
-                )
-              : await _connectEndpoint(endpoint);
           await _syncWithSession(session, startedAt);
           succeeded++;
         } catch (error) {
@@ -695,6 +821,31 @@ class SyncEngine {
 
     final outcome = await _runSync(connection, limits);
     final now = _clock();
+    if (outcome.cancelled || _cancelRequested) {
+      await _log(
+        category: 'system',
+        fileName: peer.name,
+        direction: _receiveDirectionName(FileCategory.custom),
+        status: SyncLogStatus.success.name,
+        message: 'Синхронизация отменена пользователем. Незавершённые файлы можно докачать при следующем запуске.',
+      );
+      _emit(_snapshot.copyWith(
+        phase: EnginePhase.idle,
+        peerId: peer.deviceId,
+        peerName: peer.name,
+        peerIp: session.host ?? _snapshot.peerIp,
+        peerPlatform: peer.platform,
+        currentFile: null,
+        currentCategory: null,
+        speedBytesPerSecond: 0,
+        filesRemaining: 0,
+        paused: _paused,
+        pauseReason: 'Синхронизация отменена пользователем',
+        lastError: null,
+        lastSyncAt: now,
+      ));
+      return;
+    }
     try {
       await _db.setKv(KvKeys.lastSyncAt, '${now.millisecondsSinceEpoch}');
     } catch (_) {}
@@ -746,6 +897,18 @@ class SyncEngine {
   }
 
   Future<void> _handleSyncError(Object error, String fileName) async {
+    if (_cancelRequested) {
+      _emit(_snapshot.copyWith(
+        phase: EnginePhase.idle,
+        speedBytesPerSecond: 0,
+        currentFile: null,
+        currentCategory: null,
+        paused: _paused,
+        pauseReason: 'Синхронизация отменена пользователем',
+        lastError: null,
+      ));
+      return;
+    }
     final message = error is SyncException ? error.message : '$error';
     await _log(
       category: 'system',
@@ -762,6 +925,48 @@ class SyncEngine {
       paused: _paused,
       lastError: message,
     ));
+  }
+
+  int? _parseMinutes(String raw) {
+    final parts = raw.trim().split(':');
+    if (parts.length != 2) {
+      return null;
+    }
+    final hours = int.tryParse(parts[0]);
+    final minutes = int.tryParse(parts[1]);
+    if (hours == null || minutes == null) {
+      return null;
+    }
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+      return null;
+    }
+    return hours * 60 + minutes;
+  }
+
+  /// Проверяет «тихие часы»: возвращает текст уведомления, если автосинхронизация
+  /// сейчас запрещена расписанием, иначе null.
+  Future<String?> _checkQuietHours() async {
+    final enabled =
+        (await _db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) == 'true';
+    if (!enabled) {
+      return null;
+    }
+    final startRaw = await _db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ?? '22:00';
+    final endRaw = await _db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
+    final start = _parseMinutes(startRaw);
+    final end = _parseMinutes(endRaw);
+    if (start == null || end == null || start == end) {
+      return null;
+    }
+    final now = _clock().toLocal();
+    final current = now.hour * 60 + now.minute;
+    final inQuiet = start < end
+        ? (current >= start && current < end)
+        : (current >= start || current < end);
+    if (!inQuiet) {
+      return null;
+    }
+    return 'Тихие часы: автосинхронизация отложена до $endRaw (тихий интервал $startRaw–$endRaw).';
   }
 
   Future<String?> _computeLimitNotice() async {
@@ -904,6 +1109,10 @@ class SyncEngine {
     String? limits,
   ) async {
     final outcome = _SyncOutcome();
+    if (_cancelRequested) {
+      outcome.cancelled = true;
+      return outcome;
+    }
     final peer = connection.peer!;
     final rules = await _db.getRules();
     final settings = await _db.getSettings();
@@ -980,7 +1189,9 @@ class SyncEngine {
 
     final totalItems = plan.items.length;
     if (totalItems == 0) {
-      await _syncVaultServices(connection, rules, outcome);
+      if (!_cancelRequested) {
+        await _syncVaultServices(connection, rules, outcome);
+      }
       return outcome;
     }
 
@@ -1010,8 +1221,16 @@ class SyncEngine {
     final thresholdBytes = settings.diskSpaceThresholdMb * 1024 * 1024;
 
     for (var index = 0; index < totalItems; index++) {
+      if (_cancelRequested) {
+        outcome.cancelled = true;
+        break;
+      }
       final item = plan.items[index];
       await _waitIfPaused();
+      if (_cancelRequested) {
+        outcome.cancelled = true;
+        break;
+      }
       gate = await _evaluateBatteryGate(settings);
       if (gate.pauseAll) {
         outcome.phase = EnginePhase.waitingForCharge;
@@ -1090,6 +1309,20 @@ class SyncEngine {
             ? entry.sha256.substring(0, 8)
             : entry.sha256;
         final transferId = '${_crypto.randomHex(8)}-$index-$shortSha';
+        final transferStartedAt = _clock();
+        _upsertTransfer(TransferRecord(
+          id: transferId,
+          peerName: peer.name,
+          fileName: entry.fileName,
+          category: category,
+          receivedBytes: 0,
+          totalBytes: entry.size,
+          speedBytesPerSecond: 0,
+          incoming: true,
+          startedAt: transferStartedAt,
+          updatedAt: transferStartedAt,
+          status: TransferRecordStatus.active,
+        ));
         try {
           final received = await FileTransferReceiver.receive(
             connection: connection,
@@ -1111,6 +1344,16 @@ class SyncEngine {
               }
             },
             onProgress: (receivedBytes, totalBytes, speed) {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  receivedBytes: receivedBytes,
+                  totalBytes: totalBytes,
+                  speedBytesPerSecond: speed,
+                  updatedAt: _clock(),
+                  status: TransferRecordStatus.active,
+                ),
+              );
               var overall = completedBytes + receivedBytes;
               if (overall > plan.totalBytes) {
                 overall = plan.totalBytes;
@@ -1128,6 +1371,17 @@ class SyncEngine {
                 paused: _paused,
               ));
             },
+          );
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              receivedBytes: entry.size,
+              totalBytes: entry.size,
+              speedBytesPerSecond: 0,
+              status: TransferRecordStatus.completed,
+              updatedAt: _clock(),
+              error: null,
+            ),
           );
           try {
             await File(ioPath).setLastModified(entry.modifiedAt.toLocal());
@@ -1168,6 +1422,28 @@ class SyncEngine {
             );
           }
         } on FileTransferException catch (error) {
+          if (_cancelRequested) {
+            _updateTransfer(
+              transferId,
+              (current) => current.copyWith(
+                status: TransferRecordStatus.cancelled,
+                speedBytesPerSecond: 0,
+                updatedAt: _clock(),
+                error: 'Отменено пользователем',
+              ),
+            );
+            outcome.cancelled = true;
+            break;
+          }
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              status: TransferRecordStatus.failed,
+              speedBytesPerSecond: 0,
+              updatedAt: _clock(),
+              error: error.message,
+            ),
+          );
           outcome.errors.add('${entry.fileName}: ${error.message}');
           await _log(
             category: category.name,
@@ -1177,6 +1453,28 @@ class SyncEngine {
             message: 'Ошибка передачи файла: ${error.message}',
           );
         } on RemoteCallException catch (error) {
+          if (_cancelRequested) {
+            _updateTransfer(
+              transferId,
+              (current) => current.copyWith(
+                status: TransferRecordStatus.cancelled,
+                speedBytesPerSecond: 0,
+                updatedAt: _clock(),
+                error: 'Отменено пользователем',
+              ),
+            );
+            outcome.cancelled = true;
+            break;
+          }
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              status: TransferRecordStatus.failed,
+              speedBytesPerSecond: 0,
+              updatedAt: _clock(),
+              error: error.message,
+            ),
+          );
           outcome.errors.add('${entry.fileName}: ${error.message}');
           await _log(
             category: category.name,
@@ -1186,6 +1484,15 @@ class SyncEngine {
             message: 'Удалённое устройство не смогло отдать файл: ${error.message}',
           );
         } on FileSystemException catch (error) {
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              status: TransferRecordStatus.failed,
+              speedBytesPerSecond: 0,
+              updatedAt: _clock(),
+              error: error.message,
+            ),
+          );
           outcome.errors.add('${entry.fileName}: ${error.message}');
           await _log(
             category: category.name,
@@ -1195,6 +1502,28 @@ class SyncEngine {
             message: 'Ошибка файловой системы: ${error.message}',
           );
         } catch (error) {
+          if (_cancelRequested) {
+            _updateTransfer(
+              transferId,
+              (current) => current.copyWith(
+                status: TransferRecordStatus.cancelled,
+                speedBytesPerSecond: 0,
+                updatedAt: _clock(),
+                error: 'Отменено пользователем',
+              ),
+            );
+            outcome.cancelled = true;
+            break;
+          }
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              status: TransferRecordStatus.failed,
+              speedBytesPerSecond: 0,
+              updatedAt: _clock(),
+              error: '$error',
+            ),
+          );
           outcome.errors.add('${entry.fileName}: $error');
           await _log(
             category: category.name,
@@ -1230,7 +1559,7 @@ class SyncEngine {
       ));
     }
 
-    if (outcome.phase == EnginePhase.idle) {
+    if (outcome.phase == EnginePhase.idle && !outcome.cancelled && !_cancelRequested) {
       await _syncVaultServices(connection, rules, outcome);
     }
     return outcome;
@@ -1332,6 +1661,8 @@ class SyncEngine {
     required bool allowVideos,
     required String peerName,
   }) async {
+    final conflictPolicy =
+        await _db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ?? 'keepBoth';
     final localRows = await _db.getAllIndexEntries();
     final activeBySha = <String, FileIndexEntry>{};
     final activeByCategoryName = <String, List<FileIndexEntry>>{};
@@ -1466,7 +1797,11 @@ class SyncEngine {
         }
         if (localChanged && !remoteChanged) {
           if (isBidirectional) {
-            localWins = true;
+            if (conflictPolicy == 'preferRemote') {
+              overwriteRow = row;
+            } else {
+              localWins = true;
+            }
           } else {
             overwriteRow = row;
           }
@@ -1489,6 +1824,25 @@ class SyncEngine {
       }
 
       if (conflictRow != null) {
+        if (conflictPolicy == 'preferLocal') {
+          // Политика «оставить локальный»: удалённая версия не применяется.
+          continue;
+        }
+        if (conflictPolicy == 'preferRemote') {
+          // Политика «заменить удалённым»: локальная версия уходит в корзину
+          // (на ПК) либо перезаписывается (на Android).
+          items.add(_PlanItem(
+            action: _PlanAction.overwrite,
+            entry: entry,
+            existingRow: conflictRow,
+            targetAbsolutePath: conflictRow.absolutePath,
+            indexRelativePath: conflictRow.relativePath,
+            category: category,
+            originalRelativePath: entry.relativePath,
+          ));
+          totalBytes += entry.size;
+          continue;
+        }
         final timestamp = _clock().toLocal();
         final conflictName = PathSanitizer.sanitizeFileName(
           PathSanitizer.conflictFileName(
@@ -1912,32 +2266,79 @@ class SyncEngine {
         ? entry.sha256.substring(0, 8)
         : entry.sha256;
     final transferId = 'remote-${_crypto.randomHex(6)}-$shortSha';
-    final received = await FileTransferReceiver.receive(
-      connection: connection,
-      crypto: _crypto,
-      transferId: transferId,
-      remoteRelativePath: entry.relativePath,
-      category: entry.category,
-      expectedSha256: entry.sha256,
-      expectedSize: entry.size,
-      targetAbsolutePath: _ioPath(targetPath),
-      chunkSize: _crypto.chunkSize,
-      onProgress: onProgress == null
-          ? null
-          : (receivedBytes, totalBytes, speed) =>
-              onProgress(receivedBytes, totalBytes, speed),
-    );
-    try {
-      await File(_ioPath(targetPath)).setLastModified(entry.modifiedAt.toLocal());
-    } catch (_) {}
-    await _log(
-      category: entry.category.name,
+    final startedAt = _clock();
+    _upsertTransfer(TransferRecord(
+      id: transferId,
+      peerName: remoteName,
       fileName: entry.fileName,
-      direction: 'download',
-      status: SyncLogStatus.success.name,
-      message: 'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): ${received.path}',
-    );
-    return received.path;
+      category: entry.category,
+      receivedBytes: 0,
+      totalBytes: entry.size,
+      speedBytesPerSecond: 0,
+      incoming: true,
+      startedAt: startedAt,
+      updatedAt: startedAt,
+      status: TransferRecordStatus.active,
+    ));
+    try {
+      final received = await FileTransferReceiver.receive(
+        connection: connection,
+        crypto: _crypto,
+        transferId: transferId,
+        remoteRelativePath: entry.relativePath,
+        category: entry.category,
+        expectedSha256: entry.sha256,
+        expectedSize: entry.size,
+        targetAbsolutePath: _ioPath(targetPath),
+        chunkSize: _crypto.chunkSize,
+        onProgress: (receivedBytes, totalBytes, speed) {
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              receivedBytes: receivedBytes,
+              totalBytes: totalBytes,
+              speedBytesPerSecond: speed,
+              updatedAt: _clock(),
+              status: TransferRecordStatus.active,
+            ),
+          );
+          onProgress?.call(receivedBytes, totalBytes, speed);
+        },
+      );
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          receivedBytes: entry.size,
+          totalBytes: entry.size,
+          speedBytesPerSecond: 0,
+          status: TransferRecordStatus.completed,
+          updatedAt: _clock(),
+          error: null,
+        ),
+      );
+      try {
+        await File(_ioPath(targetPath)).setLastModified(entry.modifiedAt.toLocal());
+      } catch (_) {}
+      await _log(
+        category: entry.category.name,
+        fileName: entry.fileName,
+        direction: 'download',
+        status: SyncLogStatus.success.name,
+        message: 'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): ${received.path}',
+      );
+      return received.path;
+    } catch (error) {
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.failed,
+          speedBytesPerSecond: 0,
+          updatedAt: _clock(),
+          error: '$error',
+        ),
+      );
+      rethrow;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2366,6 +2767,9 @@ class SyncEngine {
     _subscriptions.clear();
     if (!_stateController.isClosed) {
       await _stateController.close();
+    }
+    if (!_transfersController.isClosed) {
+      await _transfersController.close();
     }
   }
 }

@@ -3766,6 +3766,51 @@ class $ContactRecordsTable extends ContactRecords
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _addressMeta = const VerificationMeta(
+    'address',
+  );
+  @override
+  late final GeneratedColumn<String> address = GeneratedColumn<String>(
+    'address',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _birthdayMeta = const VerificationMeta(
+    'birthday',
+  );
+  @override
+  late final GeneratedColumn<String> birthday = GeneratedColumn<String>(
+    'birthday',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _websiteMeta = const VerificationMeta(
+    'website',
+  );
+  @override
+  late final GeneratedColumn<String> website = GeneratedColumn<String>(
+    'website',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _groupsJsonMeta = const VerificationMeta(
+    'groupsJson',
+  );
+  @override
+  late final GeneratedColumn<String> groupsJson = GeneratedColumn<String>(
+    'groups_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -3813,6 +3858,10 @@ class $ContactRecordsTable extends ContactRecords
     emailsJson,
     company,
     notes,
+    address,
+    birthday,
+    website,
+    groupsJson,
     updatedAt,
     isDeleted,
     systemId,
@@ -3879,6 +3928,30 @@ class $ContactRecordsTable extends ContactRecords
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('address')) {
+      context.handle(
+        _addressMeta,
+        address.isAcceptableOrUnknown(data['address']!, _addressMeta),
+      );
+    }
+    if (data.containsKey('birthday')) {
+      context.handle(
+        _birthdayMeta,
+        birthday.isAcceptableOrUnknown(data['birthday']!, _birthdayMeta),
+      );
+    }
+    if (data.containsKey('website')) {
+      context.handle(
+        _websiteMeta,
+        website.isAcceptableOrUnknown(data['website']!, _websiteMeta),
+      );
+    }
+    if (data.containsKey('groups_json')) {
+      context.handle(
+        _groupsJsonMeta,
+        groupsJson.isAcceptableOrUnknown(data['groups_json']!, _groupsJsonMeta),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -3940,6 +4013,22 @@ class $ContactRecordsTable extends ContactRecords
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       ),
+      address: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}address'],
+      ),
+      birthday: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}birthday'],
+      ),
+      website: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}website'],
+      ),
+      groupsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}groups_json'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -3971,6 +4060,10 @@ class ContactRecordRow extends DataClass
   final String emailsJson;
   final String? company;
   final String? notes;
+  final String? address;
+  final String? birthday;
+  final String? website;
+  final String groupsJson;
   final DateTime updatedAt;
   final bool isDeleted;
   final String? systemId;
@@ -3983,6 +4076,10 @@ class ContactRecordRow extends DataClass
     required this.emailsJson,
     this.company,
     this.notes,
+    this.address,
+    this.birthday,
+    this.website,
+    required this.groupsJson,
     required this.updatedAt,
     required this.isDeleted,
     this.systemId,
@@ -4006,6 +4103,16 @@ class ContactRecordRow extends DataClass
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
     }
+    if (!nullToAbsent || address != null) {
+      map['address'] = Variable<String>(address);
+    }
+    if (!nullToAbsent || birthday != null) {
+      map['birthday'] = Variable<String>(birthday);
+    }
+    if (!nullToAbsent || website != null) {
+      map['website'] = Variable<String>(website);
+    }
+    map['groups_json'] = Variable<String>(groupsJson);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['is_deleted'] = Variable<bool>(isDeleted);
     if (!nullToAbsent || systemId != null) {
@@ -4032,6 +4139,16 @@ class ContactRecordRow extends DataClass
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
+      address: address == null && nullToAbsent
+          ? const Value.absent()
+          : Value(address),
+      birthday: birthday == null && nullToAbsent
+          ? const Value.absent()
+          : Value(birthday),
+      website: website == null && nullToAbsent
+          ? const Value.absent()
+          : Value(website),
+      groupsJson: Value(groupsJson),
       updatedAt: Value(updatedAt),
       isDeleted: Value(isDeleted),
       systemId: systemId == null && nullToAbsent
@@ -4054,6 +4171,10 @@ class ContactRecordRow extends DataClass
       emailsJson: serializer.fromJson<String>(json['emailsJson']),
       company: serializer.fromJson<String?>(json['company']),
       notes: serializer.fromJson<String?>(json['notes']),
+      address: serializer.fromJson<String?>(json['address']),
+      birthday: serializer.fromJson<String?>(json['birthday']),
+      website: serializer.fromJson<String?>(json['website']),
+      groupsJson: serializer.fromJson<String>(json['groupsJson']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
       systemId: serializer.fromJson<String?>(json['systemId']),
@@ -4071,6 +4192,10 @@ class ContactRecordRow extends DataClass
       'emailsJson': serializer.toJson<String>(emailsJson),
       'company': serializer.toJson<String?>(company),
       'notes': serializer.toJson<String?>(notes),
+      'address': serializer.toJson<String?>(address),
+      'birthday': serializer.toJson<String?>(birthday),
+      'website': serializer.toJson<String?>(website),
+      'groupsJson': serializer.toJson<String>(groupsJson),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'isDeleted': serializer.toJson<bool>(isDeleted),
       'systemId': serializer.toJson<String?>(systemId),
@@ -4086,6 +4211,10 @@ class ContactRecordRow extends DataClass
     String? emailsJson,
     Value<String?> company = const Value.absent(),
     Value<String?> notes = const Value.absent(),
+    Value<String?> address = const Value.absent(),
+    Value<String?> birthday = const Value.absent(),
+    Value<String?> website = const Value.absent(),
+    String? groupsJson,
     DateTime? updatedAt,
     bool? isDeleted,
     Value<String?> systemId = const Value.absent(),
@@ -4098,6 +4227,10 @@ class ContactRecordRow extends DataClass
     emailsJson: emailsJson ?? this.emailsJson,
     company: company.present ? company.value : this.company,
     notes: notes.present ? notes.value : this.notes,
+    address: address.present ? address.value : this.address,
+    birthday: birthday.present ? birthday.value : this.birthday,
+    website: website.present ? website.value : this.website,
+    groupsJson: groupsJson ?? this.groupsJson,
     updatedAt: updatedAt ?? this.updatedAt,
     isDeleted: isDeleted ?? this.isDeleted,
     systemId: systemId.present ? systemId.value : this.systemId,
@@ -4118,6 +4251,12 @@ class ContactRecordRow extends DataClass
           : this.emailsJson,
       company: data.company.present ? data.company.value : this.company,
       notes: data.notes.present ? data.notes.value : this.notes,
+      address: data.address.present ? data.address.value : this.address,
+      birthday: data.birthday.present ? data.birthday.value : this.birthday,
+      website: data.website.present ? data.website.value : this.website,
+      groupsJson: data.groupsJson.present
+          ? data.groupsJson.value
+          : this.groupsJson,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
       systemId: data.systemId.present ? data.systemId.value : this.systemId,
@@ -4135,6 +4274,10 @@ class ContactRecordRow extends DataClass
           ..write('emailsJson: $emailsJson, ')
           ..write('company: $company, ')
           ..write('notes: $notes, ')
+          ..write('address: $address, ')
+          ..write('birthday: $birthday, ')
+          ..write('website: $website, ')
+          ..write('groupsJson: $groupsJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('systemId: $systemId')
@@ -4152,6 +4295,10 @@ class ContactRecordRow extends DataClass
     emailsJson,
     company,
     notes,
+    address,
+    birthday,
+    website,
+    groupsJson,
     updatedAt,
     isDeleted,
     systemId,
@@ -4168,6 +4315,10 @@ class ContactRecordRow extends DataClass
           other.emailsJson == this.emailsJson &&
           other.company == this.company &&
           other.notes == this.notes &&
+          other.address == this.address &&
+          other.birthday == this.birthday &&
+          other.website == this.website &&
+          other.groupsJson == this.groupsJson &&
           other.updatedAt == this.updatedAt &&
           other.isDeleted == this.isDeleted &&
           other.systemId == this.systemId);
@@ -4182,6 +4333,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
   final Value<String> emailsJson;
   final Value<String?> company;
   final Value<String?> notes;
+  final Value<String?> address;
+  final Value<String?> birthday;
+  final Value<String?> website;
+  final Value<String> groupsJson;
   final Value<DateTime> updatedAt;
   final Value<bool> isDeleted;
   final Value<String?> systemId;
@@ -4195,6 +4350,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     this.emailsJson = const Value.absent(),
     this.company = const Value.absent(),
     this.notes = const Value.absent(),
+    this.address = const Value.absent(),
+    this.birthday = const Value.absent(),
+    this.website = const Value.absent(),
+    this.groupsJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.isDeleted = const Value.absent(),
     this.systemId = const Value.absent(),
@@ -4209,6 +4368,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     this.emailsJson = const Value.absent(),
     this.company = const Value.absent(),
     this.notes = const Value.absent(),
+    this.address = const Value.absent(),
+    this.birthday = const Value.absent(),
+    this.website = const Value.absent(),
+    this.groupsJson = const Value.absent(),
     required DateTime updatedAt,
     this.isDeleted = const Value.absent(),
     this.systemId = const Value.absent(),
@@ -4224,6 +4387,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     Expression<String>? emailsJson,
     Expression<String>? company,
     Expression<String>? notes,
+    Expression<String>? address,
+    Expression<String>? birthday,
+    Expression<String>? website,
+    Expression<String>? groupsJson,
     Expression<DateTime>? updatedAt,
     Expression<bool>? isDeleted,
     Expression<String>? systemId,
@@ -4238,6 +4405,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
       if (emailsJson != null) 'emails_json': emailsJson,
       if (company != null) 'company': company,
       if (notes != null) 'notes': notes,
+      if (address != null) 'address': address,
+      if (birthday != null) 'birthday': birthday,
+      if (website != null) 'website': website,
+      if (groupsJson != null) 'groups_json': groupsJson,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (isDeleted != null) 'is_deleted': isDeleted,
       if (systemId != null) 'system_id': systemId,
@@ -4254,6 +4425,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     Value<String>? emailsJson,
     Value<String?>? company,
     Value<String?>? notes,
+    Value<String?>? address,
+    Value<String?>? birthday,
+    Value<String?>? website,
+    Value<String>? groupsJson,
     Value<DateTime>? updatedAt,
     Value<bool>? isDeleted,
     Value<String?>? systemId,
@@ -4268,6 +4443,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
       emailsJson: emailsJson ?? this.emailsJson,
       company: company ?? this.company,
       notes: notes ?? this.notes,
+      address: address ?? this.address,
+      birthday: birthday ?? this.birthday,
+      website: website ?? this.website,
+      groupsJson: groupsJson ?? this.groupsJson,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
       systemId: systemId ?? this.systemId,
@@ -4302,6 +4481,18 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (address.present) {
+      map['address'] = Variable<String>(address.value);
+    }
+    if (birthday.present) {
+      map['birthday'] = Variable<String>(birthday.value);
+    }
+    if (website.present) {
+      map['website'] = Variable<String>(website.value);
+    }
+    if (groupsJson.present) {
+      map['groups_json'] = Variable<String>(groupsJson.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -4328,6 +4519,10 @@ class ContactRecordsCompanion extends UpdateCompanion<ContactRecordRow> {
           ..write('emailsJson: $emailsJson, ')
           ..write('company: $company, ')
           ..write('notes: $notes, ')
+          ..write('address: $address, ')
+          ..write('birthday: $birthday, ')
+          ..write('website: $website, ')
+          ..write('groupsJson: $groupsJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted, ')
           ..write('systemId: $systemId, ')
@@ -5308,6 +5503,38 @@ class $TotpEntriesTable extends TotpEntries
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _algorithmMeta = const VerificationMeta(
+    'algorithm',
+  );
+  @override
+  late final GeneratedColumn<String> algorithm = GeneratedColumn<String>(
+    'algorithm',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('SHA1'),
+  );
+  static const VerificationMeta _digitsMeta = const VerificationMeta('digits');
+  @override
+  late final GeneratedColumn<int> digits = GeneratedColumn<int>(
+    'digits',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(6),
+  );
+  static const VerificationMeta _periodMeta = const VerificationMeta('period');
+  @override
+  late final GeneratedColumn<int> period = GeneratedColumn<int>(
+    'period',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -5351,6 +5578,9 @@ class $TotpEntriesTable extends TotpEntries
     issuer,
     account,
     encryptedSecret,
+    algorithm,
+    digits,
+    period,
     createdAt,
     updatedAt,
     isDeleted,
@@ -5394,6 +5624,24 @@ class $TotpEntriesTable extends TotpEntries
       );
     } else if (isInserting) {
       context.missing(_encryptedSecretMeta);
+    }
+    if (data.containsKey('algorithm')) {
+      context.handle(
+        _algorithmMeta,
+        algorithm.isAcceptableOrUnknown(data['algorithm']!, _algorithmMeta),
+      );
+    }
+    if (data.containsKey('digits')) {
+      context.handle(
+        _digitsMeta,
+        digits.isAcceptableOrUnknown(data['digits']!, _digitsMeta),
+      );
+    }
+    if (data.containsKey('period')) {
+      context.handle(
+        _periodMeta,
+        period.isAcceptableOrUnknown(data['period']!, _periodMeta),
+      );
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -5442,6 +5690,18 @@ class $TotpEntriesTable extends TotpEntries
         DriftSqlType.string,
         data['${effectivePrefix}encrypted_secret'],
       )!,
+      algorithm: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}algorithm'],
+      )!,
+      digits: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}digits'],
+      )!,
+      period: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}period'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -5468,6 +5728,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
   final String issuer;
   final String account;
   final String encryptedSecret;
+  final String algorithm;
+  final int digits;
+  final int period;
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool isDeleted;
@@ -5476,6 +5739,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
     required this.issuer,
     required this.account,
     required this.encryptedSecret,
+    required this.algorithm,
+    required this.digits,
+    required this.period,
     required this.createdAt,
     required this.updatedAt,
     required this.isDeleted,
@@ -5487,6 +5753,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
     map['issuer'] = Variable<String>(issuer);
     map['account'] = Variable<String>(account);
     map['encrypted_secret'] = Variable<String>(encryptedSecret);
+    map['algorithm'] = Variable<String>(algorithm);
+    map['digits'] = Variable<int>(digits);
+    map['period'] = Variable<int>(period);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['is_deleted'] = Variable<bool>(isDeleted);
@@ -5499,6 +5768,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
       issuer: Value(issuer),
       account: Value(account),
       encryptedSecret: Value(encryptedSecret),
+      algorithm: Value(algorithm),
+      digits: Value(digits),
+      period: Value(period),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       isDeleted: Value(isDeleted),
@@ -5515,6 +5787,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
       issuer: serializer.fromJson<String>(json['issuer']),
       account: serializer.fromJson<String>(json['account']),
       encryptedSecret: serializer.fromJson<String>(json['encryptedSecret']),
+      algorithm: serializer.fromJson<String>(json['algorithm']),
+      digits: serializer.fromJson<int>(json['digits']),
+      period: serializer.fromJson<int>(json['period']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
@@ -5528,6 +5803,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
       'issuer': serializer.toJson<String>(issuer),
       'account': serializer.toJson<String>(account),
       'encryptedSecret': serializer.toJson<String>(encryptedSecret),
+      'algorithm': serializer.toJson<String>(algorithm),
+      'digits': serializer.toJson<int>(digits),
+      'period': serializer.toJson<int>(period),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'isDeleted': serializer.toJson<bool>(isDeleted),
@@ -5539,6 +5817,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
     String? issuer,
     String? account,
     String? encryptedSecret,
+    String? algorithm,
+    int? digits,
+    int? period,
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isDeleted,
@@ -5547,6 +5828,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
     issuer: issuer ?? this.issuer,
     account: account ?? this.account,
     encryptedSecret: encryptedSecret ?? this.encryptedSecret,
+    algorithm: algorithm ?? this.algorithm,
+    digits: digits ?? this.digits,
+    period: period ?? this.period,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     isDeleted: isDeleted ?? this.isDeleted,
@@ -5559,6 +5843,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
       encryptedSecret: data.encryptedSecret.present
           ? data.encryptedSecret.value
           : this.encryptedSecret,
+      algorithm: data.algorithm.present ? data.algorithm.value : this.algorithm,
+      digits: data.digits.present ? data.digits.value : this.digits,
+      period: data.period.present ? data.period.value : this.period,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
@@ -5572,6 +5859,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
           ..write('issuer: $issuer, ')
           ..write('account: $account, ')
           ..write('encryptedSecret: $encryptedSecret, ')
+          ..write('algorithm: $algorithm, ')
+          ..write('digits: $digits, ')
+          ..write('period: $period, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted')
@@ -5585,6 +5875,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
     issuer,
     account,
     encryptedSecret,
+    algorithm,
+    digits,
+    period,
     createdAt,
     updatedAt,
     isDeleted,
@@ -5597,6 +5890,9 @@ class TotpEntry extends DataClass implements Insertable<TotpEntry> {
           other.issuer == this.issuer &&
           other.account == this.account &&
           other.encryptedSecret == this.encryptedSecret &&
+          other.algorithm == this.algorithm &&
+          other.digits == this.digits &&
+          other.period == this.period &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.isDeleted == this.isDeleted);
@@ -5607,6 +5903,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
   final Value<String> issuer;
   final Value<String> account;
   final Value<String> encryptedSecret;
+  final Value<String> algorithm;
+  final Value<int> digits;
+  final Value<int> period;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<bool> isDeleted;
@@ -5616,6 +5915,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
     this.issuer = const Value.absent(),
     this.account = const Value.absent(),
     this.encryptedSecret = const Value.absent(),
+    this.algorithm = const Value.absent(),
+    this.digits = const Value.absent(),
+    this.period = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.isDeleted = const Value.absent(),
@@ -5626,6 +5928,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
     this.issuer = const Value.absent(),
     this.account = const Value.absent(),
     required String encryptedSecret,
+    this.algorithm = const Value.absent(),
+    this.digits = const Value.absent(),
+    this.period = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.isDeleted = const Value.absent(),
@@ -5639,6 +5944,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
     Expression<String>? issuer,
     Expression<String>? account,
     Expression<String>? encryptedSecret,
+    Expression<String>? algorithm,
+    Expression<int>? digits,
+    Expression<int>? period,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<bool>? isDeleted,
@@ -5649,6 +5957,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
       if (issuer != null) 'issuer': issuer,
       if (account != null) 'account': account,
       if (encryptedSecret != null) 'encrypted_secret': encryptedSecret,
+      if (algorithm != null) 'algorithm': algorithm,
+      if (digits != null) 'digits': digits,
+      if (period != null) 'period': period,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (isDeleted != null) 'is_deleted': isDeleted,
@@ -5661,6 +5972,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
     Value<String>? issuer,
     Value<String>? account,
     Value<String>? encryptedSecret,
+    Value<String>? algorithm,
+    Value<int>? digits,
+    Value<int>? period,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<bool>? isDeleted,
@@ -5671,6 +5985,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
       issuer: issuer ?? this.issuer,
       account: account ?? this.account,
       encryptedSecret: encryptedSecret ?? this.encryptedSecret,
+      algorithm: algorithm ?? this.algorithm,
+      digits: digits ?? this.digits,
+      period: period ?? this.period,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -5692,6 +6009,15 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
     }
     if (encryptedSecret.present) {
       map['encrypted_secret'] = Variable<String>(encryptedSecret.value);
+    }
+    if (algorithm.present) {
+      map['algorithm'] = Variable<String>(algorithm.value);
+    }
+    if (digits.present) {
+      map['digits'] = Variable<int>(digits.value);
+    }
+    if (period.present) {
+      map['period'] = Variable<int>(period.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
@@ -5715,6 +6041,9 @@ class TotpEntriesCompanion extends UpdateCompanion<TotpEntry> {
           ..write('issuer: $issuer, ')
           ..write('account: $account, ')
           ..write('encryptedSecret: $encryptedSecret, ')
+          ..write('algorithm: $algorithm, ')
+          ..write('digits: $digits, ')
+          ..write('period: $period, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('isDeleted: $isDeleted, ')
@@ -7739,6 +8068,10 @@ typedef $$ContactRecordsTableCreateCompanionBuilder =
       Value<String> emailsJson,
       Value<String?> company,
       Value<String?> notes,
+      Value<String?> address,
+      Value<String?> birthday,
+      Value<String?> website,
+      Value<String> groupsJson,
       required DateTime updatedAt,
       Value<bool> isDeleted,
       Value<String?> systemId,
@@ -7754,6 +8087,10 @@ typedef $$ContactRecordsTableUpdateCompanionBuilder =
       Value<String> emailsJson,
       Value<String?> company,
       Value<String?> notes,
+      Value<String?> address,
+      Value<String?> birthday,
+      Value<String?> website,
+      Value<String> groupsJson,
       Value<DateTime> updatedAt,
       Value<bool> isDeleted,
       Value<String?> systemId,
@@ -7806,6 +8143,26 @@ class $$ContactRecordsTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get address => $composableBuilder(
+    column: $table.address,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get birthday => $composableBuilder(
+    column: $table.birthday,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get website => $composableBuilder(
+    column: $table.website,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get groupsJson => $composableBuilder(
+    column: $table.groupsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7874,6 +8231,26 @@ class $$ContactRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get address => $composableBuilder(
+    column: $table.address,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get birthday => $composableBuilder(
+    column: $table.birthday,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get website => $composableBuilder(
+    column: $table.website,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get groupsJson => $composableBuilder(
+    column: $table.groupsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -7928,6 +8305,20 @@ class $$ContactRecordsTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get address =>
+      $composableBuilder(column: $table.address, builder: (column) => column);
+
+  GeneratedColumn<String> get birthday =>
+      $composableBuilder(column: $table.birthday, builder: (column) => column);
+
+  GeneratedColumn<String> get website =>
+      $composableBuilder(column: $table.website, builder: (column) => column);
+
+  GeneratedColumn<String> get groupsJson => $composableBuilder(
+    column: $table.groupsJson,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
@@ -7984,6 +8375,10 @@ class $$ContactRecordsTableTableManager
                 Value<String> emailsJson = const Value.absent(),
                 Value<String?> company = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> address = const Value.absent(),
+                Value<String?> birthday = const Value.absent(),
+                Value<String?> website = const Value.absent(),
+                Value<String> groupsJson = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
                 Value<String?> systemId = const Value.absent(),
@@ -7997,6 +8392,10 @@ class $$ContactRecordsTableTableManager
                 emailsJson: emailsJson,
                 company: company,
                 notes: notes,
+                address: address,
+                birthday: birthday,
+                website: website,
+                groupsJson: groupsJson,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
                 systemId: systemId,
@@ -8012,6 +8411,10 @@ class $$ContactRecordsTableTableManager
                 Value<String> emailsJson = const Value.absent(),
                 Value<String?> company = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> address = const Value.absent(),
+                Value<String?> birthday = const Value.absent(),
+                Value<String?> website = const Value.absent(),
+                Value<String> groupsJson = const Value.absent(),
                 required DateTime updatedAt,
                 Value<bool> isDeleted = const Value.absent(),
                 Value<String?> systemId = const Value.absent(),
@@ -8025,6 +8428,10 @@ class $$ContactRecordsTableTableManager
                 emailsJson: emailsJson,
                 company: company,
                 notes: notes,
+                address: address,
+                birthday: birthday,
+                website: website,
+                groupsJson: groupsJson,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
                 systemId: systemId,
@@ -8648,6 +9055,9 @@ typedef $$TotpEntriesTableCreateCompanionBuilder =
       Value<String> issuer,
       Value<String> account,
       required String encryptedSecret,
+      Value<String> algorithm,
+      Value<int> digits,
+      Value<int> period,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<bool> isDeleted,
@@ -8659,6 +9069,9 @@ typedef $$TotpEntriesTableUpdateCompanionBuilder =
       Value<String> issuer,
       Value<String> account,
       Value<String> encryptedSecret,
+      Value<String> algorithm,
+      Value<int> digits,
+      Value<int> period,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<bool> isDeleted,
@@ -8691,6 +9104,21 @@ class $$TotpEntriesTableFilterComposer
 
   ColumnFilters<String> get encryptedSecret => $composableBuilder(
     column: $table.encryptedSecret,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get algorithm => $composableBuilder(
+    column: $table.algorithm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get digits => $composableBuilder(
+    column: $table.digits,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get period => $composableBuilder(
+    column: $table.period,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8739,6 +9167,21 @@ class $$TotpEntriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get algorithm => $composableBuilder(
+    column: $table.algorithm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get digits => $composableBuilder(
+    column: $table.digits,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get period => $composableBuilder(
+    column: $table.period,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -8777,6 +9220,15 @@ class $$TotpEntriesTableAnnotationComposer
     column: $table.encryptedSecret,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get algorithm =>
+      $composableBuilder(column: $table.algorithm, builder: (column) => column);
+
+  GeneratedColumn<int> get digits =>
+      $composableBuilder(column: $table.digits, builder: (column) => column);
+
+  GeneratedColumn<int> get period =>
+      $composableBuilder(column: $table.period, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -8823,6 +9275,9 @@ class $$TotpEntriesTableTableManager
                 Value<String> issuer = const Value.absent(),
                 Value<String> account = const Value.absent(),
                 Value<String> encryptedSecret = const Value.absent(),
+                Value<String> algorithm = const Value.absent(),
+                Value<int> digits = const Value.absent(),
+                Value<int> period = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
@@ -8832,6 +9287,9 @@ class $$TotpEntriesTableTableManager
                 issuer: issuer,
                 account: account,
                 encryptedSecret: encryptedSecret,
+                algorithm: algorithm,
+                digits: digits,
+                period: period,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
@@ -8843,6 +9301,9 @@ class $$TotpEntriesTableTableManager
                 Value<String> issuer = const Value.absent(),
                 Value<String> account = const Value.absent(),
                 required String encryptedSecret,
+                Value<String> algorithm = const Value.absent(),
+                Value<int> digits = const Value.absent(),
+                Value<int> period = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<bool> isDeleted = const Value.absent(),
@@ -8852,6 +9313,9 @@ class $$TotpEntriesTableTableManager
                 issuer: issuer,
                 account: account,
                 encryptedSecret: encryptedSecret,
+                algorithm: algorithm,
+                digits: digits,
+                period: period,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 isDeleted: isDeleted,
