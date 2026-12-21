@@ -222,6 +222,7 @@ class KvKeys {
   static const String quietHoursEnabled = 'quiet_hours_enabled';
   static const String quietHoursStart = 'quiet_hours_start';
   static const String quietHoursEnd = 'quiet_hours_end';
+  static const String notificationIgnores = 'notification_ignores';
 }
 
 /// Список шаблонов по умолчанию.

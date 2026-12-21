@@ -60,6 +60,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   bool _mirrorEnabled = true;
   bool _mirrorPermission = false;
+  final TextEditingController _notificationIgnoreController = TextEditingController();
 
   bool _autofillEnabled = false;
   bool _autofillPermission = false;
@@ -88,6 +89,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     _ipController.dispose();
     _portController.dispose();
     _codeController.dispose();
+    _notificationIgnoreController.dispose();
     super.dispose();
   }
 
@@ -301,13 +303,31 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     final services = ref.read(appServicesProvider);
     final enabled = await services.notificationMirror.isMirroringEnabled();
     final granted = await services.notificationMirror.isListenerPermissionGranted();
+    final ignores = (await services.notificationMirror.ignoredPatterns()).join(', ');
     if (!mounted) {
       return;
+    }
+    if (!_notificationIgnoreController.selection.isValid ||
+        _notificationIgnoreController.text.isEmpty) {
+      _notificationIgnoreController.text = ignores;
     }
     setState(() {
       _mirrorEnabled = enabled;
       _mirrorPermission = granted;
     });
+  }
+
+  Future<void> _saveNotificationIgnores() async {
+    await ref
+        .read(appServicesProvider)
+        .notificationMirror
+        .setIgnoredPatterns(_notificationIgnoreController.text);
+    final normalized = (await ref.read(appServicesProvider).notificationMirror.ignoredPatterns())
+        .join(', ');
+    _notificationIgnoreController.text = normalized;
+    _snack(normalized.isEmpty
+        ? 'Фильтр уведомлений очищен — зеркалируются все приложения.'
+        : 'Фильтр сохранён: игнорируются $normalized.');
   }
 
   Future<void> _refreshWifiDirect() async {
@@ -1053,6 +1073,21 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _notificationIgnoreController,
+                    decoration: InputDecoration(
+                      labelText: context.tr('Игнорировать приложения (пакеты или названия через запятую)'),
+                      hintText: context.tr('com.example.app, Банк, com.google.*'),
+                      prefixIcon: const Icon(Icons.filter_alt_outlined),
+                      suffixIcon: IconButton(
+                        tooltip: context.tr('Сохранить фильтр'),
+                        icon: const Icon(Icons.save_outlined),
+                        onPressed: _saveNotificationIgnores,
+                      ),
+                    ),
+                    onSubmitted: (_) => _saveNotificationIgnores(),
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     'В открывшемся системном списке выберите «LAN Sync — уведомления». Собственные уведомления LAN Sync не зеркалируются. '
@@ -1499,8 +1534,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       child: TextField(
                         controller: _ipController,
                         keyboardType: TextInputType.url,
-                        decoration: const InputDecoration(
-                          labelText: 'IP-адрес ПК/телефона',
+                        decoration: InputDecoration(
+                          labelText: context.tr('IP-адрес ПК/телефона'),
                           hintText: '192.168.1.10',
                           prefixIcon: Icon(Icons.lan_outlined),
                         ),
@@ -1511,7 +1546,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       child: TextField(
                         controller: _portController,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Порт'),
+                        decoration: InputDecoration(labelText: context.tr('Порт')),
                       ),
                     ),
                     SizedBox(
@@ -1520,8 +1555,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         controller: _codeController,
                         keyboardType: TextInputType.number,
                         maxLength: 6,
-                        decoration: const InputDecoration(
-                          labelText: '6-значный код',
+                        decoration: InputDecoration(
+                          labelText: context.tr('6-значный код'),
                           counterText: '',
                         ),
                       ),
@@ -1567,12 +1602,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         IconButton(
-                          tooltip: 'Синхронизировать с устройством',
+                          tooltip: context.tr('Синхронизировать с устройством'),
                           icon: const Icon(Icons.sync_rounded),
                           onPressed: () => _syncDevice(device),
                         ),
                         IconButton(
-                          tooltip: 'Отозвать доступ',
+                          tooltip: context.tr('Отозвать доступ'),
                           icon: Icon(Icons.link_off_rounded, color: scheme.error),
                           onPressed: () => _revokeDevice(device),
                         ),
@@ -1641,7 +1676,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     title: Text(network.ssid),
                     subtitle: Text(network.bssid.isEmpty ? 'BSSID не указан' : network.bssid.toUpperCase()),
                     trailing: IconButton(
-                      tooltip: 'Удалить из доверенных',
+                      tooltip: context.tr('Удалить из доверенных'),
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: () => services.db.removeTrustedNetwork(network.id),
                     ),
@@ -2141,7 +2176,7 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
               obscureText: true,
               keyboardType: TextInputType.number,
               maxLength: 8,
-              decoration: const InputDecoration(labelText: 'Текущий PIN-код', counterText: ''),
+              decoration: InputDecoration(labelText: context.tr('Текущий PIN-код'), counterText: ''),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -2149,7 +2184,7 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
               obscureText: true,
               keyboardType: TextInputType.number,
               maxLength: 8,
-              decoration: const InputDecoration(labelText: 'Новый PIN-код (4–8 цифр)', counterText: ''),
+              decoration: InputDecoration(labelText: context.tr('Новый PIN-код (4–8 цифр)'), counterText: ''),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -2158,7 +2193,7 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
               keyboardType: TextInputType.number,
               maxLength: 8,
               onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(labelText: 'Повторите новый PIN-код', counterText: ''),
+              decoration: InputDecoration(labelText: context.tr('Повторите новый PIN-код'), counterText: ''),
             ),
             if (_message != null) ...<Widget>[
               const SizedBox(height: 8),
@@ -2216,9 +2251,9 @@ class _RecoveryPhraseDialogState extends State<_RecoveryPhraseDialog> {
               minLines: 3,
               maxLines: 5,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Фраза Recovery Key',
-                hintText: 'слово1 слово2 слово3 …',
+              decoration: InputDecoration(
+                labelText: context.tr('Фраза Recovery Key'),
+                hintText: context.tr('слово1 слово2 слово3 …'),
               ),
             ),
           ],

@@ -211,8 +211,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     maxLines: 4,
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => unawaited(_send()),
-                    decoration: const InputDecoration(
-                      labelText: 'Сообщение…',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Сообщение…'),
                       prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
                     ),
                   ),

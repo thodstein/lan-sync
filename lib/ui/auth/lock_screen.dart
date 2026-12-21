@@ -204,7 +204,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                             FilteringTextInputFormatter.digitsOnly,
                           ],
                           decoration: InputDecoration(
-                            labelText: 'Новый PIN-код',
+                            labelText: context.tr('Новый PIN-код'),
                             prefixIcon: const Icon(Icons.pin_outlined),
                             counterText: '',
                             suffixIcon: IconButton(
@@ -224,8 +224,8 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                             FilteringTextInputFormatter.digitsOnly,
                           ],
                           onSubmitted: (_) => _createPinAndEnter(),
-                          decoration: const InputDecoration(
-                            labelText: 'Повторите PIN-код',
+                          decoration: InputDecoration(
+                            labelText: context.tr('Повторите PIN-код'),
                             prefixIcon: Icon(Icons.verified_user_outlined),
                             counterText: '',
                           ),
@@ -255,7 +255,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                           ],
                           onSubmitted: (_) => _submitPin(),
                           decoration: InputDecoration(
-                            labelText: 'PIN-код',
+                            labelText: context.tr('PIN-код'),
                             prefixIcon: const Icon(Icons.pin_outlined),
                             counterText: '',
                             suffixIcon: IconButton(

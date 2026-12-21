@@ -262,3 +262,179 @@ class FileTransferReceiver {
     );
   }
 }
+
+/// Приём файла, который инициатор отправляет сам (push): подписка на чанки
+/// создаётся синхронно до возврата Future, чтобы ни один чанк не был потерян
+/// между RPC `begin` и началом передачи. Используется для загрузки файлов на
+/// удалённое устройство.
+class FilePushReceiver {
+  FilePushReceiver._();
+
+  static Future<ReceivedFile> receive({
+    required SecureConnection connection,
+    required CryptoService crypto,
+    required String transferId,
+    required String expectedSha256,
+    required int expectedSize,
+    required String targetAbsolutePath,
+    Future<void> Function()? beforeFinalize,
+    void Function(int receivedBytes, int totalBytes, double speedBytesPerSecond)?
+        onProgress,
+    Duration timeout = const Duration(minutes: 5),
+  }) {
+    final target = File(targetAbsolutePath);
+    final partFile = File('$targetAbsolutePath.part');
+    target.parent.createSync(recursive: true);
+    partFile.parent.createSync(recursive: true);
+    final raf = partFile.openSync(mode: FileMode.write);
+    final completer = Completer<void>();
+    StreamSubscription<ChunkFrame>? subscription;
+    Timer? timer;
+    var receivedBytes = 0;
+    final stopwatch = Stopwatch()..start();
+    var lastProgressAt = 0;
+
+    void fail(Object error) {
+      if (completer.isCompleted) {
+        return;
+      }
+      timer?.cancel();
+      final sub = subscription;
+      subscription = null;
+      if (sub != null) {
+        unawaited(sub.cancel());
+      }
+      try {
+        raf.closeSync();
+      } catch (_) {}
+      completer.completeError(error);
+    }
+
+    void finish() {
+      if (completer.isCompleted) {
+        return;
+      }
+      timer?.cancel();
+      final sub = subscription;
+      subscription = null;
+      if (sub != null) {
+        unawaited(sub.cancel());
+      }
+      try {
+        raf.flushSync();
+        raf.closeSync();
+      } catch (error) {
+        completer.completeError(
+          FileTransferException('Ошибка завершения записи .part: $error'),
+        );
+        return;
+      }
+      completer.complete();
+    }
+
+    timer = Timer(timeout, () {
+      fail(const FileTransferException('Таймаут приёма загружаемого файла'));
+    });
+    subscription = connection.incomingChunks.listen(
+      (frame) {
+        if (frame.transferId != transferId || completer.isCompleted) {
+          return;
+        }
+        if (frame.sha256 != expectedSha256) {
+          fail(const FileTransferException(
+            'SHA-256 в заголовке чанка не совпадает с ожидаемым',
+          ));
+          return;
+        }
+        if (frame.offset != receivedBytes) {
+          fail(FileTransferException(
+            'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes',
+          ));
+          return;
+        }
+        final declaredLength = (frame.header['length'] as num?)?.toInt();
+        if (declaredLength != null && declaredLength != frame.data.length) {
+          fail(const FileTransferException('Длина чанка не совпадает с заголовком'));
+          return;
+        }
+        try {
+          raf.writeFromSync(frame.data);
+        } catch (error) {
+          fail(FileTransferException('Ошибка записи .part: $error'));
+          return;
+        }
+        receivedBytes += frame.data.length;
+        if (receivedBytes > expectedSize) {
+          fail(FileTransferException(
+            'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',
+          ));
+          return;
+        }
+        final nowMicros = stopwatch.elapsedMicroseconds;
+        if (onProgress != null &&
+            (receivedBytes >= expectedSize || nowMicros - lastProgressAt >= 100000)) {
+          lastProgressAt = nowMicros;
+          final seconds = nowMicros / 1000000.0;
+          final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
+          onProgress(receivedBytes, expectedSize, speed);
+        }
+        if (receivedBytes >= expectedSize) {
+          finish();
+        }
+      },
+      onError: (Object error) {
+        fail(FileTransferException('Ошибка потока чанков: $error'));
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          fail(const FileTransferException(
+            'Соединение закрыто до завершения приёма файла',
+          ));
+        }
+      },
+    );
+    if (expectedSize == 0) {
+      finish();
+    }
+
+    return completer.future.then((_) async {
+      final actualLength = await partFile.exists() ? await partFile.length() : -1;
+      if (actualLength != expectedSize) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+        throw FileTransferException(
+          'Размер собранного файла ($actualLength) не совпадает с ожидаемым ($expectedSize)',
+        );
+      }
+      final actualSha = await crypto.sha256File(partFile.path);
+      if (expectedSha256.isNotEmpty &&
+          actualSha.toLowerCase() != expectedSha256.toLowerCase()) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+        throw const FileTransferException(
+          'Контрольная сумма SHA-256 собранного файла не совпадает',
+        );
+      }
+      if (beforeFinalize != null) {
+        await beforeFinalize();
+      }
+      try {
+        if (await target.exists()) {
+          await target.delete();
+        }
+        await partFile.rename(target.path);
+      } on FileSystemException {
+        await partFile.copy(target.path);
+        await partFile.delete();
+      }
+      return ReceivedFile(
+        path: target.path,
+        size: expectedSize,
+        sha256: actualSha,
+        resumedFromOffset: 0,
+      );
+    });
+  }
+}

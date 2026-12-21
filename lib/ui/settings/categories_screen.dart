@@ -372,8 +372,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                       child: TextField(
                         controller: _patternController,
                         onSubmitted: (_) => _addPattern(),
-                        decoration: const InputDecoration(
-                          labelText: 'Новый шаблон, например *.bak или **/cache/**',
+                        decoration: InputDecoration(
+                          labelText: context.tr('Новый шаблон, например *.bak или **/cache/**'),
                         ),
                       ),
                     ),
@@ -424,7 +424,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                               services.db.setIgnorePatternEnabled(pattern.id, value),
                         ),
                         IconButton(
-                          tooltip: 'Удалить шаблон',
+                          tooltip: context.tr('Удалить шаблон'),
                           icon: const Icon(Icons.delete_outline_rounded),
                           onPressed: () => services.db.deleteIgnorePattern(pattern.id),
                         ),
@@ -609,7 +609,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Удалить папку из синхронизации',
+                          tooltip: context.tr('Удалить папку из синхронизации'),
                           icon: const Icon(Icons.delete_outline_rounded),
                           onPressed: () => services.db.deleteRule(rule.id),
                         ),
@@ -938,9 +938,9 @@ class _AddFolderDialogState extends State<_AddFolderDialog> {
           const SizedBox(height: 14),
           TextField(
             controller: _subpathController,
-            decoration: const InputDecoration(
-              labelText: 'Подпапка-назначение (необязательно)',
-              helperText: 'Например: Incoming или Backup/Phone',
+            decoration: InputDecoration(
+              labelText: context.tr('Подпапка-назначение (необязательно)'),
+              helperText: context.tr('Например: Incoming или Backup/Phone'),
             ),
           ),
         ],

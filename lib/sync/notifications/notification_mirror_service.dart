@@ -127,6 +127,10 @@ class NotificationMirrorService {
       return;
     }
     final appName = '${raw['appName'] ?? ''}'.trim();
+    final ignored = await ignoredPatterns();
+    if (ignored.any((pattern) => _matchesIgnore(pattern, packageName, appName))) {
+      return;
+    }
     final postedRaw = raw['postedAt'];
     final postedAt = postedRaw is num
         ? DateTime.fromMillisecondsSinceEpoch(postedRaw.toInt(), isUtc: true)
@@ -154,6 +158,36 @@ class NotificationMirrorService {
     } catch (_) {
       // Нет соединения или партнёр недоступен — уведомление просто не зеркалируется.
     }
+  }
+
+  /// Список шаблонов игнорирования (пакет или название приложения, через запятую).
+  Future<List<String>> ignoredPatterns() async {
+    final raw = await _db.getKv(KvKeys.notificationIgnores, defaultValue: '') ?? '';
+    return raw
+        .split(RegExp(r'[,\n;]'))
+        .map((item) => item.trim().toLowerCase())
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// Сохраняет список игнорируемых приложений.
+  Future<void> setIgnoredPatterns(String raw) async {
+    final normalized = raw
+        .split(RegExp(r'[,\n;]'))
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .join(', ');
+    await _db.setKv(KvKeys.notificationIgnores, normalized);
+  }
+
+  bool _matchesIgnore(String pattern, String packageName, String appName) {
+    final pkg = packageName.toLowerCase();
+    final app = appName.toLowerCase();
+    if (pattern.endsWith('*')) {
+      final prefix = pattern.substring(0, pattern.length - 1);
+      return pkg.startsWith(prefix) || app.startsWith(prefix);
+    }
+    return pkg == pattern || app == pattern || pkg.contains(pattern) || app.contains(pattern);
   }
 
   Future<SecureConnection?> _tryProvider() async {

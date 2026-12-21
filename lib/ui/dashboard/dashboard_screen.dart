@@ -690,8 +690,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               controller: _clipboardController,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Текст или ссылка',
+              decoration: InputDecoration(
+                labelText: context.tr('Текст или ссылка'),
                 prefixIcon: Icon(Icons.link_rounded),
               ),
             ),

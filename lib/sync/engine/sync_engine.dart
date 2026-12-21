@@ -68,6 +68,30 @@ class _PeerConnectResult {
   final Object? error;
 }
 
+class _IncomingUpload {
+  const _IncomingUpload({
+    required this.future,
+    required this.absolutePath,
+    required this.indexRelativePath,
+    required this.originalRelativePath,
+    required this.category,
+    required this.sha256,
+    required this.size,
+    required this.modifiedAt,
+    required this.senderName,
+  });
+
+  final Future<ReceivedFile> future;
+  final String absolutePath;
+  final String indexRelativePath;
+  final String originalRelativePath;
+  final FileCategory category;
+  final String sha256;
+  final int size;
+  final DateTime modifiedAt;
+  final String senderName;
+}
+
 enum _PlanAction { pull, overwrite, conflict, deleteLocal }
 
 class _PlanItem {
@@ -189,6 +213,7 @@ class SyncEngine {
   final StreamController<List<TransferRecord>> _transfersController =
       StreamController<List<TransferRecord>>.broadcast();
   final List<TransferRecord> _transfers = <TransferRecord>[];
+  final Map<String, _IncomingUpload> _incomingUploads = <String, _IncomingUpload>{};
   static const int _maxTransferHistory = 150;
   bool _cancelRequested = false;
   SyncEngineSnapshot _snapshot = const SyncEngineSnapshot();
@@ -442,6 +467,19 @@ class SyncEngine {
       return <String, dynamic>{'ok': true};
     });
     connection.registerMethodHandler('remote_list', _handleRemoteList);
+    connection.registerMethodHandler(
+      'remote_upload_begin',
+      (params) => _handleRemoteUploadBegin(connection, params),
+    );
+    connection.registerMethodHandler(
+      'remote_upload_finish',
+      (params) => _handleRemoteUploadFinish(connection, params),
+    );
+    connection.registerMethodHandler('remote_upload_abort', (params) async {
+      final transferId = _paramString(params, 'transferId');
+      _incomingUploads.remove(transferId);
+      return <String, dynamic>{'ok': true};
+    });
     if (_lastActiveConnection == null || _lastActiveConnection!.isClosed) {
       _bindActiveConnection(connection);
     }
@@ -2233,6 +2271,294 @@ class SyncEngine {
       }
     }
     return result;
+  }
+
+  FileCategory _inferCategoryFromPath(String path) {
+    final ext = p.extension(path).toLowerCase();
+    if (const <String>{'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif'}.contains(ext)) {
+      return FileCategory.photos;
+    }
+    if (const <String>{'.mp4', '.mov', '.mkv', '.avi', '.webm', '.3gp', '.m4v'}.contains(ext)) {
+      return FileCategory.videos;
+    }
+    return FileCategory.documents;
+  }
+
+  /// RPC: принимающая сторона начинает приём файла, отправленного через push.
+  Future<Map<String, dynamic>> _handleRemoteUploadBegin(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final transferId = _paramString(params, 'transferId').trim();
+    final sha256 = _paramString(params, 'sha256').trim();
+    final fileNameRaw = _paramString(params, 'fileName').trim();
+    final size = (params['size'] as num?)?.toInt() ?? -1;
+    final category = fileCategoryFromWire(_paramString(params, 'category'));
+    if (transferId.isEmpty || sha256.isEmpty || fileNameRaw.isEmpty || size < 0) {
+      return <String, dynamic>{'ok': false, 'error': 'Некорректные параметры загрузки'};
+    }
+    if (!category.isFileCategory) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимая категория файла'};
+    }
+    final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
+    try {
+      final safeName = PathSanitizer.sanitizeFileName(fileNameRaw);
+      final rules = await _db.getRules();
+      SyncRule? rule;
+      for (final candidate in rules) {
+        if (candidate.category == category.name && candidate.enabled) {
+          rule = candidate;
+          break;
+        }
+      }
+      rule ??= SyncRule(
+        id: 0,
+        category: category.name,
+        sourcePath: '',
+        targetSubpath: '',
+        direction: SyncDirection.bidirectional.name,
+        enabled: true,
+        syncDeletions: false,
+      );
+      final now = _clock();
+      final entry = ManifestEntry(
+        relativePath: safeName,
+        category: category,
+        size: size,
+        modifiedAt: now,
+        sha256: sha256,
+      );
+      final target = await _computeTargetPath(
+        entry: entry,
+        category: category,
+        rule: rule,
+        timestamp: now,
+      );
+      var absolutePath = target.absolutePath;
+      var relativePath = target.indexRelativePath;
+      if (await File(_ioPath(absolutePath)).exists() ||
+          await File('${_ioPath(absolutePath)}.part').exists()) {
+        final altName = PathSanitizer.sanitizeFileName(
+          PathSanitizer.conflictFileName(
+            PathSanitizer.fileNameOf(absolutePath),
+            senderName,
+            now.toLocal(),
+          ),
+        );
+        absolutePath = p.join(p.dirname(absolutePath), altName);
+        final relativeDir = PathSanitizer.directoryOf(relativePath);
+        relativePath = relativeDir.isEmpty ? altName : '$relativeDir/$altName';
+      }
+      final future = FilePushReceiver.receive(
+        connection: connection,
+        crypto: _crypto,
+        transferId: transferId,
+        expectedSha256: sha256,
+        expectedSize: size,
+        targetAbsolutePath: _ioPath(absolutePath),
+      );
+      // Ошибка станет известна в remote_upload_finish; подавляем unhandled error.
+      unawaited(future.then((_) {}, onError: (Object _) {}));
+      _incomingUploads[transferId] = _IncomingUpload(
+        future: future,
+        absolutePath: absolutePath,
+        indexRelativePath: relativePath,
+        originalRelativePath: safeName,
+        category: category,
+        sha256: sha256,
+        size: size,
+        modifiedAt: now.toUtc(),
+        senderName: senderName,
+      );
+      return <String, dynamic>{'ok': true};
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  /// RPC: завершение push-загрузки — проверка SHA-256, индексация и ответ.
+  Future<Map<String, dynamic>> _handleRemoteUploadFinish(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final transferId = _paramString(params, 'transferId').trim();
+    final upload = _incomingUploads.remove(transferId);
+    if (upload == null) {
+      return <String, dynamic>{'ok': false, 'error': 'Загрузка не найдена'};
+    }
+    try {
+      final received = await upload.future.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () => throw const FileTransferException(
+          'Не удалось завершить приём загружаемого файла',
+        ),
+      );
+      await _db.upsertIndexEntry(
+        relativePath: upload.indexRelativePath,
+        absolutePath: upload.absolutePath,
+        category: upload.category.name,
+        size: upload.size,
+        modifiedAt: upload.modifiedAt,
+        sha256: upload.sha256,
+        syncState: SyncFileState.synced.name,
+        lastSyncedAt: _clock(),
+        originalRelativePath: upload.originalRelativePath,
+      );
+      await _log(
+        category: upload.category.name,
+        fileName: PathSanitizer.fileNameOf(upload.indexRelativePath),
+        direction: 'upload',
+        status: SyncLogStatus.success.name,
+        message: 'Получен файл от ${upload.senderName} через загрузку на устройство (${_formatBytes(upload.size)}): ${upload.indexRelativePath}',
+      );
+      return <String, dynamic>{
+        'ok': true,
+        'relativePath': upload.indexRelativePath,
+        'size': received.size,
+      };
+    } catch (error) {
+      await _log(
+        category: upload.category.name,
+        fileName: upload.originalRelativePath,
+        direction: 'upload',
+        status: SyncLogStatus.error.name,
+        message: 'Ошибка приёма загружаемого файла от ${upload.senderName}: $error',
+      );
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
+  /// Загружает локальный файл на сопряжённое устройство (push по E2EE-каналу)
+  /// в целевую папку категории на удалённой стороне. Возвращает относительный
+  /// путь файла на удалённом устройстве.
+  Future<String> uploadFileToRemote({
+    required String localPath,
+    String? peerId,
+    FileCategory? category,
+    void Function(int sentBytes, int totalBytes, double speed)? onProgress,
+  }) async {
+    final file = File(localPath);
+    if (!await file.exists()) {
+      throw SyncException('Файл не найден: $localPath');
+    }
+    final size = await file.length();
+    final sha256 = await _crypto.sha256File(file.path);
+    final targetCategory = category ?? _inferCategoryFromPath(localPath);
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final peerName = connection.peer?.name ?? 'peer';
+    final fileName = p.basename(localPath);
+    final shortSha = sha256.length >= 8 ? sha256.substring(0, 8) : sha256;
+    final transferId = 'upload-${_crypto.randomHex(6)}-$shortSha';
+    final startedAt = _clock();
+    _upsertTransfer(TransferRecord(
+      id: transferId,
+      peerName: peerName,
+      fileName: fileName,
+      category: targetCategory,
+      receivedBytes: 0,
+      totalBytes: size,
+      speedBytesPerSecond: 0,
+      incoming: false,
+      startedAt: startedAt,
+      updatedAt: startedAt,
+      status: TransferRecordStatus.active,
+    ));
+    var began = false;
+    try {
+      final begin = await connection.request(
+        'remote_upload_begin',
+        params: <String, dynamic>{
+          'transferId': transferId,
+          'fileName': fileName,
+          'category': targetCategory.name,
+          'size': size,
+          'sha256': sha256,
+        },
+        timeout: const Duration(seconds: 20),
+      );
+      if (begin['ok'] != true) {
+        throw SyncException(
+          'Удалённое устройство отклонило загрузку: ${begin['error'] ?? begin}',
+        );
+      }
+      began = true;
+      final stopwatch = Stopwatch()..start();
+      await FileTransferSender.sendFile(
+        connection: connection,
+        transferId: transferId,
+        file: file,
+        remoteRelativePath: fileName,
+        category: targetCategory,
+        sha256: sha256,
+        size: size,
+        chunkSize: _crypto.chunkSize,
+        onProgress: (sentBytes, totalBytes, _) {
+          final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
+          final speed = seconds > 0 ? sentBytes / seconds : 0.0;
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              receivedBytes: sentBytes,
+              totalBytes: totalBytes,
+              speedBytesPerSecond: speed,
+              updatedAt: _clock(),
+              status: TransferRecordStatus.active,
+            ),
+          );
+          onProgress?.call(sentBytes, totalBytes, speed);
+        },
+      );
+      final finish = await connection.request(
+        'remote_upload_finish',
+        params: <String, dynamic>{'transferId': transferId},
+        timeout: const Duration(minutes: 2),
+      );
+      if (finish['ok'] != true) {
+        throw SyncException(
+          'Удалённое устройство не подтвердило загрузку: ${finish['error'] ?? finish}',
+        );
+      }
+      final relativePath = '${finish['relativePath'] ?? fileName}';
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          receivedBytes: size,
+          totalBytes: size,
+          speedBytesPerSecond: 0,
+          status: TransferRecordStatus.completed,
+          updatedAt: _clock(),
+          error: null,
+        ),
+      );
+      await _log(
+        category: targetCategory.name,
+        fileName: fileName,
+        direction: 'upload',
+        status: SyncLogStatus.success.name,
+        message: 'Файл отправлен на устройство $peerName (${_formatBytes(size)}): $relativePath',
+      );
+      return relativePath;
+    } catch (error) {
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.failed,
+          speedBytesPerSecond: 0,
+          updatedAt: _clock(),
+          error: '$error',
+        ),
+      );
+      if (began && !connection.isClosed) {
+        try {
+          await connection.request(
+            'remote_upload_abort',
+            params: <String, dynamic>{'transferId': transferId},
+            timeout: const Duration(seconds: 5),
+          );
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 
   /// Скачивает выбранный файл с сопряжённого устройства в папку

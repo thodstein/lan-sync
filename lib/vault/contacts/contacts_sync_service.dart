@@ -306,6 +306,9 @@ class FlutterContactsGateway implements SystemContactsGateway {
     ContactProperty.email,
     ContactProperty.organization,
     ContactProperty.note,
+    ContactProperty.address,
+    ContactProperty.website,
+    ContactProperty.event,
   };
 
   @override
@@ -332,6 +335,39 @@ class FlutterContactsGateway implements SystemContactsGateway {
       final display = (contact.displayName ?? '').trim().isNotEmpty
           ? contact.displayName!.trim()
           : (composedName.isNotEmpty ? composedName : 'Без имени');
+      String? address;
+      if (contact.addresses.isNotEmpty) {
+        final first = contact.addresses.first;
+        final formatted = first.formatted?.trim() ?? '';
+        if (formatted.isNotEmpty) {
+          address = formatted;
+        } else {
+          final parts = <String?>[
+            first.street,
+            first.city,
+            first.state,
+            first.postalCode,
+            first.country,
+          ].where((part) => part != null && part.trim().isNotEmpty).map((part) => part!.trim());
+          if (parts.isNotEmpty) {
+            address = parts.join(', ');
+          }
+        }
+      }
+      String? birthday;
+      for (final event in contact.events) {
+        if (event.label.label == EventLabel.birthday) {
+          final month = event.month.toString().padLeft(2, '0');
+          final day = event.day.toString().padLeft(2, '0');
+          birthday = event.year == null
+              ? '$month-$day'
+              : '${event.year.toString().padLeft(4, '0')}-$month-$day';
+          break;
+        }
+      }
+      final website = contact.websites.isNotEmpty && contact.websites.first.url.trim().isNotEmpty
+          ? contact.websites.first.url.trim()
+          : null;
       records.add(ContactRecord(
         id: id.isEmpty ? 'sys-${crypto.sha256.convert(utf8.encode('$display|$now')).toString().substring(0, 20)}' : id,
         displayName: display,
@@ -349,6 +385,9 @@ class FlutterContactsGateway implements SystemContactsGateway {
         notes: contact.notes.isNotEmpty
             ? contact.notes.map((note) => note.note).join('\n')
             : null,
+        address: address,
+        birthday: birthday,
+        website: website,
         updatedAt: now,
         systemId: contact.id,
       ));
@@ -365,6 +404,36 @@ class FlutterContactsGateway implements SystemContactsGateway {
     );
     final company = record.company?.trim();
     final notes = record.notes?.trim();
+    final addressText = record.address?.trim();
+    final websiteText = record.website?.trim();
+    final birthdayText = record.birthday?.trim();
+    final websites = <Website>[];
+    if (websiteText != null && websiteText.isNotEmpty) {
+      websites.add(Website(url: websiteText));
+    }
+    final events = <Event>[];
+    if (birthdayText != null && birthdayText.isNotEmpty) {
+      final parts = birthdayText.split('-');
+      int? year;
+      int? month;
+      int? day;
+      if (parts.length == 3) {
+        year = int.tryParse(parts[0]);
+        month = int.tryParse(parts[1]);
+        day = int.tryParse(parts[2]);
+      } else if (parts.length == 2) {
+        month = int.tryParse(parts[0]);
+        day = int.tryParse(parts[1]);
+      }
+      if (month != null && day != null && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        events.add(Event(
+          year: year,
+          month: month,
+          day: day,
+          label: const Label<EventLabel>(EventLabel.birthday),
+        ));
+      }
+    }
     return Contact(
       id: id,
       metadata: metadata,
@@ -375,9 +444,14 @@ class FlutterContactsGateway implements SystemContactsGateway {
       emails: record.emails
           .map((address) => Email(address: address))
           .toList(growable: false),
+      addresses: addressText != null && addressText.isNotEmpty
+          ? <Address>[Address(formatted: addressText)]
+          : const <Address>[],
       organizations: company != null && company.isNotEmpty
           ? <Organization>[Organization(name: company)]
           : const <Organization>[],
+      websites: websites,
+      events: events,
       notes: notes != null && notes.isNotEmpty
           ? <Note>[Note(note: notes)]
           : const <Note>[],

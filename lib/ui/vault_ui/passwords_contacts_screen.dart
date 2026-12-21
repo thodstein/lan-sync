@@ -628,7 +628,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                           ),
                           subtitle: Text('Заменён: ${formatDateTime(item.changedAt)}'),
                           trailing: IconButton(
-                            tooltip: 'Скопировать',
+                            tooltip: context.tr('Скопировать'),
                             icon: const Icon(Icons.copy_rounded),
                             onPressed: () async {
                               final seconds = await vault.copySecret(item.password);
@@ -930,12 +930,12 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   });
                 },
                 decoration: InputDecoration(
-                  labelText: 'Поиск по названию, логину, URL и заметкам',
+                  labelText: context.tr('Поиск по названию, логину, URL и заметкам'),
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'Очистить',
+                          tooltip: context.tr('Очистить'),
                           icon: const Icon(Icons.clear_rounded),
                           onPressed: () {
                             _searchController.clear();
@@ -1211,12 +1211,12 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                         onPressed: () => _toggleFavorite(entry),
                                       ),
                                       IconButton(
-                                        tooltip: 'Скопировать пароль (буфер очистится автоматически)',
+                                        tooltip: context.tr('Скопировать пароль (буфер очистится автоматически)'),
                                         icon: const Icon(Icons.copy_rounded),
                                         onPressed: () => _copyPassword(entry),
                                       ),
                                       PopupMenuButton<String>(
-                                        tooltip: 'Действия',
+                                        tooltip: context.tr('Действия'),
                                         onSelected: (action) {
                                           switch (action) {
                                             case 'edit':
@@ -1369,17 +1369,17 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
               TextField(
                 controller: _issuerController,
                 autofocus: widget.item == null,
-                decoration: const InputDecoration(
-                  labelText: 'Сервис (issuer)',
-                  hintText: 'GitHub, Google, Банк…',
+                decoration: InputDecoration(
+                  labelText: context.tr('Сервис (issuer)'),
+                  hintText: context.tr('GitHub, Google, Банк…'),
                   prefixIcon: Icon(Icons.business_outlined),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _accountController,
-                decoration: const InputDecoration(
-                  labelText: 'Аккаунт (email / логин)',
+                decoration: InputDecoration(
+                  labelText: context.tr('Аккаунт (email / логин)'),
                   prefixIcon: Icon(Icons.person_outline_rounded),
                 ),
               ),
@@ -1390,7 +1390,7 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
-                  labelText: 'Секрет (Base32)',
+                  labelText: context.tr('Секрет (Base32)'),
                   hintText: 'JBSWY3DPEHPK3PXP',
                   prefixIcon: const Icon(Icons.key_rounded),
                   suffixIcon: IconButton(
@@ -1408,7 +1408,7 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                   Expanded(
                     child: DropdownButtonFormField<TotpAlgorithm>(
                       initialValue: _algorithm,
-                      decoration: const InputDecoration(labelText: 'Алгоритм'),
+                      decoration: InputDecoration(labelText: context.tr('Алгоритм')),
                       items: <DropdownMenuItem<TotpAlgorithm>>[
                         for (final algorithm in TotpAlgorithm.values)
                           DropdownMenuItem<TotpAlgorithm>(
@@ -1428,7 +1428,7 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                     width: 110,
                     child: DropdownButtonFormField<int>(
                       initialValue: _digits,
-                      decoration: const InputDecoration(labelText: 'Цифры'),
+                      decoration: InputDecoration(labelText: context.tr('Цифры')),
                       items: <DropdownMenuItem<int>>[
                         for (final digits in TotpGenerator.supportedDigits)
                           DropdownMenuItem<int>(
@@ -1448,7 +1448,7 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                     width: 120,
                     child: DropdownButtonFormField<int>(
                       initialValue: _period,
-                      decoration: const InputDecoration(labelText: 'Период'),
+                      decoration: InputDecoration(labelText: context.tr('Период')),
                       items: <DropdownMenuItem<int>>[
                         for (final period in <int>{
                           ...TotpGenerator.supportedPeriods,
@@ -1691,8 +1691,8 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                 minLines: 2,
                 maxLines: 3,
                 autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Ссылка otpauth://',
+                decoration: InputDecoration(
+                  labelText: context.tr('Ссылка otpauth://'),
                   prefixIcon: Icon(Icons.link_rounded),
                 ),
               ),
@@ -1901,12 +1901,12 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Скопировать код',
+                  tooltip: context.tr('Скопировать код'),
                   icon: const Icon(Icons.copy_rounded),
                   onPressed: () => _copyCode(item),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: 'Действия',
+                  tooltip: context.tr('Действия'),
                   onSelected: (action) {
                     switch (action) {
                       case 'qr':
@@ -2540,12 +2540,12 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
                             IconButton(
-                              tooltip: 'Изменить',
+                              tooltip: context.tr('Изменить'),
                               icon: const Icon(Icons.edit_outlined),
                               onPressed: () => _openEditor(record),
                             ),
                             IconButton(
-                              tooltip: 'Удалить',
+                              tooltip: context.tr('Удалить'),
                               icon: const Icon(Icons.delete_outline_rounded),
                               onPressed: () => _deleteContact(record),
                             ),
@@ -2802,16 +2802,16 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
               TextField(
                 controller: _titleController,
                 autofocus: widget.entry == null,
-                decoration: const InputDecoration(
-                  labelText: 'Название *',
+                decoration: InputDecoration(
+                  labelText: context.tr('Название *'),
                   prefixIcon: Icon(Icons.title_rounded),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _usernameController,
-                decoration: const InputDecoration(
-                  labelText: 'Логин / email',
+                decoration: InputDecoration(
+                  labelText: context.tr('Логин / email'),
                   prefixIcon: Icon(Icons.person_outline_rounded),
                 ),
               ),
@@ -2822,7 +2822,7 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
-                  labelText: 'Пароль',
+                  labelText: context.tr('Пароль'),
                   prefixIcon: const Icon(Icons.password_rounded),
                   suffixIcon: IconButton(
                     tooltip: _obscure ? 'Показать' : 'Скрыть',
@@ -2861,8 +2861,8 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
               TextField(
                 controller: _urlController,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'URL сайта',
+                decoration: InputDecoration(
+                  labelText: context.tr('URL сайта'),
                   prefixIcon: Icon(Icons.link_rounded),
                 ),
               ),
@@ -2872,9 +2872,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                   Expanded(
                     child: TextField(
                       controller: _categoryController,
-                      decoration: const InputDecoration(
-                        labelText: 'Категория',
-                        hintText: 'Работа, Банки, Личное…',
+                      decoration: InputDecoration(
+                        labelText: context.tr('Категория'),
+                        hintText: context.tr('Работа, Банки, Личное…'),
                         prefixIcon: Icon(Icons.folder_outlined),
                       ),
                     ),
@@ -2883,9 +2883,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                   Expanded(
                     child: TextField(
                       controller: _tagsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Теги (через запятую)',
-                        hintText: 'работа, почта',
+                      decoration: InputDecoration(
+                        labelText: context.tr('Теги (через запятую)'),
+                        hintText: context.tr('работа, почта'),
                         prefixIcon: Icon(Icons.sell_outlined),
                       ),
                     ),
@@ -2908,8 +2908,8 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                 controller: _notesController,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Заметки',
+                decoration: InputDecoration(
+                  labelText: context.tr('Заметки'),
                   prefixIcon: Icon(Icons.notes_rounded),
                 ),
               ),
@@ -2979,9 +2979,9 @@ class _VaultRecoveryPhraseDialogState extends State<_VaultRecoveryPhraseDialog> 
               minLines: 3,
               maxLines: 5,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Фраза Recovery Key',
-                hintText: 'слово1 слово2 слово3 …',
+              decoration: InputDecoration(
+                labelText: context.tr('Фраза Recovery Key'),
+                hintText: context.tr('слово1 слово2 слово3 …'),
               ),
             ),
           ],
@@ -3131,7 +3131,7 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               TextField(
                 controller: _nameController,
                 autofocus: widget.record == null,
-                decoration: const InputDecoration(labelText: 'Отображаемое имя *'),
+                decoration: InputDecoration(labelText: context.tr('Отображаемое имя *')),
               ),
               const SizedBox(height: 10),
               Row(
@@ -3139,14 +3139,14 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
                   Expanded(
                     child: TextField(
                       controller: _firstNameController,
-                      decoration: const InputDecoration(labelText: 'Имя'),
+                      decoration: InputDecoration(labelText: context.tr('Имя')),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: TextField(
                       controller: _lastNameController,
-                      decoration: const InputDecoration(labelText: 'Фамилия'),
+                      decoration: InputDecoration(labelText: context.tr('Фамилия')),
                     ),
                   ),
                 ],
@@ -3155,8 +3155,8 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               TextField(
                 controller: _phonesController,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Телефоны (через запятую)',
+                decoration: InputDecoration(
+                  labelText: context.tr('Телефоны (через запятую)'),
                   hintText: '+7 900 000-00-00, …',
                 ),
               ),
@@ -3164,20 +3164,20 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               TextField(
                 controller: _emailsController,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email (через запятую)',
+                decoration: InputDecoration(
+                  labelText: context.tr('Email (через запятую)'),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _companyController,
-                decoration: const InputDecoration(labelText: 'Организация'),
+                decoration: InputDecoration(labelText: context.tr('Организация')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _addressController,
-                decoration: const InputDecoration(
-                  labelText: 'Адрес',
+                decoration: InputDecoration(
+                  labelText: context.tr('Адрес'),
                   prefixIcon: Icon(Icons.location_on_outlined),
                 ),
               ),
@@ -3187,9 +3187,9 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
                   Expanded(
                     child: TextField(
                       controller: _birthdayController,
-                      decoration: const InputDecoration(
-                        labelText: 'День рождения',
-                        hintText: 'ГГГГ-ММ-ДД',
+                      decoration: InputDecoration(
+                        labelText: context.tr('День рождения'),
+                        hintText: context.tr('ГГГГ-ММ-ДД'),
                         prefixIcon: Icon(Icons.cake_outlined),
                       ),
                     ),
@@ -3198,9 +3198,9 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
                   Expanded(
                     child: TextField(
                       controller: _groupsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Группы (через запятую)',
-                        hintText: 'Семья, Работа',
+                      decoration: InputDecoration(
+                        labelText: context.tr('Группы (через запятую)'),
+                        hintText: context.tr('Семья, Работа'),
                         prefixIcon: Icon(Icons.groups_outlined),
                       ),
                     ),
@@ -3211,8 +3211,8 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               TextField(
                 controller: _websiteController,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'Сайт',
+                decoration: InputDecoration(
+                  labelText: context.tr('Сайт'),
                   prefixIcon: Icon(Icons.language_rounded),
                 ),
               ),
@@ -3221,7 +3221,7 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
                 controller: _notesController,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Заметки'),
+                decoration: InputDecoration(labelText: context.tr('Заметки')),
               ),
               if (_error != null) ...<Widget>[
                 const SizedBox(height: 8),

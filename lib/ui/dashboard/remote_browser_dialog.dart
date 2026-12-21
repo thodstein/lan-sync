@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
@@ -29,6 +30,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   int _received = 0;
   int _total = 0;
   double _speed = 0;
+  bool _uploading = false;
+  int _uploadReceived = 0;
+  int _uploadTotal = 0;
+  double _uploadSpeed = 0;
   final Map<String, String> _downloaded = <String, String>{};
 
   @override
@@ -133,6 +138,76 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
     }
   }
 
+  Future<void> _pickAndUpload() async {
+    if (_uploading || _downloading) {
+      return;
+    }
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите файл для отправки на устройство',
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      final path = file.path;
+      if (path == null || path.isEmpty) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('Не удалось получить путь к выбранному файлу')),
+          );
+        return;
+      }
+      setState(() {
+        _uploading = true;
+        _uploadReceived = 0;
+        _uploadTotal = 0;
+        _uploadSpeed = 0;
+      });
+      final services = ref.read(appServicesProvider);
+      final relativePath = await services.engine.uploadFileToRemote(
+        localPath: path,
+        category: _category,
+        onProgress: (sent, total, speed) {
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _uploadReceived = sent;
+            _uploadTotal = total;
+            _uploadSpeed = speed;
+          });
+        },
+      );
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Файл отправлен на устройство: $relativePath')),
+        );
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Не удалось отправить файл на устройство: $error')),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _uploadSpeed = 0;
+        });
+      }
+    }
+  }
+
+  bool get _downloading => _activeKey != null;
+
   IconData _iconFor(FileCategory category) {
     switch (category) {
       case FileCategory.photos:
@@ -158,7 +233,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final downloading = _activeKey != null;
+    final downloading = _downloading;
     return Dialog(
       child: SizedBox(
         width: 780,
@@ -190,7 +265,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Закрыть',
+                    tooltip: context.tr('Закрыть'),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded),
                   ),
@@ -204,10 +279,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                       controller: _searchController,
                       onSubmitted: (_) => unawaited(_load()),
                       decoration: InputDecoration(
-                        labelText: 'Поиск файлов на устройстве',
+                        labelText: context.tr('Поиск файлов на устройстве'),
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: IconButton(
-                          tooltip: 'Найти',
+                          tooltip: context.tr('Найти'),
                           onPressed: downloading ? null : _load,
                           icon: const Icon(Icons.arrow_forward_rounded),
                         ),
@@ -219,8 +294,8 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                     width: 190,
                     child: DropdownButtonFormField<FileCategory?>(
                       initialValue: _category,
-                      decoration: const InputDecoration(
-                        labelText: 'Категория',
+                      decoration: InputDecoration(
+                        labelText: context.tr('Категория'),
                         prefixIcon: Icon(Icons.filter_list_rounded),
                       ),
                       items: <DropdownMenuItem<FileCategory?>>[
@@ -247,13 +322,44 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                   ),
                   const SizedBox(width: 8),
                   IconButton.filledTonal(
-                    tooltip: 'Обновить',
-                    onPressed: downloading ? null : _load,
+                    tooltip: context.tr('Обновить'),
+                    onPressed: downloading || _uploading ? null : _load,
                     icon: const Icon(Icons.refresh_rounded),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonalIcon(
+                    onPressed: downloading || _uploading ? null : _pickAndUpload,
+                    icon: Icon(
+                      _uploading ? Icons.hourglass_top_rounded : Icons.upload_file_rounded,
+                    ),
+                    label: Text(_uploading ? 'Отправка…' : 'Загрузить на устройство'),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
+              if (_uploading) ...<Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: _uploadTotal > 0
+                              ? (_uploadReceived / _uploadTotal).clamp(0.0, 1.0)
+                              : null,
+                          minHeight: 8,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${formatBytes(_uploadReceived)} / ${formatBytes(_uploadTotal)} · ${formatSpeed(_uploadSpeed)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               if (downloading) ...<Widget>[
                 Row(
                   children: <Widget>[
@@ -353,7 +459,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                                             ),
                                           )
                                         : IconButton.filledTonal(
-                                            tooltip: 'Скачать',
+                                            tooltip: context.tr('Скачать'),
                                             onPressed: downloading
                                                 ? null
                                                 : () => unawaited(_download(entry)),

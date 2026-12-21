@@ -153,8 +153,8 @@ class _ReauthDialogState extends State<_ReauthDialog> {
                 FilteringTextInputFormatter.digitsOnly,
               ],
               onSubmitted: (_) => _submitPin(),
-              decoration: const InputDecoration(
-                labelText: 'PIN-код',
+              decoration: InputDecoration(
+                labelText: context.tr('PIN-код'),
                 prefixIcon: Icon(Icons.pin_outlined),
                 counterText: '',
               ),

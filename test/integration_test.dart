@@ -7,6 +7,7 @@ import 'package:lan_sync/core/crypto/crypto_service.dart';
 import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/database/app_database.dart';
 import 'package:lan_sync/core/models/enums.dart';
+import 'package:lan_sync/core/models/file_models.dart';
 import 'package:lan_sync/network/discovery/discovery_service.dart';
 import 'package:lan_sync/network/transport/file_transfer.dart';
 import 'package:lan_sync/network/transport/peer_lookup.dart';
@@ -377,6 +378,20 @@ void main() {
       expect(indexRows.where((row) => row.sha256.isNotEmpty), isNotEmpty);
       final logs = await dbA.getLogs(limit: 50);
       expect(logs.any((entry) => entry.status == SyncLogStatus.success.name && entry.message.contains('Синхронизация завершена')), isTrue);
+
+      // Загрузка файла с телефона на ПК по push (центр передач + индекс ПК).
+      final uploadSource = File(p.join(tempDir.path, 'upload_note.txt'));
+      final uploadBytes = utf8.encode('LAN Sync push upload integration test');
+      await uploadSource.writeAsBytes(uploadBytes);
+      final uploadedRelative = await engineB.uploadFileToRemote(
+        localPath: uploadSource.path,
+        category: FileCategory.documents,
+      );
+      expect(uploadedRelative, startsWith('documents/'));
+      expect(engineB.transfers.first.status, TransferRecordStatus.completed);
+      final uploadedIndex = await dbA.findIndexEntry(uploadedRelative, 'documents');
+      expect(uploadedIndex, isNotNull);
+      expect(await File(uploadedIndex!.absolutePath).readAsBytes(), equals(uploadBytes));
     } finally {
       await engineA?.dispose();
       await engineB?.dispose();

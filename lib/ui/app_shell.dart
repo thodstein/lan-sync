@@ -295,7 +295,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Заблокировать',
+                          tooltip: context.tr('Заблокировать'),
                           onPressed: _lockNow,
                           icon: const Icon(Icons.lock_outline_rounded),
                         ),
@@ -343,7 +343,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
             ),
           ),
           IconButton(
-            tooltip: 'Заблокировать',
+            tooltip: context.tr('Заблокировать'),
             onPressed: _lockNow,
             icon: const Icon(Icons.lock_outline_rounded),
           ),
