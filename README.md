@@ -37,7 +37,8 @@
   `lan-sync-security` (аудит безопасности); глобально доступны `opencode`, `frontend-design`, `no-slop-ui`,
   `a11y-debugging`, `chrome-devtools`, `playwright-cli`, `context7:context7-mcp`.
 - **Команды** (`.opencode/commands/`): `/check` (полный quality gate), `/release` (выпуск версии),
-  `/ui-review` (UI/UX-аудит), `/security-review` (аудит безопасности), `/fix-ci` (разбор упавшего CI).
+  `/ui-review` (UI/UX-аудит), `/security-review` (аудит безопасности), `/fix-ci` (разбор упавшего CI),
+  `/max` (режим максимального выполнения: параллельные субагенты, полная доводка, проверки, пуш и зелёный CI).
 - **Плагины дизайна** — `opencode-design-system` и `@frontendxlab/opencode-visual-inspector`.
 
 ## Дерево проекта

@@ -76,5 +76,5 @@ $env:Path = "D:\tools\flutter\bin;D:\tools\flutter\bin\cache\dart-sdk\bin;" + $e
 ## Навыки и команды OpenCode
 
 - Навыки проекта: `lan-sync-dev`, `lan-sync-release`, `lan-sync-testing`, `lan-sync-ui`, `lan-sync-security` (`.opencode/skills/`); глобальные: `opencode`, `frontend-design`, `no-slop-ui`, `a11y-debugging`, `chrome-devtools`, `playwright-cli`, `context7:context7-mcp`.
-- Команды: `/check` (полный quality gate), `/release` (выпуск версии), `/ui-review` (UI/UX-аудит), `/security-review` (аудит безопасности).
+- Команды: `/check` (полный quality gate), `/release` (выпуск версии), `/ui-review` (UI/UX-аудит), `/security-review` (аудит безопасности), `/fix-ci` (разбор упавшего CI), `/max` (режим максимального выполнения: параллельные субагенты, полная доводка, проверки, пуш и зелёный CI).
 - Плагин `.opencode/plugins/lan-sync-tools.ts` добавляет Flutter/Dart в PATH shell-команд и регистрирует резервный поисковый провайдер `lan-sync-search` (SearXNG) на случай недоступности TinyFish.
