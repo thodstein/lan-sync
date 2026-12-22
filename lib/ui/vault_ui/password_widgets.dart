@@ -5,6 +5,7 @@ import '../l10n_ui.dart';
 
 import '../../vault/passwords/password_generator.dart';
 import '../../vault/passwords/password_vault_service.dart';
+import '../ui_formatters.dart';
 
 /// Пятисегментный индикатор стойкости пароля с энтропией и подсказкой.
 class PasswordStrengthView extends StatelessWidget {
@@ -30,57 +31,58 @@ class PasswordStrengthView extends StatelessWidget {
           'Надёжность пароля: ${info.label}, ${info.entropyBits.round()} бит. ${info.advice}',
       child: ExcludeSemantics(
         child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: Row(
-                  children: <Widget>[
-                    for (var i = 0; i < 5; i++)
-                      Expanded(
-                        child: Container(
-                          height: 6,
-                          margin: EdgeInsets.only(right: i == 4 ? 0 : 3),
-                          decoration: BoxDecoration(
-                            color: i < info.score
-                                ? color
-                                : theme.colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(4),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Row(
+                      children: <Widget>[
+                        for (var i = 0; i < 5; i++)
+                          Expanded(
+                            child: Container(
+                              height: 6,
+                              margin: EdgeInsets.only(right: i == 4 ? 0 : 3),
+                              decoration: BoxDecoration(
+                                color: i < info.score
+                                    ? color
+                                    : theme.colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Text(
+                  '${info.label} · ${info.entropyBits.round()} бит',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
+            const SizedBox(height: 2),
             Text(
-              '${info.label} · ${info.entropyBits.round()} бит',
+              info.advice,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          info.advice,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
         ),
       ),
     );
   }
 }
 
-/// Карточка аудита надёжности Vault: короткие/пустые и повторяющиеся пароли.
+/// Карточка аудита надёжности Vault: короткие/пустые, повторяющиеся и
+/// устаревшие пароли с быстрым переходом к исправлению записи.
 ///
 /// Пересчитывает отчёт при изменении [signature] (подпись списка записей).
 class PasswordHealthCard extends StatefulWidget {
@@ -88,10 +90,14 @@ class PasswordHealthCard extends StatefulWidget {
     super.key,
     required this.vault,
     required this.signature,
+    this.onOpenEntry,
   });
 
   final PasswordVaultService vault;
   final String signature;
+
+  /// Вызывается с id записи при нажатии «Открыть» в списке проблемных записей.
+  final ValueChanged<String>? onOpenEntry;
 
   @override
   State<PasswordHealthCard> createState() => _PasswordHealthCardState();
@@ -99,6 +105,7 @@ class PasswordHealthCard extends StatefulWidget {
 
 class _PasswordHealthCardState extends State<PasswordHealthCard> {
   PasswordHealthReport? _report;
+  bool _expanded = false;
 
   @override
   void initState() {
@@ -143,7 +150,10 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
               const SizedBox(width: 10),
-              Text('Аудит надёжности паролей…', style: theme.textTheme.bodySmall),
+              Text(
+                'Аудит надёжности паролей…',
+                style: theme.textTheme.bodySmall,
+              ),
             ],
           ),
         ),
@@ -161,10 +171,24 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
         ),
       );
     }
-    final accent = report.isHealthy
+    final accent = !report.hasIssues
         ? scheme.primary
         : (report.weakEntries > 0 ? scheme.error : scheme.tertiary);
     final score = (report.healthScore * 100).round();
+    final issues = report.issues;
+    final String tip;
+    if (report.totalEntries == 0) {
+      tip = 'Добавьте первую запись — генератор паролей поможет создать надёжный пароль.';
+    } else if (!report.hasIssues) {
+      tip =
+          'Все пароли уникальны и достаточной длины (${report.minimumLength}+ символов).';
+    } else if (report.isHealthy) {
+      tip = 'Пароли надёжны и уникальны, но есть устаревшие записи (>365 дн.). Откройте их и обновите пароль.';
+    } else if (report.oldEntries > 0) {
+      tip = 'Откройте проблемную запись и воспользуйтесь генератором паролей, чтобы заменить короткие и повторяющиеся пароли. Устаревшие записи тоже стоит обновить.';
+    } else {
+      tip = 'Откройте проблемную запись и воспользуйтесь генератором паролей, чтобы заменить короткие и повторяющиеся пароли.';
+    }
     return Card(
       margin: const EdgeInsets.only(bottom: 0),
       child: Padding(
@@ -175,9 +199,9 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
             Row(
               children: <Widget>[
                 Icon(
-                  report.isHealthy
-                      ? Icons.verified_user_rounded
-                      : Icons.health_and_safety_outlined,
+                  report.hasIssues
+                      ? Icons.health_and_safety_outlined
+                      : Icons.verified_user_rounded,
                   color: accent,
                   size: 20,
                 ),
@@ -185,7 +209,9 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
                 Expanded(
                   child: Text(
                     'Аудит надёжности Vault',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 Text(
@@ -219,7 +245,8 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
                 ),
                 _HealthChip(
                   icon: Icons.warning_amber_rounded,
-                  label: 'Коротких/пустых (<${report.minimumLength}): ${report.weakEntries}',
+                  label:
+                      'Коротких/пустых (<${report.minimumLength}): ${report.weakEntries}',
                   background: report.weakEntries > 0
                       ? scheme.errorContainer
                       : scheme.surfaceContainerHighest,
@@ -238,19 +265,184 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
                       ? scheme.onTertiaryContainer
                       : scheme.onSurface,
                 ),
+                _HealthChip(
+                  icon: Icons.schedule_rounded,
+                  label: 'Устаревших (>365 дн.): ${report.oldEntries}',
+                  background: report.oldEntries > 0
+                      ? scheme.tertiaryContainer
+                      : scheme.surfaceContainerHighest,
+                  foreground: report.oldEntries > 0
+                      ? scheme.onTertiaryContainer
+                      : scheme.onSurface,
+                ),
               ],
             ),
+            if (issues.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  icon: Icon(
+                    _expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    _expanded
+                        ? 'Скрыть'
+                        : 'Показать проблемные записи (${issues.length})',
+                  ),
+                ),
+              ),
+              if (_expanded)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    itemCount: issues.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final issue = issues[index];
+                      final callback = widget.onOpenEntry;
+                      return _HealthIssueTile(
+                        issue: issue,
+                        onOpen: callback == null
+                            ? null
+                            : () => callback(issue.entryId),
+                      );
+                    },
+                  ),
+                ),
+            ],
             const SizedBox(height: 8),
             Text(
-              report.totalEntries == 0
-                  ? 'Добавьте первую запись — генератор паролей поможет создать надёжный пароль.'
-                  : report.isHealthy
-                      ? 'Все пароли уникальны и достаточной длины (${report.minimumLength}+ символов).'
-                      : 'Откройте запись и воспользуйтесь генератором паролей, чтобы заменить короткие и повторяющиеся пароли.',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              tip,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _HealthIssueTile extends StatelessWidget {
+  const _HealthIssueTile({required this.issue, this.onOpen});
+
+  final PasswordHealthIssue issue;
+  final VoidCallback? onOpen;
+
+  String _reasonLabel() {
+    switch (issue.reason) {
+      case 'empty':
+        return 'Пустой пароль';
+      case 'weak':
+        return 'Короткий/пустой';
+      case 'reused':
+        return 'Повторяется';
+      case 'old':
+        return 'Устарел';
+      default:
+        return 'Требует внимания';
+    }
+  }
+
+  IconData _reasonIcon() {
+    switch (issue.reason) {
+      case 'empty':
+        return Icons.key_off_rounded;
+      case 'weak':
+        return Icons.warning_amber_rounded;
+      case 'reused':
+        return Icons.copy_all_rounded;
+      case 'old':
+        return Icons.schedule_rounded;
+      default:
+        return Icons.health_and_safety_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isWeak = issue.reason == 'weak' || issue.reason == 'empty';
+    final isReused = issue.reason == 'reused';
+    final background = isWeak
+        ? scheme.errorContainer
+        : (isReused
+              ? scheme.tertiaryContainer
+              : scheme.surfaceContainerHighest);
+    final foreground = isWeak
+        ? scheme.onErrorContainer
+        : (isReused ? scheme.onTertiaryContainer : scheme.onSurface);
+    final title = issue.title.trim().isEmpty
+        ? 'Без названия'
+        : issue.title.trim();
+    final username = issue.username.trim();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (username.isNotEmpty)
+                  Text(
+                    username,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    _HealthChip(
+                      icon: _reasonIcon(),
+                      label: _reasonLabel(),
+                      background: background,
+                      foreground: foreground,
+                    ),
+                    if (issue.updatedAt != null)
+                      Text(
+                        'Обновлено: ${formatDateTime(issue.updatedAt)}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (onOpen != null)
+            IconButton(
+              tooltip: context.tr('Открыть'),
+              icon: const Icon(Icons.edit_outlined),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              onPressed: onOpen,
+            ),
+        ],
       ),
     );
   }
@@ -284,7 +476,8 @@ class _HealthChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: foreground),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: foreground),
           ),
         ],
       ),

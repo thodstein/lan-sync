@@ -17,6 +17,7 @@ import 'core/crypto/crypto_service.dart';
 import 'core/crypto/secret_store.dart';
 import 'core/database/app_database.dart';
 import 'core/diagnostics/crash_reporting_service.dart';
+import 'core/health/health_check_service.dart';
 import 'core/health/self_healing_service.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart';
@@ -43,7 +44,6 @@ import 'sync/cleaner/duplicate_finder_service.dart';
 import 'sync/cleaner/storage_cleaner_service.dart';
 import 'sync/clipboard/lan_clipboard_service.dart';
 import 'sync/device/device_control_service.dart';
-import 'sync/engine/sync_engine.dart';
 import 'sync/notifications/notification_mirror_service.dart';
 import 'sync/scanner/file_scanner.dart';
 import 'ui/providers.dart';
@@ -219,6 +219,13 @@ Future<AppServices> _bootstrapLanSync({
     db: db,
     discovery: discovery,
     server: server,
+  );
+  final healthCheck = HealthCheckService(
+    db: db,
+    diagnostics: diagnostics,
+    selfHealing: selfHealing,
+    encryption: dbEncryption,
+    vault: vault,
   );
   engine.attachServices(
     passwordVault: vault,
@@ -539,6 +546,7 @@ Future<AppServices> _bootstrapLanSync({
     cleaner: cleaner,
     duplicateFinder: duplicateFinder,
     diagnostics: diagnostics,
+    healthCheck: healthCheck,
     update: updateService,
     shareListener: shareListener,
     backgroundService: backgroundService,

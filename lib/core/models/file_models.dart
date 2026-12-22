@@ -79,12 +79,12 @@ class RemoteFileEntry {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'relativePath': relativePath,
-        'category': category.name,
-        'size': size,
-        'modifiedAt': modifiedAt.toUtc().millisecondsSinceEpoch,
-        'sha256': sha256,
-      };
+    'relativePath': relativePath,
+    'category': category.name,
+    'size': size,
+    'modifiedAt': modifiedAt.toUtc().millisecondsSinceEpoch,
+    'sha256': sha256,
+  };
 
   factory RemoteFileEntry.fromJson(Map<String, dynamic> json) {
     final modifiedRaw = json['modifiedAt'];
@@ -183,6 +183,10 @@ class TransferRecord {
     required this.updatedAt,
     required this.status,
     this.error,
+    this.paused = false,
+    this.localPath = '',
+    this.peerId = '',
+    this.sha256 = '',
   });
 
   final String id;
@@ -198,6 +202,18 @@ class TransferRecord {
   final TransferRecordStatus status;
   final String? error;
 
+  /// Передача приостановлена пользователем (при статусе active).
+  final bool paused;
+
+  /// Локальный путь файла: итоговый путь для входящих, исходный — для исходящих.
+  final String localPath;
+
+  /// Идентификатор сопряжённого устройства (для повтора передачи).
+  final String peerId;
+
+  /// SHA-256 передаваемого файла (для повтора и диагностики).
+  final String sha256;
+
   double get fraction {
     if (totalBytes <= 0) {
       return status == TransferRecordStatus.completed ? 1 : 0;
@@ -212,6 +228,10 @@ class TransferRecord {
     DateTime? updatedAt,
     TransferRecordStatus? status,
     Object? error = _transferUnset,
+    bool? paused,
+    String? localPath,
+    String? peerId,
+    String? sha256,
   }) {
     return TransferRecord(
       id: id,
@@ -226,6 +246,10 @@ class TransferRecord {
       updatedAt: updatedAt ?? this.updatedAt,
       status: status ?? this.status,
       error: identical(error, _transferUnset) ? this.error : error as String?,
+      paused: paused ?? this.paused,
+      localPath: localPath ?? this.localPath,
+      peerId: peerId ?? this.peerId,
+      sha256: sha256 ?? this.sha256,
     );
   }
 
@@ -349,7 +373,9 @@ class SyncEngineSnapshot {
     return SyncEngineSnapshot(
       phase: phase ?? this.phase,
       peerId: identical(peerId, _unset) ? this.peerId : peerId as String?,
-      peerName: identical(peerName, _unset) ? this.peerName : peerName as String?,
+      peerName: identical(peerName, _unset)
+          ? this.peerName
+          : peerName as String?,
       peerIp: identical(peerIp, _unset) ? this.peerIp : peerIp as String?,
       peerPlatform: identical(peerPlatform, _unset)
           ? this.peerPlatform
@@ -450,11 +476,7 @@ class TrustedNetworkStatus {
 }
 
 /// Уровень проверки диагностики сети.
-enum DiagnosticLevel {
-  ok,
-  warning,
-  error,
-}
+enum DiagnosticLevel { ok, warning, error }
 
 /// Один пункт чек-листа диагностики.
 class DiagnosticItem {
@@ -483,7 +505,8 @@ class NetworkDiagnosticReport {
   final List<DiagnosticItem> items;
   final String summary;
 
-  bool get hasErrors => items.any((item) => item.level == DiagnosticLevel.error);
+  bool get hasErrors =>
+      items.any((item) => item.level == DiagnosticLevel.error);
 }
 
 /// Кандидат на очистку на смартфоне.
@@ -527,11 +550,9 @@ class CleanupPlan {
   final bool remoteChecked;
   final String? note;
 
-  int get totalBytes =>
-      candidates.fold<int>(0, (sum, item) => sum + item.size);
+  int get totalBytes => candidates.fold<int>(0, (sum, item) => sum + item.size);
 
-  int get verifiedCount =>
-      candidates.where((item) => item.verifiedOnPc).length;
+  int get verifiedCount => candidates.where((item) => item.verifiedOnPc).length;
 }
 
 /// Результат удаления подтверждённых файлов.
@@ -570,21 +591,11 @@ class ClipboardEvent {
 }
 
 /// Тип полезной нагрузки, принятой через системное меню «Поделиться».
-enum SharedPayloadKind {
-  text,
-  url,
-  file,
-  image,
-  video,
-}
+enum SharedPayloadKind { text, url, file, image, video }
 
 /// Элемент, полученный из Share Intent.
 class SharedPayload {
-  const SharedPayload({
-    required this.kind,
-    required this.value,
-    this.mimeType,
-  });
+  const SharedPayload({required this.kind, required this.value, this.mimeType});
 
   final SharedPayloadKind kind;
 

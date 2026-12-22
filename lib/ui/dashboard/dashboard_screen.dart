@@ -13,6 +13,7 @@ import '../../core/models/file_models.dart';
 import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../providers.dart';
 import '../search/command_palette.dart';
+import '../settings/diagnostics_dialog.dart';
 import '../settings/trash_dialog.dart';
 import '../settings/update_section.dart';
 import '../ui_formatters.dart';
@@ -22,6 +23,7 @@ import 'duplicates_dialog.dart';
 import 'remote_browser_dialog.dart';
 import 'share_links_dialog.dart';
 import 'transfer_center_dialog.dart';
+import '../devices/devices_hub_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -512,10 +514,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     OutlinedButton.icon(
                       onPressed: () => showDialog<void>(
                         context: context,
+                        builder: (_) => const DevicesHubDialog(),
+                      ),
+                      icon: const Icon(Icons.devices_rounded),
+                      label: const Text('Мои устройства'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                        context: context,
                         builder: (_) => const DeviceControlDialog(),
                       ),
                       icon: const Icon(Icons.phonelink_ring_rounded),
                       label: const Text('Найти устройство'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const DiagnosticsDialog(),
+                      ),
+                      icon: const Icon(Icons.health_and_safety_outlined),
+                      label: const Text('Диагностика'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () =>

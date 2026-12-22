@@ -32,6 +32,31 @@ class PairedDevices extends Table {
   TextColumn get lastIp => text().withDefault(const Constant(''))();
   IntColumn get port => integer().withDefault(const Constant(48720))();
   DateTimeColumn get pairedAt => dateTime()();
+
+  /// Время последней успешной синхронизации с устройством.
+  DateTimeColumn get lastSyncAt => dateTime().nullable()();
+}
+
+/// История передач центра передач (Drift, schema v7).
+@DataClassName('TransferHistoryRow')
+class TransferHistory extends Table {
+  TextColumn get id => text()();
+  TextColumn get peerId => text().withDefault(const Constant(''))();
+  TextColumn get peerName => text().withDefault(const Constant(''))();
+  TextColumn get fileName => text().withDefault(const Constant(''))();
+  TextColumn get category => text().withDefault(const Constant('documents'))();
+  IntColumn get receivedBytes => integer().withDefault(const Constant(0))();
+  IntColumn get totalBytes => integer().withDefault(const Constant(0))();
+  BoolColumn get incoming => boolean().withDefault(const Constant(false))();
+  TextColumn get status => text().withDefault(const Constant('failed'))();
+  TextColumn get error => text().nullable()();
+  TextColumn get sha256 => text().withDefault(const Constant(''))();
+  TextColumn get localPath => text().withDefault(const Constant(''))();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }
 
 /// Правила синхронизации по категориям и папкам.
@@ -424,6 +449,7 @@ const List<String> defaultIgnorePatterns = <String>[
     VaultNoteAttachments,
     RemoteQueueEntries,
     NotificationEntries,
+    TransferHistory,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -476,7 +502,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration {
@@ -541,6 +567,10 @@ class AppDatabase extends _$AppDatabase {
           if (from >= 2) {
             await m.addColumn(chatMessages, chatMessages.editedAt);
           }
+        }
+        if (from < 7) {
+          await m.createTable(transferHistory);
+          await m.addColumn(pairedDevices, pairedDevices.lastSyncAt);
         }
       },
       beforeOpen: (details) async {
@@ -698,6 +728,75 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deletePairedDevice(int id) {
     return (delete(pairedDevices)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// Переименовывает сопряжённое устройство. Пустое имя игнорируется.
+  Future<void> renamePairedDevice(int id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    await (update(pairedDevices)..where((t) => t.id.equals(id))).write(
+      PairedDevicesCompanion(name: Value(trimmed)),
+    );
+  }
+
+  /// Сохраняет время последней успешной синхронизации с устройством.
+  Future<void> setPairedDeviceLastSync(int id, DateTime lastSyncAt) async {
+    await (update(pairedDevices)..where((t) => t.id.equals(id))).write(
+      PairedDevicesCompanion(lastSyncAt: Value(lastSyncAt)),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // TransferHistory (история центра передач)
+  // ---------------------------------------------------------------------------
+
+  Future<void> upsertTransferHistory(TransferHistoryCompanion entry) async {
+    await into(transferHistory).insertOnConflictUpdate(entry);
+  }
+
+  Future<List<TransferHistoryRow>> getTransferHistory({int limit = 300}) {
+    return (select(transferHistory)
+          ..orderBy(<OrderClauseGenerator<$TransferHistoryTable>>[
+            (t) =>
+                OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+          ])
+          ..limit(limit))
+        .get();
+  }
+
+  /// Оставляет в истории только [keep] самых новых записей.
+  Future<void> pruneTransferHistory({int keep = 300}) async {
+    if (keep <= 0) {
+      await clearTransferHistory();
+      return;
+    }
+    final rows =
+        await (select(transferHistory)
+              ..orderBy(<OrderClauseGenerator<$TransferHistoryTable>>[
+                (t) => OrderingTerm(
+                  expression: t.updatedAt,
+                  mode: OrderingMode.desc,
+                ),
+                (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+              ]))
+            .get();
+    if (rows.length <= keep) {
+      return;
+    }
+    final ids = rows.skip(keep).map((row) => row.id).toList(growable: false);
+    await (delete(transferHistory)..where((t) => t.id.isIn(ids))).go();
+  }
+
+  Future<void> clearTransferHistory() => delete(transferHistory).go();
+
+  /// Удаляет все завершённые/ошибочные/отменённые записи (кроме active).
+  Future<int> clearFinishedTransferHistory() {
+    return (delete(
+      transferHistory,
+    )..where((t) => t.status.equals('active').not())).go();
   }
 
   // ---------------------------------------------------------------------------

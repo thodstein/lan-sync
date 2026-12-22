@@ -391,6 +391,48 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
   'Статус недоступен: ': 'Status unavailable: ',
   'Не удалось получить статус: ': 'Could not get status: ',
   'Не удалось изменить сообщение: ': 'Could not edit message: ',
+  'Ошибок: ': 'Errors: ',
+  ' · Предупреждений: ': ' · Warnings: ',
+  ' · В порядке: ': ' · OK: ',
+  'Предупреждений: ': 'Warnings: ',
+  'В порядке: ': 'OK: ',
+  'Обнаружены ошибки: ': 'Errors found: ',
+  'Есть предупреждения: ': 'Warnings found: ',
+  'База данных зашифрована': 'Database encrypted',
+  'Последний запуск: ': 'Last run: ',
+  'Последняя копия: ': 'Last backup: ',
+  'Проверка не выполнена: ': 'Check failed: ',
+  'Свободно: ': 'Free: ',
+  ' (меньше 2 ГБ).': ' (less than 2 GB).',
+  ' (меньше 500 МБ).': ' (less than 500 MB).',
+  'Слабых: ': 'Weak: ',
+  ', повторяющихся: ': ', reused: ',
+  'Сопряжено устройств: ': 'Paired devices: ',
+  'Список: ': 'List: ',
+  '. Последнее сопряжение: ': '. Last paired: ',
+  'Группа переименована: «': 'Group renamed: "',
+  '» → «': '" → "',
+  'Добавлен участник: ': 'Member added: ',
+  'Участник удалён: ': 'Member removed: ',
+  'Завершённые передачи очищены (': 'Finished transfers cleared (',
+  'Отменено: ': 'Cancelled: ',
+  'Передача «': 'Transfer "',
+  '» будет остановлена. ': '" will be stopped. ',
+  'Будет удалено записей: ': 'Records to delete: ',
+  '. Активные передачи не затрагиваются.': '. Active transfers are kept.',
+  'Прогресс: ': 'Progress: ',
+  'Отвязать устройство «': 'Unpair device "',
+  '»? Повторное подключение потребует нового QR-сопряжения.':
+      '"? Reconnecting will require a new QR pairing.',
+  'Последняя синхронизация: ': 'Last sync: ',
+  'Отправка файла: ': 'Sending file: ',
+  'Файл отправлен: ': 'File sent: ',
+  'Обновлено: ': 'Updated: ',
+  'Показать проблемные записи (': 'Show problematic entries (',
+  'Устаревших (>365 дн.): ': 'Outdated (>365 days): ',
+  'Ошибка камеры: ': 'Camera error: ',
+  'Сканер QR недоступен: ': 'QR scanner unavailable: ',
+  'Не удалось распознать QR-код: ': 'Could not parse QR code: ',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -1586,4 +1628,273 @@ const Map<String, String> translationsRuToEn = <String, String>{
       'Temporary one-time file links for the browser',
   'Статус сопряжённого устройства (батарея, место) и звонок':
       'Paired device status (battery, storage) and ring',
+  // v2.3.0: диагностика и здоровье
+  'LAN Sync — проверка здоровья': 'LAN Sync health check',
+  'SQLCipher активен': 'SQLCipher active',
+  'SQLCipher недоступен': 'SQLCipher unavailable',
+  'Vault и пароли': 'Vault & passwords',
+  'База данных хранится без шифрования.': 'The database is stored unencrypted.',
+  'В порядке': 'OK',
+  'Версия приложения': 'App version',
+  'Выполнялось недавно': 'Ran recently',
+  'Давно не выполнялось': 'Not run for a long time',
+  'Достаточно свободного места': 'Enough free space',
+  'Ещё не выполнялось': 'Not run yet',
+  'Замените слабые и повторяющиеся пароли в разделе Vault.':
+      'Replace weak and reused passwords in Vault.',
+  'Запустите самовосстановление повторно.': 'Run self-healing again.',
+  'Запустите самовосстановление, чтобы проверить целостность базы и индекса файлов.':
+      'Run self-healing to verify database and file index integrity.',
+  'Копия свежая': 'Backup is fresh',
+  'Копия устарела': 'Backup is stale',
+  'Критически мало места': 'Critically low disk space',
+  'Мало свободного места': 'Low disk space',
+  'Мастер-ключ Vault ещё не создан.':
+      'Vault master key has not been created yet.',
+  'Нативный канал не вернул свободное место на диске.':
+      'Native channel did not return free disk space.',
+  'Не удалось определить': 'Could not determine',
+  'Не удалось проверить пароли': 'Could not check passwords',
+  'Нет данных проверки': 'No check data',
+  'Нет сопряжённых устройств': 'No paired devices',
+  'Освободите место на диске, чтобы синхронизация и резервные копии работали стабильно.':
+      'Free up disk space so sync and backups run reliably.',
+  'Откройте Vault и убедитесь, что хранилище разблокировано, затем повторите проверку.':
+      'Open Vault, make sure it is unlocked, then retry the check.',
+  'Откройте раздел «Vault» и создайте хранилище паролей, если планируете его использовать.':
+      'Open "Vault" and create a password vault if you plan to use it.',
+  'Отметка о последней резервной копии отсутствует.':
+      'No last backup mark found.',
+  'ОШИБКА': 'ERROR',
+  'Пароли в порядке': 'Passwords are OK',
+  'Повторите проверку сети в разделе «Журнал».':
+      'Retry the network check in "Log".',
+  'Повторите проверку. Если ошибка повторяется, проверьте журнал операций.':
+      'Retry the check. If the error persists, review the operation log.',
+  'Повторите проверку. При повторной ошибке откройте журнал.':
+      'Retry the check. If the error recurs, open the log.',
+  'Пока не сопряжено ни одного устройства.': 'No devices are paired yet.',
+  'Предупреждение': 'Warning',
+  'Проверка здоровья': 'Health check',
+  'Проверка не выполнена': 'Check not completed',
+  'Проверьте SQLCipher в разделе «Устройства и безопасность» → Надёжность.':
+      'Check SQLCipher in "Devices & security" → Reliability.',
+  'Проверьте свободное место вручную в системных настройках.':
+      'Check free space manually in system settings.',
+  'Резервная копия 3-2-1': '3-2-1 backup',
+  'Резервная копия ещё не создавалась': 'No backup created yet',
+  'Рекомендуем освободить место на диске.': 'Consider freeing up disk space.',
+  'Самовосстановление ещё ни разу не запускалось.':
+      'Self-healing has never run.',
+  'Самовосстановление из диагностики: проблем не найдено.':
+      'Self-healing from diagnostics: no issues found.',
+  'Свободное место': 'Free space',
+  'Сетевая диагностика': 'Network diagnostics',
+  'Сетевая диагностика не вернула ни одного пункта.':
+      'Network diagnostics returned no items.',
+  'Создайте новую резервную копию в разделе «Надёжность».':
+      'Create a new backup in "Reliability".',
+  'Создайте резервную копию в разделе «Надёжность».':
+      'Create a backup in "Reliability".',
+  'Сопрягите устройства через «Устройства и безопасность» → «Сопряжение по QR».':
+      'Pair devices via "Devices & security" → "QR pairing".',
+  'Сопряжённые устройства': 'Paired devices',
+  'Хранилище паролей не создано': 'Password vault not created',
+  'Шифрование базы данных': 'Database encryption',
+  'Всё в порядке': 'All good',
+  'Диагностика и здоровье': 'Diagnostics & health',
+  'Не удалось выполнить проверку': 'Could not run the check',
+  'Отчёт скопирован в буфер обмена.': 'Report copied to clipboard.',
+  'Диагностика': 'Diagnostics',
+  // v2.3.0: навигация, справка, поиск по настройкам
+  'Горячие клавиши': 'Hotkeys',
+  'Горячие клавиши и подсказки': 'Hotkeys & tips',
+  'Поиск по настройкам': 'Search settings',
+  'Мои устройства': 'My devices',
+  'Ещё': 'More',
+  'Ещё разделы и инструменты': 'More sections & tools',
+  'Единый поиск по разделам и действиям (Ctrl+/)':
+      'Search sections and actions (Ctrl+/)',
+  'Самопроверка сети, журналы диагностики и восстановление':
+      'Network self-check, diagnostics logs and recovery',
+  'Список устройств, статус синхронизации и поиск устройства':
+      'Device list, sync status and find device',
+  'Справка по сочетаниям клавиш и подсказкам (F1)':
+      'Hotkey reference and tips (F1)',
+  'Быстрый переход к разделам, инструментам и действиям':
+      'Quick jump to sections, tools and actions',
+  'Проверка сети, шифрования БД, бэкапов, Vault и самовосстановление':
+      'Check network, DB encryption, backups, Vault and self-healing',
+  'Сопряжённые устройства: статус, синхронизация, проводник и поиск':
+      'Paired devices: status, sync, browser and find',
+  'Список горячих клавиш и полезных действий':
+      'List of hotkeys and useful actions',
+  'Ничего не найдено': 'Nothing found',
+  'Выберите раздел или действие': 'Choose a section or action',
+  'Попробуйте изменить запрос: например, «чат», «бэкап» или «пауза».':
+      'Try changing the query: e.g. "chat", "backup" or "pause".',
+  'Справка по сочетаниям клавиш и полезным действиям (F1)':
+      'Hotkey and useful actions reference (F1)',
+  'Полезные действия': 'Useful actions',
+  'Командная палитра': 'Command palette',
+  'Глобальный поиск по файлам, Vault, контактам, LAN-чату, журналу и действиям.':
+      'Global search across files, Vault, contacts, LAN chat, log and actions.',
+  'Запустить синхронизацию со всеми сопряжёнными устройствами.':
+      'Sync with all paired devices.',
+  'Пауза / возобновить': 'Pause / resume',
+  'Приостановить или продолжить автоматическую синхронизацию.':
+      'Pause or resume automatic sync.',
+  'Закрыть интерфейс экраном PIN-кода или биометрии.':
+      'Lock the UI with PIN or biometrics.',
+  'Найти раздел настроек или инструмент и сразу открыть его.':
+      'Find a settings section or tool and open it.',
+  'Показать этот список горячих клавиш и подсказок.':
+      'Show this hotkey and tips list.',
+  'Справка': 'Help',
+  'Закрыть открытый диалог или нижний лист.':
+      'Close the current dialog or bottom sheet.',
+  'Статус сопряжённых устройств, синхронизация и поиск устройства.':
+      'Paired device status, sync and find device.',
+  'Самопроверка сети, журналы диагностики и восстановление.':
+      'Network self-check, diagnostics logs and recovery.',
+  'Временные ссылки на файлы для открытия в браузере.':
+      'Temporary file links to open in a browser.',
+  'Активные, завершённые и ошибочные передачи на дашборде.':
+      'Active, completed and failed transfers on the dashboard.',
+  'На Android без клавиатуры эти разделы и инструменты доступны в меню «Ещё» нижней панели.': 'On Android without a keyboard, these sections and tools are available in the "More" menu on the bottom bar.',
+  // v2.3.0: центр передач
+  'Активные': 'Active',
+  'Все записи центра передач будут удалены. Действие необратимо.': 'All transfer center records will be deleted. This action cannot be undone.',
+  'Выберите другой фильтр или откройте все передачи.':
+      'Choose another filter or show all transfers.',
+  'Завершённые': 'Completed',
+  'Здесь появится очередь файлов, скорость, история и ошибки.':
+      'The file queue, speed, history and errors will appear here.',
+  'История передач очищена': 'Transfer history cleared',
+  'Не удалось выполнить действие': 'Could not perform the action',
+  'Не удалось открыть папку или файл': 'Could not open the folder or file',
+  'Незавершённый файл можно будет докачать при следующем запуске.':
+      'The unfinished file can be resumed on the next launch.',
+  'Нет': 'No',
+  'Нет передач по выбранному фильтру.':
+      'No transfers match the selected filter.',
+  'Открыть папку или файл': 'Open folder or file',
+  'Отменённые': 'Cancelled',
+  'Отменить': 'Cancel',
+  'Отменить передачу?': 'Cancel transfer?',
+  'Очистить всю историю': 'Clear all history',
+  'Очистить всю историю?': 'Clear all history?',
+  'Очистить завершённые': 'Clear finished',
+  'Очистить завершённые?': 'Clear finished?',
+  'Ошибки': 'Errors',
+  'Папка открыта в проводнике': 'Folder opened in Explorer',
+  'Передача возобновлена': 'Transfer resumed',
+  'Передача отменена': 'Transfer cancelled',
+  'Передача поставлена на паузу': 'Transfer paused',
+  'Повтор недоступен для этой записи': 'Retry is not available for this record',
+  'Повтор передачи запущен': 'Retry started',
+  'Подробнее': 'Details',
+  'Путь не найден': 'Path not found',
+  'Путь скопирован в буфер обмена': 'Path copied to clipboard',
+  'Файл открыт в проводнике': 'File opened in Explorer',
+  'SHA-256 скопирован в буфер обмена': 'SHA-256 copied to clipboard',
+  'Входящая': 'Incoming',
+  'Исходящая': 'Outgoing',
+  'Копировать SHA-256': 'Copy SHA-256',
+  'Копировать путь': 'Copy path',
+  'Локальный путь': 'Local path',
+  'Направление': 'Direction',
+  'Начало': 'Started',
+  'Не удалось скопировать в буфер обмена': 'Could not copy to clipboard',
+  'Обновлено': 'Updated',
+  'Пир': 'Peer',
+  'Получено / всего': 'Received / total',
+  'Скорость': 'Speed',
+  'Статус': 'Status',
+  // v2.3.0: мои устройства
+  'IP не определён': 'IP not determined',
+  'В сети': 'Online',
+  'выполняется действие': 'action in progress',
+  'Имя не может быть пустым': 'Name cannot be empty',
+  'Имя устройства не может быть пустым': 'Device name cannot be empty',
+  'ключ устройства повреждён': 'device key is corrupted',
+  'Ключ устройства повреждён — сетевые действия недоступны.':
+      'Device key is corrupted — network actions are unavailable.',
+  'Не в сети': 'Offline',
+  'Не удалось отвязать устройство': 'Could not unpair the device',
+  'Не удалось отправить сигнал на устройство': 'Could not send the find signal',
+  'Не удалось получить статус устройства (устройство не в сети?)':
+      'Could not get device status (device offline?)',
+  'Нет сопряжённых устройств. Сопрягите телефон или ПК по QR-коду в разделе «Устройства и безопасность».': 'No paired devices. Pair a phone or PC via QR code in "Devices & security".',
+  'Отвязать': 'Unpair',
+  'Отвязать устройство?': 'Unpair device?',
+  'Отправить файл': 'Send file',
+  'Переименовать устройство': 'Rename device',
+  'Последняя синхронизация: ещё не выполнялась': 'Last sync: never',
+  'Проверить статус': 'Check status',
+  'Проводник': 'Browser',
+  'синхронизация ещё не выполнялась': 'no sync yet',
+  'Синхронизировать': 'Sync',
+  'Сопряжённые устройства, их статус и быстрые действия по E2EE-каналу.':
+      'Paired devices, their status and quick actions over the E2EE channel.',
+  'Устройство переименовано': 'Device renamed',
+  // v2.3.0: группы чата
+  'Введите название группы': 'Enter a group name',
+  'Введите текст сообщения': 'Enter a message',
+  'Вложение больше 200 МБ — используйте удалённый проводник':
+      'Attachment is larger than 200 MB — use the remote browser',
+  'Вложение добавлено в очередь LAN-чата.': 'Attachment queued for LAN chat.',
+  'Вложение из очереди отправлено в LAN-чат.':
+      'Queued attachment sent to LAN chat.',
+  'Выберите хотя бы одно устройство для группы':
+      'Choose at least one device for the group',
+  'Группа': 'Group',
+  'Группа не найдена': 'Group not found',
+  'Групповой чат': 'Group chat',
+  'Несоответствие группового чата для входящего сообщения':
+      'Group chat mismatch for incoming message',
+  'Отправка вложений недоступна': 'Sending attachments is unavailable',
+  'Попытка перезаписать исходящее сообщение LAN-чата':
+      'Attempt to overwrite an outgoing LAN chat message',
+  'Пустое сообщение LAN-чата': 'Empty LAN chat message',
+  'Слишком длинное название группы': 'Group name is too long',
+  'Слишком много участников группы': 'Too many group members',
+  'Сообщение из очереди отправлено в LAN-чат.':
+      'Queued message sent to LAN chat.',
+  'Сообщение принадлежит другой беседе или устройству':
+      'Message belongs to another conversation or device',
+  'Вы покинули группу': 'You left the group',
+  'Выберите хотя бы одного участника группы.':
+      'Choose at least one group member.',
+  'Группа и её сообщения на этом устройстве будут удалены. У других участников переписка сохранится.': 'The group and its messages will be deleted on this device. Other members keep their history.',
+  'Группа обновлена': 'Group updated',
+  'Покинуть': 'Leave',
+  'Покинуть группу': 'Leave group',
+  'Покинуть группу?': 'Leave group?',
+  'Сопряжённых устройств пока нет. Сначала сопрягите устройство.':
+      'No paired devices yet. Pair a device first.',
+  'Управление группой': 'Manage group',
+  'Участник группы': 'Group member',
+  // v2.3.0: Vault health и TOTP QR
+  'Короткий/пустой': 'Short/empty',
+  'Откройте проблемную запись и воспользуйтесь генератором паролей, чтобы заменить короткие и повторяющиеся пароли.': 'Open a flagged entry and use the password generator to replace short and reused passwords.',
+  'Откройте проблемную запись и воспользуйтесь генератором паролей, чтобы заменить короткие и повторяющиеся пароли. Устаревшие записи тоже стоит обновить.': 'Open a flagged entry and use the password generator to replace short and reused passwords. Outdated entries should be updated too.',
+  'Пароли надёжны и уникальны, но есть устаревшие записи (>365 дн.). Откройте их и обновите пароль.': 'Passwords are strong and unique, but some entries are outdated (>365 days). Open them and update the password.',
+  'Повторяется': 'Reused',
+  'Пустой пароль': 'Empty password',
+  'Требует внимания': 'Needs attention',
+  'Устарел': 'Outdated',
+  'Запись не найдена': 'Entry not found',
+  'Не удалось открыть камеру. Проверьте разрешение на использование камеры.':
+      'Could not open the camera. Check camera permission.',
+  'Сканировать QR': 'Scan QR',
+  'QR-код не содержит ссылку otpauth://':
+      'QR code does not contain an otpauth:// link',
+  'Подтвердите личность, чтобы добавить TOTP из QR-кода':
+      'Confirm your identity to add TOTP from a QR code',
+  'Сканировать QR-код TOTP': 'Scan TOTP QR code',
+  'Наведите камеру на QR-код otpauth://':
+      'Point the camera at an otpauth:// QR code',
+  'TOTP-запись добавлена в Vault (секрет зашифрован AES-256-GCM).':
+      'TOTP entry added to Vault (secret encrypted with AES-256-GCM).',
 };

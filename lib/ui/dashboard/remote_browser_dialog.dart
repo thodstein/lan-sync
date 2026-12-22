@@ -20,7 +20,14 @@ import '../providers.dart';
 import '../ui_formatters.dart';
 
 class RemoteBrowserDialog extends ConsumerStatefulWidget {
-  const RemoteBrowserDialog({super.key});
+  const RemoteBrowserDialog({super.key, this.peerId, this.peerName});
+
+  /// Идентификатор целевого сопряжённого устройства (deviceId). Если не задан,
+  /// используется текущее активное E2EE-соединение (поведение по умолчанию).
+  final String? peerId;
+
+  /// Отображаемое имя целевого устройства для заголовка диалога.
+  final String? peerName;
 
   @override
   ConsumerState<RemoteBrowserDialog> createState() =>
@@ -88,6 +95,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
     try {
       final services = ref.read(appServicesProvider);
       final listing = await services.engine.browseRemoteDirectory(
+        peerId: widget.peerId,
         folder: _folder,
         query: _searchController.text.trim(),
         category: _category?.name,
@@ -147,6 +155,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       final services = ref.read(appServicesProvider);
       final path = await services.engine.downloadRemoteFile(
         entry,
+        peerId: widget.peerId,
         onProgress: (received, total, speed) {
           if (!mounted) {
             return;
@@ -188,7 +197,11 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   }) async {
     try {
       final engine = ref.read(appServicesProvider).engine;
-      await engine.enqueueRemoteOperation(type: type, payload: payload);
+      await engine.enqueueRemoteOperation(
+        peerId: widget.peerId,
+        type: type,
+        payload: payload,
+      );
       await _refreshQueueCount();
       _snack('Связи нет — операция добавлена в офлайн-очередь ($error)');
     } catch (queueError) {
@@ -225,6 +238,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       final services = ref.read(appServicesProvider);
       final relativePath = await services.engine.uploadFileToRemote(
         localPath: path,
+        peerId: widget.peerId,
         category: _category,
         onProgress: (sent, total, speed) {
           if (!mounted) {
@@ -306,7 +320,11 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       final path = await ref
           .read(appServicesProvider)
           .engine
-          .createRemoteFolder(parentFolder: _folder, name: name);
+          .createRemoteFolder(
+            parentFolder: _folder,
+            name: name,
+            peerId: widget.peerId,
+          );
       _snack('Папка создана: $path');
       await _load();
     } catch (error) {
@@ -359,7 +377,11 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       final newPath = await ref
           .read(appServicesProvider)
           .engine
-          .renameRemoteEntry(entry: entry, newName: name);
+          .renameRemoteEntry(
+            entry: entry,
+            newName: name,
+            peerId: widget.peerId,
+          );
       _snack('Файл переименован: $newPath');
       await _load();
     } catch (error) {
@@ -397,7 +419,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       return;
     }
     try {
-      await ref.read(appServicesProvider).engine.deleteRemoteEntry(entry);
+      await ref
+          .read(appServicesProvider)
+          .engine
+          .deleteRemoteEntry(entry, peerId: widget.peerId);
       _snack('Файл удалён: ${entry.fileName}');
       await _load();
     } catch (error) {
@@ -502,7 +527,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                     await ref
                         .read(appServicesProvider)
                         .engine
-                        .processRemoteQueue(includeFailed: true);
+                        .processRemoteQueue(
+                          peerId: widget.peerId,
+                          includeFailed: true,
+                        );
                     await _refreshQueueCount();
                     if (dialogContext.mounted) {
                       setDialogState(() {});
@@ -601,7 +629,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
     setState(() => _previewKey = key);
     try {
       final services = ref.read(appServicesProvider);
-      final path = await services.engine.fetchRemoteFileToTemp(entry);
+      final path = await services.engine.fetchRemoteFileToTemp(
+        entry,
+        peerId: widget.peerId,
+      );
       if (!mounted) {
         return;
       }
@@ -955,6 +986,20 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                        if (widget.peerName != null &&
+                            widget.peerName!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Устройство: ${widget.peerName!.trim()}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         Text(
                           'Дерево папок, медиа-предпросмотр, переименование/удаление и офлайн-очередь операций по E2EE-каналу.',
                           style: theme.textTheme.bodySmall?.copyWith(

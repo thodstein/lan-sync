@@ -91,6 +91,25 @@ class PasswordHistoryItem {
   final DateTime changedAt;
 }
 
+/// Проблемная запись Vault из аудита надёжности (без раскрытия пароля).
+class PasswordHealthIssue {
+  const PasswordHealthIssue({
+    required this.entryId,
+    required this.title,
+    required this.username,
+    required this.reason,
+    this.updatedAt,
+  });
+
+  final String entryId;
+  final String title;
+  final String username;
+
+  /// Причина: `'weak'` | `'empty'` | `'reused'` | `'old'`.
+  final String reason;
+  final DateTime? updatedAt;
+}
+
 /// Итоги аудита надёжности паролей в Vault (без раскрытия открытых паролей).
 class PasswordHealthReport {
   const PasswordHealthReport({
@@ -100,6 +119,8 @@ class PasswordHealthReport {
     required this.reusedEntries,
     required this.reusedGroups,
     required this.minimumLength,
+    this.issues = const <PasswordHealthIssue>[],
+    this.oldEntries = 0,
     this.error,
   });
 
@@ -118,9 +139,16 @@ class PasswordHealthReport {
   final int reusedEntries;
   final int reusedGroups;
   final int minimumLength;
+
+  /// Детали проблемных записей (по одной записи с приоритетом причины).
+  final List<PasswordHealthIssue> issues;
+
+  /// Количество записей старше порога `maxAge` (не влияет на healthScore).
+  final int oldEntries;
   final String? error;
 
   bool get isHealthy => weakEntries == 0 && reusedGroups == 0;
+  bool get hasIssues => !isHealthy || oldEntries > 0;
   bool get hasError => error != null && error!.isNotEmpty;
 
   /// Доля записей без замечаний (0.0–1.0).
@@ -1440,9 +1468,14 @@ class PasswordVaultService {
   // Аудит надёжности паролей (генератор и оценка стойкости — password_generator.dart)
   // ---------------------------------------------------------------------------
 
-  /// Анализирует активные записи Vault: пустые, короткие (< [minimumLength]) и
-  /// повторяющиеся пароли. Открытые пароли не покидают память и не логируются.
-  Future<PasswordHealthReport> analyzeHealth({int minimumLength = 12}) async {
+  /// Анализирует активные записи Vault: пустые, короткие (< [minimumLength]),
+  /// повторяющиеся и устаревшие (старше [maxAge]) пароли. Открытые пароли не
+  /// покидают память и не логируются; в [PasswordHealthReport.issues] попадают
+  /// только метаданные записей и причина.
+  Future<PasswordHealthReport> analyzeHealth({
+    int minimumLength = 12,
+    Duration maxAge = const Duration(days: 365),
+  }) async {
     try {
       final key = await _readMasterKey();
       if (key == null) {
@@ -1455,19 +1488,30 @@ class PasswordVaultService {
           minimumLength: minimumLength,
         );
       }
+      final now = _clock().toUtc();
+      final cutoff = now.subtract(maxAge);
       final entries = await _db.getPasswordEntries();
       final counts = <String, int>{};
+      final plains = List<String?>.filled(entries.length, null);
+      final failed = List<bool>.filled(entries.length, false);
       var empty = 0;
       var weak = 0;
-      for (final entry in entries) {
+      var oldEntries = 0;
+      for (var i = 0; i < entries.length; i++) {
+        final entry = entries[i];
+        if (entry.updatedAt.toUtc().isBefore(cutoff)) {
+          oldEntries++;
+        }
         String plain;
         try {
           plain = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
         } catch (_) {
           // Не расшифровавшаяся запись считается проблемной.
           weak++;
+          failed[i] = true;
           continue;
         }
+        plains[i] = plain;
         if (plain.isEmpty) {
           empty++;
           weak++;
@@ -1480,12 +1524,63 @@ class PasswordVaultService {
       }
       var reusedGroups = 0;
       var reusedEntries = 0;
-      for (final count in counts.values) {
-        if (count > 1) {
+      final reusedPlains = <String>{};
+      for (final group in counts.entries) {
+        if (group.value > 1) {
           reusedGroups++;
-          reusedEntries += count;
+          reusedEntries += group.value;
+          reusedPlains.add(group.key);
         }
       }
+      final issues = <PasswordHealthIssue>[];
+      for (var i = 0; i < entries.length; i++) {
+        final entry = entries[i];
+        final plain = plains[i];
+        String? reason;
+        if (failed[i]) {
+          reason = 'weak';
+        } else if (plain == null) {
+          continue;
+        } else if (plain.isEmpty) {
+          reason = 'empty';
+        } else if (plain.length < minimumLength) {
+          reason = 'weak';
+        } else if (reusedPlains.contains(plain)) {
+          reason = 'reused';
+        } else if (entry.updatedAt.toUtc().isBefore(cutoff)) {
+          reason = 'old';
+        }
+        if (reason != null) {
+          issues.add(
+            PasswordHealthIssue(
+              entryId: entry.id,
+              title: entry.title,
+              username: entry.username,
+              reason: reason,
+              updatedAt: entry.updatedAt.toUtc(),
+            ),
+          );
+        }
+      }
+      const reasonOrder = <String, int>{
+        'weak': 0,
+        'empty': 1,
+        'reused': 2,
+        'old': 3,
+      };
+      issues.sort((a, b) {
+        final byReason = (reasonOrder[a.reason] ?? 99).compareTo(
+          reasonOrder[b.reason] ?? 99,
+        );
+        if (byReason != 0) {
+          return byReason;
+        }
+        final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        if (byTitle != 0) {
+          return byTitle;
+        }
+        return a.entryId.compareTo(b.entryId);
+      });
       return PasswordHealthReport(
         totalEntries: entries.length,
         weakEntries: weak,
@@ -1493,6 +1588,8 @@ class PasswordVaultService {
         reusedEntries: reusedEntries,
         reusedGroups: reusedGroups,
         minimumLength: minimumLength,
+        issues: issues,
+        oldEntries: oldEntries,
       );
     } catch (error) {
       return PasswordHealthReport(

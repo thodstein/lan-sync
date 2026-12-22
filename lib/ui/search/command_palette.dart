@@ -14,10 +14,14 @@ import '../../core/search/global_search_service.dart';
 import '../dashboard/device_control_dialog.dart';
 import '../dashboard/remote_browser_dialog.dart';
 import '../dashboard/share_links_dialog.dart';
+import '../devices/devices_hub_dialog.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
+import '../settings/diagnostics_dialog.dart';
+import '../settings/settings_search_dialog.dart';
 import '../settings/trash_dialog.dart';
 import '../ui_formatters.dart';
+import '../widgets/hotkeys_help_dialog.dart';
 import '../widgets/reauth_dialog.dart';
 
 /// Открывает командную палитру (глобальный поиск и действия).
@@ -358,6 +362,62 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
               builder: (_) => const DeviceControlDialog(),
             ),
           );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.devices_rounded,
+        title: 'Мои устройства',
+        subtitle:
+            'Сопряжённые устройства: статус, синхронизация, проводник и поиск',
+        searchTerms: 'devices мои устройства список синхронизация проводник отправить найти отвязать',
+        onSelect: () {
+          _close();
+          unawaited(
+            showDialog<void>(
+              context: widget.hostContext,
+              builder: (_) => const DevicesHubDialog(),
+            ),
+          );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.health_and_safety_outlined,
+        title: 'Диагностика и здоровье',
+        subtitle:
+            'Проверка сети, шифрования БД, бэкапов, Vault и самовосстановление',
+        searchTerms: 'diagnostics health диагностика здоровье проверка самовосстановление сеть бэкап',
+        onSelect: () {
+          _close();
+          unawaited(
+            showDialog<void>(
+              context: widget.hostContext,
+              builder: (_) => const DiagnosticsDialog(),
+            ),
+          );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.manage_search_rounded,
+        title: 'Поиск по настройкам',
+        subtitle: 'Быстрый переход к разделам, инструментам и действиям',
+        searchTerms: 'settings search поиск настройки раздел инструмент',
+        onSelect: () {
+          _close();
+          unawaited(showSettingsSearchDialog(widget.hostContext));
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.keyboard_alt_outlined,
+        title: 'Горячие клавиши',
+        subtitle: 'Список горячих клавиш и полезных действий',
+        searchTerms: 'hotkeys keyboard клавиши справка помощь help f1',
+        onSelect: () {
+          _close();
+          unawaited(showHotkeysHelpDialog(widget.hostContext));
         },
       ),
       _PaletteEntry(

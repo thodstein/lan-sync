@@ -84,6 +84,17 @@ class $PairedDevicesTable extends PairedDevices
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _lastSyncAtMeta = const VerificationMeta(
+    'lastSyncAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastSyncAt = GeneratedColumn<DateTime>(
+    'last_sync_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -93,6 +104,7 @@ class $PairedDevicesTable extends PairedDevices
     lastIp,
     port,
     pairedAt,
+    lastSyncAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -153,6 +165,15 @@ class $PairedDevicesTable extends PairedDevices
     } else if (isInserting) {
       context.missing(_pairedAtMeta);
     }
+    if (data.containsKey('last_sync_at')) {
+      context.handle(
+        _lastSyncAtMeta,
+        lastSyncAt.isAcceptableOrUnknown(
+          data['last_sync_at']!,
+          _lastSyncAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -190,6 +211,10 @@ class $PairedDevicesTable extends PairedDevices
         DriftSqlType.dateTime,
         data['${effectivePrefix}paired_at'],
       )!,
+      lastSyncAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_sync_at'],
+      ),
     );
   }
 
@@ -207,6 +232,9 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
   final String lastIp;
   final int port;
   final DateTime pairedAt;
+
+  /// Время последней успешной синхронизации с устройством.
+  final DateTime? lastSyncAt;
   const PairedDevice({
     required this.id,
     required this.name,
@@ -215,6 +243,7 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     required this.lastIp,
     required this.port,
     required this.pairedAt,
+    this.lastSyncAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -226,6 +255,9 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     map['last_ip'] = Variable<String>(lastIp);
     map['port'] = Variable<int>(port);
     map['paired_at'] = Variable<DateTime>(pairedAt);
+    if (!nullToAbsent || lastSyncAt != null) {
+      map['last_sync_at'] = Variable<DateTime>(lastSyncAt);
+    }
     return map;
   }
 
@@ -238,6 +270,9 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       lastIp: Value(lastIp),
       port: Value(port),
       pairedAt: Value(pairedAt),
+      lastSyncAt: lastSyncAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSyncAt),
     );
   }
 
@@ -254,6 +289,7 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       lastIp: serializer.fromJson<String>(json['lastIp']),
       port: serializer.fromJson<int>(json['port']),
       pairedAt: serializer.fromJson<DateTime>(json['pairedAt']),
+      lastSyncAt: serializer.fromJson<DateTime?>(json['lastSyncAt']),
     );
   }
   @override
@@ -267,6 +303,7 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       'lastIp': serializer.toJson<String>(lastIp),
       'port': serializer.toJson<int>(port),
       'pairedAt': serializer.toJson<DateTime>(pairedAt),
+      'lastSyncAt': serializer.toJson<DateTime?>(lastSyncAt),
     };
   }
 
@@ -278,6 +315,7 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     String? lastIp,
     int? port,
     DateTime? pairedAt,
+    Value<DateTime?> lastSyncAt = const Value.absent(),
   }) => PairedDevice(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -286,6 +324,7 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     lastIp: lastIp ?? this.lastIp,
     port: port ?? this.port,
     pairedAt: pairedAt ?? this.pairedAt,
+    lastSyncAt: lastSyncAt.present ? lastSyncAt.value : this.lastSyncAt,
   );
   PairedDevice copyWithCompanion(PairedDevicesCompanion data) {
     return PairedDevice(
@@ -296,6 +335,9 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       lastIp: data.lastIp.present ? data.lastIp.value : this.lastIp,
       port: data.port.present ? data.port.value : this.port,
       pairedAt: data.pairedAt.present ? data.pairedAt.value : this.pairedAt,
+      lastSyncAt: data.lastSyncAt.present
+          ? data.lastSyncAt.value
+          : this.lastSyncAt,
     );
   }
 
@@ -308,14 +350,23 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
           ..write('publicKey: $publicKey, ')
           ..write('lastIp: $lastIp, ')
           ..write('port: $port, ')
-          ..write('pairedAt: $pairedAt')
+          ..write('pairedAt: $pairedAt, ')
+          ..write('lastSyncAt: $lastSyncAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, platform, publicKey, lastIp, port, pairedAt);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    platform,
+    publicKey,
+    lastIp,
+    port,
+    pairedAt,
+    lastSyncAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -326,7 +377,8 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
           other.publicKey == this.publicKey &&
           other.lastIp == this.lastIp &&
           other.port == this.port &&
-          other.pairedAt == this.pairedAt);
+          other.pairedAt == this.pairedAt &&
+          other.lastSyncAt == this.lastSyncAt);
 }
 
 class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
@@ -337,6 +389,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
   final Value<String> lastIp;
   final Value<int> port;
   final Value<DateTime> pairedAt;
+  final Value<DateTime?> lastSyncAt;
   const PairedDevicesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -345,6 +398,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     this.lastIp = const Value.absent(),
     this.port = const Value.absent(),
     this.pairedAt = const Value.absent(),
+    this.lastSyncAt = const Value.absent(),
   });
   PairedDevicesCompanion.insert({
     this.id = const Value.absent(),
@@ -354,6 +408,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     this.lastIp = const Value.absent(),
     this.port = const Value.absent(),
     required DateTime pairedAt,
+    this.lastSyncAt = const Value.absent(),
   }) : name = Value(name),
        platform = Value(platform),
        publicKey = Value(publicKey),
@@ -366,6 +421,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     Expression<String>? lastIp,
     Expression<int>? port,
     Expression<DateTime>? pairedAt,
+    Expression<DateTime>? lastSyncAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -375,6 +431,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
       if (lastIp != null) 'last_ip': lastIp,
       if (port != null) 'port': port,
       if (pairedAt != null) 'paired_at': pairedAt,
+      if (lastSyncAt != null) 'last_sync_at': lastSyncAt,
     });
   }
 
@@ -386,6 +443,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     Value<String>? lastIp,
     Value<int>? port,
     Value<DateTime>? pairedAt,
+    Value<DateTime?>? lastSyncAt,
   }) {
     return PairedDevicesCompanion(
       id: id ?? this.id,
@@ -395,6 +453,7 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
       lastIp: lastIp ?? this.lastIp,
       port: port ?? this.port,
       pairedAt: pairedAt ?? this.pairedAt,
+      lastSyncAt: lastSyncAt ?? this.lastSyncAt,
     );
   }
 
@@ -422,6 +481,9 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     if (pairedAt.present) {
       map['paired_at'] = Variable<DateTime>(pairedAt.value);
     }
+    if (lastSyncAt.present) {
+      map['last_sync_at'] = Variable<DateTime>(lastSyncAt.value);
+    }
     return map;
   }
 
@@ -434,7 +496,8 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
           ..write('publicKey: $publicKey, ')
           ..write('lastIp: $lastIp, ')
           ..write('port: $port, ')
-          ..write('pairedAt: $pairedAt')
+          ..write('pairedAt: $pairedAt, ')
+          ..write('lastSyncAt: $lastSyncAt')
           ..write(')'))
         .toString();
   }
@@ -9371,6 +9434,790 @@ class NotificationEntriesCompanion extends UpdateCompanion<NotificationEntry> {
   }
 }
 
+class $TransferHistoryTable extends TransferHistory
+    with TableInfo<$TransferHistoryTable, TransferHistoryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TransferHistoryTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _peerIdMeta = const VerificationMeta('peerId');
+  @override
+  late final GeneratedColumn<String> peerId = GeneratedColumn<String>(
+    'peer_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _peerNameMeta = const VerificationMeta(
+    'peerName',
+  );
+  @override
+  late final GeneratedColumn<String> peerName = GeneratedColumn<String>(
+    'peer_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('documents'),
+  );
+  static const VerificationMeta _receivedBytesMeta = const VerificationMeta(
+    'receivedBytes',
+  );
+  @override
+  late final GeneratedColumn<int> receivedBytes = GeneratedColumn<int>(
+    'received_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalBytesMeta = const VerificationMeta(
+    'totalBytes',
+  );
+  @override
+  late final GeneratedColumn<int> totalBytes = GeneratedColumn<int>(
+    'total_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _incomingMeta = const VerificationMeta(
+    'incoming',
+  );
+  @override
+  late final GeneratedColumn<bool> incoming = GeneratedColumn<bool>(
+    'incoming',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("incoming" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('failed'),
+  );
+  static const VerificationMeta _errorMeta = const VerificationMeta('error');
+  @override
+  late final GeneratedColumn<String> error = GeneratedColumn<String>(
+    'error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _localPathMeta = const VerificationMeta(
+    'localPath',
+  );
+  @override
+  late final GeneratedColumn<String> localPath = GeneratedColumn<String>(
+    'local_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta(
+    'startedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startedAt = GeneratedColumn<DateTime>(
+    'started_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    peerId,
+    peerName,
+    fileName,
+    category,
+    receivedBytes,
+    totalBytes,
+    incoming,
+    status,
+    error,
+    sha256,
+    localPath,
+    startedAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'transfer_history';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TransferHistoryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('peer_id')) {
+      context.handle(
+        _peerIdMeta,
+        peerId.isAcceptableOrUnknown(data['peer_id']!, _peerIdMeta),
+      );
+    }
+    if (data.containsKey('peer_name')) {
+      context.handle(
+        _peerNameMeta,
+        peerName.isAcceptableOrUnknown(data['peer_name']!, _peerNameMeta),
+      );
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('received_bytes')) {
+      context.handle(
+        _receivedBytesMeta,
+        receivedBytes.isAcceptableOrUnknown(
+          data['received_bytes']!,
+          _receivedBytesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('total_bytes')) {
+      context.handle(
+        _totalBytesMeta,
+        totalBytes.isAcceptableOrUnknown(data['total_bytes']!, _totalBytesMeta),
+      );
+    }
+    if (data.containsKey('incoming')) {
+      context.handle(
+        _incomingMeta,
+        incoming.isAcceptableOrUnknown(data['incoming']!, _incomingMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('error')) {
+      context.handle(
+        _errorMeta,
+        error.isAcceptableOrUnknown(data['error']!, _errorMeta),
+      );
+    }
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    }
+    if (data.containsKey('local_path')) {
+      context.handle(
+        _localPathMeta,
+        localPath.isAcceptableOrUnknown(data['local_path']!, _localPathMeta),
+      );
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(
+        _startedAtMeta,
+        startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startedAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TransferHistoryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TransferHistoryRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      peerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}peer_id'],
+      )!,
+      peerName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}peer_name'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      receivedBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}received_bytes'],
+      )!,
+      totalBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_bytes'],
+      )!,
+      incoming: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}incoming'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      error: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error'],
+      ),
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      )!,
+      localPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_path'],
+      )!,
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}started_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TransferHistoryTable createAlias(String alias) {
+    return $TransferHistoryTable(attachedDatabase, alias);
+  }
+}
+
+class TransferHistoryRow extends DataClass
+    implements Insertable<TransferHistoryRow> {
+  final String id;
+  final String peerId;
+  final String peerName;
+  final String fileName;
+  final String category;
+  final int receivedBytes;
+  final int totalBytes;
+  final bool incoming;
+  final String status;
+  final String? error;
+  final String sha256;
+  final String localPath;
+  final DateTime startedAt;
+  final DateTime updatedAt;
+  const TransferHistoryRow({
+    required this.id,
+    required this.peerId,
+    required this.peerName,
+    required this.fileName,
+    required this.category,
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.incoming,
+    required this.status,
+    this.error,
+    required this.sha256,
+    required this.localPath,
+    required this.startedAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['peer_id'] = Variable<String>(peerId);
+    map['peer_name'] = Variable<String>(peerName);
+    map['file_name'] = Variable<String>(fileName);
+    map['category'] = Variable<String>(category);
+    map['received_bytes'] = Variable<int>(receivedBytes);
+    map['total_bytes'] = Variable<int>(totalBytes);
+    map['incoming'] = Variable<bool>(incoming);
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || error != null) {
+      map['error'] = Variable<String>(error);
+    }
+    map['sha256'] = Variable<String>(sha256);
+    map['local_path'] = Variable<String>(localPath);
+    map['started_at'] = Variable<DateTime>(startedAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  TransferHistoryCompanion toCompanion(bool nullToAbsent) {
+    return TransferHistoryCompanion(
+      id: Value(id),
+      peerId: Value(peerId),
+      peerName: Value(peerName),
+      fileName: Value(fileName),
+      category: Value(category),
+      receivedBytes: Value(receivedBytes),
+      totalBytes: Value(totalBytes),
+      incoming: Value(incoming),
+      status: Value(status),
+      error: error == null && nullToAbsent
+          ? const Value.absent()
+          : Value(error),
+      sha256: Value(sha256),
+      localPath: Value(localPath),
+      startedAt: Value(startedAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory TransferHistoryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TransferHistoryRow(
+      id: serializer.fromJson<String>(json['id']),
+      peerId: serializer.fromJson<String>(json['peerId']),
+      peerName: serializer.fromJson<String>(json['peerName']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      category: serializer.fromJson<String>(json['category']),
+      receivedBytes: serializer.fromJson<int>(json['receivedBytes']),
+      totalBytes: serializer.fromJson<int>(json['totalBytes']),
+      incoming: serializer.fromJson<bool>(json['incoming']),
+      status: serializer.fromJson<String>(json['status']),
+      error: serializer.fromJson<String?>(json['error']),
+      sha256: serializer.fromJson<String>(json['sha256']),
+      localPath: serializer.fromJson<String>(json['localPath']),
+      startedAt: serializer.fromJson<DateTime>(json['startedAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'peerId': serializer.toJson<String>(peerId),
+      'peerName': serializer.toJson<String>(peerName),
+      'fileName': serializer.toJson<String>(fileName),
+      'category': serializer.toJson<String>(category),
+      'receivedBytes': serializer.toJson<int>(receivedBytes),
+      'totalBytes': serializer.toJson<int>(totalBytes),
+      'incoming': serializer.toJson<bool>(incoming),
+      'status': serializer.toJson<String>(status),
+      'error': serializer.toJson<String?>(error),
+      'sha256': serializer.toJson<String>(sha256),
+      'localPath': serializer.toJson<String>(localPath),
+      'startedAt': serializer.toJson<DateTime>(startedAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  TransferHistoryRow copyWith({
+    String? id,
+    String? peerId,
+    String? peerName,
+    String? fileName,
+    String? category,
+    int? receivedBytes,
+    int? totalBytes,
+    bool? incoming,
+    String? status,
+    Value<String?> error = const Value.absent(),
+    String? sha256,
+    String? localPath,
+    DateTime? startedAt,
+    DateTime? updatedAt,
+  }) => TransferHistoryRow(
+    id: id ?? this.id,
+    peerId: peerId ?? this.peerId,
+    peerName: peerName ?? this.peerName,
+    fileName: fileName ?? this.fileName,
+    category: category ?? this.category,
+    receivedBytes: receivedBytes ?? this.receivedBytes,
+    totalBytes: totalBytes ?? this.totalBytes,
+    incoming: incoming ?? this.incoming,
+    status: status ?? this.status,
+    error: error.present ? error.value : this.error,
+    sha256: sha256 ?? this.sha256,
+    localPath: localPath ?? this.localPath,
+    startedAt: startedAt ?? this.startedAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  TransferHistoryRow copyWithCompanion(TransferHistoryCompanion data) {
+    return TransferHistoryRow(
+      id: data.id.present ? data.id.value : this.id,
+      peerId: data.peerId.present ? data.peerId.value : this.peerId,
+      peerName: data.peerName.present ? data.peerName.value : this.peerName,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      category: data.category.present ? data.category.value : this.category,
+      receivedBytes: data.receivedBytes.present
+          ? data.receivedBytes.value
+          : this.receivedBytes,
+      totalBytes: data.totalBytes.present
+          ? data.totalBytes.value
+          : this.totalBytes,
+      incoming: data.incoming.present ? data.incoming.value : this.incoming,
+      status: data.status.present ? data.status.value : this.status,
+      error: data.error.present ? data.error.value : this.error,
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      localPath: data.localPath.present ? data.localPath.value : this.localPath,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransferHistoryRow(')
+          ..write('id: $id, ')
+          ..write('peerId: $peerId, ')
+          ..write('peerName: $peerName, ')
+          ..write('fileName: $fileName, ')
+          ..write('category: $category, ')
+          ..write('receivedBytes: $receivedBytes, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('incoming: $incoming, ')
+          ..write('status: $status, ')
+          ..write('error: $error, ')
+          ..write('sha256: $sha256, ')
+          ..write('localPath: $localPath, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    peerId,
+    peerName,
+    fileName,
+    category,
+    receivedBytes,
+    totalBytes,
+    incoming,
+    status,
+    error,
+    sha256,
+    localPath,
+    startedAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TransferHistoryRow &&
+          other.id == this.id &&
+          other.peerId == this.peerId &&
+          other.peerName == this.peerName &&
+          other.fileName == this.fileName &&
+          other.category == this.category &&
+          other.receivedBytes == this.receivedBytes &&
+          other.totalBytes == this.totalBytes &&
+          other.incoming == this.incoming &&
+          other.status == this.status &&
+          other.error == this.error &&
+          other.sha256 == this.sha256 &&
+          other.localPath == this.localPath &&
+          other.startedAt == this.startedAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
+  final Value<String> id;
+  final Value<String> peerId;
+  final Value<String> peerName;
+  final Value<String> fileName;
+  final Value<String> category;
+  final Value<int> receivedBytes;
+  final Value<int> totalBytes;
+  final Value<bool> incoming;
+  final Value<String> status;
+  final Value<String?> error;
+  final Value<String> sha256;
+  final Value<String> localPath;
+  final Value<DateTime> startedAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const TransferHistoryCompanion({
+    this.id = const Value.absent(),
+    this.peerId = const Value.absent(),
+    this.peerName = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.category = const Value.absent(),
+    this.receivedBytes = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.incoming = const Value.absent(),
+    this.status = const Value.absent(),
+    this.error = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.localPath = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TransferHistoryCompanion.insert({
+    required String id,
+    this.peerId = const Value.absent(),
+    this.peerName = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.category = const Value.absent(),
+    this.receivedBytes = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.incoming = const Value.absent(),
+    this.status = const Value.absent(),
+    this.error = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.localPath = const Value.absent(),
+    required DateTime startedAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       startedAt = Value(startedAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<TransferHistoryRow> custom({
+    Expression<String>? id,
+    Expression<String>? peerId,
+    Expression<String>? peerName,
+    Expression<String>? fileName,
+    Expression<String>? category,
+    Expression<int>? receivedBytes,
+    Expression<int>? totalBytes,
+    Expression<bool>? incoming,
+    Expression<String>? status,
+    Expression<String>? error,
+    Expression<String>? sha256,
+    Expression<String>? localPath,
+    Expression<DateTime>? startedAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (peerId != null) 'peer_id': peerId,
+      if (peerName != null) 'peer_name': peerName,
+      if (fileName != null) 'file_name': fileName,
+      if (category != null) 'category': category,
+      if (receivedBytes != null) 'received_bytes': receivedBytes,
+      if (totalBytes != null) 'total_bytes': totalBytes,
+      if (incoming != null) 'incoming': incoming,
+      if (status != null) 'status': status,
+      if (error != null) 'error': error,
+      if (sha256 != null) 'sha256': sha256,
+      if (localPath != null) 'local_path': localPath,
+      if (startedAt != null) 'started_at': startedAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TransferHistoryCompanion copyWith({
+    Value<String>? id,
+    Value<String>? peerId,
+    Value<String>? peerName,
+    Value<String>? fileName,
+    Value<String>? category,
+    Value<int>? receivedBytes,
+    Value<int>? totalBytes,
+    Value<bool>? incoming,
+    Value<String>? status,
+    Value<String?>? error,
+    Value<String>? sha256,
+    Value<String>? localPath,
+    Value<DateTime>? startedAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return TransferHistoryCompanion(
+      id: id ?? this.id,
+      peerId: peerId ?? this.peerId,
+      peerName: peerName ?? this.peerName,
+      fileName: fileName ?? this.fileName,
+      category: category ?? this.category,
+      receivedBytes: receivedBytes ?? this.receivedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      incoming: incoming ?? this.incoming,
+      status: status ?? this.status,
+      error: error ?? this.error,
+      sha256: sha256 ?? this.sha256,
+      localPath: localPath ?? this.localPath,
+      startedAt: startedAt ?? this.startedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (peerId.present) {
+      map['peer_id'] = Variable<String>(peerId.value);
+    }
+    if (peerName.present) {
+      map['peer_name'] = Variable<String>(peerName.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (receivedBytes.present) {
+      map['received_bytes'] = Variable<int>(receivedBytes.value);
+    }
+    if (totalBytes.present) {
+      map['total_bytes'] = Variable<int>(totalBytes.value);
+    }
+    if (incoming.present) {
+      map['incoming'] = Variable<bool>(incoming.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (error.present) {
+      map['error'] = Variable<String>(error.value);
+    }
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (localPath.present) {
+      map['local_path'] = Variable<String>(localPath.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<DateTime>(startedAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransferHistoryCompanion(')
+          ..write('id: $id, ')
+          ..write('peerId: $peerId, ')
+          ..write('peerName: $peerName, ')
+          ..write('fileName: $fileName, ')
+          ..write('category: $category, ')
+          ..write('receivedBytes: $receivedBytes, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('incoming: $incoming, ')
+          ..write('status: $status, ')
+          ..write('error: $error, ')
+          ..write('sha256: $sha256, ')
+          ..write('localPath: $localPath, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -9400,6 +10247,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $RemoteQueueEntriesTable(this);
   late final $NotificationEntriesTable notificationEntries =
       $NotificationEntriesTable(this);
+  late final $TransferHistoryTable transferHistory = $TransferHistoryTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -9423,6 +10273,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     vaultNoteAttachments,
     remoteQueueEntries,
     notificationEntries,
+    transferHistory,
   ];
 }
 
@@ -9435,6 +10286,7 @@ typedef $$PairedDevicesTableCreateCompanionBuilder =
       Value<String> lastIp,
       Value<int> port,
       required DateTime pairedAt,
+      Value<DateTime?> lastSyncAt,
     });
 typedef $$PairedDevicesTableUpdateCompanionBuilder =
     PairedDevicesCompanion Function({
@@ -9445,6 +10297,7 @@ typedef $$PairedDevicesTableUpdateCompanionBuilder =
       Value<String> lastIp,
       Value<int> port,
       Value<DateTime> pairedAt,
+      Value<DateTime?> lastSyncAt,
     });
 
 class $$PairedDevicesTableFilterComposer
@@ -9488,6 +10341,11 @@ class $$PairedDevicesTableFilterComposer
 
   ColumnFilters<DateTime> get pairedAt => $composableBuilder(
     column: $table.pairedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSyncAt => $composableBuilder(
+    column: $table.lastSyncAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -9535,6 +10393,11 @@ class $$PairedDevicesTableOrderingComposer
     column: $table.pairedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get lastSyncAt => $composableBuilder(
+    column: $table.lastSyncAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PairedDevicesTableAnnotationComposer
@@ -9566,6 +10429,11 @@ class $$PairedDevicesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get pairedAt =>
       $composableBuilder(column: $table.pairedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastSyncAt => $composableBuilder(
+    column: $table.lastSyncAt,
+    builder: (column) => column,
+  );
 }
 
 class $$PairedDevicesTableTableManager
@@ -9606,6 +10474,7 @@ class $$PairedDevicesTableTableManager
                 Value<String> lastIp = const Value.absent(),
                 Value<int> port = const Value.absent(),
                 Value<DateTime> pairedAt = const Value.absent(),
+                Value<DateTime?> lastSyncAt = const Value.absent(),
               }) => PairedDevicesCompanion(
                 id: id,
                 name: name,
@@ -9614,6 +10483,7 @@ class $$PairedDevicesTableTableManager
                 lastIp: lastIp,
                 port: port,
                 pairedAt: pairedAt,
+                lastSyncAt: lastSyncAt,
               ),
           createCompanionCallback:
               ({
@@ -9624,6 +10494,7 @@ class $$PairedDevicesTableTableManager
                 Value<String> lastIp = const Value.absent(),
                 Value<int> port = const Value.absent(),
                 required DateTime pairedAt,
+                Value<DateTime?> lastSyncAt = const Value.absent(),
               }) => PairedDevicesCompanion.insert(
                 id: id,
                 name: name,
@@ -9632,6 +10503,7 @@ class $$PairedDevicesTableTableManager
                 lastIp: lastIp,
                 port: port,
                 pairedAt: pairedAt,
+                lastSyncAt: lastSyncAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -14389,6 +15261,400 @@ typedef $$NotificationEntriesTableProcessedTableManager =
       NotificationEntry,
       PrefetchHooks Function()
     >;
+typedef $$TransferHistoryTableCreateCompanionBuilder =
+    TransferHistoryCompanion Function({
+      required String id,
+      Value<String> peerId,
+      Value<String> peerName,
+      Value<String> fileName,
+      Value<String> category,
+      Value<int> receivedBytes,
+      Value<int> totalBytes,
+      Value<bool> incoming,
+      Value<String> status,
+      Value<String?> error,
+      Value<String> sha256,
+      Value<String> localPath,
+      required DateTime startedAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$TransferHistoryTableUpdateCompanionBuilder =
+    TransferHistoryCompanion Function({
+      Value<String> id,
+      Value<String> peerId,
+      Value<String> peerName,
+      Value<String> fileName,
+      Value<String> category,
+      Value<int> receivedBytes,
+      Value<int> totalBytes,
+      Value<bool> incoming,
+      Value<String> status,
+      Value<String?> error,
+      Value<String> sha256,
+      Value<String> localPath,
+      Value<DateTime> startedAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$TransferHistoryTableFilterComposer
+    extends Composer<_$AppDatabase, $TransferHistoryTable> {
+  $$TransferHistoryTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get peerId => $composableBuilder(
+    column: $table.peerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get peerName => $composableBuilder(
+    column: $table.peerName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get receivedBytes => $composableBuilder(
+    column: $table.receivedBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get incoming => $composableBuilder(
+    column: $table.incoming,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localPath => $composableBuilder(
+    column: $table.localPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TransferHistoryTableOrderingComposer
+    extends Composer<_$AppDatabase, $TransferHistoryTable> {
+  $$TransferHistoryTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get peerId => $composableBuilder(
+    column: $table.peerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get peerName => $composableBuilder(
+    column: $table.peerName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get receivedBytes => $composableBuilder(
+    column: $table.receivedBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get incoming => $composableBuilder(
+    column: $table.incoming,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localPath => $composableBuilder(
+    column: $table.localPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TransferHistoryTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TransferHistoryTable> {
+  $$TransferHistoryTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get peerId =>
+      $composableBuilder(column: $table.peerId, builder: (column) => column);
+
+  GeneratedColumn<String> get peerName =>
+      $composableBuilder(column: $table.peerName, builder: (column) => column);
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<int> get receivedBytes => $composableBuilder(
+    column: $table.receivedBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalBytes => $composableBuilder(
+    column: $table.totalBytes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get incoming =>
+      $composableBuilder(column: $table.incoming, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get error =>
+      $composableBuilder(column: $table.error, builder: (column) => column);
+
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<String> get localPath =>
+      $composableBuilder(column: $table.localPath, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$TransferHistoryTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TransferHistoryTable,
+          TransferHistoryRow,
+          $$TransferHistoryTableFilterComposer,
+          $$TransferHistoryTableOrderingComposer,
+          $$TransferHistoryTableAnnotationComposer,
+          $$TransferHistoryTableCreateCompanionBuilder,
+          $$TransferHistoryTableUpdateCompanionBuilder,
+          (
+            TransferHistoryRow,
+            BaseReferences<
+              _$AppDatabase,
+              $TransferHistoryTable,
+              TransferHistoryRow
+            >,
+          ),
+          TransferHistoryRow,
+          PrefetchHooks Function()
+        > {
+  $$TransferHistoryTableTableManager(
+    _$AppDatabase db,
+    $TransferHistoryTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TransferHistoryTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TransferHistoryTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TransferHistoryTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> peerId = const Value.absent(),
+                Value<String> peerName = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<int> receivedBytes = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<bool> incoming = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> error = const Value.absent(),
+                Value<String> sha256 = const Value.absent(),
+                Value<String> localPath = const Value.absent(),
+                Value<DateTime> startedAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransferHistoryCompanion(
+                id: id,
+                peerId: peerId,
+                peerName: peerName,
+                fileName: fileName,
+                category: category,
+                receivedBytes: receivedBytes,
+                totalBytes: totalBytes,
+                incoming: incoming,
+                status: status,
+                error: error,
+                sha256: sha256,
+                localPath: localPath,
+                startedAt: startedAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> peerId = const Value.absent(),
+                Value<String> peerName = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<int> receivedBytes = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<bool> incoming = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> error = const Value.absent(),
+                Value<String> sha256 = const Value.absent(),
+                Value<String> localPath = const Value.absent(),
+                required DateTime startedAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TransferHistoryCompanion.insert(
+                id: id,
+                peerId: peerId,
+                peerName: peerName,
+                fileName: fileName,
+                category: category,
+                receivedBytes: receivedBytes,
+                totalBytes: totalBytes,
+                incoming: incoming,
+                status: status,
+                error: error,
+                sha256: sha256,
+                localPath: localPath,
+                startedAt: startedAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TransferHistoryTable, TransferHistoryRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $TransferHistoryTable,
+                    TransferHistoryRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TransferHistoryTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TransferHistoryTable,
+      TransferHistoryRow,
+      $$TransferHistoryTableFilterComposer,
+      $$TransferHistoryTableOrderingComposer,
+      $$TransferHistoryTableAnnotationComposer,
+      $$TransferHistoryTableCreateCompanionBuilder,
+      $$TransferHistoryTableUpdateCompanionBuilder,
+      (
+        TransferHistoryRow,
+        BaseReferences<
+          _$AppDatabase,
+          $TransferHistoryTable,
+          TransferHistoryRow
+        >,
+      ),
+      TransferHistoryRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -14429,4 +15695,6 @@ class $AppDatabaseManager {
       $$RemoteQueueEntriesTableTableManager(_db, _db.remoteQueueEntries);
   $$NotificationEntriesTableTableManager get notificationEntries =>
       $$NotificationEntriesTableTableManager(_db, _db.notificationEntries);
+  $$TransferHistoryTableTableManager get transferHistory =>
+      $$TransferHistoryTableTableManager(_db, _db.transferHistory);
 }

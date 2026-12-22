@@ -3,12 +3,16 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import '../l10n_ui.dart';
 
 import '../../core/crypto/crypto_service.dart';
@@ -33,7 +37,8 @@ class PasswordsContactsScreen extends ConsumerStatefulWidget {
       _PasswordsContactsScreenState();
 }
 
-class _PasswordsContactsScreenState extends ConsumerState<PasswordsContactsScreen> {
+class _PasswordsContactsScreenState
+    extends ConsumerState<PasswordsContactsScreen> {
   AppServices? _services;
 
   @override
@@ -66,11 +71,26 @@ class _PasswordsContactsScreenState extends ConsumerState<PasswordsContactsScree
             child: TabBar(
               isScrollable: true,
               tabs: <Widget>[
-                Tab(icon: const Icon(Icons.key_rounded), text: context.tr('Пароли (Vault)')),
-                Tab(icon: const Icon(Icons.vpn_key_rounded), text: context.tr('Passkeys')),
-                Tab(icon: const Icon(Icons.sticky_note_2_outlined), text: context.tr('Заметки')),
-                Tab(icon: const Icon(Icons.password_rounded), text: context.tr('TOTP')),
-                Tab(icon: const Icon(Icons.contacts_rounded), text: context.tr('Контакты')),
+                Tab(
+                  icon: const Icon(Icons.key_rounded),
+                  text: context.tr('Пароли (Vault)'),
+                ),
+                Tab(
+                  icon: const Icon(Icons.vpn_key_rounded),
+                  text: context.tr('Passkeys'),
+                ),
+                Tab(
+                  icon: const Icon(Icons.sticky_note_2_outlined),
+                  text: context.tr('Заметки'),
+                ),
+                Tab(
+                  icon: const Icon(Icons.password_rounded),
+                  text: context.tr('TOTP'),
+                ),
+                Tab(
+                  icon: const Icon(Icons.contacts_rounded),
+                  text: context.tr('Контакты'),
+                ),
               ],
             ),
           ),
@@ -194,7 +214,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                  color: Theme.of(dialogContext)
+                      .colorScheme
+                      .surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: SelectableText(
@@ -254,7 +276,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       }
       await _showRecoveryKeyDialog(result.recoveryKey);
       await _refreshStatus();
-      _snack('Хранилище паролей создано (AES-256-GCM). Отпечаток ключа: ${result.fingerprint}');
+      _snack(
+        'Хранилище паролей создано (AES-256-GCM). Отпечаток ключа: ${result.fingerprint}',
+      );
     } on VaultException catch (error) {
       await _showMessage('Ошибка создания хранилища', error.message);
     } catch (error) {
@@ -366,7 +390,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       _snack('Сначала создайте хранилище паролей.');
       return;
     }
-    final ok = await _reauth('Подтвердите личность для экспорта резервной копии .lsyncvault');
+    final ok = await _reauth(
+      'Подтвердите личность для экспорта резервной копии .lsyncvault',
+    );
     if (!ok) {
       return;
     }
@@ -375,7 +401,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
     try {
       final services = ref.read(appServicesProvider);
-      final content = await services.vault.exportVaultFile(deviceName: services.deviceName);
+      final content = await services.vault.exportVaultFile(
+        deviceName: services.deviceName,
+      );
       final uri = await FilePicker.saveFile(
         dialogTitle: 'Сохранить зашифрованную копию .lsyncvault',
         fileName: 'lan_sync_backup.lsyncvault',
@@ -398,7 +426,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
 
   Future<void> _importCsv() async {
     if (!_initialized) {
-      _snack('Сначала создайте хранилище паролей или восстановите его из .lsyncvault.');
+      _snack(
+        'Сначала создайте хранилище паролей или восстановите его из .lsyncvault.',
+      );
       return;
     }
     final ok = await _reauth('Подтвердите личность для импорта паролей из CSV');
@@ -428,7 +458,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   }
 
   Future<void> _importVaultFile() async {
-    final ok = await _reauth('Подтвердите личность для восстановления хранилища из .lsyncvault');
+    final ok = await _reauth(
+      'Подтвердите личность для восстановления хранилища из .lsyncvault',
+    );
     if (!ok) {
       return;
     }
@@ -464,11 +496,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
           content: Text(
             _initialized
                 ? 'Выберите способ восстановления:\n\n'
-                    '• «Объединить» — локальные записи, TOTP и история объединятся с файлом '
-                    '(побеждает более свежая запись; мастер-ключом станет ключ файла).\n'
-                    '• «Заменить» — текущие данные Vault на этом устройстве будут заменены данными из файла.'
+                      '• «Объединить» — локальные записи, TOTP и история объединятся с файлом '
+                      '(побеждает более свежая запись; мастер-ключом станет ключ файла).\n'
+                      '• «Заменить» — текущие данные Vault на этом устройстве будут заменены данными из файла.'
                 : 'Текущие записи Vault на этом устройстве будут заменены данными из файла .lsyncvault. '
-                    'Мастер-ключ будет восстановлен по введённой фразе Recovery Key.',
+                      'Мастер-ключ будет восстановлен по введённой фразе Recovery Key.',
           ),
           actions: <Widget>[
             TextButton(
@@ -522,12 +554,17 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     var initialPassword = '';
     if (entry != null) {
       // Просмотр/редактирование существующего пароля требует повторного подтверждения.
-      final ok = await _reauth('Подтвердите личность, чтобы открыть и изменить пароль');
+      final ok = await _reauth(
+        'Подтвердите личность, чтобы открыть и изменить пароль',
+      );
       if (!ok || !mounted) {
         return;
       }
       try {
-        initialPassword = await ref.read(appServicesProvider).vault.revealPassword(entry.id);
+        initialPassword = await ref
+            .read(appServicesProvider)
+            .vault
+            .revealPassword(entry.id);
       } on VaultException catch (error) {
         await _showMessage('Не удалось открыть запись', error.message);
         return;
@@ -538,10 +575,8 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
     final form = await showDialog<_PasswordFormData>(
       context: context,
-      builder: (dialogContext) => _PasswordEditDialog(
-        entry: entry,
-        initialPassword: initialPassword,
-      ),
+      builder: (dialogContext) =>
+          _PasswordEditDialog(entry: entry, initialPassword: initialPassword),
     );
     if (form == null || !mounted) {
       return;
@@ -559,7 +594,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
         tags: form.tags,
         isFavorite: form.isFavorite,
       );
-      _snack(entry == null ? 'Пароль сохранён в Vault (AES-256-GCM).' : 'Запись обновлена.');
+      _snack(
+        entry == null
+            ? 'Пароль сохранён в Vault (AES-256-GCM).'
+            : 'Запись обновлена.',
+      );
       await _refreshStatus();
     } on VaultException catch (error) {
       await _showMessage('Ошибка сохранения', error.message);
@@ -574,7 +613,10 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       return;
     }
     try {
-      final seconds = await ref.read(appServicesProvider).vault.copyPassword(entry.id);
+      final seconds = await ref
+          .read(appServicesProvider)
+          .vault
+          .copyPassword(entry.id);
       _snack('Пароль скопирован. Буфер обмена очистится через $seconds с.');
     } on VaultException catch (error) {
       await _showMessage('Не удалось скопировать пароль', error.message);
@@ -585,7 +627,10 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
 
   Future<void> _toggleFavorite(PasswordEntry entry) async {
     try {
-      await ref.read(appServicesProvider).vault.setFavorite(entry.id, !entry.isFavorite);
+      await ref
+          .read(appServicesProvider)
+          .vault
+          .setFavorite(entry.id, !entry.isFavorite);
     } on VaultException catch (error) {
       await _showMessage('Не удалось изменить избранное', error.message);
     } catch (error) {
@@ -594,7 +639,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   }
 
   Future<void> _showHistory(PasswordEntry entry) async {
-    final ok = await _reauth('Подтвердите личность для просмотра истории паролей');
+    final ok = await _reauth(
+      'Подтвердите личность для просмотра истории паролей',
+    );
     if (!ok || !mounted) {
       return;
     }
@@ -609,7 +656,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
         builder: (dialogContext) {
           return AlertDialog(
             icon: const Icon(Icons.history_rounded),
-            title: Text('История паролей: ${entry.title.isEmpty ? 'Без названия' : entry.title}'),
+            title: Text(
+              'История паролей: ${entry.title.isEmpty ? 'Без названия' : entry.title}',
+            ),
             content: SizedBox(
               width: 480,
               height: 360,
@@ -634,7 +683,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          subtitle: Text('Заменён: ${formatDateTime(item.changedAt)}'),
+                          subtitle: Text(
+                            'Заменён: ${formatDateTime(item.changedAt)}',
+                          ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
@@ -642,9 +693,13 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                 tooltip: context.tr('Скопировать'),
                                 icon: const Icon(Icons.copy_rounded),
                                 onPressed: () async {
-                                  final seconds = await vault.copySecret(item.password);
+                                  final seconds = await vault.copySecret(
+                                    item.password,
+                                  );
                                   if (mounted) {
-                                    _snack('Старый пароль скопирован. Очистка через $seconds с.');
+                                    _snack(
+                                      'Старый пароль скопирован. Очистка через $seconds с.',
+                                    );
                                   }
                                 },
                               ),
@@ -701,13 +756,18 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     if (!_initialized || _busy) {
       return;
     }
-    final ok = await _reauth('Подтвердите личность для проверки паролей по базе утечек HIBP');
+    final ok = await _reauth(
+      'Подтвердите личность для проверки паролей по базе утечек HIBP',
+    );
     if (!ok || !mounted) {
       return;
     }
     setState(() => _busy = true);
     try {
-      final found = await ref.read(appServicesProvider).vault.checkBreachedPasswords();
+      final found = await ref
+          .read(appServicesProvider)
+          .vault
+          .checkBreachedPasswords();
       if (!mounted) {
         return;
       }
@@ -717,8 +777,12 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
           final theme = Theme.of(dialogContext);
           return AlertDialog(
             icon: Icon(
-              found.isEmpty ? Icons.verified_user_rounded : Icons.gpp_bad_rounded,
-              color: found.isEmpty ? theme.colorScheme.primary : theme.colorScheme.error,
+              found.isEmpty
+                  ? Icons.verified_user_rounded
+                  : Icons.gpp_bad_rounded,
+              color: found.isEmpty
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.error,
             ),
             title: const Text('Проверка утечек HIBP'),
             content: SizedBox(
@@ -742,14 +806,23 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                         ? const SizedBox.shrink()
                         : ListView.separated(
                             itemCount: found.length,
-                            separatorBuilder: (_, _) => const Divider(height: 1),
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final item = found[index];
                               return ListTile(
                                 dense: true,
-                                leading: const Icon(Icons.warning_amber_rounded),
-                                title: Text(item.title.isEmpty ? 'Без названия' : item.title),
-                                subtitle: Text(item.username.isEmpty ? '—' : item.username),
+                                leading: const Icon(
+                                  Icons.warning_amber_rounded,
+                                ),
+                                title: Text(
+                                  item.title.isEmpty
+                                      ? 'Без названия'
+                                      : item.title,
+                                ),
+                                subtitle: Text(
+                                  item.username.isEmpty ? '—' : item.username,
+                                ),
                                 trailing: Text(
                                   '${item.count} раз',
                                   style: theme.textTheme.labelLarge?.copyWith(
@@ -839,12 +912,15 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   }
 
   Future<void> _shareEntry(PasswordEntry entry) async {
-    final ok = await _reauth('Подтвердите личность для экспорта записи в код шаринга');
+    final ok = await _reauth(
+      'Подтвердите личность для экспорта записи в код шаринга',
+    );
     if (!ok || !mounted) {
       return;
     }
     final passphrase = await _askSharePassphrase(
-      title: 'Шаринг записи «${entry.title.isEmpty ? 'Без названия' : entry.title}»',
+      title:
+          'Шаринг записи «${entry.title.isEmpty ? 'Без названия' : entry.title}»',
     );
     if (passphrase == null || !mounted) {
       return;
@@ -878,12 +954,17 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                      color: Theme.of(dialogContext)
+                          .colorScheme
+                          .surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: SelectableText(
                       payload,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -900,7 +981,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       ),
                       OutlinedButton.icon(
                         onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: passphrase));
+                          await Clipboard.setData(
+                            ClipboardData(text: passphrase),
+                          );
                           _snack('Парольная фраза скопирована в буфер обмена.');
                         },
                         icon: const Icon(Icons.key_rounded),
@@ -932,7 +1015,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       _snack('Сначала создайте хранилище паролей.');
       return;
     }
-    if (!await _reauth('Подтвердите личность для импорта записи из кода шаринга')) {
+    if (!await _reauth(
+      'Подтвердите личность для импорта записи из кода шаринга',
+    )) {
       return;
     }
     if (!mounted) {
@@ -978,9 +1063,8 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
             child: const Text('Отмена'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(
-              <String>[payloadController.text, phraseController.text],
-            ),
+            onPressed: () => Navigator.of(dialogContext)
+                .pop(<String>[payloadController.text, phraseController.text]),
             child: const Text('Импортировать'),
           ),
         ],
@@ -1069,13 +1153,18 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       CircleAvatar(
                         radius: 26,
                         backgroundColor: scheme.primaryContainer,
-                        child: Icon(Icons.lock_rounded, color: scheme.onPrimaryContainer),
+                        child: Icon(
+                          Icons.lock_rounded,
+                          color: scheme.onPrimaryContainer,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
                           'Хранилище паролей LAN Sync (Vault)',
-                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -1091,7 +1180,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                     'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. '
                     'Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. '
                     'Поддерживаются импорт/экспорт CSV (Chrome/Edge) и слияние записей между устройствами по id и updatedAt.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Wrap(
@@ -1101,7 +1192,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       FilledButton.icon(
                         onPressed: _busy ? null : _createVault,
                         icon: const Icon(Icons.enhanced_encryption_rounded),
-                        label: Text(_busy ? 'Создание…' : 'Создать хранилище и получить Recovery Key'),
+                        label: Text(
+                          _busy
+                              ? 'Создание…'
+                              : 'Создать хранилище и получить Recovery Key',
+                        ),
                       ),
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _importVaultFile,
@@ -1142,7 +1237,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                     const SizedBox(width: 8),
                     FilledButton.tonal(
                       onPressed: _busy ? null : _regenerateRecoveryKey,
-                      child: Text(!_hasRecoveryKey ? 'Создать ключ' : 'Показать новый ключ'),
+                      child: Text(
+                        !_hasRecoveryKey
+                            ? 'Создать ключ'
+                            : 'Показать новый ключ',
+                      ),
                     ),
                   ],
                 ),
@@ -1159,11 +1258,28 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                 return const SizedBox.shrink();
               }
               final signature = entries
-                  .map((entry) => '${entry.id}:${entry.updatedAt.millisecondsSinceEpoch}')
+                  .map(
+                    (entry) =>
+                        '${entry.id}:${entry.updatedAt.millisecondsSinceEpoch}',
+                  )
                   .join('|');
               return PasswordHealthCard(
                 vault: services.vault,
                 signature: signature,
+                onOpenEntry: (id) {
+                  PasswordEntry? target;
+                  for (final entry in entries) {
+                    if (entry.id == id) {
+                      target = entry;
+                      break;
+                    }
+                  }
+                  if (target == null) {
+                    _snack('Запись не найдена');
+                    return;
+                  }
+                  unawaited(_openEditor(target));
+                },
               );
             },
           ),
@@ -1181,7 +1297,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   });
                 },
                 decoration: InputDecoration(
-                  labelText: context.tr('Поиск по названию, логину, URL и заметкам'),
+                  labelText: context.tr(
+                    'Поиск по названию, логину, URL и заметкам',
+                  ),
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _query.isEmpty
                       ? null
@@ -1248,9 +1366,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       onPressed: _busy
                           ? null
                           : () => showDialog<void>(
-                                context: context,
-                                builder: (_) => const VaultBridgeDialog(),
-                              ),
+                              context: context,
+                              builder: (_) => const VaultBridgeDialog(),
+                            ),
                       icon: const Icon(Icons.extension_rounded),
                       label: const Text('Автозаполнение в браузере'),
                     ),
@@ -1260,7 +1378,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
               const SizedBox(height: 6),
               Text(
                 'Копирование пароля кладёт его в буфер обмена с автоочисткой (по умолчанию 30 с). Экспорт и импорт требуют повторного подтверждения личности (биометрия или PIN).',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
               if (_backupInfo != null && _backupInfo!.configured) ...<Widget>[
                 const SizedBox(height: 6),
@@ -1270,7 +1390,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                     Icon(
                       Icons.backup_outlined,
                       size: 16,
-                      color: _backupInfo!.exists ? scheme.primary : scheme.onSurfaceVariant,
+                      color: _backupInfo!.exists
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -1279,8 +1401,12 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                             ? 'Авторезервная копия Vault на ПК: ${_backupInfo!.filePath} · обновлена ${formatDateTime(_backupInfo!.updatedAt)}'
                             : 'Авторезервная копия Vault на ПК: ${_backupInfo!.filePath} (будет создана автоматически после сохранения Recovery Key и изменений Vault)',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: _backupInfo!.exists ? scheme.primary : scheme.onSurfaceVariant,
-                          fontWeight: _backupInfo!.exists ? FontWeight.w600 : FontWeight.normal,
+                          color: _backupInfo!.exists
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                          fontWeight: _backupInfo!.exists
+                              ? FontWeight.w600
+                              : FontWeight.normal,
                         ),
                       ),
                     ),
@@ -1295,7 +1421,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
             stream: services.vault.watchEntries(query: _query),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return Center(child: Text('Ошибка загрузки записей: ${snapshot.error}'));
+                return Center(
+                  child: Text('Ошибка загрузки записей: ${snapshot.error}'),
+                );
               }
               final entries = snapshot.data;
               if (entries == null) {
@@ -1308,7 +1436,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Icon(Icons.key_off_rounded, size: 48, color: scheme.onSurfaceVariant),
+                        Icon(
+                          Icons.key_off_rounded,
+                          size: 48,
+                          color: scheme.onSurfaceVariant,
+                        ),
                         const SizedBox(height: 10),
                         Text(
                           _query.isEmpty
@@ -1326,23 +1458,25 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                 for (final entry in entries)
                   if (entry.category.trim().isNotEmpty) entry.category.trim(),
                 ?_selectedCategory,
-              }.toList()
-                ..sort();
+              }.toList()..sort();
               final hasFavorites = entries.any((entry) => entry.isFavorite);
-              final visible = entries
-                  .where(
-                    (entry) =>
-                        (!_favoritesOnly || entry.isFavorite) &&
-                        (_selectedCategory == null ||
-                            entry.category.trim() == _selectedCategory),
-                  )
-                  .toList()
-                ..sort((a, b) {
-                  if (a.isFavorite != b.isFavorite) {
-                    return a.isFavorite ? -1 : 1;
-                  }
-                  return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-                });
+              final visible =
+                  entries
+                      .where(
+                        (entry) =>
+                            (!_favoritesOnly || entry.isFavorite) &&
+                            (_selectedCategory == null ||
+                                entry.category.trim() == _selectedCategory),
+                      )
+                      .toList()
+                    ..sort((a, b) {
+                      if (a.isFavorite != b.isFavorite) {
+                        return a.isFavorite ? -1 : 1;
+                      }
+                      return a.title.toLowerCase().compareTo(
+                        b.title.toLowerCase(),
+                      );
+                    });
               return Column(
                 children: <Widget>[
                   if (categories.isNotEmpty || hasFavorites)
@@ -1354,7 +1488,8 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                           children: <Widget>[
                             ChoiceChip(
                               label: const Text('Все'),
-                              selected: _selectedCategory == null && !_favoritesOnly,
+                              selected:
+                                  _selectedCategory == null && !_favoritesOnly,
                               onSelected: (_) => setState(() {
                                 _selectedCategory = null;
                                 _favoritesOnly = false;
@@ -1383,7 +1518,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                 label: Text(category),
                                 selected: _selectedCategory == category,
                                 onSelected: (selected) => setState(() {
-                                  _selectedCategory = selected ? category : null;
+                                  _selectedCategory = selected
+                                      ? category
+                                      : null;
                                 }),
                               ),
                             ],
@@ -1405,45 +1542,62 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                             itemCount: visible.length,
                             itemBuilder: (context, index) {
                               final entry = visible[index];
-                              final title = entry.title.isEmpty ? 'Без названия' : entry.title;
+                              final title = entry.title.isEmpty
+                                  ? 'Без названия'
+                                  : entry.title;
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 8),
                                 child: ListTile(
-                                  leading: CircleAvatar(child: Text(_initialOf(title))),
+                                  leading: CircleAvatar(
+                                    child: Text(_initialOf(title)),
+                                  ),
                                   title: Text(title),
                                   subtitle: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: <Widget>[
-                                      if (entry.username.isNotEmpty) Text(entry.username),
+                                      if (entry.username.isNotEmpty)
+                                        Text(entry.username),
                                       if (entry.url.isNotEmpty)
                                         Text(
                                           entry.url,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary),
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(color: scheme.primary),
                                         ),
-                                      if (entry.category.isNotEmpty || entry.tags.isNotEmpty)
+                                      if (entry.category.isNotEmpty ||
+                                          entry.tags.isNotEmpty)
                                         Padding(
-                                          padding: const EdgeInsets.only(top: 3),
+                                          padding: const EdgeInsets.only(
+                                            top: 3,
+                                          ),
                                           child: Wrap(
                                             spacing: 6,
                                             runSpacing: 4,
                                             children: <Widget>[
                                               if (entry.category.isNotEmpty)
                                                 Chip(
-                                                  visualDensity: VisualDensity.compact,
+                                                  visualDensity:
+                                                      VisualDensity.compact,
                                                   materialTapTargetSize:
-                                                      MaterialTapTargetSize.shrinkWrap,
+                                                      MaterialTapTargetSize
+                                                          .shrinkWrap,
                                                   label: Text(entry.category),
-                                                  labelStyle: theme.textTheme.labelSmall,
+                                                  labelStyle: theme
+                                                      .textTheme
+                                                      .labelSmall,
                                                   padding: EdgeInsets.zero,
                                                 ),
                                               if (entry.tags.isNotEmpty)
                                                 Text(
                                                   '#${entry.tags.replaceAll(', ', ' #')}',
-                                                  style: theme.textTheme.labelSmall?.copyWith(
-                                                    color: scheme.primary,
-                                                  ),
+                                                  style: theme
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        color: scheme.primary,
+                                                      ),
                                                 ),
                                             ],
                                           ),
@@ -1457,7 +1611,10 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                         ),
                                       Text(
                                         'Обновлено: ${formatDateTime(entry.updatedAt)}',
-                                        style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: scheme.onSurfaceVariant,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -1479,7 +1636,9 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                         onPressed: () => _toggleFavorite(entry),
                                       ),
                                       IconButton(
-                                        tooltip: context.tr('Скопировать пароль (буфер очистится автоматически)'),
+                                        tooltip: context.tr(
+                                          'Скопировать пароль (буфер очистится автоматически)',
+                                        ),
                                         icon: const Icon(Icons.copy_rounded),
                                         onPressed: () => _copyPassword(entry),
                                       ),
@@ -1497,44 +1656,62 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                                               unawaited(_deleteEntry(entry));
                                           }
                                         },
-                                        itemBuilder: (menuContext) => const <PopupMenuEntry<String>>[
-                                          PopupMenuItem<String>(
-                                            value: 'edit',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: Icon(Icons.edit_outlined),
-                                              title: Text('Изменить'),
-                                            ),
-                                          ),
-                                          PopupMenuItem<String>(
-                                            value: 'history',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: Icon(Icons.history_rounded),
-                                              title: Text('История паролей'),
-                                            ),
-                                          ),
-                                          PopupMenuItem<String>(
-                                            value: 'share',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: Icon(Icons.share_rounded),
-                                              title: Text('Поделиться записью (код)'),
-                                            ),
-                                          ),
-                                          PopupMenuItem<String>(
-                                            value: 'delete',
-                                            child: ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              leading: Icon(Icons.delete_outline_rounded),
-                                              title: Text('Удалить'),
-                                            ),
-                                          ),
-                                        ],
+                                        itemBuilder: (menuContext) =>
+                                            const <PopupMenuEntry<String>>[
+                                              PopupMenuItem<String>(
+                                                value: 'edit',
+                                                child: ListTile(
+                                                  dense: true,
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                  leading: Icon(
+                                                    Icons.edit_outlined,
+                                                  ),
+                                                  title: Text('Изменить'),
+                                                ),
+                                              ),
+                                              PopupMenuItem<String>(
+                                                value: 'history',
+                                                child: ListTile(
+                                                  dense: true,
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                  leading: Icon(
+                                                    Icons.history_rounded,
+                                                  ),
+                                                  title: Text(
+                                                    'История паролей',
+                                                  ),
+                                                ),
+                                              ),
+                                              PopupMenuItem<String>(
+                                                value: 'share',
+                                                child: ListTile(
+                                                  dense: true,
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                  leading: Icon(
+                                                    Icons.share_rounded,
+                                                  ),
+                                                  title: Text(
+                                                    'Поделиться записью (код)',
+                                                  ),
+                                                ),
+                                              ),
+                                              PopupMenuItem<String>(
+                                                value: 'delete',
+                                                child: ListTile(
+                                                  dense: true,
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                  leading: Icon(
+                                                    Icons
+                                                        .delete_outline_rounded,
+                                                  ),
+                                                  title: Text('Удалить'),
+                                                ),
+                                              ),
+                                            ],
                                       ),
                                     ],
                                   ),
@@ -1595,7 +1772,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
   void initState() {
     super.initState();
     _issuerController = TextEditingController(text: widget.item?.issuer ?? '');
-    _accountController = TextEditingController(text: widget.item?.account ?? '');
+    _accountController = TextEditingController(
+      text: widget.item?.account ?? '',
+    );
     _secretController = TextEditingController(text: widget.initialSecret);
     _algorithm = widget.item?.algorithm ?? TotpAlgorithm.sha1;
     _digits = widget.item?.digits ?? TotpGenerator.defaultDigits;
@@ -1613,10 +1792,13 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
   void _submit() {
     final secret = _secretController.text.trim();
     if (secret.isEmpty) {
-      setState(() => _error = 'Введите Base32-секрет (например, JBSWY3DPEHPK3PXP)');
+      setState(
+        () => _error = 'Введите Base32-секрет (например, JBSWY3DPEHPK3PXP)',
+      );
       return;
     }
-    if (_issuerController.text.trim().isEmpty && _accountController.text.trim().isEmpty) {
+    if (_issuerController.text.trim().isEmpty &&
+        _accountController.text.trim().isEmpty) {
       setState(() => _error = 'Укажите сервис (issuer) или аккаунт');
       return;
     }
@@ -1675,7 +1857,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                   suffixIcon: IconButton(
                     tooltip: _obscure ? 'Показать' : 'Скрыть',
                     icon: Icon(
-                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
                     ),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
@@ -1687,7 +1871,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                   Expanded(
                     child: DropdownButtonFormField<TotpAlgorithm>(
                       initialValue: _algorithm,
-                      decoration: InputDecoration(labelText: context.tr('Алгоритм')),
+                      decoration: InputDecoration(
+                        labelText: context.tr('Алгоритм'),
+                      ),
                       items: <DropdownMenuItem<TotpAlgorithm>>[
                         for (final algorithm in TotpAlgorithm.values)
                           DropdownMenuItem<TotpAlgorithm>(
@@ -1707,7 +1893,9 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                     width: 110,
                     child: DropdownButtonFormField<int>(
                       initialValue: _digits,
-                      decoration: InputDecoration(labelText: context.tr('Цифры')),
+                      decoration: InputDecoration(
+                        labelText: context.tr('Цифры'),
+                      ),
                       items: <DropdownMenuItem<int>>[
                         for (final digits in TotpGenerator.supportedDigits)
                           DropdownMenuItem<int>(
@@ -1727,11 +1915,14 @@ class _TotpEditDialogState extends State<_TotpEditDialog> {
                     width: 120,
                     child: DropdownButtonFormField<int>(
                       initialValue: _period,
-                      decoration: InputDecoration(labelText: context.tr('Период')),
+                      decoration: InputDecoration(
+                        labelText: context.tr('Период'),
+                      ),
                       items: <DropdownMenuItem<int>>[
                         for (final period in <int>{
                           ...TotpGenerator.supportedPeriods,
-                          if (!TotpGenerator.supportedPeriods.contains(_period)) _period,
+                          if (!TotpGenerator.supportedPeriods.contains(_period))
+                            _period,
                         })
                           DropdownMenuItem<int>(
                             value: period,
@@ -1864,7 +2055,9 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
     if (_busy) {
       return;
     }
-    final ok = await _reauth('Подтвердите личность, чтобы добавить TOTP-запись');
+    final ok = await _reauth(
+      'Подтвердите личность, чтобы добавить TOTP-запись',
+    );
     if (!ok || !mounted) {
       return;
     }
@@ -1877,7 +2070,10 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(appServicesProvider).vault.saveTotpItem(
+      await ref
+          .read(appServicesProvider)
+          .vault
+          .saveTotpItem(
             issuer: form.issuer,
             account: form.account,
             secret: form.secret,
@@ -1902,23 +2098,26 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
     if (_busy) {
       return;
     }
-    final ok = await _reauth('Подтвердите личность, чтобы изменить TOTP-запись');
+    final ok = await _reauth(
+      'Подтвердите личность, чтобы изменить TOTP-запись',
+    );
     if (!ok || !mounted) {
       return;
     }
     final form = await showDialog<_TotpFormData>(
       context: context,
-      builder: (dialogContext) => _TotpEditDialog(
-        item: item,
-        initialSecret: item.secret,
-      ),
+      builder: (dialogContext) =>
+          _TotpEditDialog(item: item, initialSecret: item.secret),
     );
     if (form == null || !mounted) {
       return;
     }
     setState(() => _busy = true);
     try {
-      await ref.read(appServicesProvider).vault.saveTotpItem(
+      await ref
+          .read(appServicesProvider)
+          .vault
+          .saveTotpItem(
             id: item.id,
             issuer: form.issuer,
             account: form.account,
@@ -1940,11 +2139,15 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
     }
   }
 
+  bool get _supportsQrScan => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   Future<void> _importUri() async {
     if (_busy) {
       return;
     }
-    final ok = await _reauth('Подтвердите личность, чтобы импортировать TOTP по ссылке');
+    final ok = await _reauth(
+      'Подтвердите личность, чтобы импортировать TOTP по ссылке',
+    );
     if (!ok || !mounted) {
       return;
     }
@@ -1993,9 +2196,44 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
     if (uri == null || uri.trim().isEmpty || !mounted) {
       return;
     }
+    await _importOtpAuthUri(uri);
+  }
+
+  Future<void> _scanQr() async {
+    if (_busy) {
+      return;
+    }
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _QrScanDialog(),
+    );
+    if (raw == null || !mounted) {
+      return;
+    }
+    final uri = raw.trim();
+    if (!uri.toLowerCase().startsWith('otpauth://')) {
+      _snack('QR-код не содержит ссылку otpauth://');
+      return;
+    }
+    final ok = await _reauth(
+      'Подтвердите личность, чтобы добавить TOTP из QR-кода',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    await _importOtpAuthUri(uri);
+  }
+
+  Future<void> _importOtpAuthUri(String uri) async {
+    if (_busy || !mounted) {
+      return;
+    }
     setState(() => _busy = true);
     try {
-      final item = await ref.read(appServicesProvider).vault.importOtpAuthUri(uri);
+      final item = await ref
+          .read(appServicesProvider)
+          .vault
+          .importOtpAuthUri(uri);
       await _load();
       _snack('TOTP добавлен: ${item.title}');
     } on VaultException catch (error) {
@@ -2051,7 +2289,10 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
         digits: item.digits,
         period: item.period,
       ).code;
-      final seconds = await ref.read(appServicesProvider).vault.copySecret(code);
+      final seconds = await ref
+          .read(appServicesProvider)
+          .vault
+          .copySecret(code);
       _snack('Код TOTP скопирован. Буфер обмена очистится через $seconds с.');
     } on TotpException catch (error) {
       _snack(error.message);
@@ -2116,9 +2357,8 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                 const SizedBox(height: 8),
                 SelectableText(
                   uri,
-                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                        fontFamily: 'monospace',
-                      ),
+                  style: Theme.of(dialogContext).textTheme.bodySmall
+                      ?.copyWith(fontFamily: 'monospace'),
                 ),
               ],
             ),
@@ -2161,7 +2401,10 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
               children: <Widget>[
                 CircleAvatar(
                   backgroundColor: scheme.primaryContainer,
-                  child: Icon(Icons.security_rounded, color: scheme.onPrimaryContainer),
+                  child: Icon(
+                    Icons.security_rounded,
+                    color: scheme.onPrimaryContainer,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -2170,11 +2413,15 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                     children: <Widget>[
                       Text(
                         item.title,
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       Text(
                         '${item.account.isEmpty ? '—' : item.account} · ${item.algorithm.label} · ${item.digits} цифр · ${item.period} с',
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -2233,7 +2480,9 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
                 SelectableText(
-                  code == null ? '— — — — — —' : TotpGenerator.formatCode(code.code),
+                  code == null
+                      ? '— — — — — —'
+                      : TotpGenerator.formatCode(code.code),
                   style: theme.textTheme.headlineMedium?.copyWith(
                     fontFamily: 'monospace',
                     fontWeight: FontWeight.w700,
@@ -2282,7 +2531,10 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
             children: <Widget>[
               Icon(Icons.error_outline_rounded, size: 48, color: scheme.error),
               const SizedBox(height: 10),
-              Text('Не удалось загрузить TOTP-записи: $_error', textAlign: TextAlign.center),
+              Text(
+                'Не удалось загрузить TOTP-записи: $_error',
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 12),
               FilledButton.tonalIcon(
                 onPressed: _load,
@@ -2308,13 +2560,18 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                     children: <Widget>[
                       CircleAvatar(
                         backgroundColor: scheme.primaryContainer,
-                        child: Icon(Icons.password_rounded, color: scheme.onPrimaryContainer),
+                        child: Icon(
+                          Icons.password_rounded,
+                          color: scheme.onPrimaryContainer,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
                           'TOTP-аутентификатор',
-                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -2353,7 +2610,9 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                     Expanded(
                       child: Text(
                         'TOTP-аутентификатор',
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -2361,9 +2620,11 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                 const SizedBox(height: 6),
                 Text(
                   'Одноразовые коды (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 или 8 цифр, период 15/30/60 с) обновляются каждую секунду. '
-                  'Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами; QR-код доступен в меню записи. '
+                  'Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами; QR-код можно показать в меню записи или отсканировать камерой при добавлении. '
                   'Записи: ${_items.length}.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -2380,6 +2641,15 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
                       icon: const Icon(Icons.link_rounded),
                       label: const Text('Импорт из ссылки otpauth://'),
                     ),
+                    if (_supportsQrScan)
+                      Tooltip(
+                        message: context.tr('Сканировать QR'),
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _scanQr,
+                          icon: const Icon(Icons.qr_code_scanner_rounded),
+                          label: const Text('Сканировать QR'),
+                        ),
+                      ),
                     OutlinedButton.icon(
                       onPressed: _busy ? null : _load,
                       icon: const Icon(Icons.refresh_rounded),
@@ -2397,10 +2667,14 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: <Widget>[
-                  Icon(Icons.key_off_rounded, size: 46, color: scheme.onSurfaceVariant),
+                  Icon(
+                    Icons.key_off_rounded,
+                    size: 46,
+                    color: scheme.onSurfaceVariant,
+                  ),
                   const SizedBox(height: 10),
                   Text(
-                    'TOTP-записей пока нет. Нажмите «Добавить TOTP» или импортируйте ссылку otpauth:// из сервиса.',
+                    'TOTP-записей пока нет. Нажмите «Добавить TOTP», импортируйте ссылку otpauth:// или отсканируйте QR-код из сервиса.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),
@@ -2413,7 +2687,121 @@ class _TotpTabState extends ConsumerState<_TotpTab> {
         const SizedBox(height: 6),
         Text(
           'Пароли и TOTP защищены AES-256-GCM и мастер-ключом Vault. Копирование кода кладёт его в буфер обмена с автоочисткой.',
-          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QrScanDialog extends StatefulWidget {
+  const _QrScanDialog();
+
+  @override
+  State<_QrScanDialog> createState() => _QrScanDialogState();
+}
+
+class _QrScanDialogState extends State<_QrScanDialog> {
+  bool _handled = false;
+  String? _error;
+
+  void _onDetect(BarcodeCapture capture) {
+    if (_handled || !mounted) {
+      return;
+    }
+    try {
+      for (final barcode in capture.barcodes) {
+        final raw = barcode.rawValue;
+        if (raw != null && raw.trim().isNotEmpty) {
+          _handled = true;
+          Navigator.of(context).pop(raw);
+          return;
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = 'Не удалось распознать QR-код: $error');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AlertDialog(
+      icon: const Icon(Icons.qr_code_scanner_rounded),
+      title: const Text('Сканировать QR-код TOTP'),
+      content: SizedBox(
+        width: 300,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              'Наведите камеру на QR-код otpauth://',
+              style: theme.textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(
+                width: 300,
+                height: 330,
+                child: Builder(
+                  builder: (context) {
+                    try {
+                      return MobileScanner(
+                        onDetect: _onDetect,
+                        onDetectError: (error, _) {
+                          if (mounted) {
+                            setState(() => _error = 'Ошибка камеры: $error');
+                          }
+                        },
+                        errorBuilder: (context, error) => Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              'Не удалось открыть камеру. Проверьте разрешение на использование камеры.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: scheme.error),
+                            ),
+                          ),
+                        ),
+                      );
+                    } catch (error) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'Сканер QR недоступен: $error',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: scheme.error),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            ),
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
         ),
       ],
     );
@@ -2491,7 +2879,9 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
       await services.contacts.exportBackupFiles();
       await services.engine.syncNow();
       await _reload();
-      _snack('Контакты синхронизированы. Статус операций — в журнале и на дашборде.');
+      _snack(
+        'Контакты синхронизированы. Статус операций — в журнале и на дашборде.',
+      );
     } catch (error) {
       _snack('Ошибка синхронизации контактов: $error');
     } finally {
@@ -2524,9 +2914,11 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
       final count = await services.contacts.importVCardContent(text);
       await services.engine.syncNow();
       await _reload();
-      _snack(count == 0
-          ? 'В файле не найдено контактов vCard.'
-          : 'Импортировано контактов из .vcf: $count');
+      _snack(
+        count == 0
+            ? 'В файле не найдено контактов vCard.'
+            : 'Импортировано контактов из .vcf: $count',
+      );
     } on ContactsSyncException catch (error) {
       _snack(error.message);
     } catch (error) {
@@ -2593,7 +2985,8 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
     }
     try {
       final services = ref.read(appServicesProvider);
-      final existing = record ??
+      final existing =
+          record ??
           ContactRecord(
             id: '',
             displayName: '',
@@ -2703,10 +3096,15 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                       Expanded(
                         child: Text(
                           'Контакты и резервные копии .vcf',
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      Text('${_records.length} контактов', style: theme.textTheme.bodySmall),
+                      Text(
+                        '${_records.length} контактов',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -2714,18 +3112,23 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                     status == null
                         ? ''
                         : status.systemContactsSupported
-                            ? 'Источник: системная адресная книга Android (flutter_contacts). Чтение/запись через vCard (.vcf) + JSON-метаданные (ID, updatedAt); общий contacts_backup.vcf и отдельные карточки формируются на ПК в [КорневаяПапка]/Contacts.'
-                            : 'Windows: контакты хранятся в локальной БД, резервные копии автоматически обновляются в ${status.directoryPath ?? '[КорневаяПапка]/Contacts'} '
-                                '(contacts_backup.vcf, отдельные карточки .vcf и contacts_metadata.json). Двустороннее слияние по ID/телефону без дубликатов — побеждает свежий updatedAt.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        ? 'Источник: системная адресная книга Android (flutter_contacts). Чтение/запись через vCard (.vcf) + JSON-метаданные (ID, updatedAt); общий contacts_backup.vcf и отдельные карточки формируются на ПК в [КорневаяПапка]/Contacts.'
+                        : 'Windows: контакты хранятся в локальной БД, резервные копии автоматически обновляются в ${status.directoryPath ?? '[КорневаяПапка]/Contacts'} '
+                              '(contacts_backup.vcf, отдельные карточки .vcf и contacts_metadata.json). Двустороннее слияние по ID/телефону без дубликатов — побеждает свежий updatedAt.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                  if (status != null && !status.systemContactsSupported) ...<Widget>[
+                  if (status != null &&
+                      !status.systemContactsSupported) ...<Widget>[
                     const SizedBox(height: 6),
                     Text(
                       'Статус .vcf: ${status.backupExists ? 'contacts_backup.vcf на месте' : 'файл ещё не создан'} · '
                       'обновлён: ${formatDateTime(status.updatedAt)}',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: status.backupExists ? scheme.primary : scheme.tertiary,
+                        color: status.backupExists
+                            ? scheme.primary
+                            : scheme.tertiary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -2738,7 +3141,11 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                       FilledButton.icon(
                         onPressed: _busy ? null : _syncNowContacts,
                         icon: const Icon(Icons.sync_rounded),
-                        label: Text(_busy ? 'Синхронизация…' : 'Синхронизировать контакты с ПК'),
+                        label: Text(
+                          _busy
+                              ? 'Синхронизация…'
+                              : 'Синхронизировать контакты с ПК',
+                        ),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => _openEditor(),
@@ -2750,10 +3157,15 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                         icon: const Icon(Icons.file_upload_outlined),
                         label: const Text('Импорт .vcf'),
                       ),
-                      if (!ref.read(appServicesProvider).contacts.isSystemContactsSupported)
+                      if (!ref
+                          .read(appServicesProvider)
+                          .contacts
+                          .isSystemContactsSupported)
                         OutlinedButton.icon(
                           onPressed: _busy ? null : _restoreBackupFile,
-                          icon: const Icon(Icons.settings_backup_restore_rounded),
+                          icon: const Icon(
+                            Icons.settings_backup_restore_rounded,
+                          ),
                           label: const Text('Восстановить из .vcf'),
                         ),
                       OutlinedButton.icon(
@@ -2777,15 +3189,24 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Icon(Icons.person_search_outlined, size: 48, color: scheme.onSurfaceVariant),
+                        Icon(
+                          Icons.person_search_outlined,
+                          size: 48,
+                          color: scheme.onSurfaceVariant,
+                        ),
                         const SizedBox(height: 10),
-                        Text('Контактов пока нет', style: theme.textTheme.titleMedium),
+                        Text(
+                          'Контактов пока нет',
+                          style: theme.textTheme.titleMedium,
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           'На Android нажмите «Синхронизировать контакты с ПК» и выдайте разрешение на чтение/запись контактов. '
                           'На ПК контакты можно добавить вручную или получить с телефона.',
                           textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -2802,11 +3223,16 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                     ].join(' · ');
                     final lines = <String>[
                       if (details.isNotEmpty) details,
-                      if ((record.company ?? '').trim().isNotEmpty) record.company!.trim(),
-                      if ((record.address ?? '').trim().isNotEmpty) record.address!.trim(),
-                      if ((record.birthday ?? '').trim().isNotEmpty) 'День рождения: ${record.birthday!.trim()}',
-                      if ((record.website ?? '').trim().isNotEmpty) record.website!.trim(),
-                      if (record.groups.isNotEmpty) 'Группы: ${record.groups.join(', ')}',
+                      if ((record.company ?? '').trim().isNotEmpty)
+                        record.company!.trim(),
+                      if ((record.address ?? '').trim().isNotEmpty)
+                        record.address!.trim(),
+                      if ((record.birthday ?? '').trim().isNotEmpty)
+                        'День рождения: ${record.birthday!.trim()}',
+                      if ((record.website ?? '').trim().isNotEmpty)
+                        record.website!.trim(),
+                      if (record.groups.isNotEmpty)
+                        'Группы: ${record.groups.join(', ')}',
                       'Обновлён: ${formatDateTime(record.updatedAt)}',
                     ];
                     final photoBytes = _decodeContactPhoto(record.photoBase64);
@@ -2814,10 +3240,18 @@ class _ContactsTabState extends ConsumerState<_ContactsTab> {
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         leading: CircleAvatar(
-                          backgroundImage: photoBytes == null ? null : MemoryImage(photoBytes),
-                          child: photoBytes == null ? Text(_initials(record.displayName)) : null,
+                          backgroundImage: photoBytes == null
+                              ? null
+                              : MemoryImage(photoBytes),
+                          child: photoBytes == null
+                              ? Text(_initials(record.displayName))
+                              : null,
                         ),
-                        title: Text(record.displayName.isEmpty ? 'Без имени' : record.displayName),
+                        title: Text(
+                          record.displayName.isEmpty
+                              ? 'Без имени'
+                              : record.displayName,
+                        ),
                         subtitle: Text(lines.join('\n')),
                         isThreeLine: lines.length >= 2,
                         trailing: Row(
@@ -2969,12 +3403,16 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
               Expanded(
                 child: Text(
                   'Длина пароля: ${_generatorOptions.length}',
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               Text(
                 'Энтропия: $entropy бит',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -3042,7 +3480,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
               ),
               Text(
                 'Random.secure, гарантированный символ из каждого набора',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -3075,7 +3515,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(widget.entry == null ? 'Новый пароль' : 'Редактирование пароля'),
+      title: Text(
+        widget.entry == null ? 'Новый пароль' : 'Редактирование пароля',
+      ),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -3111,7 +3553,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                   suffixIcon: IconButton(
                     tooltip: _obscure ? 'Показать' : 'Скрыть',
                     icon: Icon(
-                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
                     ),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
@@ -3136,7 +3580,9 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                         : Icons.auto_awesome_rounded,
                   ),
                   label: Text(
-                    _showGenerator ? 'Скрыть генератор паролей' : 'Генератор паролей',
+                    _showGenerator
+                        ? 'Скрыть генератор паролей'
+                        : 'Генератор паролей',
                   ),
                 ),
               ),
@@ -3231,10 +3677,12 @@ class _VaultRecoveryPhraseDialog extends StatefulWidget {
   const _VaultRecoveryPhraseDialog();
 
   @override
-  State<_VaultRecoveryPhraseDialog> createState() => _VaultRecoveryPhraseDialogState();
+  State<_VaultRecoveryPhraseDialog> createState() =>
+      _VaultRecoveryPhraseDialogState();
 }
 
-class _VaultRecoveryPhraseDialogState extends State<_VaultRecoveryPhraseDialog> {
+class _VaultRecoveryPhraseDialogState
+    extends State<_VaultRecoveryPhraseDialog> {
   final TextEditingController _controller = TextEditingController();
 
   @override
@@ -3358,14 +3806,20 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
     _nameController = TextEditingController(text: record?.displayName ?? '');
     _firstNameController = TextEditingController(text: record?.firstName ?? '');
     _lastNameController = TextEditingController(text: record?.lastName ?? '');
-    _phonesController = TextEditingController(text: record?.phones.join(', ') ?? '');
-    _emailsController = TextEditingController(text: record?.emails.join(', ') ?? '');
+    _phonesController = TextEditingController(
+      text: record?.phones.join(', ') ?? '',
+    );
+    _emailsController = TextEditingController(
+      text: record?.emails.join(', ') ?? '',
+    );
     _companyController = TextEditingController(text: record?.company ?? '');
     _notesController = TextEditingController(text: record?.notes ?? '');
     _addressController = TextEditingController(text: record?.address ?? '');
     _birthdayController = TextEditingController(text: record?.birthday ?? '');
     _websiteController = TextEditingController(text: record?.website ?? '');
-    _groupsController = TextEditingController(text: record?.groups.join(', ') ?? '');
+    _groupsController = TextEditingController(
+      text: record?.groups.join(', ') ?? '',
+    );
     _photoBase64 = record?.photoBase64;
   }
 
@@ -3453,7 +3907,9 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(widget.record == null ? 'Новый контакт' : 'Редактирование контакта'),
+      title: Text(
+        widget.record == null ? 'Новый контакт' : 'Редактирование контакта',
+      ),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -3463,14 +3919,20 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Builder(builder: (context) {
-                    final bytes = _decodeContactPhoto(_photoBase64);
-                    return CircleAvatar(
-                      radius: 28,
-                      backgroundImage: bytes == null ? null : MemoryImage(bytes),
-                      child: bytes == null ? const Icon(Icons.person_rounded) : null,
-                    );
-                  }),
+                  Builder(
+                    builder: (context) {
+                      final bytes = _decodeContactPhoto(_photoBase64);
+                      return CircleAvatar(
+                        radius: 28,
+                        backgroundImage: bytes == null
+                            ? null
+                            : MemoryImage(bytes),
+                        child: bytes == null
+                            ? const Icon(Icons.person_rounded)
+                            : null,
+                      );
+                    },
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Wrap(
@@ -3484,7 +3946,8 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
                         ),
                         if (_photoBase64 != null && _photoBase64!.isNotEmpty)
                           TextButton.icon(
-                            onPressed: () => setState(() => _photoBase64 = null),
+                            onPressed: () =>
+                                setState(() => _photoBase64 = null),
                             icon: const Icon(Icons.delete_outline_rounded),
                             label: const Text('Удалить фото'),
                           ),
@@ -3497,7 +3960,9 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               TextField(
                 controller: _nameController,
                 autofocus: widget.record == null,
-                decoration: InputDecoration(labelText: context.tr('Отображаемое имя *')),
+                decoration: InputDecoration(
+                  labelText: context.tr('Отображаемое имя *'),
+                ),
               ),
               const SizedBox(height: 10),
               Row(
@@ -3512,7 +3977,9 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
                   Expanded(
                     child: TextField(
                       controller: _lastNameController,
-                      decoration: InputDecoration(labelText: context.tr('Фамилия')),
+                      decoration: InputDecoration(
+                        labelText: context.tr('Фамилия'),
+                      ),
                     ),
                   ),
                 ],
@@ -3537,7 +4004,9 @@ class _ContactEditDialogState extends State<_ContactEditDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _companyController,
-                decoration: InputDecoration(labelText: context.tr('Организация')),
+                decoration: InputDecoration(
+                  labelText: context.tr('Организация'),
+                ),
               ),
               const SizedBox(height: 10),
               TextField(

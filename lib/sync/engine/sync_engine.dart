@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -35,6 +36,11 @@ import '../clipboard/lan_clipboard_service.dart';
 import '../device/device_control_service.dart';
 import '../notifications/notification_mirror_service.dart';
 import '../scanner/file_scanner.dart';
+
+part 'sync_engine_rpc.dart';
+part 'sync_engine_remote.dart';
+part 'sync_engine_trash.dart';
+part 'sync_engine_share.dart';
 
 /// Исключение движка синхронизации.
 class SyncException implements Exception {
@@ -238,11 +244,15 @@ class SyncEngine {
   final StreamController<List<TransferRecord>> _transfersController =
       StreamController<List<TransferRecord>>.broadcast();
   final List<TransferRecord> _transfers = <TransferRecord>[];
+  final Map<String, TransferControl> _transferControls =
+      <String, TransferControl>{};
+  final Map<String, DateTime> _lastTransferPersistAt = <String, DateTime>{};
   final Map<String, _IncomingUpload> _incomingUploads =
       <String, _IncomingUpload>{};
   final Map<String, _IncomingChatUpload> _incomingChatUploads =
       <String, _IncomingChatUpload>{};
   static const int _maxTransferHistory = 150;
+  bool _historyLoaded = false;
   bool _cancelRequested = false;
   SyncEngineSnapshot _snapshot = const SyncEngineSnapshot();
   final Set<SecureConnection> _attachedConnections = <SecureConnection>{};
@@ -282,7 +292,7 @@ class SyncEngine {
     }
   }
 
-  void _upsertTransfer(TransferRecord record) {
+  void _upsertTransfer(TransferRecord record, {bool persist = true}) {
     final index = _transfers.indexWhere((item) => item.id == record.id);
     if (index >= 0) {
       _transfers[index] = record;
@@ -290,27 +300,319 @@ class SyncEngine {
       _transfers.add(record);
       if (_transfers.length > _maxTransferHistory) {
         _transfers.removeRange(0, _transfers.length - _maxTransferHistory);
+        unawaited(_pruneTransferHistorySafely());
       }
     }
     _emitTransfers();
+    if (persist) {
+      _scheduleTransferPersist(record, force: true);
+    }
   }
 
   void _updateTransfer(
     String id,
-    TransferRecord Function(TransferRecord) update,
-  ) {
+    TransferRecord Function(TransferRecord) update, {
+    bool persist = true,
+  }) {
     final index = _transfers.indexWhere((item) => item.id == id);
     if (index < 0) {
       return;
     }
-    _transfers[index] = update(_transfers[index]);
+    final record = update(_transfers[index]);
+    _transfers[index] = record;
     _emitTransfers();
+    if (persist) {
+      final force =
+          record.status != TransferRecordStatus.active || record.paused;
+      _scheduleTransferPersist(record, force: force);
+    }
+  }
+
+  /// Планирует сохранение записи передачи в историю БД (с троттлингом
+  /// частых обновлений прогресса; финальные статусы пишутся сразу).
+  void _scheduleTransferPersist(TransferRecord record, {bool force = false}) {
+    final now = _clock();
+    if (!force) {
+      final last = _lastTransferPersistAt[record.id];
+      if (last != null &&
+          now.difference(last) < const Duration(milliseconds: 500)) {
+        return;
+      }
+    }
+    _lastTransferPersistAt[record.id] = now;
+    unawaited(_persistTransfer(record));
+  }
+
+  Future<void> _persistTransfer(TransferRecord record) async {
+    try {
+      await _db.upsertTransferHistory(
+        TransferHistoryCompanion(
+          id: Value(record.id),
+          peerId: Value(record.peerId),
+          peerName: Value(record.peerName),
+          fileName: Value(record.fileName),
+          category: Value(record.category.name),
+          receivedBytes: Value(record.receivedBytes),
+          totalBytes: Value(record.totalBytes),
+          incoming: Value(record.incoming),
+          status: Value(record.status.name),
+          error: Value(record.error),
+          sha256: Value(record.sha256),
+          localPath: Value(record.localPath),
+          startedAt: Value(record.startedAt),
+          updatedAt: Value(record.updatedAt),
+        ),
+      );
+    } catch (_) {
+      // Ошибка записи истории не должна прерывать передачу.
+    }
+  }
+
+  Future<void> _pruneTransferHistorySafely() async {
+    try {
+      await _db.pruneTransferHistory(keep: _maxTransferHistory);
+    } catch (_) {
+      // Некритично: история подрежется при следующем запуске.
+    }
+  }
+
+  /// Загружает историю передач из БД один раз при инициализации движка.
+  Future<void> _loadTransferHistory() async {
+    if (_historyLoaded) {
+      return;
+    }
+    _historyLoaded = true;
+    try {
+      final rows = await _db.getTransferHistory(limit: _maxTransferHistory);
+      // rows отсортированы от новых к старым; движок хранит старые в начале.
+      for (final row in rows.reversed) {
+        if (_transfers.any((item) => item.id == row.id)) {
+          continue;
+        }
+        final storedStatus = TransferRecordStatusX.parse(row.status);
+        var status = storedStatus;
+        var error = row.error;
+        if (status == TransferRecordStatus.active) {
+          status = TransferRecordStatus.failed;
+          error = 'Передача прервана перезапуском приложения';
+        }
+        final record = TransferRecord(
+          id: row.id,
+          peerId: row.peerId,
+          peerName: row.peerName,
+          fileName: row.fileName,
+          category: fileCategoryFromWire(row.category),
+          receivedBytes: row.receivedBytes,
+          totalBytes: row.totalBytes,
+          speedBytesPerSecond: 0,
+          incoming: row.incoming,
+          startedAt: row.startedAt,
+          updatedAt: row.updatedAt,
+          status: status,
+          error: error,
+          localPath: row.localPath,
+          sha256: row.sha256,
+          paused: false,
+        );
+        _transfers.add(record);
+        if (storedStatus == TransferRecordStatus.active) {
+          unawaited(_persistTransfer(record));
+        }
+      }
+      _emitTransfers();
+      await _db.pruneTransferHistory(keep: _maxTransferHistory);
+    } catch (_) {
+      // Ошибка чтения истории не должна блокировать запуск движка.
+    }
+  }
+
+  TransferRecord? _findTransfer(String id) {
+    for (final item in _transfers) {
+      if (item.id == id) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  Future<TransferRecord?> _loadTransferFromDb(String id) async {
+    try {
+      final rows = await _db.getTransferHistory(limit: _maxTransferHistory);
+      for (final row in rows) {
+        if (row.id != id) {
+          continue;
+        }
+        return TransferRecord(
+          id: row.id,
+          peerId: row.peerId,
+          peerName: row.peerName,
+          fileName: row.fileName,
+          category: fileCategoryFromWire(row.category),
+          receivedBytes: row.receivedBytes,
+          totalBytes: row.totalBytes,
+          speedBytesPerSecond: 0,
+          incoming: row.incoming,
+          startedAt: row.startedAt,
+          updatedAt: row.updatedAt,
+          status: TransferRecordStatusX.parse(row.status),
+          error: row.error,
+          localPath: row.localPath,
+          sha256: row.sha256,
+          paused: false,
+        );
+      }
+    } catch (_) {
+      // Не удалось прочитать историю — запись считается отсутствующей.
+    }
+    return null;
+  }
+
+  /// Ставит конкретную активную передачу на паузу.
+  Future<bool> pauseTransfer(String id) async {
+    final control = _transferControls[id];
+    if (control == null) {
+      return false;
+    }
+    final record = _findTransfer(id);
+    if (record == null ||
+        record.status != TransferRecordStatus.active ||
+        record.paused) {
+      return false;
+    }
+    control.pause();
+    _updateTransfer(
+      id,
+      (current) => current.copyWith(
+        paused: true,
+        speedBytesPerSecond: 0,
+        status: TransferRecordStatus.active,
+        updatedAt: _clock(),
+      ),
+    );
+    return true;
+  }
+
+  /// Возобновляет приостановленную передачу.
+  Future<bool> resumeTransfer(String id) async {
+    final control = _transferControls[id];
+    if (control == null) {
+      return false;
+    }
+    final record = _findTransfer(id);
+    if (record == null || !record.paused) {
+      return false;
+    }
+    control.resume();
+    _updateTransfer(
+      id,
+      (current) => current.copyWith(paused: false, updatedAt: _clock()),
+    );
+    return true;
+  }
+
+  /// Отменяет конкретную передачу (активную или ожидающую в очереди).
+  Future<bool> cancelTransfer(String id) async {
+    final control = _transferControls[id];
+    final record = _findTransfer(id);
+    if (control != null) {
+      control.cancel();
+      _updateTransfer(
+        id,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.cancelled,
+          paused: false,
+          speedBytesPerSecond: 0,
+          error: 'Отменено пользователем',
+          updatedAt: _clock(),
+        ),
+      );
+      return true;
+    }
+    if (record != null && record.status == TransferRecordStatus.active) {
+      _updateTransfer(
+        id,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.cancelled,
+          paused: false,
+          speedBytesPerSecond: 0,
+          error: 'Отменено пользователем',
+          updatedAt: _clock(),
+        ),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /// Повторяет неудавшуюся или отменённую передачу (запускает синхронизацию
+  /// с тем же устройством).
+  Future<bool> retryTransfer(String id) async {
+    var record = _findTransfer(id);
+    record ??= await _loadTransferFromDb(id);
+    if (record == null) {
+      return false;
+    }
+    if (record.status != TransferRecordStatus.failed &&
+        record.status != TransferRecordStatus.cancelled) {
+      return false;
+    }
+    if (record.peerId.isEmpty || _activeSync != null) {
+      return false;
+    }
+    unawaited(syncNow(peerId: record.peerId));
+    return true;
+  }
+
+  /// Очищает завершённые/ошибочные/отменённые передачи в памяти и БД.
+  Future<int> clearFinishedTransfers() async {
+    final before = _transfers.length;
+    _transfers.removeWhere(
+      (item) => item.status != TransferRecordStatus.active,
+    );
+    for (final id in _lastTransferPersistAt.keys.toList(growable: false)) {
+      if (_findTransfer(id) == null) {
+        _lastTransferPersistAt.remove(id);
+      }
+    }
+    final removedFromList = before - _transfers.length;
+    _emitTransfers();
+    var removedFromDb = 0;
+    try {
+      removedFromDb = await _db.clearFinishedTransferHistory();
+    } catch (_) {}
+    return removedFromDb > 0 ? removedFromDb : removedFromList;
+  }
+
+  /// Полностью очищает историю передач (память и БД).
+  Future<void> clearTransferHistory() async {
+    _transfers.clear();
+    _lastTransferPersistAt.clear();
+    _emitTransfers();
+    try {
+      await _db.clearTransferHistory();
+    } catch (_) {}
+  }
+
+  void _markTransferCancelled(String id) {
+    _updateTransfer(
+      id,
+      (current) => current.copyWith(
+        status: TransferRecordStatus.cancelled,
+        paused: false,
+        speedBytesPerSecond: 0,
+        updatedAt: _clock(),
+        error: 'Отменено пользователем',
+      ),
+    );
   }
 
   /// Отменяет текущую синхронизацию (активный файл прерывается, .part
   /// сохраняется для докачки при следующем запуске).
   Future<void> cancelCurrentSync() async {
     _cancelRequested = true;
+    for (final control in _transferControls.values) {
+      control.cancel();
+    }
     final active = _transfers
         .where((item) => item.status == TransferRecordStatus.active)
         .toList(growable: false);
@@ -318,6 +620,7 @@ class SyncEngine {
       _upsertTransfer(
         record.copyWith(
           status: TransferRecordStatus.cancelled,
+          paused: false,
           speedBytesPerSecond: 0,
           updatedAt: _clock(),
           error: 'Отменено пользователем',
@@ -467,6 +770,7 @@ class SyncEngine {
       }
     }
     await reloadSettings();
+    await _loadTransferHistory();
   }
 
   /// Перечитывает лимит скорости из настроек и применяет его к транспорту.
@@ -1463,6 +1767,22 @@ class SyncEngine {
   // Основной проход синхронизации
   // ---------------------------------------------------------------------------
 
+  /// Обновляет время последней успешной синхронизации в PairedDevices.
+  Future<void> _markPeerLastSync(SecureConnection connection) async {
+    try {
+      final deviceId = connection.remoteDeviceId ?? '';
+      if (deviceId.isEmpty) {
+        return;
+      }
+      final peer = await lookupPairedPeer(_db, deviceId);
+      if (peer != null && peer.dbId != null) {
+        await _db.setPairedDeviceLastSync(peer.dbId!, _clock().toUtc());
+      }
+    } catch (_) {
+      // Ошибка обновления времени синхронизации не критична.
+    }
+  }
+
   Future<_SyncOutcome> _runSync(
     SecureConnection connection,
     String? limits,
@@ -1611,6 +1931,12 @@ class SyncEngine {
       if (!_cancelRequested) {
         await _syncVaultServices(connection, rules, outcome);
       }
+      if (!_cancelRequested &&
+          !outcome.cancelled &&
+          outcome.phase == EnginePhase.idle &&
+          outcome.errors.isEmpty) {
+        await _markPeerLastSync(connection);
+      }
       return outcome;
     }
 
@@ -1751,9 +2077,12 @@ class SyncEngine {
               : entry.sha256;
           final transferId = '${_crypto.randomHex(8)}-$index-$shortSha';
           final transferStartedAt = _clock();
+          final control = TransferControl(transferId: transferId);
+          _transferControls[transferId] = control;
           _upsertTransfer(
             TransferRecord(
               id: transferId,
+              peerId: connection.remoteDeviceId ?? '',
               peerName: peer.name,
               fileName: entry.fileName,
               category: category,
@@ -1764,6 +2093,8 @@ class SyncEngine {
               startedAt: transferStartedAt,
               updatedAt: transferStartedAt,
               status: TransferRecordStatus.active,
+              localPath: item.targetAbsolutePath,
+              sha256: entry.sha256,
             ),
           );
           try {
@@ -1789,6 +2120,9 @@ class SyncEngine {
                 }
               },
               onProgress: (receivedBytes, totalBytes, speed) {
+                if (control.isCancelled) {
+                  return;
+                }
                 _updateTransfer(
                   transferId,
                   (current) => current.copyWith(
@@ -1796,7 +2130,6 @@ class SyncEngine {
                     totalBytes: totalBytes,
                     speedBytesPerSecond: speed,
                     updatedAt: _clock(),
-                    status: TransferRecordStatus.active,
                   ),
                 );
                 activeBytes[index] = receivedBytes;
@@ -1824,6 +2157,7 @@ class SyncEngine {
                   ),
                 );
               },
+              control: control,
             );
             _updateTransfer(
               transferId,
@@ -1834,6 +2168,7 @@ class SyncEngine {
                 status: TransferRecordStatus.completed,
                 updatedAt: _clock(),
                 error: null,
+                paused: false,
               ),
             );
             try {
@@ -1880,72 +2215,67 @@ class SyncEngine {
             }
           } on FileTransferException catch (error) {
             if (_cancelRequested) {
-              _updateTransfer(
-                transferId,
-                (current) => current.copyWith(
-                  status: TransferRecordStatus.cancelled,
-                  speedBytesPerSecond: 0,
-                  updatedAt: _clock(),
-                  error: 'Отменено пользователем',
-                ),
-              );
+              _markTransferCancelled(transferId);
               outcome.cancelled = true;
               break;
             }
-            _updateTransfer(
-              transferId,
-              (current) => current.copyWith(
-                status: TransferRecordStatus.failed,
-                speedBytesPerSecond: 0,
-                updatedAt: _clock(),
-                error: error.message,
-              ),
-            );
-            outcome.errors.add('${entry.fileName}: ${error.message}');
-            await _log(
-              category: category.name,
-              fileName: entry.fileName,
-              direction: _receiveDirectionName(category),
-              status: SyncLogStatus.error.name,
-              message: 'Ошибка передачи файла: ${error.message}',
-            );
+            if (control.isCancelled) {
+              _markTransferCancelled(transferId);
+            } else {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  status: TransferRecordStatus.failed,
+                  paused: false,
+                  speedBytesPerSecond: 0,
+                  updatedAt: _clock(),
+                  error: error.message,
+                ),
+              );
+              outcome.errors.add('${entry.fileName}: ${error.message}');
+              await _log(
+                category: category.name,
+                fileName: entry.fileName,
+                direction: _receiveDirectionName(category),
+                status: SyncLogStatus.error.name,
+                message: 'Ошибка передачи файла: ${error.message}',
+              );
+            }
           } on RemoteCallException catch (error) {
             if (_cancelRequested) {
-              _updateTransfer(
-                transferId,
-                (current) => current.copyWith(
-                  status: TransferRecordStatus.cancelled,
-                  speedBytesPerSecond: 0,
-                  updatedAt: _clock(),
-                  error: 'Отменено пользователем',
-                ),
-              );
+              _markTransferCancelled(transferId);
               outcome.cancelled = true;
               break;
             }
-            _updateTransfer(
-              transferId,
-              (current) => current.copyWith(
-                status: TransferRecordStatus.failed,
-                speedBytesPerSecond: 0,
-                updatedAt: _clock(),
-                error: error.message,
-              ),
-            );
-            outcome.errors.add('${entry.fileName}: ${error.message}');
-            await _log(
-              category: category.name,
-              fileName: entry.fileName,
-              direction: _receiveDirectionName(category),
-              status: SyncLogStatus.error.name,
-              message:
-                  'Удалённое устройство не смогло отдать файл: ${error.message}',
-            );
+            if (control.isCancelled) {
+              _markTransferCancelled(transferId);
+            } else {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  status: TransferRecordStatus.failed,
+                  paused: false,
+                  speedBytesPerSecond: 0,
+                  updatedAt: _clock(),
+                  error: error.message,
+                ),
+              );
+              outcome.errors.add('${entry.fileName}: ${error.message}');
+              await _log(
+                category: category.name,
+                fileName: entry.fileName,
+                direction: _receiveDirectionName(category),
+                status: SyncLogStatus.error.name,
+                message:
+                    'Удалённое устройство не смогло отдать файл: ${error.message}',
+              );
+            }
           } on FileSystemException catch (error) {
             _updateTransfer(
               transferId,
               (current) => current.copyWith(
                 status: TransferRecordStatus.failed,
+                paused: false,
                 speedBytesPerSecond: 0,
                 updatedAt: _clock(),
                 error: error.message,
@@ -1961,38 +2291,38 @@ class SyncEngine {
             );
           } catch (error) {
             if (_cancelRequested) {
-              _updateTransfer(
-                transferId,
-                (current) => current.copyWith(
-                  status: TransferRecordStatus.cancelled,
-                  speedBytesPerSecond: 0,
-                  updatedAt: _clock(),
-                  error: 'Отменено пользователем',
-                ),
-              );
+              _markTransferCancelled(transferId);
               outcome.cancelled = true;
               break;
             }
-            _updateTransfer(
-              transferId,
-              (current) => current.copyWith(
-                status: TransferRecordStatus.failed,
-                speedBytesPerSecond: 0,
-                updatedAt: _clock(),
-                error: '$error',
-              ),
-            );
-            outcome.errors.add('${entry.fileName}: $error');
-            await _log(
-              category: category.name,
-              fileName: entry.fileName,
-              direction: _receiveDirectionName(category),
-              status: SyncLogStatus.error.name,
-              message: 'Ошибка приёма файла: $error',
-            );
-            if (connection.isClosed) {
-              break;
+            if (control.isCancelled) {
+              _markTransferCancelled(transferId);
+            } else {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  status: TransferRecordStatus.failed,
+                  paused: false,
+                  speedBytesPerSecond: 0,
+                  updatedAt: _clock(),
+                  error: '$error',
+                ),
+              );
+              outcome.errors.add('${entry.fileName}: $error');
+              await _log(
+                category: category.name,
+                fileName: entry.fileName,
+                direction: _receiveDirectionName(category),
+                status: SyncLogStatus.error.name,
+                message: 'Ошибка приёма файла: $error',
+              );
+              if (connection.isClosed) {
+                break;
+              }
             }
+          } finally {
+            _transferControls.remove(transferId);
+            _lastTransferPersistAt.remove(transferId);
           }
         }
 
@@ -2029,6 +2359,12 @@ class SyncEngine {
         !outcome.cancelled &&
         !_cancelRequested) {
       await _syncVaultServices(connection, rules, outcome);
+    }
+    if (outcome.phase == EnginePhase.idle &&
+        !outcome.cancelled &&
+        !_cancelRequested &&
+        outcome.errors.isEmpty) {
+      await _markPeerLastSync(connection);
     }
     return outcome;
   }
@@ -2516,661 +2852,6 @@ class SyncEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // RPC-обработчики: манифест и отдача файлов
-  // ---------------------------------------------------------------------------
-
-  Future<Map<String, dynamic>> _handleManifestRequest(
-    Map<String, dynamic> params,
-  ) async {
-    final requested = <String>{};
-    final rawCategories = params['categories'];
-    if (rawCategories is List) {
-      for (final raw in rawCategories) {
-        requested.add('$raw');
-      }
-    }
-    final rules = await _db.getRules();
-    final enabledCategories = <String>{
-      for (final rule in rules)
-        if (rule.enabled) rule.category,
-    };
-    final rows = await _db.getAllIndexEntries();
-    final identity = await _crypto.loadOrCreateIdentity();
-    final entries = <Map<String, dynamic>>[];
-    final seenDeleted = <String>{};
-    for (final row in rows) {
-      if (!requested.contains(row.category) ||
-          !enabledCategories.contains(row.category)) {
-        continue;
-      }
-      final category = fileCategoryFromWire(row.category);
-      if (!category.isFileCategory || row.sha256.isEmpty) {
-        continue;
-      }
-      if (row.syncState == SyncFileState.deleted.name) {
-        if (!seenDeleted.add('${row.category}|${row.sha256}')) {
-          continue;
-        }
-        entries.add(
-          ManifestEntry(
-            relativePath: row.relativePath,
-            category: category,
-            size: row.size,
-            modifiedAt: row.modifiedAt,
-            sha256: row.sha256,
-            deleted: true,
-          ).toJson(),
-        );
-      } else if (row.syncState != SyncFileState.failed.name) {
-        entries.add(
-          ManifestEntry(
-            relativePath: row.relativePath,
-            category: category,
-            size: row.size,
-            modifiedAt: row.modifiedAt,
-            sha256: row.sha256,
-          ).toJson(),
-        );
-      }
-    }
-    return <String, dynamic>{
-      'deviceId': identity.deviceId,
-      'deviceName': _localName,
-      'devicePlatform': _localPlatform,
-      'entries': entries,
-      'generatedAt': _clock().toUtc().millisecondsSinceEpoch,
-    };
-  }
-
-  Future<Map<String, dynamic>> _handleFilePull(
-    SecureConnection connection,
-    Map<String, dynamic> params,
-  ) async {
-    final transferId = _paramString(params, 'transferId');
-    if (transferId.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Не передан transferId'};
-    }
-    final sha256 = _paramString(params, 'sha256');
-    if (sha256.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Не передан sha256'};
-    }
-    final category = fileCategoryFromWire(_paramString(params, 'category'));
-    final relativePath = _paramString(params, 'relativePath');
-    final offset = (params['offset'] as num?)?.toInt() ?? 0;
-    final compress = params['compress'] != false;
-    final delta = params['delta'] == true;
-    final rawDeltaBlockSize = (params['deltaBlockSize'] as num?)?.toInt();
-    final rawDeltaHashes = params['deltaHashes'];
-    List<String>? deltaHashes;
-    var deltaBlockSize = 256 * 1024;
-
-    FileIndexEntry? row = await _db.findIndexEntry(relativePath, category.name);
-    if (row == null ||
-        row.sha256 != sha256 ||
-        row.syncState == SyncFileState.deleted.name) {
-      row =
-          await _db.findActiveBySha(sha256, category: category.name) ??
-          await _db.findActiveBySha(sha256);
-    }
-    if (row == null) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл отсутствует в индексе отправителя',
-      };
-    }
-    final file = File(_ioPath(row.absolutePath));
-    if (!await file.exists()) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл не найден на диске: ${row.relativePath}',
-      };
-    }
-    final actualSize = await file.length();
-    if (actualSize != row.size) {
-      return <String, dynamic>{
-        'ok': false,
-        'error':
-            'Размер файла изменился после индексации (ожидалось ${row.size}, фактически $actualSize)',
-      };
-    }
-    // Валидация параметров дельты от пира: недопустимый размер блока или
-    // завышенный список хешей не должен приводить к OOM/CPU-нагрузке —
-    // в таком случае дельта игнорируется и выполняется полная передача.
-    if (delta &&
-        rawDeltaBlockSize != null &&
-        rawDeltaBlockSize >= 64 * 1024 &&
-        rawDeltaBlockSize <= 4 * 1024 * 1024 &&
-        rawDeltaHashes is List &&
-        rawDeltaHashes.length <= 1 << 20) {
-      final expectedBlocks = actualSize <= 0
-          ? 0
-          : (actualSize + rawDeltaBlockSize - 1) ~/ rawDeltaBlockSize;
-      if (expectedBlocks > 0 && rawDeltaHashes.length == expectedBlocks) {
-        deltaBlockSize = rawDeltaBlockSize;
-        deltaHashes = rawDeltaHashes
-            .map((item) => '$item')
-            .toList(growable: false);
-      }
-    }
-    final result = await FileTransferSender.sendFile(
-      connection: connection,
-      transferId: transferId,
-      file: file,
-      remoteRelativePath: row.relativePath,
-      category: category,
-      sha256: sha256,
-      size: row.size,
-      startOffset: offset,
-      chunkSize: _crypto.chunkSize,
-      compress: compress,
-      deltaBlockHashes: deltaHashes,
-      deltaBlockSize: deltaBlockSize,
-    );
-    final deltaNote = result['deltaUsed'] == true
-        ? ', дельта: переиспользовано ${_formatBytes((result['bytesReused'] as num?)?.toInt() ?? 0)}'
-        : '';
-    await _log(
-      category: row.category,
-      fileName: PathSanitizer.fileNameOf(row.relativePath),
-      direction: _localIsPc
-          ? SyncDirection.pcToPhone.name
-          : SyncDirection.phoneToPc.name,
-      status: SyncLogStatus.success.name,
-      message: 'Отправлен файл (${_formatBytes(row.size)})$deltaNote',
-    );
-    return result;
-  }
-
-  String _paramString(Map<String, dynamic> params, String key) {
-    final value = params[key];
-    return value is String ? value : (value == null ? '' : '$value');
-  }
-
-  // ---------------------------------------------------------------------------
-  // Удалённый проводник: список файлов партнёра и скачивание по требованию
-  // ---------------------------------------------------------------------------
-
-  String _normalizeRemoteFolder(String raw) {
-    final segments = PathSanitizer.splitRelativeSegments(raw)
-        .map(PathSanitizer.sanitizeFileName)
-        .toList(growable: false);
-    return segments.join('/');
-  }
-
-  Future<Map<String, dynamic>> _handleRemoteList(
-    Map<String, dynamic> params,
-  ) async {
-    final query = _paramString(params, 'query').trim().toLowerCase();
-    final categoryFilter = _paramString(params, 'category').trim();
-    final hasFolder = params.containsKey('folder');
-    final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
-    final rules = await _db.getRules();
-    final enabledCategories = <String>{
-      for (final rule in rules)
-        if (rule.enabled) rule.category,
-    };
-    final rows = await _db.getAllIndexEntries();
-    final matching = <FileIndexEntry>[];
-    for (final row in rows) {
-      if (row.syncState == SyncFileState.deleted.name ||
-          row.syncState == SyncFileState.failed.name ||
-          row.sha256.isEmpty) {
-        continue;
-      }
-      if (!enabledCategories.contains(row.category)) {
-        continue;
-      }
-      if (categoryFilter.isNotEmpty && row.category != categoryFilter) {
-        continue;
-      }
-      if (query.isNotEmpty && !row.relativePath.toLowerCase().contains(query)) {
-        continue;
-      }
-      matching.add(row);
-    }
-    matching.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
-
-    // Старый формат (без параметра folder): плоский список всех файлов.
-    if (!hasFolder) {
-      final limited = matching.length > 1000
-          ? matching.sublist(0, 1000)
-          : matching;
-      return <String, dynamic>{
-        'entries': limited.map(_remoteFileJson).toList(growable: false),
-        'total': matching.length,
-      };
-    }
-
-    final folders = <String, ({int count, DateTime modifiedAt})>{};
-    final entries = <Map<String, dynamic>>[];
-    for (final row in matching) {
-      final relative = row.relativePath.replaceAll('\\', '/');
-      String remainder;
-      if (folder.isEmpty) {
-        remainder = relative;
-      } else if (relative == folder) {
-        continue;
-      } else if (relative.startsWith('$folder/')) {
-        remainder = relative.substring(folder.length + 1);
-      } else {
-        continue;
-      }
-      final slash = remainder.indexOf('/');
-      if (slash > 0) {
-        final childName = remainder.substring(0, slash);
-        final childPath = folder.isEmpty ? childName : '$folder/$childName';
-        final existing = folders[childPath];
-        folders[childPath] = (
-          count: (existing?.count ?? 0) + 1,
-          modifiedAt:
-              existing == null || row.modifiedAt.isAfter(existing.modifiedAt)
-              ? row.modifiedAt
-              : existing.modifiedAt,
-        );
-      } else if (remainder.isNotEmpty) {
-        entries.add(_remoteFileJson(row));
-      }
-    }
-    // Физические подпапки (включая только что созданные пустые).
-    try {
-      final root = await _scanner.resolveRootFolderPath();
-      if (root.trim().isNotEmpty) {
-        final basePath = folder.isEmpty
-            ? root
-            : p.joinAll(<String>[root, ...folder.split('/')]);
-        final dir = Directory(_ioPath(basePath));
-        if (await dir.exists()) {
-          await for (final entity in dir.list(followLinks: false)) {
-            if (entity is! Directory) {
-              continue;
-            }
-            final name = p.basename(entity.path);
-            if (name.isEmpty || name.startsWith('.')) {
-              continue;
-            }
-            final childPath = folder.isEmpty ? name : '$folder/$name';
-            folders.putIfAbsent(
-              childPath,
-              () => (count: 0, modifiedAt: _clock()),
-            );
-          }
-        }
-      }
-    } catch (_) {
-      // Физический каталог недоступен — показываем только индекс.
-    }
-    final folderList =
-        folders.entries
-            .map(
-              (entry) => <String, dynamic>{
-                'path': entry.key,
-                'name': entry.key.contains('/')
-                    ? entry.key.substring(entry.key.lastIndexOf('/') + 1)
-                    : entry.key,
-                'count': entry.value.count,
-                'modifiedAt': entry.value.modifiedAt
-                    .toUtc()
-                    .millisecondsSinceEpoch,
-              },
-            )
-            .toList()
-          ..sort(
-            (a, b) => '${a['name']}'.toLowerCase().compareTo(
-              '${b['name']}'.toLowerCase(),
-            ),
-          );
-    if (entries.length > 1000) {
-      entries.removeRange(1000, entries.length);
-    }
-    return <String, dynamic>{
-      'folder': folder,
-      'folders': folderList,
-      'entries': entries,
-      'total': folderList.length + entries.length,
-    };
-  }
-
-  Map<String, dynamic> _remoteFileJson(FileIndexEntry row) {
-    return <String, dynamic>{
-      'relativePath': row.relativePath,
-      'category': row.category,
-      'size': row.size,
-      'modifiedAt': row.modifiedAt.toUtc().millisecondsSinceEpoch,
-      'sha256': row.sha256,
-    };
-  }
-
-  /// Запрашивает содержимое папки на сопряжённом устройстве.
-  Future<RemoteListing> browseRemoteDirectory({
-    String? peerId,
-    String folder = '',
-    String query = '',
-    String? category,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_list',
-      params: <String, dynamic>{
-        'folder': _normalizeRemoteFolder(folder),
-        'query': query.trim(),
-        'category': category ?? '',
-      },
-      timeout: const Duration(seconds: 20),
-    );
-    final entries = <RemoteFileEntry>[];
-    final rawEntries = response['entries'];
-    if (rawEntries is List) {
-      for (final item in rawEntries) {
-        if (item is Map) {
-          try {
-            final entry = RemoteFileEntry.fromJson(
-              Map<String, dynamic>.from(item),
-            );
-            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
-              entries.add(entry);
-            }
-          } catch (_) {
-            // Повреждённая запись пропускается.
-          }
-        }
-      }
-    }
-    final folders = <RemoteFolderEntry>[];
-    final rawFolders = response['folders'];
-    if (rawFolders is List) {
-      for (final item in rawFolders) {
-        if (item is Map) {
-          try {
-            final folderEntry = RemoteFolderEntry.fromJson(
-              Map<String, dynamic>.from(item),
-            );
-            if (folderEntry.path.isNotEmpty) {
-              folders.add(folderEntry);
-            }
-          } catch (_) {}
-        }
-      }
-    }
-    return RemoteListing(
-      entries: entries,
-      folders: folders,
-      total:
-          (response['total'] as num?)?.toInt() ??
-          entries.length + folders.length,
-    );
-  }
-
-  /// Запрашивает список файлов на сопряжённом устройстве (плоский список).
-  Future<List<RemoteFileEntry>> browseRemoteFiles({
-    String? peerId,
-    String query = '',
-    String? category,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_list',
-      params: <String, dynamic>{
-        'query': query.trim(),
-        'category': category ?? '',
-      },
-      timeout: const Duration(seconds: 20),
-    );
-    final result = <RemoteFileEntry>[];
-    final raw = response['entries'];
-    if (raw is List) {
-      for (final item in raw) {
-        if (item is Map) {
-          try {
-            final entry = RemoteFileEntry.fromJson(
-              Map<String, dynamic>.from(item),
-            );
-            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
-              result.add(entry);
-            }
-          } catch (_) {
-            // Повреждённая запись пропускается.
-          }
-        }
-      }
-    }
-    return result;
-  }
-
-  Future<FileIndexEntry?> _findRemoteRow(String relativePath) async {
-    final normalized = relativePath.replaceAll('\\', '/');
-    final rows = await _db.getAllIndexEntries();
-    for (final row in rows) {
-      if (row.syncState != SyncFileState.deleted.name &&
-          row.relativePath.replaceAll('\\', '/') == normalized) {
-        return row;
-      }
-    }
-    return null;
-  }
-
-  Future<Map<String, dynamic>> _handleRemoteMkdir(
-    Map<String, dynamic> params,
-  ) async {
-    final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
-    final rawName = _paramString(params, 'name').trim();
-    if (rawName.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Не указано имя папки'};
-    }
-    final safeName = PathSanitizer.sanitizeFileName(rawName);
-    if (safeName.isEmpty || safeName == 'unnamed') {
-      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
-    }
-    final root = await _scanner.resolveRootFolderPath();
-    if (root.trim().isEmpty) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Корневая папка не выбрана',
-      };
-    }
-    final relativeParts = <String>[
-      if (folder.isNotEmpty) ...folder.split('/'),
-      safeName,
-    ];
-    final relativePath = relativeParts.join('/');
-    final absolutePath = PathSanitizer.joinAbsolute(root, relativeParts);
-    try {
-      final dir = Directory(_ioPath(absolutePath));
-      if (await dir.exists()) {
-        return <String, dynamic>{'ok': false, 'error': 'Папка уже существует'};
-      }
-      await dir.create(recursive: true);
-      await _log(
-        category: FileCategory.custom.name,
-        fileName: safeName,
-        direction: 'remote',
-        status: SyncLogStatus.success.name,
-        message: 'Создана папка через удалённый проводник: $relativePath',
-      );
-      return <String, dynamic>{'ok': true, 'path': relativePath};
-    } catch (error) {
-      return <String, dynamic>{'ok': false, 'error': '$error'};
-    }
-  }
-
-  Future<Map<String, dynamic>> _handleRemoteRename(
-    Map<String, dynamic> params,
-  ) async {
-    final relativePath = _paramString(
-      params,
-      'relativePath',
-    ).replaceAll('\\', '/');
-    final rawName = _paramString(params, 'newName').trim();
-    if (relativePath.isEmpty || rawName.isEmpty) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Не указан файл или новое имя',
-      };
-    }
-    final row = await _findRemoteRow(relativePath);
-    if (row == null) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл не найден в индексе',
-      };
-    }
-    final safeName = PathSanitizer.sanitizeFileName(rawName);
-    if (safeName.isEmpty || safeName == 'unnamed') {
-      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя файла'};
-    }
-    final dirRelative = PathSanitizer.directoryOf(relativePath);
-    final newRelative = dirRelative.isEmpty
-        ? safeName
-        : '$dirRelative/$safeName';
-    if (newRelative == relativePath) {
-      return <String, dynamic>{'ok': true, 'relativePath': relativePath};
-    }
-    final duplicate = await _db.findIndexEntry(newRelative, row.category);
-    if (duplicate != null && duplicate.id != row.id) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл с таким именем уже существует в индексе',
-      };
-    }
-    final source = File(_ioPath(row.absolutePath));
-    if (!await source.exists()) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл отсутствует на диске',
-      };
-    }
-    final newAbsolute = p.join(p.dirname(row.absolutePath), safeName);
-    if (await File(_ioPath(newAbsolute)).exists()) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл с таким именем уже существует',
-      };
-    }
-    try {
-      await source.rename(_ioPath(newAbsolute));
-      await _db.renameIndexEntry(
-        row.id,
-        relativePath: newRelative,
-        absolutePath: newAbsolute,
-        category: row.category,
-      );
-      await _log(
-        category: row.category,
-        fileName: safeName,
-        direction: 'remote',
-        status: SyncLogStatus.success.name,
-        message:
-            'Файл переименован через удалённый проводник: $relativePath → $newRelative',
-      );
-      return <String, dynamic>{
-        'ok': true,
-        'relativePath': newRelative,
-        'absolutePath': newAbsolute,
-      };
-    } catch (error) {
-      return <String, dynamic>{'ok': false, 'error': '$error'};
-    }
-  }
-
-  Future<Map<String, dynamic>> _handleRemoteDelete(
-    Map<String, dynamic> params,
-  ) async {
-    final relativePath = _paramString(
-      params,
-      'relativePath',
-    ).replaceAll('\\', '/');
-    if (relativePath.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Не указан файл'};
-    }
-    final row = await _findRemoteRow(relativePath);
-    if (row == null) {
-      return <String, dynamic>{
-        'ok': false,
-        'error': 'Файл не найден в индексе',
-      };
-    }
-    try {
-      final absolute = row.absolutePath;
-      final file = File(_ioPath(absolute));
-      if (await file.exists()) {
-        if (_localIsPc) {
-          await _moveToTrash(absolute);
-        } else {
-          await file.delete();
-        }
-      }
-      await _db.markIndexDeleted(row.id);
-      await _log(
-        category: row.category,
-        fileName: PathSanitizer.fileNameOf(row.relativePath),
-        direction: 'remote',
-        status: SyncLogStatus.success.name,
-        message:
-            'Файл удалён через удалённый проводник: $relativePath${_localIsPc ? ' (перемещён в корзину версий)' : ''}',
-      );
-      return <String, dynamic>{'ok': true};
-    } catch (error) {
-      return <String, dynamic>{'ok': false, 'error': '$error'};
-    }
-  }
-
-  /// Создаёт папку на сопряжённом устройстве через удалённый проводник.
-  Future<String> createRemoteFolder({
-    required String parentFolder,
-    required String name,
-    String? peerId,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_mkdir',
-      params: <String, dynamic>{'folder': parentFolder, 'name': name},
-      timeout: const Duration(seconds: 15),
-    );
-    if (response['ok'] != true) {
-      throw SyncException('${response['error'] ?? 'Не удалось создать папку'}');
-    }
-    return '${response['path'] ?? name}';
-  }
-
-  /// Переименовывает файл на сопряжённом устройстве.
-  Future<String> renameRemoteEntry({
-    required RemoteFileEntry entry,
-    required String newName,
-    String? peerId,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_rename',
-      params: <String, dynamic>{
-        'relativePath': entry.relativePath,
-        'newName': newName,
-      },
-      timeout: const Duration(seconds: 15),
-    );
-    if (response['ok'] != true) {
-      throw SyncException(
-        '${response['error'] ?? 'Не удалось переименовать файл'}',
-      );
-    }
-    return '${response['relativePath'] ?? entry.relativePath}';
-  }
-
-  /// Удаляет файл на сопряжённом устройстве (на ПК — в корзину версий).
-  Future<void> deleteRemoteEntry(
-    RemoteFileEntry entry, {
-    String? peerId,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_delete',
-      params: <String, dynamic>{'relativePath': entry.relativePath},
-      timeout: const Duration(seconds: 15),
-    );
-    if (response['ok'] != true) {
-      throw SyncException('${response['error'] ?? 'Не удалось удалить файл'}');
-    }
-  }
-
-  // ---------------------------------------------------------------------------
   // Офлайн-очередь удалённого проводника
   // ---------------------------------------------------------------------------
 
@@ -3633,9 +3314,12 @@ class SyncEngine {
     final peerName = connection.peer?.name ?? 'peer';
     final transferId = 'chat-$messageId-${_crypto.randomHex(4)}';
     final startedAt = _clock();
+    final control = TransferControl(transferId: transferId);
+    _transferControls[transferId] = control;
     _upsertTransfer(
       TransferRecord(
         id: transferId,
+        peerId: connection.remoteDeviceId ?? '',
         peerName: peerName,
         fileName: fileName,
         category: FileCategory.custom,
@@ -3646,6 +3330,8 @@ class SyncEngine {
         startedAt: startedAt,
         updatedAt: startedAt,
         status: TransferRecordStatus.active,
+        localPath: localPath,
+        sha256: sha256,
       ),
     );
     var began = false;
@@ -3678,6 +3364,9 @@ class SyncEngine {
         size: size,
         chunkSize: _crypto.chunkSize,
         onProgress: (sentBytes, totalBytes, _) {
+          if (control.isCancelled) {
+            return;
+          }
           final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
           final speed = seconds > 0 ? sentBytes / seconds : 0.0;
           _updateTransfer(
@@ -3687,10 +3376,10 @@ class SyncEngine {
               totalBytes: totalBytes,
               speedBytesPerSecond: speed,
               updatedAt: _clock(),
-              status: TransferRecordStatus.active,
             ),
           );
         },
+        control: control,
       );
       final finish = await connection.request(
         'chat_attachment_finish',
@@ -3711,18 +3400,24 @@ class SyncEngine {
           status: TransferRecordStatus.completed,
           updatedAt: _clock(),
           error: null,
+          paused: false,
         ),
       );
     } catch (error) {
-      _updateTransfer(
-        transferId,
-        (current) => current.copyWith(
-          status: TransferRecordStatus.failed,
-          speedBytesPerSecond: 0,
-          updatedAt: _clock(),
-          error: '$error',
-        ),
-      );
+      if (control.isCancelled) {
+        _markTransferCancelled(transferId);
+      } else {
+        _updateTransfer(
+          transferId,
+          (current) => current.copyWith(
+            status: TransferRecordStatus.failed,
+            paused: false,
+            speedBytesPerSecond: 0,
+            updatedAt: _clock(),
+            error: '$error',
+          ),
+        );
+      }
       if (began && !connection.isClosed) {
         try {
           await connection.request(
@@ -3733,6 +3428,9 @@ class SyncEngine {
         } catch (_) {}
       }
       rethrow;
+    } finally {
+      _transferControls.remove(transferId);
+      _lastTransferPersistAt.remove(transferId);
     }
   }
 
@@ -3758,9 +3456,12 @@ class SyncEngine {
     final shortSha = sha256.length >= 8 ? sha256.substring(0, 8) : sha256;
     final transferId = 'upload-${_crypto.randomHex(6)}-$shortSha';
     final startedAt = _clock();
+    final control = TransferControl(transferId: transferId);
+    _transferControls[transferId] = control;
     _upsertTransfer(
       TransferRecord(
         id: transferId,
+        peerId: connection.remoteDeviceId ?? '',
         peerName: peerName,
         fileName: fileName,
         category: targetCategory,
@@ -3771,6 +3472,8 @@ class SyncEngine {
         startedAt: startedAt,
         updatedAt: startedAt,
         status: TransferRecordStatus.active,
+        localPath: localPath,
+        sha256: sha256,
       ),
     );
     var began = false;
@@ -3803,6 +3506,9 @@ class SyncEngine {
         size: size,
         chunkSize: _crypto.chunkSize,
         onProgress: (sentBytes, totalBytes, _) {
+          if (control.isCancelled) {
+            return;
+          }
           final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
           final speed = seconds > 0 ? sentBytes / seconds : 0.0;
           _updateTransfer(
@@ -3812,11 +3518,11 @@ class SyncEngine {
               totalBytes: totalBytes,
               speedBytesPerSecond: speed,
               updatedAt: _clock(),
-              status: TransferRecordStatus.active,
             ),
           );
           onProgress?.call(sentBytes, totalBytes, speed);
         },
+        control: control,
       );
       final finish = await connection.request(
         'remote_upload_finish',
@@ -3838,6 +3544,7 @@ class SyncEngine {
           status: TransferRecordStatus.completed,
           updatedAt: _clock(),
           error: null,
+          paused: false,
         ),
       );
       await _log(
@@ -3850,15 +3557,20 @@ class SyncEngine {
       );
       return relativePath;
     } catch (error) {
-      _updateTransfer(
-        transferId,
-        (current) => current.copyWith(
-          status: TransferRecordStatus.failed,
-          speedBytesPerSecond: 0,
-          updatedAt: _clock(),
-          error: '$error',
-        ),
-      );
+      if (control.isCancelled) {
+        _markTransferCancelled(transferId);
+      } else {
+        _updateTransfer(
+          transferId,
+          (current) => current.copyWith(
+            status: TransferRecordStatus.failed,
+            paused: false,
+            speedBytesPerSecond: 0,
+            updatedAt: _clock(),
+            error: '$error',
+          ),
+        );
+      }
       if (began && !connection.isClosed) {
         try {
           await connection.request(
@@ -3869,6 +3581,9 @@ class SyncEngine {
         } catch (_) {}
       }
       rethrow;
+    } finally {
+      _transferControls.remove(transferId);
+      _lastTransferPersistAt.remove(transferId);
     }
   }
 
@@ -3901,9 +3616,12 @@ class SyncEngine {
         : entry.sha256;
     final transferId = 'remote-${_crypto.randomHex(6)}-$shortSha';
     final startedAt = _clock();
+    final control = TransferControl(transferId: transferId);
+    _transferControls[transferId] = control;
     _upsertTransfer(
       TransferRecord(
         id: transferId,
+        peerId: connection.remoteDeviceId ?? '',
         peerName: remoteName,
         fileName: entry.fileName,
         category: entry.category,
@@ -3914,6 +3632,8 @@ class SyncEngine {
         startedAt: startedAt,
         updatedAt: startedAt,
         status: TransferRecordStatus.active,
+        localPath: targetPath,
+        sha256: entry.sha256,
       ),
     );
     try {
@@ -3928,6 +3648,9 @@ class SyncEngine {
         targetAbsolutePath: _ioPath(targetPath),
         chunkSize: _crypto.chunkSize,
         onProgress: (receivedBytes, totalBytes, speed) {
+          if (control.isCancelled) {
+            return;
+          }
           _updateTransfer(
             transferId,
             (current) => current.copyWith(
@@ -3935,11 +3658,11 @@ class SyncEngine {
               totalBytes: totalBytes,
               speedBytesPerSecond: speed,
               updatedAt: _clock(),
-              status: TransferRecordStatus.active,
             ),
           );
           onProgress?.call(receivedBytes, totalBytes, speed);
         },
+        control: control,
       );
       _updateTransfer(
         transferId,
@@ -3950,6 +3673,7 @@ class SyncEngine {
           status: TransferRecordStatus.completed,
           updatedAt: _clock(),
           error: null,
+          paused: false,
         ),
       );
       try {
@@ -3966,16 +3690,24 @@ class SyncEngine {
       );
       return received.path;
     } catch (error) {
-      _updateTransfer(
-        transferId,
-        (current) => current.copyWith(
-          status: TransferRecordStatus.failed,
-          speedBytesPerSecond: 0,
-          updatedAt: _clock(),
-          error: '$error',
-        ),
-      );
+      if (control.isCancelled) {
+        _markTransferCancelled(transferId);
+      } else {
+        _updateTransfer(
+          transferId,
+          (current) => current.copyWith(
+            status: TransferRecordStatus.failed,
+            paused: false,
+            speedBytesPerSecond: 0,
+            updatedAt: _clock(),
+            error: '$error',
+          ),
+        );
+      }
       rethrow;
+    } finally {
+      _transferControls.remove(transferId);
+      _lastTransferPersistAt.remove(transferId);
     }
   }
 
@@ -4008,437 +3740,88 @@ class SyncEngine {
         : 'preview';
     final targetPath = p.join(dir.path, '${prefix}_$safeName');
     final transferId = 'preview-${_crypto.randomHex(6)}-$prefix';
-    final received = await FileTransferReceiver.receive(
-      connection: connection,
-      crypto: _crypto,
-      transferId: transferId,
-      remoteRelativePath: entry.relativePath,
-      category: entry.category,
-      expectedSha256: entry.sha256,
-      expectedSize: entry.size,
-      targetAbsolutePath: _ioPath(targetPath),
-      chunkSize: _crypto.chunkSize,
-      onProgress: onProgress,
+    final startedAt = _clock();
+    final control = TransferControl(transferId: transferId);
+    _transferControls[transferId] = control;
+    _upsertTransfer(
+      TransferRecord(
+        id: transferId,
+        peerId: connection.remoteDeviceId ?? '',
+        peerName: remoteName,
+        fileName: entry.fileName,
+        category: entry.category,
+        receivedBytes: 0,
+        totalBytes: entry.size,
+        speedBytesPerSecond: 0,
+        incoming: true,
+        startedAt: startedAt,
+        updatedAt: startedAt,
+        status: TransferRecordStatus.active,
+        localPath: targetPath,
+        sha256: entry.sha256,
+      ),
     );
-    return PathSanitizer.stripWindowsLongPathPrefix(received.path);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Проверка наличия файлов на ПК (для безопасной очистки телефона)
-  // ---------------------------------------------------------------------------
-
-  /// Запрашивает манифест сопряжённого устройства и возвращает SHA-256
-  /// активных файлов (для подтверждения наличия копии перед очисткой).
-  Future<Set<String>> fetchRemoteActiveHashes({
-    Set<FileCategory> categories = const <FileCategory>{
-      FileCategory.photos,
-      FileCategory.screenshots,
-      FileCategory.videos,
-    },
-  }) async {
-    var connection = activeConnection;
-    connection ??= (await _obtainConnection()).connection;
-    final response = await connection.request(
-      'manifest_request',
-      params: <String, dynamic>{
-        'categories': categories.map((category) => category.name).toList(),
-      },
-      timeout: const Duration(seconds: 20),
-    );
-    final result = <String>{};
-    final rawEntries = response['entries'];
-    if (rawEntries is List) {
-      for (final raw in rawEntries) {
-        if (raw is Map) {
-          try {
-            final entry = ManifestEntry.fromJson(
-              Map<String, dynamic>.from(raw),
-            );
-            if (!entry.deleted && entry.sha256.isNotEmpty) {
-              result.add(entry.sha256);
-            }
-          } catch (_) {
-            // Повреждённая запись пропускается.
+    try {
+      final received = await FileTransferReceiver.receive(
+        connection: connection,
+        crypto: _crypto,
+        transferId: transferId,
+        remoteRelativePath: entry.relativePath,
+        category: entry.category,
+        expectedSha256: entry.sha256,
+        expectedSize: entry.size,
+        targetAbsolutePath: _ioPath(targetPath),
+        chunkSize: _crypto.chunkSize,
+        onProgress: (receivedBytes, totalBytes, speed) {
+          if (control.isCancelled) {
+            return;
           }
-        }
-      }
-    }
-    return result;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Локальная корзина версий .lansync_trash (ПК)
-  // ---------------------------------------------------------------------------
-
-  /// Путь к скрытой корзине версий на ПК.
-  Future<String?> trashDirectoryPath() async {
-    if (!_localIsPc) {
-      return null;
-    }
-    final root = await _scanner.resolveRootFolderPath();
-    if (root.isEmpty) {
-      return null;
-    }
-    return p.join(root, '.lansync_trash');
-  }
-
-  Future<String?> _moveToTrash(String absolutePath) async {
-    if (!_localIsPc) {
-      return null;
-    }
-    final source = File(_ioPath(absolutePath));
-    if (!await source.exists()) {
-      return null;
-    }
-    final root = await _scanner.resolveRootFolderPath();
-    if (root.isEmpty) {
-      return null;
-    }
-    final trashPath = p.join(root, '.lansync_trash');
-    final normalizedTrash = p.normalize(trashPath).toLowerCase();
-    final normalizedSource = p.normalize(absolutePath).toLowerCase();
-    if (normalizedSource.startsWith(normalizedTrash)) {
-      return null;
-    }
-    final trashDir = Directory(_ioPath(trashPath));
-    await trashDir.create(recursive: true);
-    // Сохраняем исходный путь относительно корневой папки внутри пакета-каталога
-    // .lansync_trash/<timestamp>/<relativePath>, чтобы файл можно было восстановить
-    // на прежнее место (см. listTrashItems / restoreTrashItem).
-    var relativeFromRoot = p.relative(absolutePath, from: root);
-    if (relativeFromRoot.startsWith('..') || p.isAbsolute(relativeFromRoot)) {
-      relativeFromRoot = p.basename(absolutePath);
-    }
-    final safeSegments = PathSanitizer.sanitizeRelativePath(
-      relativeFromRoot.replaceAll('\\', '/'),
-    ).sanitizedPath.split('/');
-    final stamp = _clock().millisecondsSinceEpoch;
-    var batchPath = p.join(trashDir.path, '$stamp');
-    var counter = 1;
-    while (await Directory(batchPath).exists()) {
-      batchPath = p.join(trashDir.path, '${stamp}_$counter');
-      counter++;
-    }
-    final target = File(p.joinAll(<String>[batchPath, ...safeSegments]));
-    await target.parent.create(recursive: true);
-    try {
-      await source.rename(target.path);
-    } on FileSystemException {
-      await source.copy(target.path);
-      await source.delete();
-    }
-    return target.path;
-  }
-
-  /// Список файлов в локальной корзине версий .lansync_trash (только ПК).
-  Future<List<TrashItem>> listTrashItems({int limit = 300}) async {
-    if (!_localIsPc) {
-      return const <TrashItem>[];
-    }
-    final root = await _scanner.resolveRootFolderPath();
-    if (root.isEmpty) {
-      return const <TrashItem>[];
-    }
-    final trashDir = Directory(_ioPath(p.join(root, '.lansync_trash')));
-    if (!await trashDir.exists()) {
-      return const <TrashItem>[];
-    }
-    final items = <TrashItem>[];
-    try {
-      await for (final batchEntity in trashDir.list(followLinks: false)) {
-        if (batchEntity is Directory) {
-          final batchName = p.basename(
-            PathSanitizer.stripWindowsLongPathPrefix(batchEntity.path),
+          _updateTransfer(
+            transferId,
+            (current) => current.copyWith(
+              receivedBytes: receivedBytes,
+              totalBytes: totalBytes,
+              speedBytesPerSecond: speed,
+              updatedAt: _clock(),
+            ),
           );
-          final stamp = int.tryParse(batchName.split('_').first);
-          final DateTime deletedAt;
-          if (stamp != null && stamp > 0) {
-            deletedAt = DateTime.fromMillisecondsSinceEpoch(stamp);
-          } else {
-            deletedAt = (await batchEntity.stat()).modified;
-          }
-          await for (final entity in batchEntity.list(
-            recursive: true,
-            followLinks: false,
-          )) {
-            if (entity is! File) {
-              continue;
-            }
-            try {
-              final entityPath = PathSanitizer.stripWindowsLongPathPrefix(
-                entity.path,
-              );
-              final batchPath = PathSanitizer.stripWindowsLongPathPrefix(
-                batchEntity.path,
-              );
-              final relative = p.relative(entityPath, from: batchPath);
-              final stat = await entity.stat();
-              items.add(
-                TrashItem(
-                  batchName: batchName,
-                  relativePath: relative.replaceAll('\\', '/'),
-                  size: stat.size,
-                  deletedAt: deletedAt,
-                  originalPath: p.join(root, relative),
-                ),
-              );
-            } catch (_) {
-              // Отдельный повреждённый элемент корзины пропускаем.
-            }
-          }
-        } else if (batchEntity is File) {
-          // Файл старого плоского формата: восстановление в [Корень]/Restored.
-          try {
-            final stat = await batchEntity.stat();
-            final name = p.basename(
-              PathSanitizer.stripWindowsLongPathPrefix(batchEntity.path),
-            );
-            items.add(
-              TrashItem(
-                batchName: '',
-                relativePath: name,
-                size: stat.size,
-                deletedAt: stat.modified,
-                originalPath: p.join(root, 'Restored', name),
-                legacy: true,
-              ),
-            );
-          } catch (_) {}
-        }
-      }
-    } catch (_) {
-      // Корзина недоступна — возвращаем то, что успели прочитать.
-    }
-    items.sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
-    if (items.length > limit) {
-      return items.sublist(0, limit);
-    }
-    return items;
-  }
-
-  /// Возвращает абсолютный путь к файлу конкретной версии в .lansync_trash
-  /// (для предпросмотра в «Машине времени»).
-  Future<String> trashItemFilePath(TrashItem item) async {
-    final root = await _scanner.resolveRootFolderPath();
-    if (root.isEmpty) {
-      throw const SyncException('Не выбрана корневая папка ПК');
-    }
-    final trashPath = p.join(root, '.lansync_trash');
-    final String path;
-    if (item.legacy || item.batchName.isEmpty) {
-      path = p.join(trashPath, item.relativePath);
-    } else {
-      path = p.joinAll(<String>[
-        trashPath,
-        item.batchName,
-        ...item.relativePath.split('/'),
-      ]);
-    }
-    final file = File(_ioPath(path));
-    if (!await file.exists()) {
-      throw const SyncException('Файл уже отсутствует в корзине');
-    }
-    return path;
-  }
-
-  /// Восстанавливает файл из .lansync_trash на исходное место (или в Restored/
-  /// для старого формата). При занятом пути создаётся копия с суффиксом конфликта.
-  Future<String> restoreTrashItem(TrashItem item) async {
-    if (!_localIsPc) {
-      throw const SyncException(
-        'Восстановление из корзины доступно только на ПК',
+          onProgress?.call(receivedBytes, totalBytes, speed);
+        },
+        control: control,
       );
-    }
-    final root = await _scanner.resolveRootFolderPath();
-    if (root.isEmpty) {
-      throw const SyncException('Не выбрана корневая папка ПК');
-    }
-    final trashPath = p.join(root, '.lansync_trash');
-    final File source;
-    final String targetOriginal;
-    if (item.legacy || item.batchName.isEmpty) {
-      source = File(_ioPath(p.join(trashPath, item.relativePath)));
-      targetOriginal = p.join(root, 'Restored', item.relativePath);
-    } else {
-      final batchDir = p.join(trashPath, item.batchName);
-      source = File(
-        _ioPath(p.joinAll(<String>[batchDir, ...item.relativePath.split('/')])),
-      );
-      targetOriginal = p.joinAll(<String>[
-        root,
-        ...item.relativePath.split('/'),
-      ]);
-    }
-    if (!await source.exists()) {
-      throw const SyncException('Файл уже отсутствует в корзине');
-    }
-    var targetPath = targetOriginal;
-    if (await File(_ioPath(targetPath)).exists()) {
-      final conflictName = PathSanitizer.sanitizeFileName(
-        PathSanitizer.conflictFileName(
-          p.basename(targetPath),
-          'Restored',
-          _clock().toLocal(),
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          receivedBytes: entry.size,
+          totalBytes: entry.size,
+          speedBytesPerSecond: 0,
+          status: TransferRecordStatus.completed,
+          updatedAt: _clock(),
+          error: null,
+          paused: false,
         ),
       );
-      targetPath = p.join(p.dirname(targetPath), conflictName);
-    }
-    final targetFile = File(_ioPath(targetPath));
-    await targetFile.parent.create(recursive: true);
-    try {
-      await source.rename(targetFile.path);
-    } on FileSystemException {
-      await source.copy(targetFile.path);
-      await source.delete();
-    }
-    if (!item.legacy && item.batchName.isNotEmpty) {
-      try {
-        final batchDir = Directory(_ioPath(p.join(trashPath, item.batchName)));
-        if (await batchDir.exists() && await batchDir.list().isEmpty) {
-          await batchDir.delete();
-        }
-      } catch (_) {
-        // Пустой каталог-пакет удалится при следующей очистке корзины.
+      return PathSanitizer.stripWindowsLongPathPrefix(received.path);
+    } catch (error) {
+      if (control.isCancelled) {
+        _markTransferCancelled(transferId);
+      } else {
+        _updateTransfer(
+          transferId,
+          (current) => current.copyWith(
+            status: TransferRecordStatus.failed,
+            paused: false,
+            speedBytesPerSecond: 0,
+            updatedAt: _clock(),
+            error: '$error',
+          ),
+        );
       }
+      rethrow;
+    } finally {
+      _transferControls.remove(transferId);
+      _lastTransferPersistAt.remove(transferId);
     }
-    await _log(
-      category: 'system',
-      fileName: PathSanitizer.fileNameOf(targetPath),
-      direction: 'local',
-      status: SyncLogStatus.success.name,
-      message: 'Файл восстановлен из .lansync_trash: $targetPath',
-    );
-    return targetPath;
-  }
-
-  /// Удаляет из .lansync_trash файлы старше срока хранения (14/30 дней).
-  Future<int> cleanupTrash() async {
-    if (!_localIsPc) {
-      return 0;
-    }
-    final trashPath = await trashDirectoryPath();
-    if (trashPath == null) {
-      return 0;
-    }
-    final dir = Directory(_ioPath(trashPath));
-    if (!await dir.exists()) {
-      return 0;
-    }
-    final settings = await _db.getSettings();
-    final cutoff = _clock().subtract(
-      Duration(days: settings.trashRetentionDays),
-    );
-    var removed = 0;
-    try {
-      await for (final entity in dir.list(followLinks: false)) {
-        try {
-          final stat = await entity.stat();
-          if (stat.modified.toUtc().isBefore(cutoff.toUtc())) {
-            await entity.delete(recursive: entity is Directory);
-            removed++;
-          }
-        } catch (_) {
-          // Отдельные занятые файлы пропускаем до следующего запуска.
-        }
-      }
-    } catch (_) {
-      // Корзина недоступна — не мешаем синхронизации.
-    }
-    return removed;
-  }
-
-  // ---------------------------------------------------------------------------
-  // «Поделиться» с Android: мгновенная внеочередная отправка
-  // ---------------------------------------------------------------------------
-
-  /// Добавляет файлы из Share Intent в индекс и немедленно запускает синхронизацию.
-  Future<int> handleSharedFiles(
-    List<String> paths, {
-    String? senderHint,
-  }) async {
-    if (paths.isEmpty) {
-      return 0;
-    }
-    final supportDir = await getApplicationSupportDirectory();
-    final inbox = Directory(p.join(supportDir.path, 'ShareInbox'));
-    await inbox.create(recursive: true);
-    var added = 0;
-    for (final rawPath in paths) {
-      final source = File(rawPath);
-      if (!await source.exists()) {
-        continue;
-      }
-      final originalName = PathSanitizer.sanitizeFileName(p.basename(rawPath));
-      var classified = CategoryClassifier.classify(rawPath);
-      if (!classified.isFileCategory) {
-        classified = FileCategory.documents;
-      }
-      var targetName = originalName;
-      var target = File(p.join(inbox.path, targetName));
-      var counter = 1;
-      while (await target.exists()) {
-        targetName = '${counter}_$originalName';
-        target = File(p.join(inbox.path, targetName));
-        counter++;
-      }
-      await source.copy(target.path);
-      try {
-        final sourceStat = await source.stat();
-        await target.setLastModified(sourceStat.modified);
-      } catch (_) {}
-      final stat = await target.stat();
-      final sha256 = await _crypto.sha256File(target.path);
-      final relativePath = 'ShareInbox/$targetName';
-      await _db.upsertIndexEntry(
-        relativePath: relativePath,
-        absolutePath: target.path,
-        category: classified.name,
-        size: stat.size,
-        modifiedAt: stat.modified.toUtc(),
-        sha256: sha256,
-        syncState: SyncFileState.pending.name,
-        clearLastSyncedAt: true,
-        originalRelativePath: rawPath,
-      );
-      added++;
-    }
-    if (added > 0) {
-      await _log(
-        category: 'custom',
-        fileName: 'Поделиться',
-        direction: 'share',
-        status: SyncLogStatus.success.name,
-        message:
-            'Получено файлов через «Поделиться»: $added. Запуск внеочередной отправки${senderHint == null ? '' : ' ($senderHint)'}.',
-      );
-      unawaited(syncNow().catchError((Object _) {}));
-    }
-    return added;
-  }
-
-  /// Отправляет текст из Share Intent через LAN Clipboard (с внеочередным подключением).
-  Future<void> handleSharedText(String text) async {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) {
-      return;
-    }
-    final clipboard = _clipboardService;
-    if (clipboard == null) {
-      throw const SyncException('Сервис LAN Clipboard не инициализирован');
-    }
-    try {
-      await clipboard.sendText(trimmed);
-    } catch (_) {
-      await syncNow();
-      await clipboard.sendText(trimmed);
-    }
-    await _log(
-      category: 'custom',
-      fileName: 'Текст',
-      direction: 'clipboard',
-      status: SyncLogStatus.success.name,
-      message: 'Текст из «Поделиться» отправлен на сопряжённое устройство',
-    );
   }
 
   // ---------------------------------------------------------------------------
@@ -4479,6 +3862,11 @@ class SyncEngine {
   /// Останавливает слушателей и освобождает поток состояния.
   Future<void> dispose() async {
     _disposed = true;
+    for (final control in _transferControls.values) {
+      control.cancel();
+    }
+    _transferControls.clear();
+    _lastTransferPersistAt.clear();
     await _serverConnectionSubscription?.cancel();
     _serverConnectionSubscription = null;
     for (final subscription in _subscriptions) {

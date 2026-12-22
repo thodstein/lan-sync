@@ -465,41 +465,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
-  Future<void> _deleteSelectedGroup() async {
-    if (_selectedGroupId.isEmpty) {
-      return;
-    }
-    final confirmed = await showDialog<bool>(
+  Future<void> _manageSelectedGroup(ChatGroup group) async {
+    final action = await showDialog<_GroupManageAction>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Удалить группу?'),
-        content: const Text(
-          'Групповой чат и его сообщения на этом устройстве будут удалены. У других участников переписка сохранится.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Удалить'),
-          ),
-        ],
-      ),
+      builder: (dialogContext) => _GroupManageDialog(group: group),
     );
-    if (confirmed != true) {
+    if (action == null || !mounted) {
       return;
     }
-    try {
-      await ref.read(appServicesProvider).chat.deleteGroup(_selectedGroupId);
-      if (mounted) {
-        setState(() => _selectedGroupId = '');
-      }
-      await _loadMeta();
-      _snack('Группа удалена.');
-    } catch (error) {
-      _snack('Не удалось удалить группу: $error');
+    switch (action) {
+      case _GroupManageAction.saved:
+        await _loadMeta();
+        if (mounted) {
+          _snack('Группа обновлена');
+        }
+      case _GroupManageAction.left:
+        if (mounted) {
+          setState(() => _selectedGroupId = '');
+        }
+        await _loadMeta();
+        if (mounted) {
+          _snack('Вы покинули группу');
+        }
     }
   }
 
@@ -689,7 +676,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                           label: const Text('Ответить'),
                                         ),
                                       IconButton(
-                                        tooltip: 'Удалить из истории',
+                                        tooltip: context.tr(
+                                          'Удалить из истории',
+                                        ),
                                         icon: const Icon(
                                           Icons.delete_outline_rounded,
                                           size: 18,
@@ -785,7 +774,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return;
       }
       _controller.clear();
-      unawaited(services.chat.sendTyping(false));
+      unawaited(services.chat.sendTyping(false, groupId: _selectedGroupId));
       setState(() => _replyTo = null);
       _focusNode.requestFocus();
       _afterSendResult(message);
@@ -831,7 +820,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return;
       }
       _controller.clear();
-      unawaited(services.chat.sendTyping(false));
+      unawaited(services.chat.sendTyping(false, groupId: _selectedGroupId));
       setState(() => _replyTo = null);
       _afterSendResult(message);
     } on ChatException catch (error) {
@@ -947,7 +936,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         replyPreview: reply == null ? '' : _previewOf(reply),
       );
       if (mounted) {
-        unawaited(services.chat.sendTyping(false));
+        unawaited(services.chat.sendTyping(false, groupId: _selectedGroupId));
         setState(() => _replyTo = null);
         _afterSendResult(message);
       }
@@ -1161,7 +1150,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'История уведомлений',
+                            tooltip: context.tr('История уведомлений'),
                             onPressed: _showNotificationHistory,
                             icon: const Icon(
                               Icons.notifications_active_outlined,
@@ -1219,14 +1208,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         icon: const Icon(Icons.group_add_rounded, size: 18),
                         label: const Text('Новая группа'),
                       ),
-                      if (_selectedGroupId.isNotEmpty)
+                      if (selectedGroup != null)
                         OutlinedButton.icon(
-                          onPressed: _deleteSelectedGroup,
+                          onPressed: () =>
+                              unawaited(_manageSelectedGroup(selectedGroup)),
                           icon: const Icon(
-                            Icons.delete_outline_rounded,
+                            Icons.manage_accounts_outlined,
                             size: 18,
                           ),
-                          label: const Text('Удалить группу'),
+                          label: const Text('Управление группой'),
                         ),
                     ],
                   ),
@@ -1343,6 +1333,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   itemCount: reversed.length,
                   itemBuilder: (context, index) {
                     final message = reversed[index];
+                    if (message.kind == 'system') {
+                      return _SystemMessageTile(message: message);
+                    }
                     return _ChatBubble(
                       message: message,
                       showSenderName:
@@ -1449,7 +1442,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: <Widget>[
                         IconButton.filledTonal(
-                          tooltip: 'Прикрепить файл',
+                          tooltip: context.tr('Прикрепить файл'),
                           onPressed: _sending || _recording
                               ? null
                               : _pickAttachment,
@@ -1483,6 +1476,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               unawaited(
                                 services.chat.sendTyping(
                                   value.trim().isNotEmpty,
+                                  groupId: _selectedGroupId,
                                 ),
                               );
                             },
@@ -2015,7 +2009,7 @@ class _ChatBubbleState extends State<_ChatBubble> {
                     ],
                     if (widget.onReply != null)
                       IconButton(
-                        tooltip: 'Ответить',
+                        tooltip: context.tr('Ответить'),
                         padding: const EdgeInsets.all(8),
                         constraints: const BoxConstraints(
                           minWidth: 40,
@@ -2030,7 +2024,7 @@ class _ChatBubbleState extends State<_ChatBubble> {
                       ),
                     if (widget.onReact != null)
                       IconButton(
-                        tooltip: 'Реакция',
+                        tooltip: context.tr('Реакция'),
                         padding: const EdgeInsets.all(8),
                         constraints: const BoxConstraints(
                           minWidth: 40,
@@ -2130,6 +2124,458 @@ class _EditMessageDialogState extends State<_EditMessageDialog> {
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),
           child: const Text('Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+enum _GroupManageAction { saved, left }
+
+/// Компактная центрированная плашка системного сообщения группы (например,
+/// «Группа переименована…»): без пузыря, кнопок и статусов доставки.
+class _SystemMessageTile extends StatelessWidget {
+  const _SystemMessageTile({required this.message});
+
+  final ChatMessageRow message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  message.body,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupMemberOption {
+  const _GroupMemberOption({
+    required this.deviceId,
+    required this.name,
+    required this.platform,
+  });
+
+  final String deviceId;
+  final String name;
+  final String platform;
+
+  String get shortId =>
+      deviceId.length > 10 ? '${deviceId.substring(0, 10)}…' : deviceId;
+}
+
+/// Диалог управления группой: переименование, изменение состава участников
+/// и выход из группы.
+class _GroupManageDialog extends ConsumerStatefulWidget {
+  const _GroupManageDialog({required this.group});
+
+  final ChatGroup group;
+
+  @override
+  ConsumerState<_GroupManageDialog> createState() => _GroupManageDialogState();
+}
+
+class _GroupManageDialogState extends ConsumerState<_GroupManageDialog> {
+  late final TextEditingController _nameController;
+  late final Set<String> _selectedIds;
+  bool _saving = false;
+  bool _leaving = false;
+  String? _error;
+
+  bool get _busy => _saving || _leaving;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.group.name);
+    _selectedIds = <String>{...widget.group.memberIds};
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  /// Сопряжённые устройства (с вычисленным deviceId) плюс участники группы,
+  /// которых нет в локальном списке сопряжённых, — чтобы не потерять их при
+  /// сохранении.
+  List<_GroupMemberOption> _buildOptions(List<PairedDevice> devices) {
+    final options = <_GroupMemberOption>[];
+    final seen = <String>{};
+    for (final device in devices) {
+      try {
+        final peer = pairedPeerFromRow(device);
+        if (seen.add(peer.deviceId)) {
+          options.add(
+            _GroupMemberOption(
+              deviceId: peer.deviceId,
+              name: device.name,
+              platform: device.platform,
+            ),
+          );
+        }
+      } catch (_) {
+        // Повреждённая запись сопряжённого устройства пропускается.
+      }
+    }
+    for (final memberId in widget.group.memberIds) {
+      if (seen.add(memberId)) {
+        final storedName = widget.group.memberNames[memberId]?.trim() ?? '';
+        options.add(
+          _GroupMemberOption(
+            deviceId: memberId,
+            name: storedName.isEmpty ? memberId : storedName,
+            platform: 'Участник группы',
+          ),
+        );
+      }
+    }
+    return options;
+  }
+
+  Map<String, String> _pairedMemberNames(List<PairedDevice> devices) {
+    final names = <String, String>{};
+    for (final device in devices) {
+      try {
+        names[pairedPeerFromRow(device).deviceId] = device.name;
+      } catch (_) {
+        // Повреждённая запись игнорируется.
+      }
+    }
+    return names;
+  }
+
+  Future<void> _save() async {
+    if (_busy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    final devices =
+        ref.read(pairedDevicesProvider).asData?.value ?? const <PairedDevice>[];
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await services.chat.updateGroup(
+        widget.group.id,
+        name: _nameController.text,
+        memberIds: _selectedIds.toList(growable: false),
+        memberNames: _pairedMemberNames(devices),
+      );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(_GroupManageAction.saved);
+    } on ChatException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _error = error.message;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _error = 'Не удалось сохранить группу: $error';
+      });
+    }
+  }
+
+  Future<void> _leave() async {
+    if (_busy) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.logout_rounded),
+        title: const Text('Покинуть группу?'),
+        content: const Text(
+          'Группа и её сообщения на этом устройстве будут удалены. У других участников переписка сохранится.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Покинуть'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    setState(() {
+      _leaving = true;
+      _error = null;
+    });
+    try {
+      await services.chat.leaveGroup(widget.group.id);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(_GroupManageAction.left);
+    } on ChatException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _leaving = false;
+        _error = error.message;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _leaving = false;
+        _error = 'Не удалось покинуть группу: $error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final devicesAsync = ref.watch(pairedDevicesProvider);
+    final devices = devicesAsync.asData?.value ?? const <PairedDevice>[];
+    final loadingDevices = devicesAsync.isLoading && !devicesAsync.hasValue;
+    final devicesError = devicesAsync.hasError && !devicesAsync.hasValue;
+    final options = loadingDevices
+        ? const <_GroupMemberOption>[]
+        : _buildOptions(devices);
+    final maxWidth = (MediaQuery.sizeOf(context).width - 112)
+        .clamp(240.0, 440.0)
+        .toDouble();
+    final maxListHeight = (MediaQuery.sizeOf(context).height * 0.32)
+        .clamp(120.0, 240.0)
+        .toDouble();
+    final busy = _busy;
+    return AlertDialog(
+      icon: const Icon(Icons.manage_accounts_outlined),
+      title: const Text('Управление группой'),
+      content: SizedBox(
+        width: maxWidth,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              TextField(
+                controller: _nameController,
+                enabled: !busy,
+                maxLength: LanChatService.maxGroupNameLength,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: context.tr('Название группы'),
+                  prefixIcon: const Icon(Icons.group_rounded),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Участники (сопряжённые устройства):',
+                style: theme.textTheme.labelLarge,
+              ),
+              const SizedBox(height: 4),
+              if (loadingDevices)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else ...<Widget>[
+                if (devicesError)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Не удалось загрузить устройства: ${devicesAsync.error}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.error,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => ref.invalidate(pairedDevicesProvider),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Повторить'),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (options.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Сопряжённых устройств пока нет. Сначала сопрягите устройство.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxListHeight),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      primary: false,
+                      itemCount: options.length,
+                      itemBuilder: (context, index) {
+                        final option = options[index];
+                        return CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _selectedIds.contains(option.deviceId),
+                          title: Text(
+                            option.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${option.platform} · ${option.shortId}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onChanged: busy
+                              ? null
+                              : (value) {
+                                  setState(() {
+                                    if (value == true) {
+                                      _selectedIds.add(option.deviceId);
+                                    } else {
+                                      _selectedIds.remove(option.deviceId);
+                                    }
+                                    _error = null;
+                                  });
+                                },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+              if (_selectedIds.isEmpty) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  'Выберите хотя бы одного участника группы.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+              if (_error != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 18,
+                        color: scheme.onErrorContainer,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: busy ? null : _leave,
+                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('Покинуть группу'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: busy ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Сохранить'),
         ),
       ],
     );

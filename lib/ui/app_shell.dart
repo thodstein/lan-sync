@@ -15,12 +15,17 @@ import '../core/utils/native_bridge.dart';
 import 'auth/lock_screen.dart';
 import 'chat/chat_screen.dart';
 import 'dashboard/dashboard_screen.dart';
+import 'dashboard/share_links_dialog.dart';
+import 'devices/devices_hub_dialog.dart';
 import 'logs/logs_screen.dart';
 import 'providers.dart';
 import 'search/command_palette.dart';
 import 'settings/categories_screen.dart';
 import 'settings/devices_security_screen.dart';
+import 'settings/diagnostics_dialog.dart';
+import 'settings/settings_search_dialog.dart';
 import 'vault_ui/passwords_contacts_screen.dart';
+import 'widgets/hotkeys_help_dialog.dart';
 import 'widgets/onboarding_dialog.dart';
 import 'widgets/reauth_dialog.dart';
 
@@ -112,6 +117,17 @@ class LanSyncRoot extends ConsumerWidget {
             return;
           }
           unawaited(showCommandPalette(context, ref));
+        },
+        // F1 — справка по горячим клавишам, Ctrl+/ — поиск по настройкам.
+        const SingleActivator(LogicalKeyboardKey.f1): () {
+          unawaited(showHotkeysHelpDialog(context));
+        },
+        const SingleActivator(LogicalKeyboardKey.slash, control: true): () {
+          final services = ref.read(appServicesProvider);
+          if (services.auth.state.isLocked) {
+            return;
+          }
+          unawaited(showSettingsSearchDialog(context));
         },
       },
       child: Focus(
@@ -324,6 +340,136 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
+  /// Нижний лист «Ещё» для мобильной навигации: дополнительные разделы и
+  /// инструменты, не помещающиеся в 5 слотов NavigationBar.
+  Future<void> _showMoreSheet() async {
+    final selectedIndex = ref.read(selectedTabProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final scheme = theme.colorScheme;
+
+        void closeAndRun(VoidCallback action) {
+          Navigator.of(sheetContext).pop();
+          if (!mounted) {
+            return;
+          }
+          action();
+        }
+
+        Widget tile({
+          required IconData icon,
+          required String title,
+          required String subtitle,
+          required VoidCallback onTap,
+          bool selected = false,
+        }) {
+          return ListTile(
+            leading: Icon(icon, color: selected ? scheme.primary : null),
+            title: Text(title),
+            subtitle: Text(subtitle),
+            selected: selected,
+            trailing: selected
+                ? Icon(Icons.check_rounded, color: scheme.primary)
+                : null,
+            onTap: onTap,
+          );
+        }
+
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8),
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Ещё разделы и инструменты',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              tile(
+                icon: Icons.devices_outlined,
+                title: 'Устройства и безопасность',
+                subtitle: 'Сопряжение, уведомления, правила, веб-доступ, бэкапы и обновления',
+                selected: selectedIndex == 4,
+                onTap: () => closeAndRun(() => unawaited(_onSelect(4))),
+              ),
+              tile(
+                icon: Icons.receipt_long_outlined,
+                title: 'Журнал',
+                subtitle: 'История синхронизации, передач и ошибок',
+                selected: selectedIndex == 5,
+                onTap: () => closeAndRun(() => unawaited(_onSelect(5))),
+              ),
+              const Divider(height: 16),
+              tile(
+                icon: Icons.devices_rounded,
+                title: 'Мои устройства',
+                subtitle:
+                    'Список устройств, статус синхронизации и поиск устройства',
+                onTap: () => closeAndRun(
+                  () => unawaited(
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => const DevicesHubDialog(),
+                    ),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.monitor_heart_outlined,
+                title: 'Диагностика и здоровье',
+                subtitle:
+                    'Самопроверка сети, журналы диагностики и восстановление',
+                onTap: () => closeAndRun(
+                  () => unawaited(
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => const DiagnosticsDialog(),
+                    ),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.link_rounded,
+                title: 'Ссылки для скачивания',
+                subtitle:
+                    'Временные и одноразовые ссылки на файлы для браузера',
+                onTap: () => closeAndRun(
+                  () => unawaited(
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => const ShareLinksDialog(),
+                    ),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.search_rounded,
+                title: 'Поиск по настройкам',
+                subtitle: 'Единый поиск по разделам и действиям (Ctrl+/)',
+                onTap: () => closeAndRun(
+                  () => unawaited(showSettingsSearchDialog(context)),
+                ),
+              ),
+              tile(
+                icon: Icons.keyboard_alt_outlined,
+                title: 'Горячие клавиши',
+                subtitle: 'Справка по сочетаниям клавиш и подсказкам (F1)',
+                onTap: () => closeAndRun(
+                  () => unawaited(showHotkeysHelpDialog(context)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -479,16 +625,30 @@ class _AppShellState extends ConsumerState<AppShell>
       ),
       body: SafeArea(top: false, bottom: false, child: screen),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: _onSelect,
+        // 5 слотов: Дашборд, Категории, Пароли, Чат и «Ещё». Вкладки 4/5
+        // («Устройства», «Журнал») подсвечивают слот «Ещё».
+        selectedIndex: selectedIndex <= 3 ? selectedIndex : 4,
+        onDestinationSelected: (index) {
+          if (index == 4) {
+            unawaited(_showMoreSheet());
+          } else {
+            unawaited(_onSelect(index));
+          }
+        },
         destinations: <NavigationDestination>[
-          for (var i = 0; i < _destinations.length; i++)
+          for (var i = 0; i < 4; i++)
             NavigationDestination(
               icon: navIcon(_destinations[i].icon, i),
               selectedIcon: navIcon(_destinations[i].selectedIcon, i),
               label: context.tr(_destinations[i].shortLabel),
               tooltip: context.tr(_destinations[i].label),
             ),
+          NavigationDestination(
+            icon: const Icon(Icons.more_horiz_rounded),
+            selectedIcon: const Icon(Icons.more_horiz_rounded),
+            label: context.tr('Ещё'),
+            tooltip: context.tr('Ещё разделы и инструменты'),
+          ),
         ],
       ),
     );

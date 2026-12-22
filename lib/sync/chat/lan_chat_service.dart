@@ -165,6 +165,12 @@ class LanChatService {
   /// Максимальная длина текста сообщения при редактировании (символов).
   static const int maxEditLength = 8000;
 
+  /// Максимальная длина названия группы (символов).
+  static const int maxGroupNameLength = 80;
+
+  /// Максимальное число участников группы.
+  static const int maxGroupMembers = 50;
+
   /// Сколько времени после последнего «печатает…» индикатор остаётся активным.
   static const Duration typingTimeout = Duration(seconds: 5);
 
@@ -189,8 +195,11 @@ class LanChatService {
   bool _flushing = false;
   final Map<String, ChatPresence> _remotePresence = <String, ChatPresence>{};
   final Map<String, ChatTypingEvent> _typing = <String, ChatTypingEvent>{};
-  DateTime? _lastTypingSentAt;
-  bool? _lastTypingValue;
+
+  /// Троттлинг `chat_typing` по цели: `'direct'` для личного чата и
+  /// `'group:<groupId>'` для группового.
+  final Map<String, DateTime> _lastTypingSentAt = <String, DateTime>{};
+  final Map<String, bool> _lastTypingValue = <String, bool>{};
 
   /// Поток новых сообщений (исходящих и входящих).
   Stream<ChatMessageRow> get events => _eventsController.stream;
@@ -206,8 +215,8 @@ class LanChatService {
     if (!identical(_activeConnection, connection)) {
       // При смене/потере соединения сбрасываем индикаторы набора и троттлинг.
       _typing.clear();
-      _lastTypingSentAt = null;
-      _lastTypingValue = null;
+      _lastTypingSentAt.clear();
+      _lastTypingValue.clear();
     }
     _activeConnection = connection;
     if (connection != null && !connection.isClosed) {
@@ -361,11 +370,222 @@ class LanChatService {
     return group;
   }
 
-  Future<void> deleteGroup(String groupId) async {
-    final groups = List<ChatGroup>.of(await loadGroups())
-      ..removeWhere((group) => group.id == groupId);
+  /// Обновляет название, участников и имена участников группы, сохраняя дату
+  /// создания. Изменения названия/состава фиксируются локальными системными
+  /// сообщениями (`kind == 'system'`), которые не рассылаются по RPC.
+  Future<ChatGroup> updateGroup(
+    String groupId, {
+    required String name,
+    required List<String> memberIds,
+    Map<String, String>? memberNames,
+  }) async {
+    final id = groupId.trim();
+    final groups = List<ChatGroup>.of(await loadGroups());
+    final index = groups.indexWhere((group) => group.id == id);
+    if (id.isEmpty || index < 0) {
+      throw const ChatException('Группа не найдена');
+    }
+    final existing = groups[index];
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const ChatException('Введите название группы');
+    }
+    if (trimmedName.length > maxGroupNameLength) {
+      throw const ChatException('Слишком длинное название группы');
+    }
+    final uniqueIds = <String>[];
+    for (final raw in memberIds) {
+      final memberId = raw.trim();
+      if (memberId.isNotEmpty && !uniqueIds.contains(memberId)) {
+        uniqueIds.add(memberId);
+      }
+    }
+    if (uniqueIds.isEmpty) {
+      throw const ChatException('Выберите хотя бы одно устройство для группы');
+    }
+    if (uniqueIds.length > maxGroupMembers) {
+      throw const ChatException('Слишком много участников группы');
+    }
+    final mergedNames = <String, String>{};
+    for (final memberId in uniqueIds) {
+      final candidate = memberNames?[memberId]?.trim() ?? '';
+      if (candidate.isNotEmpty) {
+        mergedNames[memberId] = candidate;
+      } else {
+        final previous = existing.memberNames[memberId]?.trim() ?? '';
+        mergedNames[memberId] = previous.isNotEmpty ? previous : memberId;
+      }
+    }
+    final addedIds = uniqueIds
+        .where((memberId) => !existing.memberIds.contains(memberId))
+        .toList(growable: false);
+    final removedIds = existing.memberIds
+        .where((memberId) => !uniqueIds.contains(memberId))
+        .toList(growable: false);
+    final renamed = existing.name != trimmedName;
+    final membersChanged = addedIds.isNotEmpty || removedIds.isNotEmpty;
+    final namesChanged = !_sameStringMap(existing.memberNames, mergedNames);
+    final updated = ChatGroup(
+      id: existing.id,
+      name: trimmedName,
+      memberIds: uniqueIds,
+      memberNames: mergedNames,
+      createdAt: existing.createdAt,
+    );
+    if (!renamed && !membersChanged && !namesChanged) {
+      return existing;
+    }
+    groups[index] = updated;
     await _saveGroups(groups);
-    await _db.deleteGroupChatMessages(groupId);
+    if (!renamed && !membersChanged) {
+      return updated;
+    }
+    final now = _clock().toUtc();
+    final messages = <ChatMessageRow>[];
+    if (renamed) {
+      messages.add(
+        _buildSystemMessage(
+          groupId: updated.id,
+          body: 'Группа переименована: «${existing.name}» → «$trimmedName»',
+          sentAt: now,
+        ),
+      );
+    }
+    if (addedIds.isNotEmpty) {
+      final addedNames = addedIds
+          .map((memberId) => mergedNames[memberId] ?? memberId)
+          .join(', ');
+      messages.add(
+        _buildSystemMessage(
+          groupId: updated.id,
+          body: 'Добавлен участник: $addedNames',
+          sentAt: now,
+        ),
+      );
+    }
+    if (removedIds.isNotEmpty) {
+      final removedNames = removedIds
+          .map((memberId) {
+            final stored = existing.memberNames[memberId]?.trim() ?? '';
+            return stored.isNotEmpty ? stored : memberId;
+          })
+          .join(', ');
+      messages.add(
+        _buildSystemMessage(
+          groupId: updated.id,
+          body: 'Участник удалён: $removedNames',
+          sentAt: now,
+        ),
+      );
+    }
+    for (final message in messages) {
+      await _persist(message);
+      _emitMessage(message);
+    }
+    return updated;
+  }
+
+  /// Переименовывает группу, сохраняя её участников.
+  Future<ChatGroup> renameGroup(String groupId, String name) async {
+    final id = groupId.trim();
+    final existing = await _groupById(id);
+    if (existing == null) {
+      throw const ChatException('Группа не найдена');
+    }
+    return updateGroup(
+      existing.id,
+      name: name,
+      memberIds: existing.memberIds,
+      memberNames: existing.memberNames,
+    );
+  }
+
+  /// Покидает групповой чат: удаляет группу из локального хранилища и стирает
+  /// её сообщения на этом устройстве (у других участников переписка остаётся).
+  Future<void> leaveGroup(String groupId) => _removeGroup(groupId);
+
+  /// Удаляет групповой чат локально (алиас [leaveGroup]).
+  Future<void> deleteGroup(String groupId) => _removeGroup(groupId);
+
+  Future<void> _removeGroup(String groupId) async {
+    final id = groupId.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    final groups = List<ChatGroup>.of(await loadGroups());
+    ChatGroup? removed;
+    for (final group in groups) {
+      if (group.id == id) {
+        removed = group;
+        break;
+      }
+    }
+    groups.removeWhere((group) => group.id == id);
+    await _saveGroups(groups);
+    await _db.deleteGroupChatMessages(id);
+    _clearGroupTyping(id, removed);
+  }
+
+  bool _sameStringMap(Map<String, String> a, Map<String, String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  ChatMessageRow _buildSystemMessage({
+    required String groupId,
+    required String body,
+    required DateTime sentAt,
+  }) {
+    return ChatMessageRow(
+      id: _newId(),
+      peerId: '',
+      senderName: '',
+      body: body,
+      outgoing: false,
+      status: 'sent',
+      attachmentName: '',
+      attachmentPath: '',
+      attachmentSize: 0,
+      sentAt: sentAt,
+      replyToId: '',
+      replyPreview: '',
+      reaction: '',
+      kind: 'system',
+      voiceDurationMs: 0,
+      groupId: groupId,
+    );
+  }
+
+  /// Сбрасывает троттлинг и активные индикаторы набора участников удалённой
+  /// группы.
+  void _clearGroupTyping(String groupId, ChatGroup? group) {
+    final targetKey = 'group:$groupId';
+    _lastTypingSentAt.remove(targetKey);
+    _lastTypingValue.remove(targetKey);
+    if (group == null) {
+      return;
+    }
+    final now = _clock().toUtc();
+    for (final memberId in group.memberIds) {
+      final removed = _typing.remove(memberId);
+      if (removed != null && !_typingController.isClosed) {
+        _typingController.add(
+          ChatTypingEvent(
+            peerId: memberId,
+            senderName: removed.senderName,
+            typing: false,
+            expiresAt: now,
+          ),
+        );
+      }
+    }
   }
 
   Future<ChatPresence> getLocalPresence() async {
@@ -446,15 +666,23 @@ class LanChatService {
   // Индикатор набора текста («печатает…»)
   // ---------------------------------------------------------------------------
 
-  /// Отправляет собеседнику событие набора текста (`chat_typing`) с
-  /// троттлингом: первое «печатает…» и «перестал печатать» уходят сразу,
-  /// повторные «печатает…» — не чаще [typingSendInterval]. Ошибки отправки и
-  /// отсутствие соединения не считаются ошибкой. [peerId] зарезервирован для
-  /// адресной отправки в групповых чатах.
-  Future<void> sendTyping(bool typing, {String? peerId}) async {
+  /// Отправляет событие набора текста (`chat_typing`) с троттлингом по цели:
+  /// первое «печатает…» и «перестал печатать» уходят сразу, повторные
+  /// «печатает…» — не чаще [typingSendInterval]. Ошибки отправки и отсутствие
+  /// соединения не считаются ошибкой. Для группового чата передаётся [groupId]
+  /// — событие рассылается всем участникам группы; [peerId] зарезервирован для
+  /// адресной отправки.
+  Future<void> sendTyping(
+    bool typing, {
+    String? peerId,
+    String? groupId,
+  }) async {
+    final targetKey = (groupId != null && groupId.trim().isNotEmpty)
+        ? 'group:${groupId.trim()}'
+        : 'direct';
     final now = _clock().toUtc();
-    final lastAt = _lastTypingSentAt;
-    final lastValue = _lastTypingValue;
+    final lastAt = _lastTypingSentAt[targetKey];
+    final lastValue = _lastTypingValue[targetKey];
     if (!typing) {
       // «Не печатает» отправляем только после активного «печатает…»,
       // и всегда сразу (без троттлинга).
@@ -467,18 +695,47 @@ class LanChatService {
       // Повторное «печатает…» в пределах интервала не отправляем.
       return;
     }
-    final prevValue = _lastTypingValue;
-    final prevAt = _lastTypingSentAt;
+    final prevValue = _lastTypingValue[targetKey];
+    final prevAt = _lastTypingSentAt[targetKey];
     // Резервируем состояние троттлинга заранее, чтобы параллельные вызовы
     // из onChanged не отправили несколько RPC подряд.
-    _lastTypingValue = typing;
-    _lastTypingSentAt = now;
+    _lastTypingValue[targetKey] = typing;
+    _lastTypingSentAt[targetKey] = now;
+    if (groupId != null && groupId.trim().isNotEmpty) {
+      final group = await _groupById(groupId.trim());
+      final connections = group == null
+          ? const <SecureConnection>[]
+          : await _groupConnections(group);
+      if (connections.isEmpty) {
+        // Группа не найдена или ни один участник не на связи — возвращаем
+        // троттлинг, чтобы первое «печатает…» после подключения ушло сразу.
+        _restoreTypingThrottle(targetKey, prevValue, prevAt);
+        return;
+      }
+      await Future.wait(<Future<void>>[
+        for (final connection in connections)
+          () async {
+            try {
+              await connection.request(
+                'chat_typing',
+                params: <String, dynamic>{
+                  'typing': typing,
+                  'senderName': _localName,
+                },
+                timeout: const Duration(seconds: 5),
+              );
+            } catch (_) {
+              // Ошибка одного участника не должна ломать рассылку остальным.
+            }
+          }(),
+      ]);
+      return;
+    }
     final connection = await _connectionOrNull();
     if (connection == null) {
       // Соединения нет — возвращаем состояние троттлинга, чтобы первое
       // «печатает…» после подключения ушло сразу.
-      _lastTypingValue = prevValue;
-      _lastTypingSentAt = prevAt;
+      _restoreTypingThrottle(targetKey, prevValue, prevAt);
       return;
     }
     try {
@@ -489,6 +746,19 @@ class LanChatService {
       );
     } catch (_) {
       // Индикатор набора не критичен для доставки сообщений.
+    }
+  }
+
+  void _restoreTypingThrottle(String key, bool? prevValue, DateTime? prevAt) {
+    if (prevValue == null) {
+      _lastTypingValue.remove(key);
+    } else {
+      _lastTypingValue[key] = prevValue;
+    }
+    if (prevAt == null) {
+      _lastTypingSentAt.remove(key);
+    } else {
+      _lastTypingSentAt[key] = prevAt;
     }
   }
 
@@ -1598,7 +1868,12 @@ class LanChatService {
     }
     final rows = await _db.getChatMessages();
     final ids = rows
-        .where((message) => !message.outgoing && message.status != 'read')
+        .where(
+          (message) =>
+              !message.outgoing &&
+              message.kind != 'system' &&
+              message.status != 'read',
+        )
         .map((message) => message.id)
         .toList(growable: false);
     if (ids.isEmpty) {

@@ -3,6 +3,9 @@ library;
 
 import 'dart:async';
 
+// Реэкспорт движка (включая part-расширения публичных методов) для UI-слоя.
+export '../sync/engine/sync_engine.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/auth_service.dart';
@@ -12,6 +15,7 @@ import '../core/crypto/secret_store.dart';
 import '../core/database/app_database.dart';
 import '../core/database/db_encryption.dart';
 import '../core/diagnostics/crash_reporting_service.dart';
+import '../core/health/health_check_service.dart';
 import '../core/health/self_healing_service.dart';
 import '../core/models/enums.dart';
 import '../core/models/file_models.dart';
@@ -63,6 +67,7 @@ class AppServices {
     required this.cleaner,
     required this.duplicateFinder,
     required this.diagnostics,
+    required this.healthCheck,
     required this.update,
     required this.shareListener,
     required this.backgroundService,
@@ -104,6 +109,7 @@ class AppServices {
   final StorageCleanerService cleaner;
   final DuplicateFinderService duplicateFinder;
   final NetworkDiagnosticsService diagnostics;
+  final HealthCheckService healthCheck;
   final UpdateService update;
   final ShareIntentListener shareListener;
   final AndroidBackgroundService backgroundService;

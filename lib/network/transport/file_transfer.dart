@@ -38,6 +38,82 @@ class ReceivedFile {
   final int deltaReusedBytes;
 }
 
+/// Текст ошибки при отмене передачи пользователем.
+const String _transferCancelledMessage = 'Передача отменена';
+
+/// Кооперативное управление одной передачей: пауза и отмена.
+class TransferControl {
+  TransferControl({this.transferId});
+
+  /// Идентификатор передачи (для диагностики).
+  final String? transferId;
+  final Completer<void> _cancelCompleter = Completer<void>();
+  bool _paused = false;
+  bool _cancelled = false;
+  Completer<void>? _resumeCompleter;
+
+  bool get isPaused => _paused;
+  bool get isCancelled => _cancelled;
+
+  /// Завершается при отмене передачи (позволяет прервать ожидания).
+  Future<void> get whenCancelled => _cancelCompleter.future;
+
+  /// Ставит передачу на паузу.
+  void pause() {
+    if (_cancelled || _paused) {
+      return;
+    }
+    _paused = true;
+    _resumeCompleter ??= Completer<void>();
+  }
+
+  /// Снимает паузу. Безопасно вызывать без активной паузы.
+  void resume() {
+    if (!_paused) {
+      return;
+    }
+    _paused = false;
+    final completer = _resumeCompleter;
+    _resumeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  /// Отменяет передачу и снимает паузу, чтобы ожидающие не зависли.
+  void cancel() {
+    if (_cancelled) {
+      return;
+    }
+    _cancelled = true;
+    _paused = false;
+    final completer = _resumeCompleter;
+    _resumeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+    if (!_cancelCompleter.isCompleted) {
+      _cancelCompleter.complete();
+    }
+  }
+
+  /// Ждёт снятия паузы; бросает [FileTransferException], если отменено.
+  Future<void> waitIfPaused() async {
+    while (_paused && !_cancelled) {
+      final completer = _resumeCompleter ??= Completer<void>();
+      await completer.future;
+    }
+    throwIfCancelled();
+  }
+
+  /// Бросает [FileTransferException], если передача отменена.
+  void throwIfCancelled() {
+    if (_cancelled) {
+      throw const FileTransferException(_transferCancelledMessage);
+    }
+  }
+}
+
 /// Отправка файла по защищённому соединению (вызывается на стороне-источнике).
 class FileTransferSender {
   FileTransferSender._();
@@ -56,7 +132,13 @@ class FileTransferSender {
     List<String>? deltaBlockHashes,
     int deltaBlockSize = defaultDeltaBlockSize,
     void Function(int sentBytes, int totalBytes, int chunkIndex)? onProgress,
+    TransferControl? control,
   }) async {
+    if (control != null) {
+      control.throwIfCancelled();
+      await control.waitIfPaused();
+      control.throwIfCancelled();
+    }
     var alignedOffset = startOffset < 0 ? 0 : startOffset;
     alignedOffset = (alignedOffset ~/ chunkSize) * chunkSize;
     if (alignedOffset > size) {
@@ -91,6 +173,10 @@ class FileTransferSender {
       if (useDelta) {
         var covered = 0;
         for (var block = 0; block < expectedBlocks; block++) {
+          if (control != null) {
+            control.throwIfCancelled();
+            await control.waitIfPaused();
+          }
           final blockOffset = block * safeBlockSize;
           final blockLength = math.min(safeBlockSize, size - blockOffset);
           await raf.setPosition(blockOffset);
@@ -133,6 +219,11 @@ class FileTransferSender {
 
       var bytesSent = 0;
       for (final range in ranges) {
+        if (control != null) {
+          control.throwIfCancelled();
+          await control.waitIfPaused();
+          control.throwIfCancelled();
+        }
         await raf.setPosition(range.offset);
         final bytes = await raf.read(range.length);
         if (bytes.length != range.length) {
@@ -214,6 +305,7 @@ class FileTransferReceiver {
       double speedBytesPerSecond,
     )?
     onProgress,
+    TransferControl? control,
   }) async {
     final target = File(targetAbsolutePath);
     final partFile = File(partialPath ?? '$targetAbsolutePath.part');
@@ -246,8 +338,13 @@ class FileTransferReceiver {
           useDelta: true,
           beforeFinalize: beforeFinalize,
           onProgress: onProgress,
+          control: control,
         );
-      } on FileTransferException {
+      } on FileTransferException catch (error) {
+        if (control?.isCancelled == true ||
+            error.message == _transferCancelledMessage) {
+          rethrow;
+        }
         // Дельта не сошлась по контрольной сумме — .part удалён, повторяем
         // обычной полной передачей с докачкой.
         if (await partFile.exists()) {
@@ -273,6 +370,7 @@ class FileTransferReceiver {
       useDelta: false,
       beforeFinalize: beforeFinalize,
       onProgress: onProgress,
+      control: control,
     );
   }
 
@@ -297,7 +395,13 @@ class FileTransferReceiver {
       double speedBytesPerSecond,
     )?
     onProgress,
+    TransferControl? control,
   }) async {
+    if (control != null) {
+      control.throwIfCancelled();
+      await control.waitIfPaused();
+      control.throwIfCancelled();
+    }
     await target.parent.create(recursive: true);
     await partFile.parent.create(recursive: true);
 
@@ -337,7 +441,136 @@ class FileTransferReceiver {
     String? chunkError;
     final stopwatch = Stopwatch()..start();
     var lastProgressAt = 0;
+    final pendingFrames = <ChunkFrame>[];
+    final abortProcess = Completer<void>();
+    var processingFrames = false;
     StreamSubscription<ChunkFrame>? subscription;
+
+    void handleFrame(ChunkFrame frame) {
+      if (chunkError != null) {
+        return;
+      }
+      if (frame.sha256 != expectedSha256) {
+        chunkError = 'SHA-256 в заголовке чанка не совпадает с ожидаемым';
+        return;
+      }
+      var payload = frame.data;
+      if (frame.header['encoding'] == 'gzip') {
+        try {
+          payload = decompressChunk(frame.data);
+        } catch (_) {
+          chunkError = 'Не удалось распаковать сжатый чанк';
+          return;
+        }
+      }
+      final declaredLength = (frame.header['length'] as num?)?.toInt();
+      if (declaredLength != null && declaredLength != payload.length) {
+        chunkError = 'Длина чанка не совпадает с заголовком';
+        return;
+      }
+      if (useDelta) {
+        final headerTotal = (frame.header['deltaTotalBytes'] as num?)?.toInt();
+        if (headerTotal != null && headerTotal >= 0) {
+          deltaTotalBytes = headerTotal;
+        }
+        if (frame.offset < 0 || frame.offset + payload.length > expectedSize) {
+          chunkError = 'Чанк дельты выходит за пределы файла';
+          return;
+        }
+        try {
+          raf.setPositionSync(frame.offset);
+          raf.writeFromSync(payload);
+        } catch (error) {
+          chunkError = 'Ошибка записи .part: $error';
+          return;
+        }
+        deltaWireBytes += payload.length;
+        final totalWire = deltaTotalBytes ?? 0;
+        // Переиспользованные блоки считаются прогрессом сразу; по сети
+        // передаётся только разница (totalWire), поэтому прогресс =
+        // reusedBytes + уже принятые байты дельты.
+        final virtualReceived = totalWire > 0
+            ? (expectedSize - totalWire + deltaWireBytes.clamp(0, totalWire))
+                  .clamp(0, expectedSize)
+            : 0;
+        final nowMicros = stopwatch.elapsedMicroseconds;
+        if (onProgress != null &&
+            (nowMicros - lastProgressAt >= 100000 ||
+                deltaWireBytes >= totalWire)) {
+          lastProgressAt = nowMicros;
+          final seconds = nowMicros / 1000000.0;
+          final speed = seconds > 0 ? deltaWireBytes / seconds : 0.0;
+          onProgress(virtualReceived, expectedSize, speed);
+        }
+        return;
+      }
+      if (frame.offset != receivedBytes) {
+        chunkError =
+            'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes';
+        return;
+      }
+      try {
+        raf.writeFromSync(payload);
+      } catch (error) {
+        chunkError = 'Ошибка записи .part: $error';
+        return;
+      }
+      receivedBytes += payload.length;
+      if (receivedBytes > expectedSize) {
+        chunkError =
+            'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)';
+        return;
+      }
+      final nowMicros = stopwatch.elapsedMicroseconds;
+      if (onProgress != null &&
+          (receivedBytes >= expectedSize ||
+              nowMicros - lastProgressAt >= 100000)) {
+        lastProgressAt = nowMicros;
+        final seconds = nowMicros / 1000000.0;
+        final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
+        onProgress(receivedBytes, expectedSize, speed);
+      }
+    }
+
+    Future<void> processFrames() async {
+      if (processingFrames) {
+        return;
+      }
+      processingFrames = true;
+      try {
+        while (pendingFrames.isNotEmpty) {
+          if (chunkError != null) {
+            pendingFrames.clear();
+            break;
+          }
+          if (control != null) {
+            try {
+              control.throwIfCancelled();
+              await Future.any<void>(<Future<void>>[
+                control.waitIfPaused(),
+                abortProcess.future,
+              ]);
+              if (abortProcess.isCompleted) {
+                pendingFrames.clear();
+                break;
+              }
+              control.throwIfCancelled();
+            } on FileTransferException catch (error) {
+              chunkError ??= error.message;
+              pendingFrames.clear();
+              break;
+            }
+          }
+          final frame = pendingFrames.removeAt(0);
+          handleFrame(frame);
+        }
+      } finally {
+        processingFrames = false;
+        if (pendingFrames.isNotEmpty && chunkError == null) {
+          unawaited(processFrames());
+        }
+      }
+    }
 
     subscription = connection.incomingChunks.listen(
       (frame) {
@@ -347,87 +580,9 @@ class FileTransferReceiver {
         if (chunkError != null) {
           return;
         }
-        if (frame.sha256 != expectedSha256) {
-          chunkError = 'SHA-256 в заголовке чанка не совпадает с ожидаемым';
-          return;
-        }
-        var payload = frame.data;
-        if (frame.header['encoding'] == 'gzip') {
-          try {
-            payload = decompressChunk(frame.data);
-          } catch (_) {
-            chunkError = 'Не удалось распаковать сжатый чанк';
-            return;
-          }
-        }
-        final declaredLength = (frame.header['length'] as num?)?.toInt();
-        if (declaredLength != null && declaredLength != payload.length) {
-          chunkError = 'Длина чанка не совпадает с заголовком';
-          return;
-        }
-        if (useDelta) {
-          final headerTotal = (frame.header['deltaTotalBytes'] as num?)
-              ?.toInt();
-          if (headerTotal != null && headerTotal >= 0) {
-            deltaTotalBytes = headerTotal;
-          }
-          if (frame.offset < 0 ||
-              frame.offset + payload.length > expectedSize) {
-            chunkError = 'Чанк дельты выходит за пределы файла';
-            return;
-          }
-          try {
-            raf.setPositionSync(frame.offset);
-            raf.writeFromSync(payload);
-          } catch (error) {
-            chunkError = 'Ошибка записи .part: $error';
-            return;
-          }
-          deltaWireBytes += payload.length;
-          final totalWire = deltaTotalBytes ?? 0;
-          // Переиспользованные блоки считаются прогрессом сразу; по сети
-          // передаётся только разница (totalWire), поэтому прогресс =
-          // reusedBytes + уже принятые байты дельты.
-          final virtualReceived = totalWire > 0
-              ? (expectedSize - totalWire + deltaWireBytes.clamp(0, totalWire))
-                    .clamp(0, expectedSize)
-              : 0;
-          final nowMicros = stopwatch.elapsedMicroseconds;
-          if (onProgress != null &&
-              (nowMicros - lastProgressAt >= 100000 ||
-                  deltaWireBytes >= totalWire)) {
-            lastProgressAt = nowMicros;
-            final seconds = nowMicros / 1000000.0;
-            final speed = seconds > 0 ? deltaWireBytes / seconds : 0.0;
-            onProgress(virtualReceived, expectedSize, speed);
-          }
-          return;
-        }
-        if (frame.offset != receivedBytes) {
-          chunkError =
-              'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes';
-          return;
-        }
-        try {
-          raf.writeFromSync(payload);
-        } catch (error) {
-          chunkError = 'Ошибка записи .part: $error';
-          return;
-        }
-        receivedBytes += payload.length;
-        if (receivedBytes > expectedSize) {
-          chunkError =
-              'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)';
-          return;
-        }
-        final nowMicros = stopwatch.elapsedMicroseconds;
-        if (onProgress != null &&
-            (receivedBytes >= expectedSize ||
-                nowMicros - lastProgressAt >= 100000)) {
-          lastProgressAt = nowMicros;
-          final seconds = nowMicros / 1000000.0;
-          final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
-          onProgress(receivedBytes, expectedSize, speed);
+        pendingFrames.add(frame);
+        if (!processingFrames) {
+          unawaited(processFrames());
         }
       },
       onError: (Object error) {
@@ -435,9 +590,28 @@ class FileTransferReceiver {
       },
     );
 
+    if (control != null) {
+      try {
+        control.throwIfCancelled();
+        await control.waitIfPaused();
+        control.throwIfCancelled();
+      } on FileTransferException {
+        await subscription.cancel();
+        try {
+          await raf.flush();
+          await raf.close();
+        } catch (_) {}
+        if (useDelta) {
+          try {
+            await partFile.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    }
     Map<String, dynamic> result;
     try {
-      result = await connection.request(
+      final requestFuture = connection.request(
         'file_pull',
         params: <String, dynamic>{
           'transferId': transferId,
@@ -454,8 +628,24 @@ class FileTransferReceiver {
         },
         timeout: null,
       );
+      if (control == null) {
+        result = await requestFuture;
+      } else {
+        result = await Future.any<Map<String, dynamic>>(
+          <Future<Map<String, dynamic>>>[
+            requestFuture,
+            control.whenCancelled.then<Map<String, dynamic>>((_) {
+              throw const FileTransferException(_transferCancelledMessage);
+            }),
+          ],
+        );
+      }
     } catch (_) {
-      // Обрыв соединения: оставляем .part для докачки при следующем запуске.
+      // Обрыв соединения или отмена: оставляем .part для докачки при следующем запуске.
+      pendingFrames.clear();
+      if (!abortProcess.isCompleted) {
+        abortProcess.complete();
+      }
       await subscription.cancel();
       try {
         await raf.flush();
@@ -469,6 +659,18 @@ class FileTransferReceiver {
       rethrow;
     }
 
+    if (control != null) {
+      if (control.isPaused) {
+        try {
+          await control.waitIfPaused();
+        } on FileTransferException catch (error) {
+          chunkError ??= error.message;
+        }
+      }
+    }
+    while (processingFrames || pendingFrames.isNotEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
     await subscription.cancel();
     try {
       await raf.flush();
@@ -482,6 +684,9 @@ class FileTransferReceiver {
         } catch (_) {}
       }
       throw FileTransferException(chunkError!);
+    }
+    if (control != null) {
+      control.throwIfCancelled();
     }
     if (result['ok'] != true) {
       if (useDelta) {
@@ -578,7 +783,13 @@ class FilePushReceiver {
     )?
     onProgress,
     Duration timeout = const Duration(minutes: 5),
+    TransferControl? control,
   }) {
+    if (control != null && control.isCancelled) {
+      return Future<ReceivedFile>.error(
+        const FileTransferException(_transferCancelledMessage),
+      );
+    }
     final target = File(targetAbsolutePath);
     final partFile = File('$targetAbsolutePath.part');
     target.parent.createSync(recursive: true);
@@ -588,6 +799,7 @@ class FilePushReceiver {
     StreamSubscription<ChunkFrame>? subscription;
     Timer? timer;
     var receivedBytes = 0;
+    var controlPaused = false;
     final stopwatch = Stopwatch()..start();
     var lastProgressAt = 0;
 
@@ -643,13 +855,62 @@ class FilePushReceiver {
       });
     }
 
+    // Приостанавливает подписку на чанки и idle-таймер на время паузы
+    // (события потока буферизуются подпиской до возобновления).
+    void enterPauseIfNeeded() {
+      final ctrl = control;
+      if (ctrl == null || controlPaused) {
+        return;
+      }
+      if (ctrl.isCancelled) {
+        fail(const FileTransferException(_transferCancelledMessage));
+        return;
+      }
+      if (!ctrl.isPaused) {
+        return;
+      }
+      controlPaused = true;
+      timer?.cancel();
+      try {
+        subscription?.pause();
+      } catch (_) {}
+      unawaited(
+        ctrl.waitIfPaused().then(
+          (_) {
+            controlPaused = false;
+            if (completer.isCompleted) {
+              return;
+            }
+            try {
+              subscription?.resume();
+            } catch (_) {}
+            if (expectedSize == 0) {
+              finish();
+            } else {
+              resetIdleTimer();
+            }
+          },
+          onError: (Object _) {
+            controlPaused = false;
+            fail(const FileTransferException(_transferCancelledMessage));
+          },
+        ),
+      );
+    }
+
     resetIdleTimer();
     subscription = connection.incomingChunks.listen(
       (frame) {
         if (frame.transferId != transferId || completer.isCompleted) {
           return;
         }
-        resetIdleTimer();
+        enterPauseIfNeeded();
+        if (completer.isCompleted) {
+          return;
+        }
+        if (!controlPaused) {
+          resetIdleTimer();
+        }
         if (frame.sha256 != expectedSha256) {
           fail(
             const FileTransferException(
@@ -727,7 +988,18 @@ class FilePushReceiver {
         }
       },
     );
-    if (expectedSize == 0) {
+    if (control != null) {
+      unawaited(
+        control.whenCancelled.then((_) {
+          if (!completer.isCompleted) {
+            controlPaused = false;
+            fail(const FileTransferException(_transferCancelledMessage));
+          }
+        }),
+      );
+      enterPauseIfNeeded();
+    }
+    if (expectedSize == 0 && !controlPaused) {
       finish();
     }
 
