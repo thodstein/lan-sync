@@ -57,6 +57,7 @@ void main() {
     (tester) async {
       var pauses = 0;
       var cancels = 0;
+      var opens = 0;
       await tester.pumpWidget(
         _app(
           Padding(
@@ -65,6 +66,7 @@ void main() {
               record: _record(localPath: r'C:\sync\photo.jpg', sha256: 'abc'),
               onPause: () => pauses++,
               onCancel: () => cancels++,
+              onOpen: () => opens++,
               onDetails: () {},
             ),
           ),
@@ -82,6 +84,8 @@ void main() {
       expect(pauses, 1);
       await tester.tap(find.byTooltip('Отменить'));
       expect(cancels, 1);
+      await tester.tap(find.byTooltip('Открыть папку или файл'));
+      expect(opens, 1);
     },
   );
 
