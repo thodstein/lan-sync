@@ -32,6 +32,7 @@ import '../../vault/contacts/contacts_sync_service.dart';
 import '../../vault/passwords/password_vault_service.dart';
 import '../chat/lan_chat_service.dart';
 import '../clipboard/lan_clipboard_service.dart';
+import '../device/device_control_service.dart';
 import '../notifications/notification_mirror_service.dart';
 import '../scanner/file_scanner.dart';
 
@@ -230,6 +231,7 @@ class SyncEngine {
   LanClipboardService? _clipboardService;
   LanChatService? _chatService;
   NotificationMirrorService? _notificationMirror;
+  DeviceControlService? _deviceControl;
 
   final StreamController<SyncEngineSnapshot> _stateController =
       StreamController<SyncEngineSnapshot>.broadcast();
@@ -371,12 +373,14 @@ class SyncEngine {
     LanClipboardService? clipboardService,
     LanChatService? chatService,
     NotificationMirrorService? notificationMirror,
+    DeviceControlService? deviceControl,
   }) {
     _passwordVault = passwordVault ?? _passwordVault;
     _contactsSync = contactsSync ?? _contactsSync;
     _clipboardService = clipboardService ?? _clipboardService;
     _chatService = chatService ?? _chatService;
     _notificationMirror = notificationMirror ?? _notificationMirror;
+    _deviceControl = deviceControl ?? _deviceControl;
     _chatService?.attachConnectionProvider(_ensureServiceConnection);
     _chatService?.attachPeerConnectionProvider((peerId) async {
       try {
@@ -387,6 +391,14 @@ class SyncEngine {
     });
     _chatService?.attachAttachmentUploader(_uploadChatAttachment);
     _notificationMirror?.attachConnectionProvider(_ensureServiceConnection);
+    _deviceControl?.attachConnectionProvider(() => _ensureServiceConnection());
+    _deviceControl?.attachPeerConnectionProvider((peerId) async {
+      try {
+        return await _ensureServiceConnection(peerId: peerId);
+      } catch (_) {
+        return null;
+      }
+    });
     final current = activeConnection;
     if (current != null) {
       _bindActiveConnection(current);
@@ -398,6 +410,7 @@ class SyncEngine {
     _clipboardService?.setActiveConnection(connection);
     _chatService?.setActiveConnection(connection);
     _notificationMirror?.setActiveConnection(connection);
+    _deviceControl?.setActiveConnection(connection);
     final chat = _chatService;
     if (chat != null) {
       // При появлении соединения отправляем накопленную очередь чата.
@@ -609,6 +622,34 @@ class SyncEngine {
         await chat.handleIncomingPresence(connection, params);
       }
       return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('chat_edit', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingEdit(connection, params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('chat_typing', (params) async {
+      _chatService?.handleIncomingTyping(connection, params);
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('device_status', (params) async {
+      final service = _deviceControl;
+      if (service == null) {
+        return <String, dynamic>{'ok': false};
+      }
+      return service.handleStatusRequest(params);
+    });
+    connection.registerMethodHandler('device_find', (params) async {
+      final service = _deviceControl;
+      if (service == null) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Управление устройством недоступно',
+        };
+      }
+      return service.handleFindRequest(connection, params);
     });
     connection.registerMethodHandler('notification_push', (params) async {
       await _notificationMirror?.handleIncomingPush(connection, params);

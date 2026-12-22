@@ -42,6 +42,7 @@ import 'sync/chat/lan_chat_service.dart';
 import 'sync/cleaner/duplicate_finder_service.dart';
 import 'sync/cleaner/storage_cleaner_service.dart';
 import 'sync/clipboard/lan_clipboard_service.dart';
+import 'sync/device/device_control_service.dart';
 import 'sync/engine/sync_engine.dart';
 import 'sync/notifications/notification_mirror_service.dart';
 import 'sync/scanner/file_scanner.dart';
@@ -188,6 +189,11 @@ Future<AppServices> _bootstrapLanSync({
   final contacts = ContactsSyncService(db: db, scanner: scanner);
   final clipboard = LanClipboardService(db: db);
   final chat = LanChatService(db: db, localName: deviceName);
+  final deviceControl = DeviceControlService(
+    db: db,
+    deviceName: deviceName,
+    localPlatform: localPlatform,
+  );
   final notificationMirror = NotificationMirrorService(db: db);
   final wifiDirect = WifiDirectService();
   final cleaner = StorageCleanerService(db: db, crypto: crypto, engine: engine);
@@ -220,6 +226,7 @@ Future<AppServices> _bootstrapLanSync({
     clipboardService: clipboard,
     chatService: chat,
     notificationMirror: notificationMirror,
+    deviceControl: deviceControl,
   );
   // Автозаполнение Android: кэш расшифрованных записей живёт только пока
   // приложение разблокировано; при блокировке немедленно очищается.
@@ -261,10 +268,12 @@ Future<AppServices> _bootstrapLanSync({
     engine: engine,
     discovery: discovery,
   );
+  final shareLinkService = ShareLinkService(db: db);
   final webAccess = WebAccessService(
     db: db,
     scanner: scanner,
     localName: deviceName,
+    shareLinks: shareLinkService,
   );
   final backgroundService = AndroidBackgroundService(
     onWakeTick: () {
@@ -346,6 +355,7 @@ Future<AppServices> _bootstrapLanSync({
     await relay.dispose();
     await vaultBridge.dispose();
     await webAccess.dispose();
+    deviceControl.dispose();
     await discovery.dispose();
     await engine.dispose();
     await updateService.dispose();
@@ -535,6 +545,7 @@ Future<AppServices> _bootstrapLanSync({
     trayService: trayService,
     autoSync: autoSync,
     webAccess: webAccess,
+    deviceControl: deviceControl,
     rules: rules,
     relay: relay,
     vaultBridge: vaultBridge,

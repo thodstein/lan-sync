@@ -10,15 +10,24 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -42,6 +51,10 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingDirectoryResult: MethodChannel.Result? = null
     private var wifiDirectManager: WifiDirectManager? = null
     private var pendingLaunchAction: String? = null
+    private var ringtone: Ringtone? = null
+    private var ringHandler: Handler? = null
+    private var ringRunnable: Runnable? = null
+    private var ringVibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,7 +78,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            CHANNEL_NAME
+            CHANNEL_NAME,
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "acquireMulticastLock" -> acquireMulticastLock(result)
@@ -76,6 +89,8 @@ class MainActivity : FlutterFragmentActivity() {
                 "getFreeSpace" -> getFreeSpace(call, result)
                 "installApk" -> installApk(call, result)
                 "pickDirectory" -> pickDirectory(result)
+                "ringDevice" -> ringDevice(call, result)
+                "stopRing" -> stopRing(result)
                 "showNotification" -> showNotification(call, result)
                 "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
                 "openNotificationListenerSettings" -> openNotificationListenerSettings(result)
@@ -98,11 +113,12 @@ class MainActivity : FlutterFragmentActivity() {
                 "replyNotification" -> {
                     val replyKey = call.argument<String>("replyKey") ?: ""
                     val text = call.argument<String>("text") ?: ""
-                    val ok = if (replyKey.isEmpty() || text.isEmpty()) {
-                        false
-                    } else {
-                        LanNotificationListenerService.sendReply(applicationContext, replyKey, text)
-                    }
+                    val ok =
+                        if (replyKey.isEmpty() || text.isEmpty()) {
+                            false
+                        } else {
+                            LanNotificationListenerService.sendReply(applicationContext, replyKey, text)
+                        }
                     result.success(ok)
                 }
                 else -> result.notImplemented()
@@ -110,23 +126,29 @@ class MainActivity : FlutterFragmentActivity() {
         }
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            NOTIFICATIONS_CHANNEL
-        ).setStreamHandler(object : EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                LanNotificationBridge.setSink(events)
-            }
+            NOTIFICATIONS_CHANNEL,
+        ).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(
+                    arguments: Any?,
+                    events: EventChannel.EventSink?,
+                ) {
+                    LanNotificationBridge.setSink(events)
+                }
 
-            override fun onCancel(arguments: Any?) {
-                LanNotificationBridge.setSink(null)
-            }
-        })
+                override fun onCancel(arguments: Any?) {
+                    LanNotificationBridge.setSink(null)
+                }
+            },
+        )
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            WIFI_DIRECT_CHANNEL
+            WIFI_DIRECT_CHANNEL,
         ).setMethodCallHandler { call, result ->
-            val manager = wifiDirectManager ?: WifiDirectManager(this).also {
-                wifiDirectManager = it
-            }
+            val manager =
+                wifiDirectManager ?: WifiDirectManager(this).also {
+                    wifiDirectManager = it
+                }
             when (call.method) {
                 "requestPermissions" -> requestWifiDirectPermissions(result)
                 "discover" -> manager.discover(result, call.argument<Int>("timeoutSeconds") ?: 8)
@@ -140,6 +162,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        stopRingInternal()
         wifiDirectManager?.dispose()
         wifiDirectManager = null
         super.onDestroy()
@@ -151,14 +174,18 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun acquireMulticastLock(result: MethodChannel.Result) {
         try {
-            val lock = multicastLock ?: run {
-                val wifiManager = applicationContext.getSystemService(
-                    Context.WIFI_SERVICE
-                ) as WifiManager
-                wifiManager.createMulticastLock(MULTICAST_LOCK_TAG).apply {
-                    setReferenceCounted(false)
-                }.also { multicastLock = it }
-            }
+            val lock =
+                multicastLock ?: run {
+                    val wifiManager =
+                        applicationContext.getSystemService(
+                            Context.WIFI_SERVICE,
+                        ) as WifiManager
+                    wifiManager
+                        .createMulticastLock(MULTICAST_LOCK_TAG)
+                        .apply {
+                            setReferenceCounted(false)
+                        }.also { multicastLock = it }
+                }
             if (!lock.isHeld) {
                 lock.acquire()
             }
@@ -167,7 +194,7 @@ class MainActivity : FlutterFragmentActivity() {
             result.error(
                 "MULTICAST_LOCK_ERROR",
                 "Не удалось захватить MulticastLock: ${error.message}",
-                null
+                null,
             )
         }
     }
@@ -183,7 +210,7 @@ class MainActivity : FlutterFragmentActivity() {
             result.error(
                 "MULTICAST_LOCK_ERROR",
                 "Не удалось освободить MulticastLock: ${error.message}",
-                null
+                null,
             )
         }
     }
@@ -201,7 +228,10 @@ class MainActivity : FlutterFragmentActivity() {
     // FLAG_SECURE: защита от скриншотов и скрытие содержимого в недавних задачах
     // ---------------------------------------------------------------------
 
-    private fun setSecureFlag(call: MethodCall, result: MethodChannel.Result) {
+    private fun setSecureFlag(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val enabled = call.argument<Boolean>("enabled")
         if (enabled == null) {
             result.error("INVALID_ARGUMENT", "Не передан параметр enabled", null)
@@ -225,7 +255,7 @@ class MainActivity : FlutterFragmentActivity() {
                     result.error(
                         "SECURE_FLAG_ERROR",
                         "Не удалось изменить FLAG_SECURE: ${error.message}",
-                        null
+                        null,
                     )
                 }
             }
@@ -233,37 +263,39 @@ class MainActivity : FlutterFragmentActivity() {
             result.error(
                 "SECURE_FLAG_ERROR",
                 "Не удалось применить FLAG_SECURE: ${error.message}",
-                null
+                null,
             )
         }
     }
 
-    private fun isSecureFlagEnabled(): Boolean {
-        return (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
-    }
+    private fun isSecureFlagEnabled(): Boolean = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
 
     // ---------------------------------------------------------------------
     // Свободное место на диске через StatFs
     // ---------------------------------------------------------------------
 
-    private fun getFreeSpace(call: MethodCall, result: MethodChannel.Result) {
+    private fun getFreeSpace(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         try {
             val requestedPath = call.argument<String>("path")
             val target = resolveStatPath(requestedPath)
             val stat = StatFs(target.path)
             val availableBytes = stat.availableBytes
             val totalBytes = stat.totalBytes
-            val response = mapOf(
-                "freeBytes" to availableBytes,
-                "totalBytes" to totalBytes,
-                "path" to target.path
-            )
+            val response =
+                mapOf(
+                    "freeBytes" to availableBytes,
+                    "totalBytes" to totalBytes,
+                    "path" to target.path,
+                )
             result.success(response)
         } catch (error: Exception) {
             result.error(
                 "FREE_SPACE_ERROR",
                 "Не удалось получить свободное место: ${error.message}",
-                null
+                null,
             )
         }
     }
@@ -290,7 +322,10 @@ class MainActivity : FlutterFragmentActivity() {
     // (данные и настройки приложения сохраняются)
     // ---------------------------------------------------------------------
 
-    private fun installApk(call: MethodCall, result: MethodChannel.Result) {
+    private fun installApk(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val path = call.argument<String>("path")
         if (path.isNullOrBlank()) {
             result.error("INVALID_ARGUMENT", "Не передан путь к APK", null)
@@ -306,33 +341,36 @@ class MainActivity : FlutterFragmentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !packageManager.canRequestPackageInstalls()
             ) {
-                val settingsIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                val settingsIntent =
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 startActivity(settingsIntent)
                 result.success(mapOf("status" to "permission_required"))
                 return
             }
-            val uri = FileProvider.getUriForFile(
-                this,
-                "$packageName.fileprovider",
-                file
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            val uri =
+                FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    file,
+                )
+            val intent =
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             startActivity(intent)
             result.success(mapOf("status" to "started"))
         } catch (error: Exception) {
             result.error(
                 "INSTALL_ERROR",
                 "Не удалось запустить установку обновления: ${error.message}",
-                null
+                null,
             )
         }
     }
@@ -349,26 +387,31 @@ class MainActivity : FlutterFragmentActivity() {
         }
         pendingDirectoryResult = result
         try {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                )
-            }
+            val intent =
+                Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                    )
+                }
             startActivityForResult(intent, REQUEST_PICK_DIRECTORY)
         } catch (error: Exception) {
             pendingDirectoryResult = null
             result.error(
                 "PICK_DIRECTORY_ERROR",
                 "Не удалось открыть выбор папки: ${error.message}",
-                null
+                null,
             )
         }
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_PICK_DIRECTORY) {
             return
@@ -386,7 +429,7 @@ class MainActivity : FlutterFragmentActivity() {
                 callback.error(
                     "UNSUPPORTED_TREE",
                     "Не удалось определить путь выбранной папки. Выберите папку во внутренней памяти устройства (например, Documents, Download или DCIM).",
-                    null
+                    null,
                 )
             } else {
                 callback.success(path)
@@ -395,24 +438,26 @@ class MainActivity : FlutterFragmentActivity() {
             callback.error(
                 "PICK_DIRECTORY_ERROR",
                 "Не удалось определить путь папки: ${error.message}",
-                null
+                null,
             )
         }
     }
 
     private fun treeUriToFilesystemPath(uri: Uri): String? {
-        val docId = try {
-            DocumentsContract.getTreeDocumentId(uri)
-        } catch (_: Exception) {
-            null
-        } ?: return null
+        val docId =
+            try {
+                DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: Exception) {
+                null
+            } ?: return null
         val parts = docId.split(":", limit = 2)
         val volume = parts[0]
         val relative = if (parts.size > 1) parts[1] else ""
-        val base = when (volume) {
-            "primary", "home" -> Environment.getExternalStorageDirectory().absolutePath
-            else -> "/storage/$volume"
-        }
+        val base =
+            when (volume) {
+                "primary", "home" -> Environment.getExternalStorageDirectory().absolutePath
+                else -> "/storage/$volume"
+            }
         val candidate = if (relative.isEmpty()) base else "$base/$relative"
         val file = File(candidate)
         return if (file.exists() && file.isDirectory) file.absolutePath else null
@@ -422,7 +467,10 @@ class MainActivity : FlutterFragmentActivity() {
     // Системные уведомления Android: пауза по батарее / нехватка места и т.п.
     // ---------------------------------------------------------------------
 
-    private fun showNotification(call: MethodCall, result: MethodChannel.Result) {
+    private fun showNotification(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         try {
             val title = call.argument<String>("title") ?: "LAN Sync"
             val body = call.argument<String>("body") ?: ""
@@ -430,40 +478,45 @@ class MainActivity : FlutterFragmentActivity() {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (manager.getNotificationChannel(NOTIFICATION_CHANNEL_ID) == null) {
-                    val channel = NotificationChannel(
-                        NOTIFICATION_CHANNEL_ID,
-                        "LAN Sync — важные события",
-                        NotificationManager.IMPORTANCE_HIGH
-                    ).apply {
-                        description = "Пауза синхронизации по заряду батареи или нехватке места на диске"
-                    }
+                    val channel =
+                        NotificationChannel(
+                            NOTIFICATION_CHANNEL_ID,
+                            "LAN Sync — важные события",
+                            NotificationManager.IMPORTANCE_HIGH,
+                        ).apply {
+                            description = "Пауза синхронизации по заряду батареи или нехватке места на диске"
+                        }
                     manager.createNotificationChannel(channel)
                 }
             }
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification = Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .build()
+            val intent =
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+            val pendingIntent =
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            val notification =
+                Notification
+                    .Builder(this, NOTIFICATION_CHANNEL_ID)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(Notification.BigTextStyle().bigText(body))
+                    .setAutoCancel(true)
+                    .setContentIntent(pendingIntent)
+                    .build()
             manager.notify(id, notification)
             result.success(true)
         } catch (error: Exception) {
             result.error(
                 "NOTIFICATION_ERROR",
                 "Не удалось показать уведомление: ${error.message}",
-                null
+                null,
             )
         }
     }
@@ -473,10 +526,11 @@ class MainActivity : FlutterFragmentActivity() {
     // ---------------------------------------------------------------------
 
     private fun isNotificationListenerEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            "enabled_notification_listeners"
-        ) ?: return false
+        val enabled =
+            Settings.Secure.getString(
+                contentResolver,
+                "enabled_notification_listeners",
+            ) ?: return false
         val component = ComponentName(this, LanNotificationListenerService::class.java)
         return enabled.split(":").any {
             it == component.flattenToString() || it == component.flattenToShortString()
@@ -485,23 +539,25 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun openNotificationListenerSettings(result: MethodChannel.Result) {
         try {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val intent =
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             startActivity(intent)
             result.success(true)
         } catch (_: Exception) {
             try {
-                val fallback = Intent(Settings.ACTION_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                val fallback =
+                    Intent(Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 startActivity(fallback)
                 result.success(true)
             } catch (error: Exception) {
                 result.error(
                     "SETTINGS_ERROR",
                     "Не удалось открыть настройки доступа к уведомлениям: ${error.message}",
-                    null
+                    null,
                 )
             }
         }
@@ -517,32 +573,37 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun openAutofillSettings(result: MethodChannel.Result) {
         try {
-            val intent = Intent(
-                Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                Uri.parse("package:$packageName")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val intent =
+                Intent(
+                    Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                    Uri.parse("package:$packageName"),
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             startActivity(intent)
             result.success(true)
         } catch (_: Exception) {
             try {
-                val fallback = Intent(Settings.ACTION_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                val fallback =
+                    Intent(Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 startActivity(fallback)
                 result.success(true)
             } catch (error: Exception) {
                 result.error(
                     "SETTINGS_ERROR",
                     "Не удалось открыть настройки автозаполнения: ${error.message}",
-                    null
+                    null,
                 )
             }
         }
     }
 
-    private fun setAutofillEntries(call: MethodCall, result: MethodChannel.Result) {
+    private fun setAutofillEntries(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         try {
             val raw = call.argument<List<*>>("entries") ?: emptyList<Any>()
             LanAutofillStore.setEntries(raw)
@@ -551,23 +612,25 @@ class MainActivity : FlutterFragmentActivity() {
             result.error(
                 "AUTOFILL_ERROR",
                 "Не удалось обновить данные автозаполнения: ${error.message}",
-                null
+                null,
             )
         }
     }
 
     private fun requestWifiDirectPermissions(result: MethodChannel.Result) {
-        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(
-                Manifest.permission.NEARBY_WIFI_DEVICES,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            )
-        } else {
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        val missing = required.filter {
-            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-        }
+        val required =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                arrayOf(
+                    Manifest.permission.NEARBY_WIFI_DEVICES,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                )
+            } else {
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        val missing =
+            required.filter {
+                checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+            }
         if (missing.isEmpty()) {
             result.success(true)
             return
@@ -579,8 +642,131 @@ class MainActivity : FlutterFragmentActivity() {
             result.error(
                 "PERMISSION_ERROR",
                 "Не удалось запросить разрешения Wi-Fi Direct: ${error.message}",
-                null
+                null,
             )
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // «Найти устройство»: громкий сигнал будильника + вибрация
+    // ---------------------------------------------------------------------
+
+    private fun ringDevice(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        try {
+            val requested = call.argument<Int>("durationSeconds") ?: 10
+            val durationSeconds = requested.coerceIn(1, 60)
+            val message = call.argument<String>("message") ?: ""
+            stopRingInternal()
+
+            val uri =
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            if (uri != null) {
+                val tone = RingtoneManager.getRingtone(applicationContext, uri)
+                if (tone != null) {
+                    try {
+                        tone.setAudioAttributes(
+                            AudioAttributes
+                                .Builder()
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build(),
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            tone.setLooping(true)
+                        }
+                        tone.play()
+                        ringtone = tone
+                    } catch (_: Exception) {
+                        // Звук недоступен (режим «не беспокоить»/нет рингтона).
+                    }
+                }
+            }
+            startRingVibration()
+            if (message.isNotBlank()) {
+                try {
+                    Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+                } catch (_: Exception) {
+                    // Toast не критичен для сигнала.
+                }
+            }
+            val handler =
+                ringHandler ?: Handler(Looper.getMainLooper()).also {
+                    ringHandler = it
+                }
+            val runnable = Runnable { stopRingInternal() }
+            ringRunnable = runnable
+            handler.postDelayed(runnable, durationSeconds * 1000L)
+            result.success(true)
+        } catch (_: Exception) {
+            stopRingInternal()
+            result.success(false)
+        }
+    }
+
+    private fun startRingVibration() {
+        try {
+            val vibrator: Vibrator? =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    getSystemService(VibratorManager::class.java)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+            if (vibrator == null || !vibrator.hasVibrator()) {
+                return
+            }
+            val pattern = longArrayOf(0, 400, 300)
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            ringVibrator = vibrator
+        } catch (_: Exception) {
+            // Вибрация недоступна.
+        }
+    }
+
+    private fun stopRing(result: MethodChannel.Result) {
+        try {
+            stopRingInternal()
+            result.success(true)
+        } catch (_: Exception) {
+            result.success(false)
+        }
+    }
+
+    private fun stopRingInternal() {
+        try {
+            val handler = ringHandler
+            val runnable = ringRunnable
+            if (handler != null && runnable != null) {
+                handler.removeCallbacks(runnable)
+            }
+            ringRunnable = null
+            val tone = ringtone
+            ringtone = null
+            if (tone != null) {
+                try {
+                    if (tone.isPlaying) {
+                        tone.stop()
+                    }
+                } catch (_: Exception) {
+                    // Игнорируем ошибки остановки рингтона.
+                }
+            }
+            val vibrator = ringVibrator
+            ringVibrator = null
+            if (vibrator != null) {
+                try {
+                    vibrator.cancel()
+                } catch (_: Exception) {
+                    // Игнорируем ошибки остановки вибрации.
+                }
+            }
+        } catch (_: Exception) {
+            // Никогда не роняем обработку сигнала.
         }
     }
 

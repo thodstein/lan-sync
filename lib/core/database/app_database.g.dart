@@ -5343,6 +5343,17 @@ class $ChatMessagesTable extends ChatMessages
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _editedAtMeta = const VerificationMeta(
+    'editedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> editedAt = GeneratedColumn<DateTime>(
+    'edited_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -5361,6 +5372,7 @@ class $ChatMessagesTable extends ChatMessages
     kind,
     voiceDurationMs,
     groupId,
+    editedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5488,6 +5500,12 @@ class $ChatMessagesTable extends ChatMessages
         groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta),
       );
     }
+    if (data.containsKey('edited_at')) {
+      context.handle(
+        _editedAtMeta,
+        editedAt.isAcceptableOrUnknown(data['edited_at']!, _editedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -5561,6 +5579,10 @@ class $ChatMessagesTable extends ChatMessages
         DriftSqlType.string,
         data['${effectivePrefix}group_id'],
       )!,
+      editedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}edited_at'],
+      ),
     );
   }
 
@@ -5597,6 +5619,9 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
 
   /// Идентификатор группового чата (пусто — личный диалог).
   final String groupId;
+
+  /// Время редактирования сообщения (null — не редактировалось).
+  final DateTime? editedAt;
   const ChatMessageRow({
     required this.id,
     required this.peerId,
@@ -5614,6 +5639,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     required this.kind,
     required this.voiceDurationMs,
     required this.groupId,
+    this.editedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5634,6 +5660,9 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     map['kind'] = Variable<String>(kind);
     map['voice_duration_ms'] = Variable<int>(voiceDurationMs);
     map['group_id'] = Variable<String>(groupId);
+    if (!nullToAbsent || editedAt != null) {
+      map['edited_at'] = Variable<DateTime>(editedAt);
+    }
     return map;
   }
 
@@ -5655,6 +5684,9 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       kind: Value(kind),
       voiceDurationMs: Value(voiceDurationMs),
       groupId: Value(groupId),
+      editedAt: editedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(editedAt),
     );
   }
 
@@ -5680,6 +5712,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       kind: serializer.fromJson<String>(json['kind']),
       voiceDurationMs: serializer.fromJson<int>(json['voiceDurationMs']),
       groupId: serializer.fromJson<String>(json['groupId']),
+      editedAt: serializer.fromJson<DateTime?>(json['editedAt']),
     );
   }
   @override
@@ -5702,6 +5735,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       'kind': serializer.toJson<String>(kind),
       'voiceDurationMs': serializer.toJson<int>(voiceDurationMs),
       'groupId': serializer.toJson<String>(groupId),
+      'editedAt': serializer.toJson<DateTime?>(editedAt),
     };
   }
 
@@ -5722,6 +5756,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     String? kind,
     int? voiceDurationMs,
     String? groupId,
+    Value<DateTime?> editedAt = const Value.absent(),
   }) => ChatMessageRow(
     id: id ?? this.id,
     peerId: peerId ?? this.peerId,
@@ -5739,6 +5774,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     kind: kind ?? this.kind,
     voiceDurationMs: voiceDurationMs ?? this.voiceDurationMs,
     groupId: groupId ?? this.groupId,
+    editedAt: editedAt.present ? editedAt.value : this.editedAt,
   );
   ChatMessageRow copyWithCompanion(ChatMessagesCompanion data) {
     return ChatMessageRow(
@@ -5770,6 +5806,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           ? data.voiceDurationMs.value
           : this.voiceDurationMs,
       groupId: data.groupId.present ? data.groupId.value : this.groupId,
+      editedAt: data.editedAt.present ? data.editedAt.value : this.editedAt,
     );
   }
 
@@ -5791,7 +5828,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           ..write('reaction: $reaction, ')
           ..write('kind: $kind, ')
           ..write('voiceDurationMs: $voiceDurationMs, ')
-          ..write('groupId: $groupId')
+          ..write('groupId: $groupId, ')
+          ..write('editedAt: $editedAt')
           ..write(')'))
         .toString();
   }
@@ -5814,6 +5852,7 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     kind,
     voiceDurationMs,
     groupId,
+    editedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -5834,7 +5873,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           other.reaction == this.reaction &&
           other.kind == this.kind &&
           other.voiceDurationMs == this.voiceDurationMs &&
-          other.groupId == this.groupId);
+          other.groupId == this.groupId &&
+          other.editedAt == this.editedAt);
 }
 
 class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
@@ -5854,6 +5894,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
   final Value<String> kind;
   final Value<int> voiceDurationMs;
   final Value<String> groupId;
+  final Value<DateTime?> editedAt;
   final Value<int> rowid;
   const ChatMessagesCompanion({
     this.id = const Value.absent(),
@@ -5872,6 +5913,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.kind = const Value.absent(),
     this.voiceDurationMs = const Value.absent(),
     this.groupId = const Value.absent(),
+    this.editedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatMessagesCompanion.insert({
@@ -5891,6 +5933,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.kind = const Value.absent(),
     this.voiceDurationMs = const Value.absent(),
     this.groupId = const Value.absent(),
+    this.editedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        body = Value(body),
@@ -5912,6 +5955,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Expression<String>? kind,
     Expression<int>? voiceDurationMs,
     Expression<String>? groupId,
+    Expression<DateTime>? editedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5931,6 +5975,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       if (kind != null) 'kind': kind,
       if (voiceDurationMs != null) 'voice_duration_ms': voiceDurationMs,
       if (groupId != null) 'group_id': groupId,
+      if (editedAt != null) 'edited_at': editedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5952,6 +5997,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Value<String>? kind,
     Value<int>? voiceDurationMs,
     Value<String>? groupId,
+    Value<DateTime?>? editedAt,
     Value<int>? rowid,
   }) {
     return ChatMessagesCompanion(
@@ -5971,6 +6017,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       kind: kind ?? this.kind,
       voiceDurationMs: voiceDurationMs ?? this.voiceDurationMs,
       groupId: groupId ?? this.groupId,
+      editedAt: editedAt ?? this.editedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6026,6 +6073,9 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     if (groupId.present) {
       map['group_id'] = Variable<String>(groupId.value);
     }
+    if (editedAt.present) {
+      map['edited_at'] = Variable<DateTime>(editedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6051,6 +6101,7 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
           ..write('kind: $kind, ')
           ..write('voiceDurationMs: $voiceDurationMs, ')
           ..write('groupId: $groupId, ')
+          ..write('editedAt: $editedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -12159,6 +12210,7 @@ typedef $$ChatMessagesTableCreateCompanionBuilder =
       Value<String> kind,
       Value<int> voiceDurationMs,
       Value<String> groupId,
+      Value<DateTime?> editedAt,
       Value<int> rowid,
     });
 typedef $$ChatMessagesTableUpdateCompanionBuilder =
@@ -12179,6 +12231,7 @@ typedef $$ChatMessagesTableUpdateCompanionBuilder =
       Value<String> kind,
       Value<int> voiceDurationMs,
       Value<String> groupId,
+      Value<DateTime?> editedAt,
       Value<int> rowid,
     });
 
@@ -12268,6 +12321,11 @@ class $$ChatMessagesTableFilterComposer
 
   ColumnFilters<String> get groupId => $composableBuilder(
     column: $table.groupId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get editedAt => $composableBuilder(
+    column: $table.editedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -12360,6 +12418,11 @@ class $$ChatMessagesTableOrderingComposer
     column: $table.groupId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get editedAt => $composableBuilder(
+    column: $table.editedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatMessagesTableAnnotationComposer
@@ -12430,6 +12493,9 @@ class $$ChatMessagesTableAnnotationComposer
 
   GeneratedColumn<String> get groupId =>
       $composableBuilder(column: $table.groupId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get editedAt =>
+      $composableBuilder(column: $table.editedAt, builder: (column) => column);
 }
 
 class $$ChatMessagesTableTableManager
@@ -12479,6 +12545,7 @@ class $$ChatMessagesTableTableManager
                 Value<String> kind = const Value.absent(),
                 Value<int> voiceDurationMs = const Value.absent(),
                 Value<String> groupId = const Value.absent(),
+                Value<DateTime?> editedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion(
                 id: id,
@@ -12497,6 +12564,7 @@ class $$ChatMessagesTableTableManager
                 kind: kind,
                 voiceDurationMs: voiceDurationMs,
                 groupId: groupId,
+                editedAt: editedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -12517,6 +12585,7 @@ class $$ChatMessagesTableTableManager
                 Value<String> kind = const Value.absent(),
                 Value<int> voiceDurationMs = const Value.absent(),
                 Value<String> groupId = const Value.absent(),
+                Value<DateTime?> editedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion.insert(
                 id: id,
@@ -12535,6 +12604,7 @@ class $$ChatMessagesTableTableManager
                 kind: kind,
                 voiceDurationMs: voiceDurationMs,
                 groupId: groupId,
+                editedAt: editedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

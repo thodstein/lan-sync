@@ -33,6 +33,7 @@ import '../sync/chat/lan_chat_service.dart';
 import '../sync/cleaner/duplicate_finder_service.dart';
 import '../sync/cleaner/storage_cleaner_service.dart';
 import '../sync/clipboard/lan_clipboard_service.dart';
+import '../sync/device/device_control_service.dart';
 import '../sync/engine/sync_engine.dart';
 import '../sync/notifications/notification_mirror_service.dart';
 import '../sync/scanner/file_scanner.dart';
@@ -68,6 +69,7 @@ class AppServices {
     required this.trayService,
     required this.autoSync,
     required this.webAccess,
+    required this.deviceControl,
     required this.rules,
     required this.relay,
     required this.vaultBridge,
@@ -108,6 +110,7 @@ class AppServices {
   final WindowsTrayService trayService;
   final AutoSyncCoordinator autoSync;
   final WebAccessService webAccess;
+  final DeviceControlService deviceControl;
   final RulesEngine rules;
   final RelayTunnelService relay;
   final VaultBridgeService vaultBridge;

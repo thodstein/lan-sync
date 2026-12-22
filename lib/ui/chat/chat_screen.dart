@@ -47,8 +47,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   DateTime? _recordStartedAt;
   int _recordElapsedMs = 0;
   Timer? _recordTimer;
+  Timer? _typingTimer;
+  ChatTypingEvent? _remoteTyping;
   StreamSubscription<ChatPresence>? _presenceSubscription;
   StreamSubscription<ChatMessageRow>? _messageSubscription;
+  StreamSubscription<ChatTypingEvent>? _typingSubscription;
 
   @override
   void initState() {
@@ -82,6 +85,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           unawaited(_loadMeta());
         }
       });
+      _typingSubscription = services.chat.typingEvents.listen((event) {
+        if (!mounted) {
+          return;
+        }
+        _typingTimer?.cancel();
+        _typingTimer = null;
+        if (!event.typing) {
+          if (_remoteTyping != null) {
+            setState(() => _remoteTyping = null);
+          }
+          return;
+        }
+        setState(() => _remoteTyping = event);
+        final remaining = event.expiresAt.difference(DateTime.now().toUtc());
+        _typingTimer = Timer(
+          remaining.isNegative
+              ? Duration.zero
+              : remaining + const Duration(milliseconds: 150),
+          () {
+            if (!mounted) {
+              return;
+            }
+            setState(() => _remoteTyping = null);
+          },
+        );
+      });
     });
   }
 
@@ -105,9 +134,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void dispose() {
     _recordTimer?.cancel();
+    _typingTimer?.cancel();
     unawaited(_recorder.dispose());
     unawaited(_presenceSubscription?.cancel());
     unawaited(_messageSubscription?.cancel());
+    unawaited(_typingSubscription?.cancel());
     _controller.dispose();
     _searchController.dispose();
     _scrollController.dispose();
@@ -196,6 +227,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           .setReaction(message.id, selected);
     } catch (error) {
       _snack('Не удалось поставить реакцию: $error');
+    }
+  }
+
+  Future<void> _editMessage(ChatMessageRow message) async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _EditMessageDialog(initialText: message.body),
+    );
+    if (text == null || !mounted) {
+      return;
+    }
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      _snack('Текст сообщения не может быть пустым');
+      return;
+    }
+    if (trimmed == message.body) {
+      return;
+    }
+    try {
+      await ref.read(appServicesProvider).chat.editMessage(message.id, trimmed);
+      _snack('Сообщение изменено.');
+    } on ChatException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось изменить сообщение: $error');
     }
   }
 
@@ -728,6 +785,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return;
       }
       _controller.clear();
+      unawaited(services.chat.sendTyping(false));
       setState(() => _replyTo = null);
       _focusNode.requestFocus();
       _afterSendResult(message);
@@ -773,6 +831,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         return;
       }
       _controller.clear();
+      unawaited(services.chat.sendTyping(false));
       setState(() => _replyTo = null);
       _afterSendResult(message);
     } on ChatException catch (error) {
@@ -888,6 +947,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         replyPreview: reply == null ? '' : _previewOf(reply),
       );
       if (mounted) {
+        unawaited(services.chat.sendTyping(false));
         setState(() => _replyTo = null);
         _afterSendResult(message);
       }
@@ -1010,6 +1070,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final remoteDeviceId = activeConnection?.remoteDeviceId ?? '';
     final remotePresence =
         _remotePresence ?? services.chat.remotePresenceFor(remoteDeviceId);
+    final typingEvent = _remoteTyping;
+    final typingActive =
+        typingEvent != null &&
+        typingEvent.typing &&
+        typingEvent.expiresAt.isAfter(DateTime.now().toUtc()) &&
+        (selectedGroup == null
+            ? (remoteDeviceId.isEmpty || typingEvent.peerId == remoteDeviceId)
+            : selectedGroup.memberIds.contains(typingEvent.peerId));
+    final typingName = (typingEvent?.senderName ?? '').trim();
+    final typingLabel = typingActive
+        ? '${typingName.isEmpty ? 'Собеседник' : typingName} печатает…'
+        : null;
 
     return Column(
       children: <Widget>[
@@ -1059,6 +1131,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     color: scheme.onSurfaceVariant,
                                   ),
                                 ),
+                                if (typingLabel != null) ...<Widget>[
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.edit_rounded,
+                                        size: 14,
+                                        color: scheme.primary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          typingLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: scheme.primary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1258,6 +1356,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       onDelete: () => unawaited(_confirmDelete(message)),
                       onReply: () => _startReply(message),
                       onReact: () => unawaited(_react(message)),
+                      onEdit:
+                          message.outgoing &&
+                              message.kind == 'text' &&
+                              message.attachmentName.isEmpty &&
+                              message.body.isNotEmpty
+                          ? () => unawaited(_editMessage(message))
+                          : null,
                     );
                   },
                 ),
@@ -1374,6 +1479,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             minLines: 1,
                             maxLines: 4,
                             textInputAction: TextInputAction.send,
+                            onChanged: (value) {
+                              unawaited(
+                                services.chat.sendTyping(
+                                  value.trim().isNotEmpty,
+                                ),
+                              );
+                            },
                             onSubmitted: (_) => unawaited(_send()),
                             decoration: InputDecoration(
                               labelText: context.tr('Сообщение…'),
@@ -1424,6 +1536,7 @@ class _ChatBubble extends StatefulWidget {
     this.onDelete,
     this.onReply,
     this.onReact,
+    this.onEdit,
     this.showSenderName = false,
   });
 
@@ -1432,6 +1545,7 @@ class _ChatBubble extends StatefulWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onReply;
   final VoidCallback? onReact;
+  final VoidCallback? onEdit;
   final bool showSenderName;
 
   @override
@@ -1876,6 +1990,16 @@ class _ChatBubbleState extends State<_ChatBubble> {
                         color: textColor.withValues(alpha: 0.7),
                       ),
                     ),
+                    if (message.editedAt != null) ...<Widget>[
+                      const SizedBox(width: 6),
+                      Text(
+                        'изменено',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: textColor.withValues(alpha: 0.7),
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ],
                     if ((pending || failed) &&
                         widget.onRetry != null) ...<Widget>[
                       const SizedBox(width: 4),
@@ -1919,6 +2043,21 @@ class _ChatBubbleState extends State<_ChatBubble> {
                         ),
                         onPressed: widget.onReact,
                       ),
+                    if (widget.onEdit != null)
+                      IconButton(
+                        tooltip: context.tr('Редактировать'),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: textColor.withValues(alpha: 0.6),
+                        ),
+                        onPressed: widget.onEdit,
+                      ),
                     if (widget.onDelete != null)
                       IconButton(
                         tooltip: context.tr('Удалить'),
@@ -1941,6 +2080,58 @@ class _ChatBubbleState extends State<_ChatBubble> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _EditMessageDialog extends StatefulWidget {
+  const _EditMessageDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_EditMessageDialog> createState() => _EditMessageDialogState();
+}
+
+class _EditMessageDialogState extends State<_EditMessageDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.edit_outlined),
+      title: const Text('Редактировать сообщение'),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 4,
+          decoration: InputDecoration(
+            labelText: context.tr('Текст сообщения'),
+            prefixIcon: const Icon(Icons.edit_outlined),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Сохранить'),
+        ),
+      ],
     );
   }
 }

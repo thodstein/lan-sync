@@ -4,7 +4,9 @@
 ///  * постоянный режим — список проиндексированных файлов, скачивание и
 ///    загрузка в корневую папку синхронизации;
 ///  * гостевой режим — временная сессия (по умолчанию 5 минут) с одноразовым
-///    6-значным кодом для загрузки файлов с любого устройства в локальной сети.
+///    6-значным кодом для загрузки файлов с любого устройства в локальной сети;
+///  * временные ссылки `/s/<token>` — одноразовое/ограниченное скачивание
+///    файла из индекса без постоянного токена веб-доступа.
 library;
 
 import 'dart:async';
@@ -22,6 +24,9 @@ import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/utils/path_sanitizer.dart';
 import '../../sync/scanner/file_scanner.dart';
+import 'share_link_service.dart';
+
+export 'share_link_service.dart';
 
 class GuestSession {
   const GuestSession({
@@ -37,6 +42,22 @@ class GuestSession {
   final String folderPath;
 }
 
+/// Созданная временная ссылка вместе с готовыми URL для скачивания.
+class ShareLinkCreated {
+  const ShareLinkCreated({required this.link, required this.urls});
+
+  final ShareLink link;
+  final List<String> urls;
+}
+
+/// Временная ссылка для отображения в UI (URL только для активных ссылок).
+class ShareLinkView {
+  const ShareLinkView({required this.link, required this.urls});
+
+  final ShareLink link;
+  final List<String> urls;
+}
+
 class WebAccessService {
   WebAccessService({
     required AppDatabase db,
@@ -46,11 +67,13 @@ class WebAccessService {
     this.portOverride,
     Future<Directory> Function()? downloadsDirProvider,
     DateTime Function()? clock,
+    ShareLinkService? shareLinks,
   }) : _db = db,
        _scanner = scanner,
        _localName = localName,
        _downloadsDirProvider = downloadsDirProvider,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _shareLinks = shareLinks;
 
   static const int defaultPort = 48730;
   static const int maxUploadBytes = 300 * 1024 * 1024;
@@ -64,6 +87,12 @@ class WebAccessService {
   final int? portOverride;
   final Future<Directory> Function()? _downloadsDirProvider;
   final DateTime Function() _clock;
+  ShareLinkService? _shareLinks;
+
+  /// Подключает (или отключает) сервис временных ссылок.
+  void setShareLinks(ShareLinkService? service) {
+    _shareLinks = service;
+  }
 
   final Random _random = Random.secure();
   final Map<String, List<DateTime>> _failedAttempts =
@@ -185,16 +214,19 @@ class WebAccessService {
     if (_guestCode != null || await isPersistentEnabled()) {
       return;
     }
+    if (await _shareLinks?.hasActiveLinks() ?? false) {
+      return;
+    }
     await _server?.close(force: true);
     _server = null;
   }
 
-  Future<List<String>> urlsForToken(String token, {bool guest = false}) async {
+  /// Базовые LAN-адреса сервера (`http://<ip>:<port>`) без query-параметров.
+  Future<List<String>> _lanBaseUrls() async {
     final port = boundPort;
     final urls = <String>[];
-    final query = guest ? '?token=$token&guest=1' : '?token=$token';
     if (bindAddress != null && bindAddress!.isLoopback) {
-      return <String>['http://127.0.0.1:$port/$query'];
+      return <String>['http://127.0.0.1:$port'];
     }
     try {
       final interfaces = await NetworkInterface.list(
@@ -204,15 +236,24 @@ class WebAccessService {
       for (final interface in interfaces) {
         for (final address in interface.addresses) {
           if (!address.isLoopback) {
-            urls.add('http://${address.address}:$port/$query');
+            urls.add('http://${address.address}:$port');
           }
         }
       }
     } catch (_) {}
     if (urls.isEmpty) {
-      urls.add('http://127.0.0.1:$port/$query');
+      urls.add('http://127.0.0.1:$port');
     }
     return urls;
+  }
+
+  /// Публичные базовые адреса веб-доступа для UI (например, временных ссылок).
+  Future<List<String>> baseUrls() => _lanBaseUrls();
+
+  Future<List<String>> urlsForToken(String token, {bool guest = false}) async {
+    final query = guest ? '?token=$token&guest=1' : '?token=$token';
+    final bases = await _lanBaseUrls();
+    return bases.map((base) => '$base/$query').toList(growable: false);
   }
 
   Future<String> startPersistent() async {
@@ -246,6 +287,81 @@ class WebAccessService {
   Future<List<String>> persistentUrls() async {
     final token = await _token();
     return urlsForToken(token);
+  }
+
+  /// Создаёт временную ссылку на файл и поднимает HTTP-сервер при необходимости.
+  Future<ShareLinkCreated> createShareLink({
+    required String relativePath,
+    String category = '',
+    Duration ttl = const Duration(hours: 24),
+    int maxDownloads = 0,
+  }) async {
+    final service = _shareLinks;
+    if (service == null) {
+      throw StateError('Сервис временных ссылок не подключён');
+    }
+    final link = await service.create(
+      relativePath: relativePath,
+      category: category,
+      ttl: ttl,
+      maxDownloads: maxDownloads,
+    );
+    try {
+      await _ensureServer();
+    } catch (_) {
+      // Сервер не поднялся — не оставляем висящую активную ссылку.
+      await service.revoke(link.id);
+      rethrow;
+    }
+    final bases = await _lanBaseUrls();
+    final urls = bases
+        .map((base) => '$base${link.urlPath}')
+        .toList(growable: false);
+    return ShareLinkCreated(link: link, urls: urls);
+  }
+
+  /// Список временных ссылок для UI; URL строятся только для активных.
+  Future<List<ShareLinkView>> listShareLinks({
+    bool includeInactive = false,
+  }) async {
+    final service = _shareLinks;
+    if (service == null) {
+      return const <ShareLinkView>[];
+    }
+    final links = await service.list(includeInactive: includeInactive);
+    if (links.isEmpty) {
+      return const <ShareLinkView>[];
+    }
+    final bases = await _lanBaseUrls();
+    final now = _clock().toUtc();
+    return links
+        .map((link) {
+          final urls = link.isActive(now)
+              ? bases
+                    .map((base) => '$base${link.urlPath}')
+                    .toList(growable: false)
+              : const <String>[];
+          return ShareLinkView(link: link, urls: urls);
+        })
+        .toList(growable: false);
+  }
+
+  Future<void> revokeShareLink(String id) async {
+    final service = _shareLinks;
+    if (service == null) {
+      return;
+    }
+    await service.revoke(id);
+    await _stopServerIfIdle();
+  }
+
+  Future<void> revokeAllShareLinks() async {
+    final service = _shareLinks;
+    if (service == null) {
+      return;
+    }
+    await service.revokeAll();
+    await _stopServerIfIdle();
   }
 
   /// Запускает временную гостевую сессию приёма файлов.
@@ -318,8 +434,155 @@ class WebAccessService {
     );
   }
 
+  shelf.Response _htmlResponse(
+    int status,
+    String title,
+    String message, {
+    Map<String, String> extraHeaders = const <String, String>{},
+  }) {
+    const escape = HtmlEscape();
+    final safeTitle = escape.convert(title);
+    final safeMessage = escape.convert(message);
+    final body =
+        '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>$safeTitle — LAN Sync</title>'
+        '<style>body{font-family:system-ui,sans-serif;background:#f4fbf8;'
+        'color:#102a26;margin:0;padding:32px 16px;text-align:center}'
+        'h1{font-size:22px}p{font-size:15px}</style></head>'
+        '<body><h1>$safeTitle</h1><p>$safeMessage</p></body></html>';
+    return shelf.Response(
+      status,
+      body: body,
+      headers: <String, String>{
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        ...extraHeaders,
+      },
+    );
+  }
+
+  String _attachmentHeader(String fileName) {
+    final fallback = StringBuffer();
+    for (final rune in fileName.runes) {
+      if (rune >= 0x20 && rune <= 0x7e && rune != 0x22 && rune != 0x5c) {
+        fallback.writeCharCode(rune);
+      } else {
+        fallback.write('_');
+      }
+    }
+    var asciiName = fallback.toString().trim();
+    if (asciiName.isEmpty) {
+      asciiName = 'file';
+    }
+    final encoded = Uri.encodeComponent(fileName);
+    return 'attachment; filename="$asciiName"; filename*=UTF-8\'\'$encoded';
+  }
+
+  Future<shelf.Response> _handleShareLink(
+    shelf.Request request,
+    String path,
+  ) async {
+    final clientIp = _clientIp(request);
+    if (_isRateLimited(clientIp)) {
+      return _htmlResponse(
+        429,
+        'Слишком много попыток',
+        'Слишком много неверных попыток доступа. Повторите позже.',
+        extraHeaders: const <String, String>{'retry-after': '60'},
+      );
+    }
+    final service = _shareLinks;
+    if (service == null) {
+      return _htmlResponse(
+        404,
+        'Ссылка не найдена',
+        'Ссылка не найдена или уже удалена.',
+      );
+    }
+    var token = path.substring(3);
+    if (token.endsWith('/')) {
+      token = token.substring(0, token.length - 1);
+    }
+    final access = await service.authorize(token);
+    switch (access.status) {
+      case ShareLinkAccessStatus.notFound:
+        _recordFailure(clientIp);
+        return _htmlResponse(
+          404,
+          'Ссылка не найдена',
+          'Ссылка не найдена или больше не действует.',
+        );
+      case ShareLinkAccessStatus.expired:
+        return _htmlResponse(
+          410,
+          'Ссылка истекла',
+          'Срок действия этой ссылки истёк. Попросите владельца создать новую.',
+        );
+      case ShareLinkAccessStatus.revoked:
+        return _htmlResponse(
+          410,
+          'Ссылка отозвана',
+          'Эта ссылка была отозвана владельцем.',
+        );
+      case ShareLinkAccessStatus.downloadLimitReached:
+        return _htmlResponse(
+          410,
+          'Лимит скачиваний исчерпан',
+          'Лимит скачиваний по этой ссылке исчерпан.',
+        );
+      case ShareLinkAccessStatus.fileMissing:
+        return _htmlResponse(404, 'Файл недоступен', 'Файл больше недоступен.');
+      case ShareLinkAccessStatus.ok:
+        break;
+    }
+    final link = access.link!;
+    final isGet = request.method == 'GET';
+    // HEAD не расходует лимит скачиваний: некоторые менеджеры загрузок
+    // сначала запрашивают метаданные файла, а затем скачивают его.
+    final updated = isGet ? await service.recordDownload(link.id) : link;
+    if (updated == null) {
+      // Ссылка успела исчерпать лимит или была отозвана между проверкой и
+      // учётом скачивания.
+      return _htmlResponse(
+        410,
+        'Лимит скачиваний исчерпан',
+        'Ссылка больше не действует: лимит скачиваний исчерпан или ссылка отозвана.',
+      );
+    }
+    final file = File(access.absolutePath);
+    final name = access.fileName.isNotEmpty
+        ? access.fileName
+        : updated.fileName;
+    final headers = <String, String>{
+      'content-type': 'application/octet-stream',
+      'content-length': '${access.sizeBytes}',
+      'content-disposition': _attachmentHeader(name),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    };
+    if (!isGet) {
+      return shelf.Response(200, headers: headers);
+    }
+    await _log(
+      'share',
+      updated.fileName,
+      'Файл скачан по временной ссылке: ${updated.fileName}',
+    );
+    return shelf.Response(200, body: file.openRead(), headers: headers);
+  }
+
   Future<shelf.Response> _handleRequest(shelf.Request request) async {
     try {
+      final path = '/${request.url.path}';
+      // Временные ссылки /s/<token> не требуют токена веб-доступа.
+      if (path.startsWith('/s/') &&
+          (request.method == 'GET' || request.method == 'HEAD')) {
+        return await _handleShareLink(request, path);
+      }
       final clientIp = _clientIp(request);
       if (_isRateLimited(clientIp)) {
         return shelf.Response(
@@ -345,7 +608,6 @@ class WebAccessService {
         );
       }
       _failedAttempts.remove(clientIp);
-      final path = '/${request.url.path}';
       if (request.method == 'GET' && path == '/') {
         return shelf.Response.ok(
           validGuest && !validPersistent ? _guestHtml() : _webHtml(),

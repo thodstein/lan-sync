@@ -130,6 +130,28 @@ class ChatPresence {
   }
 }
 
+/// Событие индикатора набора текста («печатает…»).
+class ChatTypingEvent {
+  const ChatTypingEvent({
+    required this.peerId,
+    required this.senderName,
+    required this.typing,
+    required this.expiresAt,
+  });
+
+  /// Идентификатор устройства, от которого пришло событие.
+  final String peerId;
+
+  /// Отображаемое имя набирающего участника (может быть пустым).
+  final String senderName;
+
+  /// `true` — печатает; `false` — перестал печатать.
+  final bool typing;
+
+  /// Момент (UTC), до которого индикатор считается активным.
+  final DateTime expiresAt;
+}
+
 /// Отправка и приём сообщений и вложений между сопряжёнными устройствами.
 class LanChatService {
   LanChatService({
@@ -140,6 +162,15 @@ class LanChatService {
        _localName = localName,
        _clock = clock ?? DateTime.now;
 
+  /// Максимальная длина текста сообщения при редактировании (символов).
+  static const int maxEditLength = 8000;
+
+  /// Сколько времени после последнего «печатает…» индикатор остаётся активным.
+  static const Duration typingTimeout = Duration(seconds: 5);
+
+  /// Минимальный интервал между повторными RPC `chat_typing` (троттлинг).
+  static const Duration typingSendInterval = Duration(seconds: 2);
+
   final AppDatabase _db;
   final String _localName;
   final DateTime Function() _clock;
@@ -149,12 +180,17 @@ class LanChatService {
       StreamController<ChatMessageRow>.broadcast();
   final StreamController<ChatPresence> _presenceController =
       StreamController<ChatPresence>.broadcast();
+  final StreamController<ChatTypingEvent> _typingController =
+      StreamController<ChatTypingEvent>.broadcast();
   SecureConnection? _activeConnection;
   Future<SecureConnection> Function()? _connectionProvider;
   ChatPeerConnectionProvider? _peerConnectionProvider;
   ChatAttachmentUploader? _attachmentUploader;
   bool _flushing = false;
   final Map<String, ChatPresence> _remotePresence = <String, ChatPresence>{};
+  final Map<String, ChatTypingEvent> _typing = <String, ChatTypingEvent>{};
+  DateTime? _lastTypingSentAt;
+  bool? _lastTypingValue;
 
   /// Поток новых сообщений (исходящих и входящих).
   Stream<ChatMessageRow> get events => _eventsController.stream;
@@ -162,8 +198,17 @@ class LanChatService {
   /// Поток обновлений статуса присутствия.
   Stream<ChatPresence> get presenceEvents => _presenceController.stream;
 
+  /// Поток событий индикатора набора текста от собеседника/участника группы.
+  Stream<ChatTypingEvent> get typingEvents => _typingController.stream;
+
   /// Задаёт активное соединение (вызывается движком синхронизации).
   void setActiveConnection(SecureConnection? connection) {
+    if (!identical(_activeConnection, connection)) {
+      // При смене/потере соединения сбрасываем индикаторы набора и троттлинг.
+      _typing.clear();
+      _lastTypingSentAt = null;
+      _lastTypingValue = null;
+    }
     _activeConnection = connection;
     if (connection != null && !connection.isClosed) {
       unawaited(pushPresence(connection));
@@ -395,6 +440,124 @@ class LanChatService {
     if (!_presenceController.isClosed) {
       _presenceController.add(presence);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Индикатор набора текста («печатает…»)
+  // ---------------------------------------------------------------------------
+
+  /// Отправляет собеседнику событие набора текста (`chat_typing`) с
+  /// троттлингом: первое «печатает…» и «перестал печатать» уходят сразу,
+  /// повторные «печатает…» — не чаще [typingSendInterval]. Ошибки отправки и
+  /// отсутствие соединения не считаются ошибкой. [peerId] зарезервирован для
+  /// адресной отправки в групповых чатах.
+  Future<void> sendTyping(bool typing, {String? peerId}) async {
+    final now = _clock().toUtc();
+    final lastAt = _lastTypingSentAt;
+    final lastValue = _lastTypingValue;
+    if (!typing) {
+      // «Не печатает» отправляем только после активного «печатает…»,
+      // и всегда сразу (без троттлинга).
+      if (lastValue != true) {
+        return;
+      }
+    } else if (lastValue == true &&
+        lastAt != null &&
+        now.difference(lastAt) < typingSendInterval) {
+      // Повторное «печатает…» в пределах интервала не отправляем.
+      return;
+    }
+    final prevValue = _lastTypingValue;
+    final prevAt = _lastTypingSentAt;
+    // Резервируем состояние троттлинга заранее, чтобы параллельные вызовы
+    // из onChanged не отправили несколько RPC подряд.
+    _lastTypingValue = typing;
+    _lastTypingSentAt = now;
+    final connection = await _connectionOrNull();
+    if (connection == null) {
+      // Соединения нет — возвращаем состояние троттлинга, чтобы первое
+      // «печатает…» после подключения ушло сразу.
+      _lastTypingValue = prevValue;
+      _lastTypingSentAt = prevAt;
+      return;
+    }
+    try {
+      await connection.request(
+        'chat_typing',
+        params: <String, dynamic>{'typing': typing, 'senderName': _localName},
+        timeout: const Duration(seconds: 5),
+      );
+    } catch (_) {
+      // Индикатор набора не критичен для доставки сообщений.
+    }
+  }
+
+  /// Обрабатывает входящий RPC `chat_typing`.
+  void handleIncomingTyping(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) {
+    final remoteId = connection.remoteDeviceId ?? '';
+    if (remoteId.isEmpty) {
+      return;
+    }
+    final rawTyping = params['typing'];
+    final typing = rawTyping == true || '$rawTyping' == 'true';
+    final rawName = '${params['senderName'] ?? ''}'.trim();
+    final senderName = rawName.isEmpty
+        ? (connection.peer?.name ?? '').trim()
+        : rawName;
+    final now = _clock().toUtc();
+    final event = typing
+        ? ChatTypingEvent(
+            peerId: remoteId,
+            senderName: senderName,
+            typing: true,
+            expiresAt: now.add(typingTimeout),
+          )
+        : ChatTypingEvent(
+            peerId: remoteId,
+            senderName: senderName,
+            typing: false,
+            expiresAt: now,
+          );
+    if (typing) {
+      _typing[remoteId] = event;
+    } else {
+      _typing.remove(remoteId);
+    }
+    if (!_typingController.isClosed) {
+      _typingController.add(event);
+    }
+  }
+
+  /// Печатает ли сейчас устройство [peerId] (с учётом истечения тайм-аута).
+  bool isPeerTyping(String peerId) {
+    final event = _typing[peerId];
+    if (event == null || !event.typing) {
+      return false;
+    }
+    final now = _clock().toUtc();
+    if (now.isBefore(event.expiresAt)) {
+      return true;
+    }
+    _typing.remove(peerId);
+    return false;
+  }
+
+  /// Активное состояние «печатает…» для устройства [peerId]. Если событие
+  /// истекло или отсутствует — возвращает `null`.
+  ChatTypingEvent? typingStateFor(String peerId) {
+    final event = _typing[peerId];
+    if (event == null) {
+      return null;
+    }
+    final now = _clock().toUtc();
+    if (!event.typing || !now.isBefore(event.expiresAt)) {
+      _typing.remove(peerId);
+      return null;
+    }
+    return event;
   }
 
   // ---------------------------------------------------------------------------
@@ -1219,6 +1382,106 @@ class LanChatService {
     }
   }
 
+  /// Редактирует исходящее текстовое сообщение и синхронизирует правку с
+  /// собеседником/участниками группы (`chat_edit`). Если текст не изменился,
+  /// возвращает сообщение без отправки RPC.
+  Future<ChatMessageRow> editMessage(String id, String newBody) async {
+    final body = newBody.trim();
+    if (body.isEmpty) {
+      throw const ChatException('Текст сообщения не может быть пустым');
+    }
+    if (body.length > maxEditLength) {
+      throw const ChatException('Слишком длинное сообщение');
+    }
+    final message = await _db.getChatMessage(id);
+    if (message == null) {
+      throw const ChatException('Сообщение не найдено');
+    }
+    if (!message.outgoing) {
+      throw const ChatException(
+        'Редактировать можно только исходящие сообщения',
+      );
+    }
+    if (message.kind != 'text' || message.attachmentName.isNotEmpty) {
+      throw const ChatException(
+        'Редактировать можно только текстовые сообщения',
+      );
+    }
+    if (message.body == body) {
+      return message;
+    }
+    final now = _clock().toUtc();
+    await _db.setChatMessageEdited(id, body, now);
+    final updated = await _db.getChatMessage(id);
+    final result = updated ?? message;
+    _emitMessage(result);
+    final connections = <SecureConnection>[];
+    if (message.groupId.isNotEmpty) {
+      final group = await _groupById(message.groupId);
+      if (group != null) {
+        connections.addAll(await _groupConnections(group));
+      }
+    } else {
+      final connection = await _connectionOrNull();
+      if (connection != null) {
+        connections.add(connection);
+      }
+    }
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_edit',
+          params: <String, dynamic>{
+            'id': id,
+            'body': body,
+            'editedAt': now.millisecondsSinceEpoch,
+          },
+          timeout: const Duration(seconds: 8),
+        );
+      } catch (_) {
+        // Партнёр недоступен — локальная правка уже сохранена.
+      }
+    }
+    return result;
+  }
+
+  /// Обрабатывает RPC `chat_edit` (правка входящего сообщения его автором).
+  Future<void> handleIncomingEdit(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final id = '${params['id'] ?? ''}'.trim();
+    final body = '${params['body'] ?? ''}'.trim();
+    if (id.isEmpty || body.isEmpty || body.length > maxEditLength) {
+      return;
+    }
+    final existing = await _db.getChatMessage(id);
+    if (existing == null || existing.outgoing) {
+      return;
+    }
+    if (!await _isRemoteAllowedForMessage(
+      existing,
+      connection.remoteDeviceId ?? '',
+    )) {
+      return;
+    }
+    if (existing.kind != 'text' || existing.attachmentName.isNotEmpty) {
+      return;
+    }
+    final rawEditedAt = params['editedAt'];
+    var editedAt = rawEditedAt is num && rawEditedAt.toInt() > 0
+        ? DateTime.fromMillisecondsSinceEpoch(rawEditedAt.toInt(), isUtc: true)
+        : _clock().toUtc();
+    if (editedAt.isBefore(existing.sentAt)) {
+      editedAt = existing.sentAt;
+    }
+    await _db.setChatMessageEdited(id, body, editedAt);
+    final updated = await _db.getChatMessage(id);
+    if (updated != null) {
+      _emitMessage(updated);
+    }
+  }
+
   /// Проверяет, что удалённое устройство [remoteId] вправе изменять/удалять
   /// сообщение [message] (своя беседа или участник группового чата).
   Future<bool> _isRemoteAllowedForMessage(
@@ -1402,11 +1665,15 @@ class LanChatService {
 
   /// Освобождает потоки событий.
   Future<void> dispose() async {
+    _typing.clear();
     if (!_eventsController.isClosed) {
       await _eventsController.close();
     }
     if (!_presenceController.isClosed) {
       await _presenceController.close();
+    }
+    if (!_typingController.isClosed) {
+      await _typingController.close();
     }
   }
 }

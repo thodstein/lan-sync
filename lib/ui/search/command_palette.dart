@@ -11,7 +11,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/search/global_search_service.dart';
+import '../dashboard/device_control_dialog.dart';
 import '../dashboard/remote_browser_dialog.dart';
+import '../dashboard/share_links_dialog.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../settings/trash_dialog.dart';
@@ -321,6 +323,39 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
             showDialog<void>(
               context: widget.hostContext,
               builder: (_) => const TrashDialog(),
+            ),
+          );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.link_rounded,
+        title: 'Ссылки для скачивания',
+        subtitle: 'Временные и одноразовые ссылки на файлы для браузера',
+        searchTerms: 'share links ссылка скачать файл отправить ссылки',
+        onSelect: () {
+          _close();
+          unawaited(
+            showDialog<void>(
+              context: widget.hostContext,
+              builder: (_) => const ShareLinksDialog(),
+            ),
+          );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.phonelink_ring_rounded,
+        title: 'Найти устройство',
+        subtitle: 'Статус сопряжённого устройства (батарея, место) и звонок',
+        searchTerms:
+            'device find ring найти устройство позвонить батарея заряд статус',
+        onSelect: () {
+          _close();
+          unawaited(
+            showDialog<void>(
+              context: widget.hostContext,
+              builder: (_) => const DeviceControlDialog(),
             ),
           );
         },

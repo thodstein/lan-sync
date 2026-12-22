@@ -1,0 +1,899 @@
+/// Диалог управления временными ссылками на файлы из индекса синхронизации:
+/// список активных ссылок, копирование, отзыв, создание новой ссылки с
+/// выбором файла, срока действия и лимита скачиваний, а также QR-код и URL
+/// после создания.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/database/app_database.dart';
+import '../../core/models/enums.dart';
+import '../../network/web/web_access_service.dart';
+import '../l10n_ui.dart';
+import '../providers.dart';
+import '../ui_formatters.dart';
+
+class ShareLinksDialog extends ConsumerStatefulWidget {
+  const ShareLinksDialog({super.key});
+
+  @override
+  ConsumerState<ShareLinksDialog> createState() => _ShareLinksDialogState();
+}
+
+class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
+  List<ShareLinkView> _links = const <ShareLinkView>[];
+  bool _loading = true;
+  bool _mutating = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_load());
+    });
+  }
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _load() async {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final views = await ref
+          .read(appServicesProvider)
+          .webAccess
+          .listShareLinks();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _links = views;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = '$error';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _copy(String url) async {
+    if (url.isEmpty) {
+      return;
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: url));
+    } catch (_) {
+      _snack('Не удалось скопировать ссылку');
+      return;
+    }
+    _snack('Ссылка скопирована в буфер обмена');
+  }
+
+  Future<void> _revoke(ShareLinkView view) async {
+    if (_mutating) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.link_off_rounded),
+        title: const Text('Отозвать ссылку?'),
+        content: SizedBox(
+          width: (MediaQuery.sizeOf(dialogContext).width - 112).clamp(
+            200.0,
+            380.0,
+          ),
+          child: Text(
+            'Ссылка на файл «${view.link.fileName}» перестанет работать. '
+            'Это действие нельзя отменить.',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Отозвать'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _mutating = true);
+    try {
+      await ref
+          .read(appServicesProvider)
+          .webAccess
+          .revokeShareLink(view.link.id);
+      _snack('Ссылка отозвана');
+    } catch (error) {
+      _snack('Не удалось отозвать ссылку: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _mutating = false);
+      }
+    }
+    await _load();
+  }
+
+  Future<void> _revokeAll() async {
+    if (_mutating || _links.isEmpty) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.link_off_rounded),
+        title: const Text('Отозвать все ссылки?'),
+        content: SizedBox(
+          width: (MediaQuery.sizeOf(dialogContext).width - 112).clamp(
+            200.0,
+            380.0,
+          ),
+          child: const Text(
+            'Все активные временные ссылки перестанут работать. '
+            'Это действие нельзя отменить.',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Отозвать'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _mutating = true);
+    try {
+      await ref.read(appServicesProvider).webAccess.revokeAllShareLinks();
+      _snack('Все ссылки отозваны');
+    } catch (error) {
+      _snack('Не удалось отозвать ссылки: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _mutating = false);
+      }
+    }
+    await _load();
+  }
+
+  Future<void> _openCreate() async {
+    if (_mutating) {
+      return;
+    }
+    final created = await showDialog<ShareLinkCreated>(
+      context: context,
+      builder: (_) => const _CreateShareLinkDialog(),
+    );
+    if (created == null || !mounted) {
+      return;
+    }
+    await _load();
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ShareLinkResultDialog(created: created),
+    );
+  }
+
+  IconData _iconForCategory(String category) {
+    switch (category) {
+      case 'photos':
+      case 'screenshots':
+        return Icons.image_outlined;
+      case 'videos':
+        return Icons.videocam_outlined;
+      case 'documents':
+        return Icons.description_outlined;
+      default:
+        return Icons.insert_drive_file_outlined;
+    }
+  }
+
+  Widget _buildLinkCard(ShareLinkView view, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final link = view.link;
+    final url = view.urls.isNotEmpty ? view.urls.first : '';
+    final expires = formatDateTime(link.expiresAt.toLocal());
+    final downloads = link.isUnlimited
+        ? 'Скачано: ${link.downloadCount} · без ограничения'
+        : 'Скачано: ${link.downloadCount} из ${link.maxDownloads}';
+    return Card(
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(_iconForCategory(link.category), color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    link.fileName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${formatBytes(link.sizeBytes)} · до $expires',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            Text(
+              downloads,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: <Widget>[
+                FilledButton.tonalIcon(
+                  onPressed: url.isEmpty ? null : () => unawaited(_copy(url)),
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Копировать ссылку'),
+                ),
+                TextButton.icon(
+                  onPressed: _mutating ? null : () => unawaited(_revoke(view)),
+                  icon: const Icon(Icons.link_off_rounded, size: 18),
+                  label: const Text('Отозвать'),
+                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme, ColorScheme scheme) {
+    if (_loading && _links.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _links.isEmpty) {
+      return Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 44,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Не удалось загрузить ссылки:\n$_error',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                onPressed: () => unawaited(_load()),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Повторить'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_links.isEmpty) {
+      return Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.link_off_rounded,
+                size: 44,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Нет активных временных ссылок. Создайте ссылку на файл из '
+                'индекса синхронизации.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (_error != null) ...<Widget>[
+          Text(
+            'Не удалось обновить список: $_error',
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+          ),
+          const SizedBox(height: 6),
+        ],
+        Expanded(
+          child: ListView.separated(
+            itemCount: _links.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) =>
+                _buildLinkCard(_links[index], theme),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final screen = MediaQuery.sizeOf(context);
+    final width = (screen.width - 112).clamp(220.0, 540.0);
+    final height = (screen.height - 340).clamp(200.0, 400.0);
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      icon: Icon(Icons.link_rounded, color: scheme.primary),
+      title: const Text('Временные ссылки на файлы'),
+      content: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Ссылки /s/… открывают выбранный файл без постоянного токена '
+              'веб-доступа и перестают работать по истечении срока или после '
+              'отзыва.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(child: _buildBody(theme, scheme)),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        if (_links.isNotEmpty)
+          TextButton(
+            onPressed: _mutating ? null : () => unawaited(_revokeAll()),
+            child: const Text('Отозвать все'),
+          ),
+        TextButton(
+          onPressed: _mutating ? null : () => Navigator.of(context).pop(),
+          child: const Text('Закрыть'),
+        ),
+        FilledButton.icon(
+          onPressed: _mutating ? null : () => unawaited(_openCreate()),
+          icon: const Icon(Icons.add_link_rounded, size: 18),
+          label: const Text('Создать ссылку'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Диалог выбора файла и параметров новой временной ссылки.
+class _CreateShareLinkDialog extends ConsumerStatefulWidget {
+  const _CreateShareLinkDialog();
+
+  @override
+  ConsumerState<_CreateShareLinkDialog> createState() =>
+      _CreateShareLinkDialogState();
+}
+
+class _CreateShareLinkDialogState
+    extends ConsumerState<_CreateShareLinkDialog> {
+  final TextEditingController _searchController = TextEditingController();
+  List<FileIndexEntry> _entries = const <FileIndexEntry>[];
+  FileIndexEntry? _selected;
+  Duration _ttl = const Duration(hours: 24);
+  int _maxDownloads = 0;
+  bool _loadingEntries = true;
+  bool _creating = false;
+  String? _entriesError;
+  String? _createError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_loadEntries());
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadEntries() async {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _loadingEntries = true;
+      _entriesError = null;
+    });
+    try {
+      final rows = await ref.read(appServicesProvider).db.getAllIndexEntries();
+      final active = rows
+          .where(
+            (row) =>
+                row.syncState != SyncFileState.deleted.name &&
+                row.syncState != SyncFileState.failed.name,
+          )
+          .toList();
+      active.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _entries = active;
+        _loadingEntries = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _entriesError = '$error';
+        _loadingEntries = false;
+      });
+    }
+  }
+
+  List<FileIndexEntry> _visibleEntries() {
+    final query = _searchController.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? _entries
+        : _entries
+              .where(
+                (entry) => entry.relativePath.toLowerCase().contains(query),
+              )
+              .toList();
+    return filtered.take(100).toList();
+  }
+
+  Future<void> _create() async {
+    final entry = _selected;
+    if (entry == null || _creating) {
+      return;
+    }
+    setState(() {
+      _creating = true;
+      _createError = null;
+    });
+    try {
+      final created = await ref
+          .read(appServicesProvider)
+          .webAccess
+          .createShareLink(
+            relativePath: entry.relativePath,
+            category: entry.category,
+            ttl: _ttl,
+            maxDownloads: _maxDownloads,
+          );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(created);
+    } on ShareLinkException catch (error) {
+      if (mounted) {
+        setState(() {
+          _createError = error.message;
+          _creating = false;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _createError = 'Не удалось создать ссылку: $error';
+          _creating = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildEntries(ThemeData theme, ColorScheme scheme) {
+    if (_loadingEntries) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_entriesError != null) {
+      return Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'Не удалось загрузить файлы:\n$_entriesError',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
+                onPressed: () => unawaited(_loadEntries()),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Повторить'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final visible = _visibleEntries();
+    if (visible.isEmpty) {
+      return Center(
+        child: Text(
+          _searchController.text.trim().isEmpty
+              ? 'В индексе синхронизации нет доступных файлов.'
+              : 'По запросу ничего не найдено.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+      );
+    }
+    return ListView.separated(
+      itemCount: visible.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final entry = visible[index];
+        final selected = _selected?.id == entry.id;
+        return ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          selected: selected,
+          leading: Icon(
+            selected
+                ? Icons.check_circle_rounded
+                : Icons.insert_drive_file_outlined,
+            color: selected ? scheme.primary : null,
+          ),
+          title: Text(
+            p.basename(entry.relativePath),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            '${entry.relativePath} · ${formatBytes(entry.size)}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
+          onTap: _creating
+              ? null
+              : () {
+                  setState(() => _selected = entry);
+                },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final screen = MediaQuery.sizeOf(context);
+    final width = (screen.width - 112).clamp(220.0, 500.0);
+    final height = (screen.height - 280).clamp(240.0, 460.0);
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      icon: const Icon(Icons.add_link_rounded),
+      title: const Text('Новая ссылка на файл'),
+      content: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: _searchController,
+              onChanged: (_) {
+                if (mounted) {
+                  setState(() {});
+                }
+              },
+              decoration: InputDecoration(
+                labelText: context.tr('Поиск файла'),
+                hintText: context.tr('Начните вводить имя или путь'),
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: context.tr('Очистить'),
+                        onPressed: () {
+                          setState(() => _searchController.clear());
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(child: _buildEntries(theme, scheme)),
+            if (_selected != null) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                'Выбран файл: ${_selected!.relativePath}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.primary,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            DropdownButtonFormField<Duration>(
+              initialValue: _ttl,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: context.tr('Срок действия'),
+                prefixIcon: const Icon(Icons.schedule_rounded),
+              ),
+              items: const <DropdownMenuItem<Duration>>[
+                DropdownMenuItem<Duration>(
+                  value: Duration(minutes: 5),
+                  child: Text('5 минут'),
+                ),
+                DropdownMenuItem<Duration>(
+                  value: Duration(hours: 1),
+                  child: Text('1 час'),
+                ),
+                DropdownMenuItem<Duration>(
+                  value: Duration(hours: 24),
+                  child: Text('24 часа'),
+                ),
+                DropdownMenuItem<Duration>(
+                  value: Duration(days: 7),
+                  child: Text('7 дней'),
+                ),
+              ],
+              onChanged: _creating
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _ttl = value);
+                      }
+                    },
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              initialValue: _maxDownloads,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: context.tr('Лимит скачиваний'),
+                prefixIcon: const Icon(Icons.download_for_offline_outlined),
+              ),
+              items: const <DropdownMenuItem<int>>[
+                DropdownMenuItem<int>(value: 1, child: Text('1 раз')),
+                DropdownMenuItem<int>(value: 3, child: Text('3 раза')),
+                DropdownMenuItem<int>(value: 0, child: Text('Без ограничения')),
+              ],
+              onChanged: _creating
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _maxDownloads = value);
+                      }
+                    },
+            ),
+            if (_createError != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                _createError!,
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _creating ? null : () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: _selected == null || _creating ? null : _create,
+          child: _creating
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Создать'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Диалог с созданной ссылкой: URL, кнопка копирования и QR-код.
+class _ShareLinkResultDialog extends StatefulWidget {
+  const _ShareLinkResultDialog({required this.created});
+
+  final ShareLinkCreated created;
+
+  @override
+  State<_ShareLinkResultDialog> createState() => _ShareLinkResultDialogState();
+}
+
+class _ShareLinkResultDialogState extends State<_ShareLinkResultDialog> {
+  bool _copied = false;
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _copy(String url) async {
+    if (url.isEmpty) {
+      return;
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: url));
+    } catch (_) {
+      _snack('Не удалось скопировать ссылку');
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _copied = true);
+    _snack('Ссылка скопирована в буфер обмена');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final link = widget.created.link;
+    final urls = widget.created.urls;
+    final url = urls.isNotEmpty ? urls.first : '';
+    final screen = MediaQuery.sizeOf(context);
+    final width = (screen.width - 112).clamp(220.0, 420.0);
+    final limitText = link.isUnlimited
+        ? 'без ограничения'
+        : 'скачиваний: ${link.maxDownloads}';
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      icon: Icon(Icons.check_circle_outline_rounded, color: scheme.primary),
+      title: const Text('Ссылка создана'),
+      content: SizedBox(
+        width: width,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                link.fileName,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Действует до ${formatDateTime(link.expiresAt.toLocal())} · '
+                '$limitText',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (url.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: QrImageView(
+                    data: url,
+                    version: QrVersions.auto,
+                    size: 180,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              const SizedBox(height: 10),
+              if (url.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SelectableText(
+                    url,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                ),
+              if (urls.length > 1) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  'Другие адреса: ${urls.skip(1).join(' · ')}',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        if (url.isNotEmpty)
+          FilledButton.tonalIcon(
+            onPressed: () => unawaited(_copy(url)),
+            icon: Icon(
+              _copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 18,
+            ),
+            label: Text(_copied ? 'Скопировано' : 'Копировать ссылку'),
+          ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Готово'),
+        ),
+      ],
+    );
+  }
+}

@@ -162,7 +162,8 @@ class NativeBridge {
       try {
         final titleB64 = base64Encode(utf8.encode(title));
         final bodyB64 = base64Encode(utf8.encode(body));
-        final script = r'''
+        final script =
+            r'''
 $ErrorActionPreference = 'SilentlyContinue'
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
@@ -175,23 +176,19 @@ $xml.LoadXml($xmlString)
 $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('LANSync.App').Show($toast)
 '''
-            .replaceAll('__TITLE__', titleB64)
-            .replaceAll('__BODY__', bodyB64);
+                .replaceAll('__TITLE__', titleB64)
+                .replaceAll('__BODY__', bodyB64);
         final encoded = _encodePowerShellCommand(script);
-        await Process.start(
-          'powershell.exe',
-          <String>[
-            '-NoProfile',
-            '-NonInteractive',
-            '-ExecutionPolicy',
-            'Bypass',
-            '-WindowStyle',
-            'Hidden',
-            '-EncodedCommand',
-            encoded,
-          ],
-          mode: ProcessStartMode.detached,
-        );
+        await Process.start('powershell.exe', <String>[
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-EncodedCommand',
+          encoded,
+        ], mode: ProcessStartMode.detached);
         return true;
       } catch (_) {
         return false;
@@ -292,7 +289,8 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
       return false;
     }
     try {
-      return await channel.invokeMethod<bool>('isAutofillServiceEnabled') ?? false;
+      return await channel.invokeMethod<bool>('isAutofillServiceEnabled') ??
+          false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
@@ -315,7 +313,9 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
   }
 
   /// Передаёт расшифрованные записи в нативный AutofillService (только Android).
-  static Future<bool> setAutofillEntries(List<Map<String, String>> entries) async {
+  static Future<bool> setAutofillEntries(
+    List<Map<String, String>> entries,
+  ) async {
     if (!isAndroid) {
       return false;
     }
@@ -344,6 +344,105 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
     } on PlatformException {
       // Игнорируем.
     }
+  }
+
+  /// Запускает громкий сигнал «Найти устройство»:
+  ///  * Android — звонок будильника + вибрация через MethodChannel `ringDevice`;
+  ///  * Windows — скрытый PowerShell-скрипт с периодическим beep и toast;
+  ///  * другие платформы — `false` (сигнал не поддерживается).
+  ///
+  /// Не блокирует UI и никогда не бросает исключение.
+  static Future<bool> ringDevice({
+    int durationSeconds = 10,
+    String? message,
+  }) async {
+    final seconds = durationSeconds < 1
+        ? 1
+        : (durationSeconds > 60 ? 60 : durationSeconds);
+    if (isAndroid) {
+      try {
+        final result = await channel.invokeMethod<bool>(
+          'ringDevice',
+          <String, dynamic>{
+            'durationSeconds': seconds,
+            'message': message ?? '',
+          },
+        );
+        return result ?? false;
+      } on MissingPluginException {
+        return false;
+      } on PlatformException {
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (isWindows) {
+      try {
+        final iterations = seconds * 2;
+        final messageB64 = base64Encode(utf8.encode(message ?? ''));
+        final script =
+            r'''
+$ErrorActionPreference = 'SilentlyContinue'
+$text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__MESSAGE__'))
+if ($text) {
+  try {
+    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+    $xmlString = "<toast><visual><binding template='ToastGeneric'><text>LAN Sync</text><text>" + [System.Security.SecurityElement]::Escape($text) + "</text></binding></visual></toast>"
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml($xmlString)
+    $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('LANSync.App').Show($toast)
+  } catch {}
+}
+for ($i = 0; $i -lt __ITERATIONS__; $i++) {
+  [console]::beep(880, 250)
+  Start-Sleep -Milliseconds 250
+}
+'''
+                .replaceAll('__MESSAGE__', messageB64)
+                .replaceAll('__ITERATIONS__', '$iterations');
+        final encoded = _encodePowerShellCommand(script);
+        await Process.start('powershell.exe', <String>[
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-EncodedCommand',
+          encoded,
+        ], mode: ProcessStartMode.detached);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /// Останавливает локальный сигнал «Найти устройство».
+  ///
+  /// Android — через MethodChannel `stopRing`; Windows — звук ограничен
+  /// длительностью сигнала и останавливается сам; другие платформы — `false`.
+  static Future<bool> stopRing() async {
+    if (isAndroid) {
+      try {
+        final result = await channel.invokeMethod<bool>('stopRing');
+        return result ?? false;
+      } on MissingPluginException {
+        return false;
+      } on PlatformException {
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (isWindows) {
+      return true;
+    }
+    return false;
   }
 
   static String _encodePowerShellCommand(String script) {

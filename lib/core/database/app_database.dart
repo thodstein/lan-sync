@@ -16,10 +16,7 @@ part 'app_database.g.dart';
 
 /// Результат открытия базы данных вместе со статусом SQLCipher.
 class AppDatabaseOpenResult {
-  const AppDatabaseOpenResult({
-    required this.db,
-    required this.encryption,
-  });
+  const AppDatabaseOpenResult({required this.db, required this.encryption});
 
   final AppDatabase db;
   final DbEncryptionStatus encryption;
@@ -44,9 +41,11 @@ class SyncRules extends Table {
   TextColumn get category => text()();
   TextColumn get sourcePath => text().withDefault(const Constant(''))();
   TextColumn get targetSubpath => text().withDefault(const Constant(''))();
-  TextColumn get direction => text().withDefault(const Constant('bidirectional'))();
+  TextColumn get direction =>
+      text().withDefault(const Constant('bidirectional'))();
   BoolColumn get enabled => boolean().withDefault(const Constant(true))();
-  BoolColumn get syncDeletions => boolean().withDefault(const Constant(false))();
+  BoolColumn get syncDeletions =>
+      boolean().withDefault(const Constant(false))();
 }
 
 /// Индекс локальных файлов.
@@ -136,6 +135,9 @@ class ChatMessages extends Table {
   /// Идентификатор группового чата (пусто — личный диалог).
   TextColumn get groupId => text().withDefault(const Constant(''))();
 
+  /// Время редактирования сообщения (null — не редактировалось).
+  DateTimeColumn get editedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -182,7 +184,8 @@ class VaultNoteAttachments extends Table {
   TextColumn get id => text()();
   TextColumn get noteId => text()();
   TextColumn get name => text()();
-  TextColumn get mimeType => text().withDefault(const Constant('application/octet-stream'))();
+  TextColumn get mimeType =>
+      text().withDefault(const Constant('application/octet-stream'))();
   IntColumn get size => integer().withDefault(const Constant(0))();
   TextColumn get encryptedData => text()();
   DateTimeColumn get createdAt => dateTime()();
@@ -239,7 +242,8 @@ class AppSettings extends Table {
       integer().withDefault(const Constant(2048))();
   IntColumn get bandwidthLimitMbPerSec =>
       integer().withDefault(const Constant(0))();
-  IntColumn get trashRetentionDays => integer().withDefault(const Constant(14))();
+  IntColumn get trashRetentionDays =>
+      integer().withDefault(const Constant(14))();
   IntColumn get clipboardAutoClearSeconds =>
       integer().withDefault(const Constant(30))();
   IntColumn get parallelTransfers => integer().withDefault(const Constant(2))();
@@ -367,10 +371,15 @@ class KvKeys {
   static const String updatePreviousVersion = 'update_previous_version';
   static const String updatePreviousAssetUrl = 'update_previous_asset_url';
   static const String updatePreviousAssetName = 'update_previous_asset_name';
-  static const String updateLastInstalledVersion = 'update_last_installed_version';
+  static const String updateLastInstalledVersion =
+      'update_last_installed_version';
   static const String dbEncryptionEnabled = 'db_encryption_enabled';
   static const String securityAuditLastAt = 'security_audit_last_at';
   static const String chatGroups = 'chat_groups';
+
+  /// Активные ссылки для безопасного скачивания файлов (JSON-список).
+  /// Не является переносимым параметром (содержит одноразовые токены).
+  static const String shareLinks = 'share_links';
 }
 
 /// Список шаблонов по умолчанию.
@@ -467,7 +476,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration {
@@ -526,6 +535,13 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(chatMessages, chatMessages.groupId);
           }
         }
+        if (from < 6) {
+          // chatMessages в v2 создана с актуальной схемой — колонку добавляем
+          // только при обновлении с уже существующих версий 2–5.
+          if (from >= 2) {
+            await m.addColumn(chatMessages, chatMessages.editedAt);
+          }
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
@@ -580,15 +596,14 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
 
   Future<AppSetting> getSettings() async {
-    final existing = await (select(appSettings)..where((t) => t.id.equals(1)))
-        .getSingleOrNull();
+    final existing = await (select(
+      appSettings,
+    )..where((t) => t.id.equals(1))).getSingleOrNull();
     if (existing != null) {
       return existing;
     }
-    await into(appSettings).insert(
-      const AppSettingsCompanion(),
-      mode: InsertMode.insertOrIgnore,
-    );
+    await into(appSettings)
+        .insert(const AppSettingsCompanion(), mode: InsertMode.insertOrIgnore);
     return (select(appSettings)..where((t) => t.id.equals(1))).getSingle();
   }
 
@@ -609,7 +624,8 @@ class AppDatabase extends _$AppDatabase {
   Future<List<PairedDevice>> getPairedDevices() {
     return (select(pairedDevices)
           ..orderBy(<OrderClauseGenerator<$PairedDevicesTable>>[
-            (t) => OrderingTerm(expression: t.pairedAt, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.pairedAt, mode: OrderingMode.desc),
           ]))
         .get();
   }
@@ -617,14 +633,16 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<PairedDevice>> watchPairedDevices() {
     return (select(pairedDevices)
           ..orderBy(<OrderClauseGenerator<$PairedDevicesTable>>[
-            (t) => OrderingTerm(expression: t.pairedAt, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.pairedAt, mode: OrderingMode.desc),
           ]))
         .watch();
   }
 
   Future<PairedDevice?> getPairedDeviceByPublicKey(String publicKey) {
-    return (select(pairedDevices)..where((t) => t.publicKey.equals(publicKey)))
-        .getSingleOrNull();
+    return (select(
+      pairedDevices,
+    )..where((t) => t.publicKey.equals(publicKey))).getSingleOrNull();
   }
 
   Future<PairedDevice> upsertPairedDevice({
@@ -637,8 +655,9 @@ class AppDatabase extends _$AppDatabase {
   }) async {
     final existing = await getPairedDeviceByPublicKey(publicKey);
     if (existing != null) {
-      await (update(pairedDevices)..where((t) => t.id.equals(existing.id)))
-          .write(
+      await (update(
+        pairedDevices,
+      )..where((t) => t.id.equals(existing.id))).write(
         PairedDevicesCompanion(
           name: Value(name),
           platform: Value(platform),
@@ -647,8 +666,9 @@ class AppDatabase extends _$AppDatabase {
           pairedAt: Value(pairedAt ?? existing.pairedAt),
         ),
       );
-      return (select(pairedDevices)..where((t) => t.id.equals(existing.id)))
-          .getSingle();
+      return (select(
+        pairedDevices,
+      )..where((t) => t.id.equals(existing.id))).getSingle();
     }
     final id = await into(pairedDevices).insert(
       PairedDevicesCompanion.insert(
@@ -685,18 +705,16 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
 
   Future<List<SyncRule>> getRules() {
-    return (select(syncRules)
-          ..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
-            (t) => OrderingTerm(expression: t.id),
-          ]))
+    return (select(syncRules)..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
+          (t) => OrderingTerm(expression: t.id),
+        ]))
         .get();
   }
 
   Stream<List<SyncRule>> watchRules() {
-    return (select(syncRules)
-          ..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
-            (t) => OrderingTerm(expression: t.id),
-          ]))
+    return (select(syncRules)..orderBy(<OrderClauseGenerator<$SyncRulesTable>>[
+          (t) => OrderingTerm(expression: t.id),
+        ]))
         .watch();
   }
 
@@ -742,12 +760,15 @@ class AppDatabase extends _$AppDatabase {
       SyncRulesCompanion(
         direction: direction == null ? const Value.absent() : Value(direction),
         enabled: enabled == null ? const Value.absent() : Value(enabled),
-        syncDeletions:
-            syncDeletions == null ? const Value.absent() : Value(syncDeletions),
-        sourcePath:
-            sourcePath == null ? const Value.absent() : Value(sourcePath),
-        targetSubpath:
-            targetSubpath == null ? const Value.absent() : Value(targetSubpath),
+        syncDeletions: syncDeletions == null
+            ? const Value.absent()
+            : Value(syncDeletions),
+        sourcePath: sourcePath == null
+            ? const Value.absent()
+            : Value(sourcePath),
+        targetSubpath: targetSubpath == null
+            ? const Value.absent()
+            : Value(targetSubpath),
       ),
     );
   }
@@ -792,18 +813,16 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
 
   Future<List<FileIndexEntry>> getAllIndexEntries() {
-    return (select(fileIndex)
-          ..orderBy(<OrderClauseGenerator<$FileIndexTable>>[
-            (t) => OrderingTerm(expression: t.relativePath),
-          ]))
+    return (select(fileIndex)..orderBy(<OrderClauseGenerator<$FileIndexTable>>[
+          (t) => OrderingTerm(expression: t.relativePath),
+        ]))
         .get();
   }
 
   Stream<List<FileIndexEntry>> watchIndexEntries() {
-    return (select(fileIndex)
-          ..orderBy(<OrderClauseGenerator<$FileIndexTable>>[
-            (t) => OrderingTerm(expression: t.relativePath),
-          ]))
+    return (select(fileIndex)..orderBy(<OrderClauseGenerator<$FileIndexTable>>[
+          (t) => OrderingTerm(expression: t.relativePath),
+        ]))
         .watch();
   }
 
@@ -814,7 +833,9 @@ class AppDatabase extends _$AppDatabase {
   Future<FileIndexEntry?> findIndexEntry(String relativePath, String category) {
     return (select(fileIndex)
           ..where(
-            (t) => t.relativePath.equals(relativePath) & t.category.equals(category),
+            (t) =>
+                t.relativePath.equals(relativePath) &
+                t.category.equals(category),
           )
           ..limit(1))
         .getSingleOrNull();
@@ -824,7 +845,10 @@ class AppDatabase extends _$AppDatabase {
     return (select(fileIndex)..where((t) => t.sha256.equals(sha256))).get();
   }
 
-  Future<FileIndexEntry?> findActiveBySha(String sha256, {String? category}) async {
+  Future<FileIndexEntry?> findActiveBySha(
+    String sha256, {
+    String? category,
+  }) async {
     final query = select(fileIndex)
       ..where(
         (t) =>
@@ -868,8 +892,9 @@ class AppDatabase extends _$AppDatabase {
               : Value(originalRelativePath),
         ),
       );
-      return (select(fileIndex)..where((t) => t.id.equals(existing.id)))
-          .getSingle();
+      return (select(
+        fileIndex,
+      )..where((t) => t.id.equals(existing.id))).getSingle();
     }
     final id = await into(fileIndex).insert(
       FileIndexCompanion.insert(
@@ -958,7 +983,8 @@ class AppDatabase extends _$AppDatabase {
   Future<List<SyncLogEntry>> getLogs({int limit = 500}) {
     return (select(syncLogs)
           ..orderBy(<OrderClauseGenerator<$SyncLogsTable>>[
-            (t) => OrderingTerm(expression: t.timestamp, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.timestamp, mode: OrderingMode.desc),
             (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
           ])
           ..limit(limit))
@@ -968,7 +994,8 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<SyncLogEntry>> watchLogs({int limit = 400}) {
     return (select(syncLogs)
           ..orderBy(<OrderClauseGenerator<$SyncLogsTable>>[
-            (t) => OrderingTerm(expression: t.timestamp, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.timestamp, mode: OrderingMode.desc),
             (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
           ])
           ..limit(limit))
@@ -981,7 +1008,9 @@ class AppDatabase extends _$AppDatabase {
   // PasswordEntries
   // ---------------------------------------------------------------------------
 
-  Future<List<PasswordEntry>> getPasswordEntries({bool includeDeleted = false}) {
+  Future<List<PasswordEntry>> getPasswordEntries({
+    bool includeDeleted = false,
+  }) {
     final query = select(passwordEntries)
       ..orderBy(<OrderClauseGenerator<$PasswordEntriesTable>>[
         (t) => OrderingTerm(expression: t.title),
@@ -992,7 +1021,9 @@ class AppDatabase extends _$AppDatabase {
     return query.get();
   }
 
-  Stream<List<PasswordEntry>> watchPasswordEntries({bool includeDeleted = false}) {
+  Stream<List<PasswordEntry>> watchPasswordEntries({
+    bool includeDeleted = false,
+  }) {
     final query = select(passwordEntries)
       ..orderBy(<OrderClauseGenerator<$PasswordEntriesTable>>[
         (t) => OrderingTerm(expression: t.title),
@@ -1004,8 +1035,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<PasswordEntry?> getPasswordEntry(String id) {
-    return (select(passwordEntries)..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
+    return (select(
+      passwordEntries,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
   Future<void> upsertPasswordEntry(PasswordEntriesCompanion companion) async {
@@ -1032,7 +1064,8 @@ class AppDatabase extends _$AppDatabase {
     return (select(passwordHistories)
           ..where((t) => t.entryId.equals(entryId))
           ..orderBy(<OrderClauseGenerator<$PasswordHistoriesTable>>[
-            (t) => OrderingTerm(expression: t.changedAt, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.changedAt, mode: OrderingMode.desc),
             (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
           ]))
         .get();
@@ -1053,7 +1086,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deletePasswordHistory(String entryId) {
-    return (delete(passwordHistories)..where((t) => t.entryId.equals(entryId))).go();
+    return (delete(
+      passwordHistories,
+    )..where((t) => t.entryId.equals(entryId))).go();
   }
 
   Future<void> clearPasswordHistories() => delete(passwordHistories).go();
@@ -1120,17 +1155,33 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<ChatMessageRow?> getChatMessage(String id) {
-    return (select(chatMessages)..where((t) => t.id.equals(id))).getSingleOrNull();
+    return (select(
+      chatMessages,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
   Future<void> setChatMessageStatus(String id, String status) async {
-    await (update(chatMessages)..where((t) => t.id.equals(id)))
-        .write(ChatMessagesCompanion(status: Value(status)));
+    await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+      ChatMessagesCompanion(status: Value(status)),
+    );
   }
 
   Future<void> setChatAttachmentPath(String id, String path) async {
-    await (update(chatMessages)..where((t) => t.id.equals(id)))
-        .write(ChatMessagesCompanion(attachmentPath: Value(path)));
+    await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+      ChatMessagesCompanion(attachmentPath: Value(path)),
+    );
+  }
+
+  /// Обновляет текст сообщения и время его редактирования (не затрагивая
+  /// остальные поля записи).
+  Future<void> setChatMessageEdited(
+    String id,
+    String body,
+    DateTime editedAt,
+  ) async {
+    await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+      ChatMessagesCompanion(body: Value(body), editedAt: Value(editedAt)),
+    );
   }
 
   Future<void> deleteChatMessage(String id) async {
@@ -1149,7 +1200,8 @@ class AppDatabase extends _$AppDatabase {
   // TrustedNetworks
   // ---------------------------------------------------------------------------
 
-  Future<List<TrustedNetwork>> getTrustedNetworks() => select(trustedNetworks).get();
+  Future<List<TrustedNetwork>> getTrustedNetworks() =>
+      select(trustedNetworks).get();
 
   Stream<List<TrustedNetwork>> watchTrustedNetworks() =>
       select(trustedNetworks).watch();
@@ -1159,16 +1211,19 @@ class AppDatabase extends _$AppDatabase {
     String bssid = '',
   }) async {
     final normalizedBssid = bssid.toLowerCase();
-    final existing = await (select(trustedNetworks)
-          ..where(
-            (t) => t.ssid.equals(ssid) & t.bssid.equals(normalizedBssid),
-          ))
-        .getSingleOrNull();
+    final existing =
+        await (select(trustedNetworks)..where(
+              (t) => t.ssid.equals(ssid) & t.bssid.equals(normalizedBssid),
+            ))
+            .getSingleOrNull();
     if (existing != null) {
       return existing;
     }
     final id = await into(trustedNetworks).insert(
-      TrustedNetworksCompanion.insert(ssid: ssid, bssid: Value(normalizedBssid)),
+      TrustedNetworksCompanion.insert(
+        ssid: ssid,
+        bssid: Value(normalizedBssid),
+      ),
     );
     return (select(trustedNetworks)..where((t) => t.id.equals(id))).getSingle();
   }
@@ -1179,13 +1234,18 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> clearTrustedNetworks() => delete(trustedNetworks).go();
 
-  Future<bool> isTrustedNetwork({required String ssid, required String bssid}) async {
+  Future<bool> isTrustedNetwork({
+    required String ssid,
+    required String bssid,
+  }) async {
     final networks = await getTrustedNetworks();
     final normalizedBssid = bssid.toLowerCase();
     for (final network in networks) {
       final ssidMatches = network.ssid == ssid;
       final bssidMatches =
-          network.bssid.isEmpty || normalizedBssid.isEmpty || network.bssid == normalizedBssid;
+          network.bssid.isEmpty ||
+          normalizedBssid.isEmpty ||
+          network.bssid == normalizedBssid;
       if (ssidMatches && bssidMatches) {
         return true;
       }
@@ -1200,7 +1260,8 @@ class AppDatabase extends _$AppDatabase {
   Future<List<IgnorePatternRow>> getIgnorePatterns() {
     return (select(ignorePatterns)
           ..orderBy(<OrderClauseGenerator<$IgnorePatternsTable>>[
-            (t) => OrderingTerm(expression: t.isDefault, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.isDefault, mode: OrderingMode.desc),
             (t) => OrderingTerm(expression: t.id),
           ]))
         .get();
@@ -1209,20 +1270,25 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<IgnorePatternRow>> watchIgnorePatterns() {
     return (select(ignorePatterns)
           ..orderBy(<OrderClauseGenerator<$IgnorePatternsTable>>[
-            (t) => OrderingTerm(expression: t.isDefault, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.isDefault, mode: OrderingMode.desc),
             (t) => OrderingTerm(expression: t.id),
           ]))
         .watch();
   }
 
-  Future<void> addIgnorePattern(String pattern, {bool isDefault = false}) async {
+  Future<void> addIgnorePattern(
+    String pattern, {
+    bool isDefault = false,
+  }) async {
     final trimmed = pattern.trim();
     if (trimmed.isEmpty) {
       return;
     }
-    final existing = await (select(ignorePatterns)
-          ..where((t) => t.pattern.lower().equals(trimmed.toLowerCase())))
-        .getSingleOrNull();
+    final existing =
+        await (select(ignorePatterns)
+              ..where((t) => t.pattern.lower().equals(trimmed.toLowerCase())))
+            .getSingleOrNull();
     if (existing != null) {
       await (update(ignorePatterns)..where((t) => t.id.equals(existing.id)))
           .write(const IgnorePatternsCompanion(enabled: Value(true)));
@@ -1238,8 +1304,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> setIgnorePatternEnabled(int id, bool enabled) async {
-    await (update(ignorePatterns)..where((t) => t.id.equals(id)))
-        .write(IgnorePatternsCompanion(enabled: Value(enabled)));
+    await (update(ignorePatterns)..where((t) => t.id.equals(id))).write(
+      IgnorePatternsCompanion(enabled: Value(enabled)),
+    );
   }
 
   Future<void> deleteIgnorePattern(int id) {
@@ -1267,7 +1334,9 @@ class AppDatabase extends _$AppDatabase {
   // ContactRecords
   // ---------------------------------------------------------------------------
 
-  Future<List<ContactRecordRow>> getContactRecords({bool includeDeleted = false}) {
+  Future<List<ContactRecordRow>> getContactRecords({
+    bool includeDeleted = false,
+  }) {
     final query = select(contactRecords)
       ..orderBy(<OrderClauseGenerator<$ContactRecordsTable>>[
         (t) => OrderingTerm(expression: t.displayName),
@@ -1319,8 +1388,9 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
 
   Future<String?> getKv(String key, {String? defaultValue}) async {
-    final row = await (select(keyValueStore)..where((t) => t.key.equals(key)))
-        .getSingleOrNull();
+    final row = await (select(
+      keyValueStore,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
     return row?.value ?? defaultValue;
   }
 
@@ -1345,13 +1415,13 @@ class AppDatabase extends _$AppDatabase {
   // ---------------------------------------------------------------------------
 
   Future<void> setChatReaction(String id, String reaction) async {
-    await (update(chatMessages)..where((t) => t.id.equals(id)))
-        .write(ChatMessagesCompanion(reaction: Value(reaction)));
+    await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+      ChatMessagesCompanion(reaction: Value(reaction)),
+    );
   }
 
   Future<List<ChatMessageRow>> getChatMessagesForGroup(String groupId) async {
-    final query = select(chatMessages)
-      ..where((t) => t.groupId.equals(groupId));
+    final query = select(chatMessages)..where((t) => t.groupId.equals(groupId));
     final rows = await query.get();
     rows.sort((a, b) {
       final byTime = a.sentAt.compareTo(b.sentAt);
@@ -1382,8 +1452,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<PasskeyEntry?> getPasskeyEntry(String id) {
-    return (select(passkeyEntries)..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
+    return (select(
+      passkeyEntries,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
   Future<void> upsertPasskeyEntry(PasskeyEntriesCompanion companion) async {
@@ -1412,7 +1483,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<VaultNote?> getVaultNote(String id) {
-    return (select(vaultNotes)..where((t) => t.id.equals(id))).getSingleOrNull();
+    return (select(
+      vaultNotes,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
   Future<void> upsertVaultNote(VaultNotesCompanion companion) async {
@@ -1420,7 +1493,9 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deleteVaultNoteHard(String id) async {
-    await (delete(vaultNoteAttachments)..where((t) => t.noteId.equals(id))).go();
+    await (delete(
+      vaultNoteAttachments,
+    )..where((t) => t.noteId.equals(id))).go();
     await (delete(vaultNotes)..where((t) => t.id.equals(id))).go();
   }
 
@@ -1504,11 +1579,13 @@ class AppDatabase extends _$AppDatabase {
   /// Возвращает все невыполненные операции очереди в статус `pending`
   /// (для кнопки «Повторить»/«Выполнить сейчас»).
   Future<int> resetFailedRemoteQueueEntries() async {
-    final failed =
-        await (select(remoteQueueEntries)..where((t) => t.status.equals('failed')))
-            .get();
+    final failed = await (select(
+      remoteQueueEntries,
+    )..where((t) => t.status.equals('failed'))).get();
     for (final row in failed) {
-      await (update(remoteQueueEntries)..where((t) => t.id.equals(row.id))).write(
+      await (update(
+        remoteQueueEntries,
+      )..where((t) => t.id.equals(row.id))).write(
         const RemoteQueueEntriesCompanion(
           status: Value('pending'),
           error: Value(''),
@@ -1522,16 +1599,23 @@ class AppDatabase extends _$AppDatabase {
   // NotificationEntries (история уведомлений с ответом)
   // ---------------------------------------------------------------------------
 
-  Future<void> upsertNotificationEntry(NotificationEntriesCompanion companion) async {
+  Future<void> upsertNotificationEntry(
+    NotificationEntriesCompanion companion,
+  ) async {
     await into(notificationEntries).insertOnConflictUpdate(companion);
   }
 
-  Future<List<NotificationEntry>> getNotificationEntries({int limit = 200}) async {
-    final rows = await (select(notificationEntries)
-          ..orderBy(<OrderClauseGenerator<$NotificationEntriesTable>>[
-            (t) => OrderingTerm(expression: t.postedAt, mode: OrderingMode.desc),
-          ]))
-        .get();
+  Future<List<NotificationEntry>> getNotificationEntries({
+    int limit = 200,
+  }) async {
+    final rows =
+        await (select(
+              notificationEntries,
+            )..orderBy(<OrderClauseGenerator<$NotificationEntriesTable>>[
+              (t) =>
+                  OrderingTerm(expression: t.postedAt, mode: OrderingMode.desc),
+            ]))
+            .get();
     if (rows.length > limit) {
       return rows.sublist(0, limit);
     }
@@ -1541,7 +1625,8 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<NotificationEntry>> watchNotificationEntries({int limit = 200}) {
     return (select(notificationEntries)
           ..orderBy(<OrderClauseGenerator<$NotificationEntriesTable>>[
-            (t) => OrderingTerm(expression: t.postedAt, mode: OrderingMode.desc),
+            (t) =>
+                OrderingTerm(expression: t.postedAt, mode: OrderingMode.desc),
           ])
           ..limit(limit))
         .watch();
@@ -1561,7 +1646,9 @@ class AppDatabase extends _$AppDatabase {
     }
     var removed = 0;
     for (final row in rows.skip(keep)) {
-      await (delete(notificationEntries)..where((t) => t.id.equals(row.id))).go();
+      await (delete(
+        notificationEntries,
+      )..where((t) => t.id.equals(row.id))).go();
       removed++;
     }
     return removed;

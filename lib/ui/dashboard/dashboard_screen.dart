@@ -17,8 +17,10 @@ import '../settings/trash_dialog.dart';
 import '../settings/update_section.dart';
 import '../ui_formatters.dart';
 import 'cleanup_candidates_dialog.dart';
+import 'device_control_dialog.dart';
 import 'duplicates_dialog.dart';
 import 'remote_browser_dialog.dart';
+import 'share_links_dialog.dart';
 import 'transfer_center_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -498,6 +500,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       icon: const Icon(Icons.history_rounded),
                       label: const Text('Машина времени'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const ShareLinksDialog(),
+                      ),
+                      icon: const Icon(Icons.link_rounded),
+                      label: const Text('Ссылки для скачивания'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const DeviceControlDialog(),
+                      ),
+                      icon: const Icon(Icons.phonelink_ring_rounded),
+                      label: const Text('Найти устройство'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () =>
