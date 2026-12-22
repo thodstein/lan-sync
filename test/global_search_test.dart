@@ -117,9 +117,9 @@ void main() {
             results.files.map((hit) => hit.relativePath).toList(),
             <String>[
               'report', // точное совпадение
-              'other-report.txt', // начало слова, новее
-              'annual/report.pdf', // начало слова, старше
-              'report-final.pdf', // префикс
+              'report-final.pdf', // префикс имени (новее)
+              'annual/report.pdf', // префикс категории «reports» (старше)
+              'other-report.txt', // начало слова после дефиса
               'preport.txt', // подстрока
             ],
           );
@@ -137,7 +137,7 @@ void main() {
           final limitedResults = await limited.search('report');
           expect(
             limitedResults.files.map((hit) => hit.relativePath).toList(),
-            <String>['report', 'other-report.txt'],
+            <String>['report', 'report-final.pdf'],
           );
 
           // Поиск по категории.

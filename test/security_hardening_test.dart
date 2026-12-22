@@ -491,6 +491,7 @@ void main() {
   group('Обновления: строгая проверка SHA-256', () {
     test('манифест без корректного SHA-256 ассета отклоняется', () async {
       final kv = InMemoryUpdateKvStore();
+      await kv.set(KvKeys.updateChannel, 'beta');
       final cryptoService = CryptoService(secretStore: InMemorySecretStore());
       final bytes = List<int>.generate(128, (i) => i);
       final version = '9.9.9';
@@ -564,6 +565,7 @@ void main() {
     test('скачанный файл с неверной SHA-256 отклоняется', () async {
       final tempDir = await Directory.systemTemp.createTemp('lansync_sec_upd_');
       final kv = InMemoryUpdateKvStore();
+      await kv.set(KvKeys.updateChannel, 'beta');
       final cryptoService = CryptoService(secretStore: InMemorySecretStore());
       final bytes = List<int>.generate(128, (i) => i);
       final otherBytes = List<int>.generate(128, (i) => (i + 5) % 256);
