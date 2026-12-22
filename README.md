@@ -22,6 +22,24 @@
 > чтобы все три пакета использовали `dbus 0.7` / `nm 0.5` / `upower 0.7` (более новые версии `bonsoir` и
 > `network_info_plus` требуют `dbus 0.8`, ещё не поддерживаемый `battery_plus`).
 
+## Инструменты разработки (OpenCode)
+
+В репозитории настроено рабочее окружение агента OpenCode V2 (`opencode.json`, `AGENTS.md`, `.opencode/`):
+
+- **LSP и форматирование Dart** — `dart language-server --protocol=lsp` и `dart format` (полный путь к Dart SDK
+  в `D:\tools\flutter`; Flutter/Dart также добавлены в пользовательский `PATH`).
+- **MCP Context7** — актуальная документация библиотек (Flutter/Dart/Drift и др.).
+- **Веб-поиск** — встроенный `websearch` (провайдер `tinyfish`); проектный плагин `.opencode/plugins/lan-sync-tools.ts`
+  дополнительно добавляет Flutter/Dart в `PATH` shell-команд и резервный поисковый провайдер `lan-sync-search`
+  (публичные SearXNG-инстансы).
+- **Навыки** (`.opencode/skills/`): `lan-sync-dev` (архитектура и правила разработки), `lan-sync-release`
+  (чек-лист релиза), `lan-sync-testing` (тесты и CI), `lan-sync-ui` (дизайн-система и UI-чек-лист),
+  `lan-sync-security` (аудит безопасности); глобально доступны `opencode`, `frontend-design`, `no-slop-ui`,
+  `a11y-debugging`, `chrome-devtools`, `playwright-cli`, `context7:context7-mcp`.
+- **Команды** (`.opencode/commands/`): `/check` (полный quality gate), `/release` (выпуск версии),
+  `/ui-review` (UI/UX-аудит), `/security-review` (аудит безопасности), `/fix-ci` (разбор упавшего CI).
+- **Плагины дизайна** — `opencode-design-system` и `@frontendxlab/opencode-visual-inspector`.
+
 ## Дерево проекта
 
 ```text
