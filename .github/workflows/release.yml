@@ -3,13 +3,16 @@ name: Release (Android + Windows auto-update)
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
+  # Запускается автоматически из auto-release.yml после зелёного CI на main
+  # (или вручную с ref = существующий тег vX.Y.Z).
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 env:
-  FLUTTER_VERSION: '3.50.3'
+  FLUTTER_VERSION: "3.50.3"
 
 jobs:
   android-release:
@@ -37,7 +40,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2

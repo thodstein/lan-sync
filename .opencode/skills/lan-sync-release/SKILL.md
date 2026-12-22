@@ -42,16 +42,19 @@ gh run view <runId> --json status,conclusion,jobs
 
 Жди `Analyze & tests = success`, `Android APK = success`, `Windows x64 = success`. При падении: получи job id, скачай лог `gh api repos/thodstein/lan-sync/actions/jobs/<jobId>/logs`, исправь, закоммить/запушь и повтори. Из-за нестабильной сети `gh` может давать TLS timeout — повторяй запрос.
 
+После успешного `Build Android & Windows` на `main` автоматически запускается workflow **`Auto-release on green main`** (`.github/workflows/auto-release.yml`): он читает версию из `pubspec.yaml`, создаёт тег `vX.Y.Z` на проверенном коммите (если такого тега ещё нет) и запускает `Release (Android + Windows auto-update)` через `workflow_dispatch`. Так новая сборка появляется в GitHub Releases сама после завершения задания/команды — вручную тег ставить не обязательно.
+
 ## 4. Тег и публикация
 
-Только после зелёного CI:
+Дождись запуска `Release (Android + Windows auto-update)` от `Auto-release on green main` (он появляется в течение ~1 минуты после зелёного CI на `main`). Если авто-релиз не сработал (например, коммит не в `main` или workflow отключён) — поставь тег вручную:
 
 ```powershell
 git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-Workflow `Release (Android + Windows auto-update)`:
+Workflow `Release (Android + Windows auto-update)` (запускается по тегу `v*` и по `workflow_dispatch` с `ref = vX.Y.Z`):
+
 - job «Signed universal APK» (сборка universal + per-ABI APK, ~15–20 мин);
 - job «Windows ZIP + installer» (portable ZIP, Inno Setup, MSIX, подпись при наличии секретов);
 - job «Publish GitHub Release with update manifest» (создаёт релиз и `lan-sync-update.json`).
@@ -78,5 +81,6 @@ gh release view vX.Y.Z --json tagName,isDraft,isPrerelease,assets
 - Тег не совпадает с `version` в `pubspec.yaml` → release workflow падает на шаге проверки версии.
 - Забыт `AppVersion.build` → тесты обновлений/отката могут упасть на сравнении сборок.
 - Тег поставлен до зелёного CI → релиз может выйти из сломанного коммита (исправляется только новым патч-релизом).
+- Релиз не появился после пуша в `main` → проверь workflow **`Auto-release on green main`**: он запускается только после успешного (не cancelled/failed) `Build Android & Windows` на `main`; тег `v<версия из pubspec.yaml>` уже существует (значит версия не поднята); у workflow есть права `contents: write` и `actions: write`.
 - Android-сборка долгая: не паникуй после 5–10 минут, проверяй шаг job'а.
 - После релиза не забудь запушить возможные финальные docs-правки и убедиться, что рабочее дерево чистое.

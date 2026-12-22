@@ -1,0 +1,84 @@
+name: Auto-release on green main
+
+# Надёжная автоматическая публикация: после того как основной workflow
+# «Build Android & Windows» успешно завершился на push в main, читаем версию
+# из pubspec.yaml. Если тега vX.Y.Z ещё нет — создаём его на проверенном
+# коммите и запускаем release.yml. Так новая сборка появляется в GitHub
+# Releases сразу после завершения задания/команды, даже если тег не был
+# поставлен вручную (GITHUB_TOKEN не триггерит workflow push-тегом, поэтому
+# релиз запускается явным workflow_dispatch).
+
+on:
+  workflow_run:
+    workflows: ["Build Android & Windows"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  auto-release:
+    name: Tag version and start release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read version and check tag
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          VERSION=$(gh api "repos/$REPO/contents/pubspec.yaml?ref=$SHA" \
+            -H "Accept: application/vnd.github.raw" \
+            | grep '^version:' | sed 's/version:[[:space:]]*//' | tr -d '\r" ')
+          if [ -z "$VERSION" ]; then
+            echo '::error::Не удалось определить версию из pubspec.yaml'
+            exit 1
+          fi
+          APP_VERSION=${VERSION%%+*}
+          TAG="v$APP_VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Тег $TAG уже существует — новая публикация не требуется."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Тег $TAG отсутствует — создаём и запускаем публикацию релиза."
+          fi
+
+      - name: Create tag on tested commit
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/git/refs" \
+            --method POST \
+            -f ref="refs/tags/$TAG" \
+            -f sha="$SHA"
+          echo "Создан тег $TAG на коммите $SHA"
+
+      - name: Trigger release workflow
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Даём GitHub пару секунд на индексацию нового тега.
+          sleep 5
+          gh workflow run "Release (Android + Windows auto-update)" \
+            --repo "$REPO" --ref "$TAG"
+          echo "Запущен workflow релиза для $TAG"

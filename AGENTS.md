@@ -15,19 +15,20 @@ Flutter/Dart добавлены в пользовательский `PATH` (`D:\
 $env:Path = "D:\tools\flutter\bin;D:\tools\flutter\bin\cache\dart-sdk\bin;" + $env:Path
 ```
 
-| Задача | Команда |
-| --- | --- |
-| Статический анализ | `flutter analyze --no-pub` (обязательно **0 issues**) |
-| Форматирование Dart | `dart format lib test tool` (точечно — по изменённым файлам) |
-| Генерация Drift после изменения таблиц/колонок | `dart run build_runner build --delete-conflicting-outputs` |
-| Зависимости | `flutter pub get` |
-| Локальные тесты | `flutter test --no-pub` — **локально падает без MSVC** (native assets SQLCipher: «No compiler configured on host windows_x64»); это ожидаемо, тесты и сборки гоняются в GitHub Actions |
-| Список запусков CI | `gh run list --limit 5` |
-| Статус запуска | `gh run view <runId> --json status,conclusion,jobs` |
-| Упавшие логи | `gh api repos/thodstein/lan-sync/actions/jobs/<jobId>/logs` (или `gh run view <runId> --log-failed` после завершения run) |
-| Локальные артефакты | Android/Windows/MSIX/Inno собираются только в CI; JDK/MSVC локально не установлены |
+| Задача                                         | Команда                                                                                                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Статический анализ                             | `flutter analyze --no-pub` (обязательно **0 issues**)                                                                                                                                  |
+| Форматирование Dart                            | `dart format lib test tool` (точечно — по изменённым файлам)                                                                                                                           |
+| Генерация Drift после изменения таблиц/колонок | `dart run build_runner build --delete-conflicting-outputs`                                                                                                                             |
+| Зависимости                                    | `flutter pub get`                                                                                                                                                                      |
+| Локальные тесты                                | `flutter test --no-pub` — **локально падает без MSVC** (native assets SQLCipher: «No compiler configured on host windows_x64»); это ожидаемо, тесты и сборки гоняются в GitHub Actions |
+| Список запусков CI                             | `gh run list --limit 5`                                                                                                                                                                |
+| Статус запуска                                 | `gh run view <runId> --json status,conclusion,jobs`                                                                                                                                    |
+| Упавшие логи                                   | `gh api repos/thodstein/lan-sync/actions/jobs/<jobId>/logs` (или `gh run view <runId> --log-failed` после завершения run)                                                              |
+| Локальные артефакты                            | Android/Windows/MSIX/Inno собираются только в CI; JDK/MSVC локально не установлены                                                                                                     |
 
 Известные особенности окружения:
+
 - `gh` авторизован как `thodstein`; сеть до `api.github.com` периодически даёт TLS timeout — просто повтори запрос через несколько секунд.
 - `opencode` v2.3.2; конфиг проекта — `opencode.json`, инструкции — этот файл, навыки — `.opencode/skills/`, команды — `.opencode/commands/`, плагин — `.opencode/plugins/`.
 - Контекстная документация библиотек: MCP `context7` (подключён). Веб-поиск: встроенный `websearch` (провайдер `tinyfish`, работает без ключа). Дизайн/UI: глобальные навыки `frontend-design`, `no-slop-ui`, `a11y-debugging`, `chrome-devtools`, `playwright-cli` и плагины `opencode-design-system`, `@frontendxlab/opencode-visual-inspector`, плюс проектный навык `lan-sync-ui`.
@@ -50,7 +51,7 @@ $env:Path = "D:\tools\flutter\bin;D:\tools\flutter\bin\cache\dart-sdk\bin;" + $e
 3. **Dart-код:** импорт UI — только `../l10n_ui.dart` (реэкспорт `material_ui` с переводящим `Text`), а не `package:material_ui/material_ui.dart`. Новые русские строки в `Text(...)` переводятся автоматически, если добавить пару в `lib/l10n/translations_en.dart` (или использовать `context.tr(...)` для полей ввода/tooltip/подсказок).
 4. **База данных:** при изменении таблиц/колонок поднимай `schemaVersion`, добавляй миграцию в `onUpgrade` (с учётом обновления с любой старой версии, не дублируй `addColumn` для только что созданных таблиц) и запускай `dart run build_runner build --delete-conflicting-outputs`; коммить `app_database.g.dart`. Ключи `KvKeys` и переносимые настройки добавляй в `SettingsBackupService.portableKvKeys` (без секретов).
 5. **Тесты:** новые фичи сопровождай тестами в `test/v2_features_test.dart` (или новом файле), используя in-memory Drift (`NativeDatabase.memory()`), `InMemorySecretStore` и loopback-хелперы. После локального `flutter analyze` с 0 issues — коммит и пуш, затем дождись зелёного `Analyze & tests` (и сборок) в CI; при падении скачай лог job и исправь.
-6. **CI:** workflow `.github/workflows/build.yml` (analyze+tests, Android split APK, Windows) и `release.yml` (тег `v*`). Android-сборка идёт долго (10–20 мин). Не пушь тег, пока CI на коммите не зелёный.
+6. **CI:** workflow `.github/workflows/build.yml` (analyze+tests, Android split APK, Windows) и `release.yml` (тег `v*` / `workflow_dispatch`). Android-сборка идёт долго (10–20 мин). Не пушь тег, пока CI на коммите не зелёный. После зелёного `Build Android & Windows` на `main` workflow `auto-release.yml` сам создаёт тег версии из `pubspec.yaml` (если его нет) и запускает релиз — для новой сборки достаточно поднять версию и запушить в `main`; команда `/max` делает это автоматически.
 7. **Релизы:** только через навык `lan-sync-release` (версия в `pubspec.yaml`, дефолты `AppVersion` в `update_service.dart`, `installer/lan_sync.iss`, README; затем коммит/пуш, зелёный CI, тег `vX.Y.Z`, контроль workflow релиза и 8 ассетов).
 8. **Git:** осмысленные коммиты (`feat(vX.Y.Z): ...`, `fix(...)`, `docs(...)`, `test(...)`); не коммить секреты, `*.jks`, `android/key.properties`, `build/`, `.dart_tool/`, временные файлы; после работы `git status` должен быть чистым, изменения — в `origin/main`.
 9. **PowerShell 5.1:** `.ps1`-скрипты с кириллицей сохраняй в UTF-8 **с BOM** (иначе ошибки парсинга). При правках используй `edit`/`write`, а не перекодирование.

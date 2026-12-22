@@ -420,6 +420,20 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## Автоматический релиз v2.2.1
+
+- **Новая сборка появляется в GitHub Releases автоматически после завершения задания/команды `/max`:**
+  - workflow `.github/workflows/auto-release.yml` (`Auto-release on green main`) срабатывает после успешного
+    `Build Android & Windows` на `main`, читает версию из `pubspec.yaml`, создаёт тег `vX.Y.Z` на проверенном
+    коммите (если его ещё нет) и запускает `Release (Android + Windows auto-update)` через `workflow_dispatch`;
+  - `release.yml` теперь поддерживает `workflow_dispatch` (запуск с `ref = vX.Y.Z`) помимо push тега `v*`;
+  - команда `/max` и навык `lan-sync-release` обновлены: версия поднимается в каждом задании, релиз обязателен
+    (если явно не указано «без релиза»), итог — тег и 8 ассетов в GitHub Releases;
+  - если версия не изменилась (тег уже есть) — auto-release ничего не делает; если основной CI упал или отменён —
+    релиз не создаётся, пока коммит не станет зелёным.
+- **Проверки v2.2.1:** `flutter analyze` без замечаний, 125 тестов, CI-сборки Android APK и Windows x64, релиз
+  v2.2.1 создан автоматически (тег поставлен workflow, не вручную).
+
 ## Что нового в v2.2.0
 
 - **Временные ссылки для скачивания** (`ShareLinkService`, `WebAccessService` → `/s/<token>`, `ShareLinksDialog`):
@@ -605,8 +619,8 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
 
 ### Как выпустить обновление
 
-1. Поднимите версию и номер сборки в `pubspec.yaml` (например, `1.1.0+2` → `1.1.1+3`) и закоммитьте изменения в `main`.
-2. Поставьте тег с той же версией: `git tag v1.1.1 && git push origin v1.1.1`.
+1. Поднимите версию и номер сборки в `pubspec.yaml` (например, `2.2.0+15` → `2.2.1+16`), обновите `AppVersion` и `installer/lan_sync.iss`, закоммитьте и запушьте в `main` (команда `/max` делает это автоматически).
+2. Дождитесь зелёного CI `Build Android & Windows`. После него workflow `Auto-release on green main` сам создаст тег `v2.2.1` на проверенном коммите и запустит `release.yml` (вручную: `git tag v2.2.1 && git push origin v2.2.1`).
 3. Workflow `.github/workflows/release.yml` соберёт подписанные universal и per-ABI APK, Windows ZIP и установщик
    Inno Setup, сформирует `lan-sync-update.json` с SHA-256 и опубликует GitHub Release (помеченный как latest).
 4. Установленные приложения при следующем запуске (или по кнопке «Проверить обновления») увидят новую сборку и
@@ -623,8 +637,8 @@ Workflow `.github/workflows/build.yml` запускается на `push` в `ma
 - **Windows x64 (release)** — `flutter build windows --release`, упаковка в `lan-sync-windows-x64.zip`, артефакт
   `lan-sync-windows-x64`.
 
-Релизный workflow `.github/workflows/release.yml` запускается на теги `v*` (например, `v1.1.0`): проверяет соответствие
-тега версии в `pubspec.yaml`, собирает подписанный универсальный APK (`lan-sync-android-universal.apk`) и Windows ZIP
+Релизный workflow `.github/workflows/release.yml` запускается на теги `v*` и по `workflow_dispatch` с `ref = vX.Y.Z`:
+проверяет соответствие тега версии в `pubspec.yaml`, собирает подписанный универсальный APK (`lan-sync-android-universal.apk`) и Windows ZIP
 (`lan-sync-windows-x64.zip`) с `--dart-define=APP_VERSION/APP_BUILD`, формирует `lan-sync-update.json` с SHA-256 и
 публикует GitHub Release. Для подписи используется тот же стабильный keystore из секретов репозитория.
 
