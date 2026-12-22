@@ -130,7 +130,9 @@ Future<_Loopback> _openLoopback() async {
       port: port,
       expectedDeviceId: idB.deviceId,
     );
-    final serverConn = await serverConnFuture.timeout(const Duration(seconds: 5));
+    final serverConn = await serverConnFuture.timeout(
+      const Duration(seconds: 5),
+    );
     return _Loopback(
       dbA: dbA,
       dbB: dbB,
@@ -158,7 +160,10 @@ void main() {
     test('глобальные маски, расписание, сеть и шаблоны', () async {
       final db = AppDatabase(NativeDatabase.memory());
       try {
-        final engine = RulesEngine(db: db, clock: () => DateTime.utc(2026, 12, 22, 12));
+        final engine = RulesEngine(
+          db: db,
+          clock: () => DateTime.utc(2026, 12, 22, 12),
+        );
         final quietNight = AutomationRule(
           id: 'night',
           name: 'Ночь',
@@ -267,7 +272,10 @@ void main() {
         final loaded = await engine.loadRules();
         expect(loaded.length, 3);
         expect(loaded.first.name, 'Ночь');
-        expect(engine.templates().map((rule) => rule.id), contains('tpl-night'));
+        expect(
+          engine.templates().map((rule) => rule.id),
+          contains('tpl-night'),
+        );
       } finally {
         await db.close();
       }
@@ -427,10 +435,19 @@ void main() {
         expect(raw.compressed, isFalse);
         expect(raw.data.length, randomLike.length);
 
-        expect(estimateEta(remainingBytes: 0, speedBytesPerSecond: 0), Duration.zero);
-        expect(estimateEta(remainingBytes: 1000, speedBytesPerSecond: 0), isNull);
         expect(
-          estimateEta(remainingBytes: 10 * 1024 * 1024, speedBytesPerSecond: 1024 * 1024),
+          estimateEta(remainingBytes: 0, speedBytesPerSecond: 0),
+          Duration.zero,
+        );
+        expect(
+          estimateEta(remainingBytes: 1000, speedBytesPerSecond: 0),
+          isNull,
+        );
+        expect(
+          estimateEta(
+            remainingBytes: 10 * 1024 * 1024,
+            speedBytesPerSecond: 1024 * 1024,
+          ),
           const Duration(seconds: 10),
         );
         expect(formatEta(const Duration(seconds: 10)), contains('10'));
@@ -485,7 +502,8 @@ void main() {
             chunkSize: chunkSize,
             compress: params['compress'] != false,
             deltaBlockHashes: hashes,
-            deltaBlockSize: (params['deltaBlockSize'] as num?)?.toInt() ?? deltaBlockSize,
+            deltaBlockSize:
+                (params['deltaBlockSize'] as num?)?.toInt() ?? deltaBlockSize,
           );
         });
 
@@ -551,10 +569,14 @@ void main() {
       try {
         final base = 'ws://127.0.0.1:${relay.boundPort}/ws';
         wsA = IOWebSocketChannel.connect(
-          Uri.parse('$base?self=${linkInfo.idA.deviceId}&peer=${linkInfo.idB.deviceId}'),
+          Uri.parse(
+            '$base?self=${linkInfo.idA.deviceId}&peer=${linkInfo.idB.deviceId}',
+          ),
         );
         wsB = IOWebSocketChannel.connect(
-          Uri.parse('$base?self=${linkInfo.idB.deviceId}&peer=${linkInfo.idA.deviceId}'),
+          Uri.parse(
+            '$base?self=${linkInfo.idB.deviceId}&peer=${linkInfo.idA.deviceId}',
+          ),
         );
         await Future.wait<dynamic>(<Future<dynamic>>[wsA.ready, wsB.ready]);
         connA = SecureConnection(
@@ -562,7 +584,8 @@ void main() {
           crypto: linkInfo.cryptoA,
           localName: 'PC',
           localPlatform: 'windows',
-          lookupPairedPeer: (deviceId) => lookupPairedPeer(linkInfo.dbA, deviceId),
+          lookupPairedPeer: (deviceId) =>
+              lookupPairedPeer(linkInfo.dbA, deviceId),
           isServer: false,
           expectedDeviceId: linkInfo.idB.deviceId,
         );
@@ -571,7 +594,8 @@ void main() {
           crypto: linkInfo.cryptoB,
           localName: 'Phone',
           localPlatform: 'android',
-          lookupPairedPeer: (deviceId) => lookupPairedPeer(linkInfo.dbB, deviceId),
+          lookupPairedPeer: (deviceId) =>
+              lookupPairedPeer(linkInfo.dbB, deviceId),
           isServer: true,
         );
         await Future.wait<SecurePeerInfo>(<Future<SecurePeerInfo>>[
@@ -600,7 +624,8 @@ void main() {
         final service = RelayTunnelService(
           db: linkInfo.dbA,
           crypto: linkInfo.cryptoA,
-          lookupPairedPeer: (deviceId) => lookupPairedPeer(linkInfo.dbA, deviceId),
+          lookupPairedPeer: (deviceId) =>
+              lookupPairedPeer(linkInfo.dbA, deviceId),
           localName: 'PC',
           localPlatform: 'windows',
           localDeviceId: linkInfo.idA.deviceId,
@@ -651,7 +676,9 @@ void main() {
           tertiaryDir: tertiary.path,
           retentionCount: 3,
         );
-        await db.updateSettings(const AppSettingsCompanion(batteryThreshold: Value(33)));
+        await db.updateSettings(
+          const AppSettingsCompanion(batteryThreshold: Value(33)),
+        );
         await db.upsertContactRecord(
           ContactRecordsCompanion.insert(
             id: 'contact-1',
@@ -662,11 +689,25 @@ void main() {
         );
         await db.setKv('custom_key', 'custom_value');
 
-        final result = await backup.createBackup(passphrase: 'super-secret-passphrase');
+        final result = await backup.createBackup(
+          passphrase: 'super-secret-passphrase',
+        );
         expect(result.copyCount, 3);
-        expect(await File(primary.path + Platform.pathSeparator + result.fileName).exists(), isTrue);
-        expect(await File(secondary.path + Platform.pathSeparator + result.fileName).exists(), isTrue);
-        expect(await File(tertiary.path + Platform.pathSeparator + result.fileName).exists(), isTrue);
+        expect(
+          await File(primary.path + Platform.pathSeparator + result.fileName)
+              .exists(),
+          isTrue,
+        );
+        expect(
+          await File(secondary.path + Platform.pathSeparator + result.fileName)
+              .exists(),
+          isTrue,
+        );
+        expect(
+          await File(tertiary.path + Platform.pathSeparator + result.fileName)
+              .exists(),
+          isTrue,
+        );
         expect(result.tableCounts['contact_records'], 1);
 
         final listed = await backup.listBackups();
@@ -675,7 +716,9 @@ void main() {
         expect(listed.first.fileName, result.fileName);
 
         // Меняем данные и восстанавливаем.
-        await db.updateSettings(const AppSettingsCompanion(batteryThreshold: Value(99)));
+        await db.updateSettings(
+          const AppSettingsCompanion(batteryThreshold: Value(99)),
+        );
         await db.upsertContactRecord(
           ContactRecordsCompanion.insert(
             id: 'contact-2',
@@ -686,7 +729,10 @@ void main() {
         await db.setKv('custom_key', 'broken');
 
         await expectLater(
-          backup.restoreBackup(filePath: result.primaryPath, passphrase: 'wrong-passphrase'),
+          backup.restoreBackup(
+            filePath: result.primaryPath,
+            passphrase: 'wrong-passphrase',
+          ),
           throwsA(isA<BackupException>()),
         );
         final restored = await backup.restoreBackup(
@@ -706,7 +752,9 @@ void main() {
           secondaryDir: tertiary.path,
           tertiaryDir: tertiary.path,
         );
-        final deduped = await backup.createBackup(passphrase: 'super-secret-passphrase');
+        final deduped = await backup.createBackup(
+          passphrase: 'super-secret-passphrase',
+        );
         expect(deduped.copyCount, 2);
       } finally {
         await db.close();
@@ -770,7 +818,9 @@ void main() {
       expect(risky.warningCount, greaterThan(0));
       expect(
         risky.items.any(
-          (item) => item.severity == AuditSeverity.critical && item.recommendation != null,
+          (item) =>
+              item.severity == AuditSeverity.critical &&
+              item.recommendation != null,
         ),
         isTrue,
       );
@@ -786,7 +836,11 @@ void main() {
           crypto: cryptoService,
           secretStore: store,
         );
-        final auth = AuthService(db: db, crypto: cryptoService, secretStore: store);
+        final auth = AuthService(
+          db: db,
+          crypto: cryptoService,
+          secretStore: store,
+        );
         await db.setKv(KvKeys.trustedOnlyMode, 'true');
         await db.setKv(KvKeys.autoCheckUpdates, 'false');
         final service = SecurityAuditService(
@@ -855,13 +909,20 @@ void main() {
         final report = await healer.run();
         expect(report.dbIntegrityOk, isTrue);
         expect(report.repaired, greaterThanOrEqualTo(3));
-        expect(report.issues.any((issue) => issue.contains('missing.txt')), isTrue);
+        expect(
+          report.issues.any((issue) => issue.contains('missing.txt')),
+          isTrue,
+        );
         expect(await stalePart.exists(), isFalse);
         expect(await db.getAllVaultNoteAttachments(), isEmpty);
         final rows = await db.getAllIndexEntries();
-        final missingRow = rows.firstWhere((row) => row.relativePath == 'documents/missing.txt');
+        final missingRow = rows.firstWhere(
+          (row) => row.relativePath == 'documents/missing.txt',
+        );
         expect(missingRow.syncState, SyncFileState.deleted.name);
-        final existingRow = rows.firstWhere((row) => row.relativePath == 'documents/exists.txt');
+        final existingRow = rows.firstWhere(
+          (row) => row.relativePath == 'documents/exists.txt',
+        );
         expect(existingRow.syncState, SyncFileState.synced.name);
         expect(await healer.lastRunAt(), isNotNull);
       } finally {
@@ -885,7 +946,11 @@ void main() {
         expect(await db.pruneNotificationEntries(keep: 3), 3);
         final rows = await db.getNotificationEntries();
         expect(rows.length, 3);
-        expect(rows.map((row) => row.id).toSet(), <String>{'n-3', 'n-4', 'n-5'});
+        expect(rows.map((row) => row.id).toSet(), <String>{
+          'n-3',
+          'n-4',
+          'n-5',
+        });
       } finally {
         await db.close();
       }
@@ -898,11 +963,15 @@ void main() {
         final service = CrashReportingService(
           db: db,
           appVersion: '2.0.0',
-          reportsDirProvider: () async => Directory(p.join(tempDir.path, 'reports')),
+          reportsDirProvider: () async =>
+              Directory(p.join(tempDir.path, 'reports')),
           clock: () => DateTime.utc(2026, 12, 22, 9),
         );
         expect(await service.isEnabled(), isFalse);
-        expect(await service.capture(StateError('boom'), StackTrace.current), isNull);
+        expect(
+          await service.capture(StateError('boom'), StackTrace.current),
+          isNull,
+        );
         expect(await service.listReports(), isEmpty);
 
         await service.setEnabled(true);
@@ -928,7 +997,9 @@ void main() {
     });
 
     test('UpdateService: beta-канал и откат на предыдущую версию', () async {
-      final tempDir = await Directory.systemTemp.createTemp('lansync_update_beta_');
+      final tempDir = await Directory.systemTemp.createTemp(
+        'lansync_update_beta_',
+      );
       try {
         final kv = InMemoryUpdateKvStore();
         await kv.set(KvKeys.updateChannel, 'beta');
@@ -989,7 +1060,9 @@ void main() {
                 },
               ]),
               200,
-              headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+              headers: <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
             );
           }
           if (url == manifestUrl) {
@@ -1015,7 +1088,9 @@ void main() {
                 ],
               }),
               200,
-              headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+              headers: <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
             );
           }
           if (url == rollbackManifestUrl) {
@@ -1052,52 +1127,63 @@ void main() {
   });
 
   group('SQLCipher (шифрование БД)', () {
-    test('ключ из SecretStore, миграция открытой БД и повторное открытие', () async {
-      final cipher = DbEncryptionManager.detectCipherVersion();
-      if (cipher == null) {
-        markTestSkipped('SQLCipher недоступен в тестовом раннере');
-        return;
-      }
-      final tempDir = await Directory.systemTemp.createTemp('lansync_sqlcipher_');
-      try {
-        final store = InMemorySecretStore();
-        final key = await DbEncryptionManager.loadOrCreateKey(store);
-        expect(key.length, 32);
-        expect(await DbEncryptionManager.loadOrCreateKey(store), equals(key));
-
-        final dbPath = p.join(tempDir.path, 'plain.sqlite');
-        final raw = sqlite3.sqlite3.open(dbPath);
-        raw.execute('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);');
-        raw.execute("INSERT INTO t (name) VALUES ('hello');");
-        raw.close();
-        expect(DbEncryptionManager.isPlaintextSqliteFile(File(dbPath)), isTrue);
-
-        final status = await DbEncryptionManager.prepare(
-          dbPath: dbPath,
-          key: key,
+    test(
+      'ключ из SecretStore, миграция открытой БД и повторное открытие',
+      () async {
+        final cipher = DbEncryptionManager.detectCipherVersion();
+        if (cipher == null) {
+          markTestSkipped('SQLCipher недоступен в тестовом раннере');
+          return;
+        }
+        final tempDir = await Directory.systemTemp.createTemp(
+          'lansync_sqlcipher_',
         );
-        expect(status.encrypted, isTrue, reason: status.warning);
-        expect(status.migratedFromPlaintext, isTrue);
-        expect(status.cipher, isNotEmpty);
-        expect(DbEncryptionManager.isPlaintextSqliteFile(File(dbPath)), isFalse);
-        expect(File('$dbPath.plain-backup').existsSync(), isFalse);
+        try {
+          final store = InMemorySecretStore();
+          final key = await DbEncryptionManager.loadOrCreateKey(store);
+          expect(key.length, 32);
+          expect(await DbEncryptionManager.loadOrCreateKey(store), equals(key));
 
-        final encrypted = sqlite3.sqlite3.open(dbPath);
-        encrypted.execute(DbEncryptionManager.pragmaKeySql(key));
-        final rows = encrypted.select('SELECT name FROM t;');
-        expect(rows.first['name'], 'hello');
-        encrypted.close();
+          final dbPath = p.join(tempDir.path, 'plain.sqlite');
+          final raw = sqlite3.sqlite3.open(dbPath);
+          raw.execute('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);');
+          raw.execute("INSERT INTO t (name) VALUES ('hello');");
+          raw.close();
+          expect(
+            DbEncryptionManager.isPlaintextSqliteFile(File(dbPath)),
+            isTrue,
+          );
 
-        final second = await DbEncryptionManager.prepare(
-          dbPath: dbPath,
-          key: key,
-        );
-        expect(second.encrypted, isTrue, reason: second.warning);
-        expect(second.migratedFromPlaintext, isFalse);
-      } finally {
-        await tempDir.delete(recursive: true);
-      }
-    });
+          final status = await DbEncryptionManager.prepare(
+            dbPath: dbPath,
+            key: key,
+          );
+          expect(status.encrypted, isTrue, reason: status.warning);
+          expect(status.migratedFromPlaintext, isTrue);
+          expect(status.cipher, isNotEmpty);
+          expect(
+            DbEncryptionManager.isPlaintextSqliteFile(File(dbPath)),
+            isFalse,
+          );
+          expect(File('$dbPath.plain-backup').existsSync(), isFalse);
+
+          final encrypted = sqlite3.sqlite3.open(dbPath);
+          encrypted.execute(DbEncryptionManager.pragmaKeySql(key));
+          final rows = encrypted.select('SELECT name FROM t;');
+          expect(rows.first['name'], 'hello');
+          encrypted.close();
+
+          final second = await DbEncryptionManager.prepare(
+            dbPath: dbPath,
+            key: key,
+          );
+          expect(second.encrypted, isTrue, reason: second.warning);
+          expect(second.migratedFromPlaintext, isFalse);
+        } finally {
+          await tempDir.delete(recursive: true);
+        }
+      },
+    );
   });
 
   group('Vault 3.0', () {
@@ -1125,8 +1211,13 @@ void main() {
         expect(list.length, 1);
 
         final challenge = utf8.encode('webauthn-challenge-bytes');
-        final signatureB64 = await vault.signPasskeyChallenge(entry.id, challenge);
-        final publicBytes = base64Url.decode(base64Url.normalize(entry.publicKey));
+        final signatureB64 = await vault.signPasskeyChallenge(
+          entry.id,
+          challenge,
+        );
+        final publicBytes = base64Url.decode(
+          base64Url.normalize(entry.publicKey),
+        );
         expect(publicBytes.length, 65);
         expect(publicBytes.first, 0x04);
         BigInt bigIntFrom(List<int> bytes) {
@@ -1145,26 +1236,29 @@ void main() {
           pc.SHA256Digest(),
           pc.HMac(pc.SHA256Digest(), 64),
         );
-        verifier.init(false, pc.PublicKeyParameter<pc.ECPublicKey>(
-          pc.ECPublicKey(publicPoint, domain),
-        ));
-        final signatureBytes =
-            base64Url.decode(base64Url.normalize(signatureB64));
+        verifier.init(
+          false,
+          pc.PublicKeyParameter<pc.ECPublicKey>(
+            pc.ECPublicKey(publicPoint, domain),
+          ),
+        );
+        final signatureBytes = base64Url.decode(
+          base64Url.normalize(signatureB64),
+        );
         expect(signatureBytes.length, 64);
         final ecSignature = pc.ECSignature(
           bigIntFrom(signatureBytes.sublist(0, 32)),
           bigIntFrom(signatureBytes.sublist(32, 64)),
         );
         expect(
-          verifier.verifySignature(
-            Uint8List.fromList(challenge),
-            ecSignature,
-          ),
+          verifier.verifySignature(Uint8List.fromList(challenge), ecSignature),
           isTrue,
         );
         expect((await vault.listPasskeys()).first.signCount, 1);
 
-        final descriptor = jsonDecode(await vault.exportPasskeyDescriptor(entry.id));
+        final descriptor = jsonDecode(
+          await vault.exportPasskeyDescriptor(entry.id),
+        );
         expect(descriptor['rpId'], 'example.com');
         expect(descriptor['username'], 'alice@example.com');
         expect(descriptor.containsKey('d'), isFalse);
@@ -1193,7 +1287,10 @@ void main() {
           title: 'Коды восстановления',
           content: 'секретный текст заметки',
         );
-        expect(await vault.revealNoteContent(note.id), 'секретный текст заметки');
+        expect(
+          await vault.revealNoteContent(note.id),
+          'секретный текст заметки',
+        );
         final attachment = await vault.addNoteAttachment(
           noteId: note.id,
           name: 'recovery.txt',
@@ -1218,12 +1315,18 @@ void main() {
           password: 'P@ssw0rd!Strong',
           url: 'https://bank.test',
         );
-        final share = await vault.exportEntryShare(saved.id, 'share-phrase-123');
+        final share = await vault.exportEntryShare(
+          saved.id,
+          'share-phrase-123',
+        );
         await expectLater(
           vault.importEntryShare(share, 'wrong-phrase-123'),
           throwsA(isA<VaultException>()),
         );
-        final imported = await vault.importEntryShare(share, 'share-phrase-123');
+        final imported = await vault.importEntryShare(
+          share,
+          'share-phrase-123',
+        );
         expect(imported.id, isNot(saved.id));
         expect(await vault.revealPassword(imported.id), 'P@ssw0rd!Strong');
         expect(await vault.revealPassword(saved.id), 'P@ssw0rd!Strong');
@@ -1297,7 +1400,9 @@ void main() {
             final body = await response.transform(utf8.decoder).join();
             expect(response.statusCode, 200);
             expect(jsonDecode(body)['ok'], isTrue);
-            final saved = File(p.join(tempDir.path, 'LAN Sync Guest', 'hello.txt'));
+            final saved = File(
+              p.join(tempDir.path, 'LAN Sync Guest', 'hello.txt'),
+            );
             expect(await saved.exists(), isTrue);
             expect(await saved.readAsString(), 'guest-payload');
             expect(await web.listGuestFiles(), contains('hello.txt'));
@@ -1327,7 +1432,9 @@ void main() {
           final client = HttpClient();
           try {
             final req = await client.getUrl(
-              Uri.parse('http://127.0.0.1:${web2.boundPort}/api/status?token=$token'),
+              Uri.parse(
+                'http://127.0.0.1:${web2.boundPort}/api/status?token=$token',
+              ),
             );
             final response = await req.close();
             final body = await response.transform(utf8.decoder).join();
@@ -1350,150 +1457,183 @@ void main() {
   });
 
   group('Центр общения 2.0', () {
-    test('ответы, реакции, статусы, группы, квитанции прочтения и удаление', () async {
-      final link = await _openLoopback();
-      final chatA = LanChatService(db: link.dbA, localName: 'PC');
-      final chatB = LanChatService(db: link.dbB, localName: 'Phone');
-      try {
-        chatA.setActiveConnection(link.clientConn);
-        chatB.setActiveConnection(link.serverConn);
-        var peerOffline = false;
-        chatA.attachPeerConnectionProvider((peerId) async {
-          if (peerOffline) {
-            return null;
-          }
-          return peerId == link.idB.deviceId ? link.clientConn : null;
-        });
-        link.serverConn.registerMethodHandler('chat_push', (params) async {
-          final message = await chatB.handleIncomingPush(link.serverConn, params);
-          return <String, dynamic>{'ok': true, 'id': message.id};
-        });
-        link.serverConn.registerMethodHandler('chat_react', (params) async {
-          await chatB.handleIncomingReaction(params);
-          return <String, dynamic>{'ok': true};
-        });
-        link.serverConn.registerMethodHandler('chat_read', (params) async {
-          await chatB.handleIncomingRead(params);
-          return <String, dynamic>{'ok': true};
-        });
-        link.serverConn.registerMethodHandler('chat_presence', (params) async {
-          await chatB.handleIncomingPresence(link.serverConn, params);
-          return <String, dynamic>{'ok': true};
-        });
-        link.serverConn.registerMethodHandler('chat_delete', (params) async {
-          await chatB.handleIncomingDelete(params);
-          return <String, dynamic>{'ok': true};
-        });
-        link.clientConn.registerMethodHandler('chat_push', (params) async {
-          final message = await chatA.handleIncomingPush(link.clientConn, params);
-          return <String, dynamic>{'ok': true, 'id': message.id};
-        });
-        link.clientConn.registerMethodHandler('chat_read', (params) async {
-          await chatA.handleIncomingRead(params);
-          return <String, dynamic>{'ok': true};
-        });
-        link.clientConn.registerMethodHandler('chat_delete', (params) async {
-          await chatA.handleIncomingDelete(params);
-          return <String, dynamic>{'ok': true};
-        });
+    test(
+      'ответы, реакции, статусы, группы, квитанции прочтения и удаление',
+      () async {
+        final link = await _openLoopback();
+        final chatA = LanChatService(db: link.dbA, localName: 'PC');
+        final chatB = LanChatService(db: link.dbB, localName: 'Phone');
+        try {
+          chatA.setActiveConnection(link.clientConn);
+          chatB.setActiveConnection(link.serverConn);
+          var peerOffline = false;
+          chatA.attachPeerConnectionProvider((peerId) async {
+            if (peerOffline) {
+              return null;
+            }
+            return peerId == link.idB.deviceId ? link.clientConn : null;
+          });
+          link.serverConn.registerMethodHandler('chat_push', (params) async {
+            final message = await chatB.handleIncomingPush(
+              link.serverConn,
+              params,
+            );
+            return <String, dynamic>{'ok': true, 'id': message.id};
+          });
+          link.serverConn.registerMethodHandler('chat_react', (params) async {
+            await chatB.handleIncomingReaction(link.serverConn, params);
+            return <String, dynamic>{'ok': true};
+          });
+          link.serverConn.registerMethodHandler('chat_read', (params) async {
+            await chatB.handleIncomingRead(params);
+            return <String, dynamic>{'ok': true};
+          });
+          link.serverConn.registerMethodHandler('chat_presence', (
+            params,
+          ) async {
+            await chatB.handleIncomingPresence(link.serverConn, params);
+            return <String, dynamic>{'ok': true};
+          });
+          link.serverConn.registerMethodHandler('chat_delete', (params) async {
+            await chatB.handleIncomingDelete(link.serverConn, params);
+            return <String, dynamic>{'ok': true};
+          });
+          link.clientConn.registerMethodHandler('chat_push', (params) async {
+            final message = await chatA.handleIncomingPush(
+              link.clientConn,
+              params,
+            );
+            return <String, dynamic>{'ok': true, 'id': message.id};
+          });
+          link.clientConn.registerMethodHandler('chat_read', (params) async {
+            await chatA.handleIncomingRead(params);
+            return <String, dynamic>{'ok': true};
+          });
+          link.clientConn.registerMethodHandler('chat_delete', (params) async {
+            await chatA.handleIncomingDelete(link.clientConn, params);
+            return <String, dynamic>{'ok': true};
+          });
 
-        // Личное сообщение.
-        final sent = await chatA.sendMessage('Привет с ПК');
-        expect(sent.status, 'sent');
-        final receivedOnB = (await link.dbB.getChatMessages()).single;
-        expect(receivedOnB.body, 'Привет с ПК');
-        expect(receivedOnB.outgoing, isFalse);
+          // Личное сообщение.
+          final sent = await chatA.sendMessage('Привет с ПК');
+          expect(sent.status, 'sent');
+          final receivedOnB = (await link.dbB.getChatMessages()).single;
+          expect(receivedOnB.body, 'Привет с ПК');
+          expect(receivedOnB.outgoing, isFalse);
 
-        // Реакция.
-        await chatA.setReaction(sent.id, '👍');
-        expect((await link.dbA.getChatMessage(sent.id))?.reaction, '👍');
-        expect((await link.dbB.getChatMessage(sent.id))?.reaction, '👍');
+          // Реакция.
+          await chatA.setReaction(sent.id, '👍');
+          expect((await link.dbA.getChatMessage(sent.id))?.reaction, '👍');
+          expect((await link.dbB.getChatMessage(sent.id))?.reaction, '👍');
 
-        // Ответ.
-        final reply = await chatB.sendMessage(
-          'Ответ с телефона',
-          replyToId: sent.id,
-          replyPreview: 'Привет с ПК',
-        );
-        expect(reply.status, 'sent');
-        final replyOnA = await link.dbA.getChatMessage(reply.id);
-        expect(replyOnA?.body, 'Ответ с телефона');
-        expect(replyOnA?.replyToId, sent.id);
-        expect(replyOnA?.replyPreview, 'Привет с ПК');
+          // Ответ.
+          final reply = await chatB.sendMessage(
+            'Ответ с телефона',
+            replyToId: sent.id,
+            replyPreview: 'Привет с ПК',
+          );
+          expect(reply.status, 'sent');
+          final replyOnA = await link.dbA.getChatMessage(reply.id);
+          expect(replyOnA?.body, 'Ответ с телефона');
+          expect(replyOnA?.replyToId, sent.id);
+          expect(replyOnA?.replyPreview, 'Привет с ПК');
 
-        // Квитанция прочтения: телефон отмечает входящее прочитанным.
-        await chatB.markIncomingRead();
-        expect((await link.dbA.getChatMessage(sent.id))?.status, 'read');
+          // Квитанция прочтения: телефон отмечает входящее прочитанным.
+          await chatB.markIncomingRead();
+          expect((await link.dbA.getChatMessage(sent.id))?.status, 'read');
 
-        // Статус присутствия.
-        await chatA.setLocalPresence('busy', 'на встрече');
-        expect(chatB.remotePresenceFor(link.idA.deviceId)?.status, 'busy');
-        expect(chatB.remotePresenceFor(link.idA.deviceId)?.text, 'на встрече');
+          // Статус присутствия.
+          await chatA.setLocalPresence('busy', 'на встрече');
+          expect(chatB.remotePresenceFor(link.idA.deviceId)?.status, 'busy');
+          expect(
+            chatB.remotePresenceFor(link.idA.deviceId)?.text,
+            'на встрече',
+          );
 
-        // Групповой чат.
-        final group = await chatA.createGroup(
-          name: 'Семья',
-          memberIds: <String>[link.idB.deviceId],
-          memberNames: <String, String>{link.idB.deviceId: 'Phone'},
-        );
-        expect((await chatA.loadGroups()).single.name, 'Семья');
-        final groupMessage = await chatA.sendMessage('Всем привет!', groupId: group.id);
-        expect(groupMessage.groupId, group.id);
-        expect(groupMessage.status, 'sent');
-        final groupOnB = await link.dbB.getChatMessage(groupMessage.id);
-        expect(groupOnB?.groupId, group.id);
-        expect(groupOnB?.body, 'Всем привет!');
-        expect((await chatB.loadGroups()).single.id, group.id);
+          // Групповой чат.
+          final group = await chatA.createGroup(
+            name: 'Семья',
+            memberIds: <String>[link.idB.deviceId],
+            memberNames: <String, String>{link.idB.deviceId: 'Phone'},
+          );
+          expect((await chatA.loadGroups()).single.name, 'Семья');
+          final groupMessage = await chatA.sendMessage(
+            'Всем привет!',
+            groupId: group.id,
+          );
+          expect(groupMessage.groupId, group.id);
+          expect(groupMessage.status, 'sent');
+          final groupOnB = await link.dbB.getChatMessage(groupMessage.id);
+          expect(groupOnB?.groupId, group.id);
+          expect(groupOnB?.body, 'Всем привет!');
+          expect((await chatB.loadGroups()).single.id, group.id);
 
-        // Групповое сообщение в офлайн-очереди отправляется при появлении
-        // связи, даже если прямого соединения нет.
-        chatA.setActiveConnection(null);
-        peerOffline = true;
-        final queuedGroup = await chatA.sendMessage(
-          'Офлайн-группа',
-          groupId: group.id,
-        );
-        expect(queuedGroup.status, 'pending');
-        peerOffline = false;
-        await chatA.flushPendingMessages();
-        expect((await link.dbA.getChatMessage(queuedGroup.id))?.status, 'sent');
-        expect((await link.dbB.getChatMessage(queuedGroup.id))?.body, 'Офлайн-группа');
-        chatA.setActiveConnection(link.clientConn);
+          // Групповое сообщение в офлайн-очереди отправляется при появлении
+          // связи, даже если прямого соединения нет.
+          chatA.setActiveConnection(null);
+          peerOffline = true;
+          final queuedGroup = await chatA.sendMessage(
+            'Офлайн-группа',
+            groupId: group.id,
+          );
+          expect(queuedGroup.status, 'pending');
+          peerOffline = false;
+          await chatA.flushPendingMessages();
+          expect(
+            (await link.dbA.getChatMessage(queuedGroup.id))?.status,
+            'sent',
+          );
+          expect(
+            (await link.dbB.getChatMessage(queuedGroup.id))?.body,
+            'Офлайн-группа',
+          );
+          chatA.setActiveConnection(link.clientConn);
 
-        // Удаление сообщения синхронизируется.
-        await chatA.deleteMessage(sent.id);
-        expect(await link.dbA.getChatMessage(sent.id), isNull);
-        expect(await link.dbB.getChatMessage(sent.id), isNull);
+          // Удаление сообщения синхронизируется.
+          await chatA.deleteMessage(sent.id);
+          expect(await link.dbA.getChatMessage(sent.id), isNull);
+          expect(await link.dbB.getChatMessage(sent.id), isNull);
 
-        // Голосовое сообщение (без загрузчика вложения — только статус очереди не проверяем).
-        final tempFile = File(p.join(Directory.systemTemp.path, 'lsync_voice_test.m4a'));
-        await tempFile.writeAsBytes(List<int>.generate(128, (i) => i));
-        final voice = await chatB.sendVoice(
-          tempFile.path,
-          durationMs: 3200,
-          groupId: group.id,
-        );
-        expect(voice.kind, 'voice');
-        expect(voice.voiceDurationMs, 3200);
-        await tempFile.delete();
-      } finally {
-        await chatA.dispose();
-        await chatB.dispose();
-        await link.close();
-      }
-    });
+          // Голосовое сообщение (без загрузчика вложения — только статус очереди не проверяем).
+          final tempFile = File(
+            p.join(Directory.systemTemp.path, 'lsync_voice_test.m4a'),
+          );
+          await tempFile.writeAsBytes(List<int>.generate(128, (i) => i));
+          final voice = await chatB.sendVoice(
+            tempFile.path,
+            durationMs: 3200,
+            groupId: group.id,
+          );
+          expect(voice.kind, 'voice');
+          expect(voice.voiceDurationMs, 3200);
+          await tempFile.delete();
+        } finally {
+          await chatA.dispose();
+          await chatB.dispose();
+          await link.close();
+        }
+      },
+    );
   });
 
   group('Удалённый проводник 2.0', () {
     test('дерево папок, mkdir, rename, delete и очередь операций', () async {
-      final tempDir = await Directory.systemTemp.createTemp('lansync_explorer_');
+      final tempDir = await Directory.systemTemp.createTemp(
+        'lansync_explorer_',
+      );
       final link = await _openLoopback();
       SyncEngine? engine;
       try {
         final root = Directory(p.join(tempDir.path, 'remote_root'));
         await root.create(recursive: true);
         await link.dbB.setKv(KvKeys.rootFolderPath, root.path);
-        final reportPath = p.join(root.path, 'documents', '2026', '12', 'report.pdf');
+        final reportPath = p.join(
+          root.path,
+          'documents',
+          '2026',
+          '12',
+          'report.pdf',
+        );
         final reportFile = File(reportPath);
         await reportFile.parent.create(recursive: true);
         final bytes = utf8.encode('%PDF-1.7 explorer test');
@@ -1561,7 +1701,9 @@ void main() {
           params: <String, dynamic>{'folder': 'documents'},
         );
         expect(
-          (docsListing['folders'] as List).map((item) => '${(item as Map)['path']}'),
+          (docsListing['folders'] as List).map(
+            (item) => '${(item as Map)['path']}',
+          ),
           contains('documents/2026'),
         );
 
@@ -1571,7 +1713,10 @@ void main() {
         );
         final entries = leafListing['entries'] as List;
         expect(entries.length, 1);
-        expect((entries.first as Map)['relativePath'], 'documents/2026/12/report.pdf');
+        expect(
+          (entries.first as Map)['relativePath'],
+          'documents/2026/12/report.pdf',
+        );
 
         // Поиск по имени в конкретной папке.
         final searchListing = await link.clientConn.request(
@@ -1591,11 +1736,16 @@ void main() {
         // Создание папки.
         final mkdir = await link.clientConn.request(
           'remote_mkdir',
-          params: <String, dynamic>{'folder': 'documents/2026/12', 'name': 'Archive'},
+          params: <String, dynamic>{
+            'folder': 'documents/2026/12',
+            'name': 'Archive',
+          },
         );
         expect(mkdir['ok'], isTrue);
         expect(
-          await Directory(p.join(root.path, 'documents', '2026', '12', 'Archive')).exists(),
+          await Directory(
+            p.join(root.path, 'documents', '2026', '12', 'Archive'),
+          ).exists(),
           isTrue,
         );
         final afterMkdir = await link.clientConn.request(
@@ -1621,7 +1771,9 @@ void main() {
         expect(rename['relativePath'], 'documents/2026/12/renamed.pdf');
         expect(await reportFile.exists(), isFalse);
         expect(
-          await File(p.join(root.path, 'documents', '2026', '12', 'renamed.pdf')).exists(),
+          await File(
+            p.join(root.path, 'documents', '2026', '12', 'renamed.pdf'),
+          ).exists(),
           isTrue,
         );
 
@@ -1635,11 +1787,15 @@ void main() {
         // Удаление (на ПК — в корзину версий).
         final delete = await link.clientConn.request(
           'remote_delete',
-          params: <String, dynamic>{'relativePath': 'documents/2026/12/renamed.pdf'},
+          params: <String, dynamic>{
+            'relativePath': 'documents/2026/12/renamed.pdf',
+          },
         );
         expect(delete['ok'], isTrue);
         expect(
-          await File(p.join(root.path, 'documents', '2026', '12', 'renamed.pdf')).exists(),
+          await File(
+            p.join(root.path, 'documents', '2026', '12', 'renamed.pdf'),
+          ).exists(),
           isFalse,
         );
         final afterDelete = await link.clientConn.request(
@@ -1647,13 +1803,19 @@ void main() {
           params: <String, dynamic>{'folder': 'documents/2026/12'},
         );
         expect((afterDelete['entries'] as List), isEmpty);
-        expect(await Directory(p.join(root.path, '.lansync_trash')).exists(), isTrue);
+        expect(
+          await Directory(p.join(root.path, '.lansync_trash')).exists(),
+          isTrue,
+        );
 
         // Очередь операций (БД + счётчик).
         final queueId = await engine.enqueueRemoteOperation(
           peerId: link.idA.deviceId,
           type: 'mkdir',
-          payload: <String, dynamic>{'folder': 'documents', 'name': 'OfflineFolder'},
+          payload: <String, dynamic>{
+            'folder': 'documents',
+            'name': 'OfflineFolder',
+          },
         );
         expect(queueId, greaterThan(0));
         expect(await engine.pendingRemoteQueueCount(), 1);

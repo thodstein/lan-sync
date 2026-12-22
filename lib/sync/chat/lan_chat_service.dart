@@ -55,17 +55,20 @@ class ChatGroup {
   final DateTime createdAt;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'name': name,
-        'memberIds': memberIds,
-        'memberNames': memberNames,
-        'createdAt': createdAt.toUtc().millisecondsSinceEpoch,
-      };
+    'id': id,
+    'name': name,
+    'memberIds': memberIds,
+    'memberNames': memberNames,
+    'createdAt': createdAt.toUtc().millisecondsSinceEpoch,
+  };
 
   factory ChatGroup.fromJson(Map<String, dynamic> json) {
     final rawIds = json['memberIds'];
     final ids = rawIds is List
-        ? rawIds.map((item) => '$item').where((item) => item.isNotEmpty).toList()
+        ? rawIds
+              .map((item) => '$item')
+              .where((item) => item.isNotEmpty)
+              .toList()
         : <String>[];
     final rawNames = json['memberNames'];
     final names = <String, String>{};
@@ -110,10 +113,10 @@ class ChatPresence {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'status': status,
-        'text': text,
-        'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
-      };
+    'status': status,
+    'text': text,
+    'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
+  };
 
   factory ChatPresence.fromJson(Map<String, dynamic> json) {
     final updatedRaw = json['updatedAt'];
@@ -133,9 +136,9 @@ class LanChatService {
     required AppDatabase db,
     required String localName,
     DateTime Function()? clock,
-  })  : _db = db,
-        _localName = localName,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _localName = localName,
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final String _localName;
@@ -191,9 +194,10 @@ class LanChatService {
 
   String _newId() {
     final timestamp = _clock().toUtc().microsecondsSinceEpoch.toRadixString(16);
-    final salt = List<int>.generate(8, (_) => _random.nextInt(256))
-        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-        .join();
+    final salt = List<int>.generate(
+      8,
+      (_) => _random.nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
     return 'msg-$timestamp-$salt';
   }
 
@@ -585,7 +589,8 @@ class LanChatService {
     await _log(
       fileName: connection?.peer?.name ?? 'LAN-чат',
       direction: 'chat',
-      message: 'Сообщение добавлено в очередь отправки LAN-чата (${body.length} симв.).',
+      message:
+          'Сообщение добавлено в очередь отправки LAN-чата (${body.length} симв.).',
     );
     return pending;
   }
@@ -640,7 +645,8 @@ class LanChatService {
     await _log(
       fileName: group?.name ?? 'Групповой чат',
       direction: 'chat',
-      message: 'Сообщение отправлено участникам группы ($delivered из ${group?.memberIds.length ?? 0}).',
+      message:
+          'Сообщение отправлено участникам группы ($delivered из ${group?.memberIds.length ?? 0}).',
     );
     return message;
   }
@@ -661,7 +667,9 @@ class LanChatService {
     }
     final size = await file.length();
     if (size > 200 * 1024 * 1024) {
-      throw const ChatException('Вложение больше 200 МБ — используйте удалённый проводник');
+      throw const ChatException(
+        'Вложение больше 200 МБ — используйте удалённый проводник',
+      );
     }
     final fileName = p.basename(localPath);
     final body = caption.trim();
@@ -751,7 +759,9 @@ class LanChatService {
       return message;
     } catch (error) {
       // Если соединения уже нет — оставляем в очереди, иначе помечаем ошибкой.
-      final status = pushed && connection.isClosed ? 'pending' : (pushed ? 'failed' : 'pending');
+      final status = pushed && connection.isClosed
+          ? 'pending'
+          : (pushed ? 'failed' : 'pending');
       final message = _buildMessage(
         id: id,
         connection: connection,
@@ -865,7 +875,8 @@ class LanChatService {
     await _log(
       fileName: group?.name ?? 'Групповой чат',
       direction: 'chat',
-      message: 'Вложение отправлено участникам группы ($delivered из ${group?.memberIds.length ?? 0}).',
+      message:
+          'Вложение отправлено участникам группы ($delivered из ${group?.memberIds.length ?? 0}).',
     );
     return message;
   }
@@ -1074,7 +1085,26 @@ class LanChatService {
       );
     }
     final existing = await _db.getChatMessage(id);
-    final preservePath = existing != null &&
+    final remoteId = connection.remoteDeviceId ?? '';
+    if (existing != null) {
+      if (existing.outgoing) {
+        throw const ChatException(
+          'Попытка перезаписать исходящее сообщение LAN-чата',
+        );
+      }
+      if (existing.groupId != groupId) {
+        throw const ChatException(
+          'Несоответствие группового чата для входящего сообщения',
+        );
+      }
+      if (!await _isRemoteAllowedForMessage(existing, remoteId)) {
+        throw const ChatException(
+          'Сообщение принадлежит другой беседе или устройству',
+        );
+      }
+    }
+    final preservePath =
+        existing != null &&
             existing.attachmentName == attachmentName &&
             existing.attachmentPath.isNotEmpty
         ? existing.attachmentPath
@@ -1189,14 +1219,45 @@ class LanChatService {
     }
   }
 
+  /// Проверяет, что удалённое устройство [remoteId] вправе изменять/удалять
+  /// сообщение [message] (своя беседа или участник группового чата).
+  Future<bool> _isRemoteAllowedForMessage(
+    ChatMessageRow message,
+    String remoteId,
+  ) async {
+    if (remoteId.isEmpty) {
+      return false;
+    }
+    if (message.peerId == remoteId) {
+      return true;
+    }
+    if (message.groupId.isNotEmpty) {
+      final group = await _groupById(message.groupId);
+      if (group != null && group.memberIds.contains(remoteId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Обрабатывает RPC `chat_react`.
-  Future<void> handleIncomingReaction(Map<String, dynamic> params) async {
+  Future<void> handleIncomingReaction(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
     final id = '${params['id'] ?? ''}'.trim();
     final reaction = '${params['reaction'] ?? ''}'.trim();
     if (id.isEmpty) {
       return;
     }
-    if (await _db.getChatMessage(id) == null) {
+    final existing = await _db.getChatMessage(id);
+    if (existing == null) {
+      return;
+    }
+    if (!await _isRemoteAllowedForMessage(
+      existing,
+      connection.remoteDeviceId ?? '',
+    )) {
       return;
     }
     await _db.setChatReaction(id, reaction);
@@ -1245,11 +1306,25 @@ class LanChatService {
   }
 
   /// Обрабатывает RPC `chat_delete` от партнёра.
-  Future<void> handleIncomingDelete(Map<String, dynamic> params) async {
+  Future<void> handleIncomingDelete(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
     final id = '${params['id'] ?? ''}'.trim();
-    if (id.isNotEmpty) {
-      await _db.deleteChatMessage(id);
+    if (id.isEmpty) {
+      return;
     }
+    final existing = await _db.getChatMessage(id);
+    if (existing == null) {
+      return;
+    }
+    if (!await _isRemoteAllowedForMessage(
+      existing,
+      connection.remoteDeviceId ?? '',
+    )) {
+      return;
+    }
+    await _db.deleteChatMessage(id);
   }
 
   /// Помечает входящие сообщения прочитанными и отправляет квитанцию `chat_read`.
@@ -1304,7 +1379,8 @@ class LanChatService {
   }
 
   /// Очищает историю переписки (всю или с конкретным устройством).
-  Future<void> clearHistory({String? peerId}) => _db.clearChatMessages(peerId: peerId);
+  Future<void> clearHistory({String? peerId}) =>
+      _db.clearChatMessages(peerId: peerId);
 
   Future<void> _log({
     required String fileName,

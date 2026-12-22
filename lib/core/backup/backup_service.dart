@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../crypto/crypto_service.dart';
+import '../crypto/secret_store.dart';
 import '../database/app_database.dart';
 
 /// Результат создания резервной копии.
@@ -88,20 +89,33 @@ class BackupService {
     required CryptoService crypto,
     required String deviceName,
     String appVersion = '2.0.0',
+    SecretStore? secretStore,
     Future<Directory> Function()? primaryDirProvider,
     DateTime Function()? clock,
-  })  : _db = db,
-        _crypto = crypto,
-        _deviceName = deviceName,
-        _appVersion = appVersion,
-        _primaryDirProvider = primaryDirProvider,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _crypto = crypto,
+       _deviceName = deviceName,
+       _appVersion = appVersion,
+       _secretStore = secretStore,
+       _primaryDirProvider = primaryDirProvider,
+       _clock = clock ?? DateTime.now;
 
   static const String format = 'lsync-backup';
   static const int formatVersion = 1;
   static const int defaultRetentionCount = 5;
   static const int _pbkdf2Iterations = 100000;
   static const String _aadText = 'lansync-backup-v1';
+
+  /// Ключи SecretStore, содержащие мастер-ключ и обёртку Recovery Key Vault.
+  /// Они входят в зашифрованный парольной фразой снимок, чтобы восстановление
+  /// на новом устройстве возвращало доступ к паролям, passkeys и заметкам.
+  static const List<String> vaultSecretKeys = <String>[
+    'vault.master.key.v1',
+    'vault.recovery.salt.v1',
+    'vault.recovery.wrap.v1',
+    'vault.recovery.verifier.v1',
+    'vault.recovery.confirmed.v1',
+  ];
 
   /// Таблицы, входящие в снимок (порядок важен для восстановления).
   static const List<String> backupTables = <String>[
@@ -126,6 +140,7 @@ class BackupService {
   final CryptoService _crypto;
   final String _deviceName;
   final String _appVersion;
+  final SecretStore? _secretStore;
   final Future<Directory> Function()? _primaryDirProvider;
   final DateTime Function() _clock;
 
@@ -148,9 +163,8 @@ class BackupService {
       (await _db.getKv(KvKeys.backupTertiaryDir))?.trim() ?? '';
 
   Future<int> retentionCount() async {
-    final parsed = int.tryParse(
-          await _db.getKv(KvKeys.backupRetentionCount) ?? '',
-        ) ??
+    final parsed =
+        int.tryParse(await _db.getKv(KvKeys.backupRetentionCount) ?? '') ??
         defaultRetentionCount;
     if (parsed < 1) {
       return 1;
@@ -202,6 +216,18 @@ class BackupService {
       tables[table] = encoded;
       counts[table] = encoded.length;
     }
+    final vaultSecrets = <String, String>{};
+    final store = _secretStore;
+    if (store != null) {
+      for (final key in vaultSecretKeys) {
+        try {
+          final value = await store.read(key);
+          if (value != null && value.isNotEmpty) {
+            vaultSecrets[key] = value;
+          }
+        } catch (_) {}
+      }
+    }
     final payload = <String, dynamic>{
       'format': format,
       'version': formatVersion,
@@ -209,6 +235,7 @@ class BackupService {
       'deviceName': _deviceName,
       'appVersion': _appVersion,
       'tables': tables,
+      if (vaultSecrets.isNotEmpty) 'vaultSecrets': vaultSecrets,
     };
     final raw = utf8.encode(jsonEncode(payload));
     final compressed = gzip.encode(raw);
@@ -235,9 +262,15 @@ class BackupService {
       'data': base64Encode(encrypted),
     };
     final stamp = _timestamp(now);
-    final fileName = 'lan-sync-backup-$stamp.lsyncbackup';
-    final content = jsonEncode(envelope);
     final primaryDir = await primaryDirectory();
+    // Два бэкапа в одну секунду не должны перезаписывать друг друга.
+    var fileName = 'lan-sync-backup-$stamp.lsyncbackup';
+    var suffix = 2;
+    while (await File(p.join(primaryDir.path, fileName)).exists()) {
+      fileName = 'lan-sync-backup-$stamp-$suffix.lsyncbackup';
+      suffix++;
+    }
+    final content = jsonEncode(envelope);
     final primaryPath = p.join(primaryDir.path, fileName);
     await File(primaryPath).writeAsString(content, flush: true);
 
@@ -308,7 +341,8 @@ class BackupService {
     try {
       final files = <File>[];
       await for (final entity in dir.list(followLinks: false)) {
-        if (entity is File && entity.path.toLowerCase().endsWith('.lsyncbackup')) {
+        if (entity is File &&
+            entity.path.toLowerCase().endsWith('.lsyncbackup')) {
           files.add(entity);
         }
       }
@@ -337,7 +371,8 @@ class BackupService {
     final result = <BackupFileInfo>[];
     try {
       await for (final entity in dir.list(followLinks: false)) {
-        if (entity is! File || !entity.path.toLowerCase().endsWith('.lsyncbackup')) {
+        if (entity is! File ||
+            !entity.path.toLowerCase().endsWith('.lsyncbackup')) {
           continue;
         }
         try {
@@ -347,15 +382,17 @@ class BackupService {
             continue;
           }
           final metadata = _decodeMeta(Map<String, dynamic>.from(decoded));
-          result.add(BackupFileInfo(
-            path: entity.path,
-            fileName: p.basename(entity.path),
-            sizeBytes: await entity.length(),
-            createdAt: metadata.createdAt,
-            deviceName: metadata.deviceName,
-            appVersion: metadata.appVersion,
-            tableCounts: metadata.tableCounts,
-          ));
+          result.add(
+            BackupFileInfo(
+              path: entity.path,
+              fileName: p.basename(entity.path),
+              sizeBytes: await entity.length(),
+              createdAt: metadata.createdAt,
+              deviceName: metadata.deviceName,
+              appVersion: metadata.appVersion,
+              tableCounts: metadata.tableCounts,
+            ),
+          );
         } catch (_) {
           // Повреждённый файл пропускается.
         }
@@ -404,7 +441,9 @@ class BackupService {
       }
       envelope = Map<String, dynamic>.from(decoded);
     } catch (_) {
-      throw const BackupException('Файл резервной копии повреждён или имеет неверный формат');
+      throw const BackupException(
+        'Файл резервной копии повреждён или имеет неверный формат',
+      );
     }
     if (envelope['format'] != format) {
       throw const BackupException('Это не резервная копия LAN Sync');
@@ -412,10 +451,15 @@ class BackupService {
     final saltRaw = '${envelope['salt'] ?? ''}';
     final dataRaw = '${envelope['data'] ?? ''}';
     if (saltRaw.isEmpty || dataRaw.isEmpty) {
-      throw const BackupException('В резервной копии отсутствуют данные шифрования');
+      throw const BackupException(
+        'В резервной копии отсутствуют данные шифрования',
+      );
     }
-    final iterations = ((envelope['iterations'] as num?)?.toInt() ?? _pbkdf2Iterations)
-        .clamp(1000, 1000000);
+    final iterations =
+        ((envelope['iterations'] as num?)?.toInt() ?? _pbkdf2Iterations).clamp(
+          1000,
+          1000000,
+        );
     Map<String, dynamic> payload;
     try {
       final salt = base64Decode(saltRaw);
@@ -457,18 +501,45 @@ class BackupService {
         if (rowsRaw is! List) {
           continue;
         }
+        // Список допустимых колонок берём из фактической схемы БД, а не из
+        // файла: это защищает от SQL-инъекции через имена колонок в
+        // подготовленном резервном файле.
+        final tableInfo = await _db
+            .customSelect('PRAGMA table_info("$table")')
+            .get();
+        final allowedColumns = tableInfo
+            .map((row) => '${row.data['name']}')
+            .where((name) => name.isNotEmpty)
+            .toSet();
+        if (allowedColumns.isEmpty) {
+          continue;
+        }
         await _db.customStatement('DELETE FROM "$table"');
         for (final rawRow in rowsRaw) {
           if (rawRow is! Map) {
             continue;
           }
-          final row = _decodeRow(Map<String, dynamic>.from(rawRow));
+          Map<String, dynamic> decodedRow;
+          try {
+            decodedRow = _decodeRow(Map<String, dynamic>.from(rawRow));
+          } catch (_) {
+            throw BackupException(
+              'Повреждённые данные в таблице «$table» резервной копии',
+            );
+          }
+          final row = <String, dynamic>{
+            for (final item in decodedRow.entries)
+              if (allowedColumns.contains(item.key)) item.key: item.value,
+          };
           if (row.isEmpty) {
             continue;
           }
           final columns = row.keys.toList(growable: false);
           final columnSql = columns.map((name) => '"$name"').join(', ');
-          final placeholders = List<String>.filled(columns.length, '?').join(', ');
+          final placeholders = List<String>.filled(
+            columns.length,
+            '?',
+          ).join(', ');
           await _db.customStatement(
             'INSERT OR REPLACE INTO "$table" ($columnSql) VALUES ($placeholders)',
             columns.map((name) => row[name]).toList(growable: false),
@@ -478,6 +549,18 @@ class BackupService {
         tablesRestored++;
       }
     });
+    final store = _secretStore;
+    final rawVaultSecrets = payload['vaultSecrets'];
+    if (store != null && rawVaultSecrets is Map) {
+      for (final key in vaultSecretKeys) {
+        final value = rawVaultSecrets[key];
+        if (value is String && value.isNotEmpty) {
+          try {
+            await store.write(key, value);
+          } catch (_) {}
+        }
+      }
+    }
     await _db.setKv(KvKeys.backupLastAt, '${now.millisecondsSinceEpoch}');
     try {
       await _db.addLog(
@@ -485,7 +568,8 @@ class BackupService {
         fileName: p.basename(filePath),
         direction: 'backup',
         status: 'success',
-        message: 'База восстановлена из резервной копии: таблиц $tablesRestored, строк $rowsRestored.',
+        message:
+            'База восстановлена из резервной копии: таблиц $tablesRestored, строк $rowsRestored.',
       );
     } catch (_) {}
     final createdRaw = payload['createdAt'];
@@ -503,9 +587,7 @@ class BackupService {
     final result = <String, dynamic>{};
     row.forEach((key, value) {
       if (value is Uint8List) {
-        result[key] = <String, dynamic>{
-          '__bytes__': base64Encode(value),
-        };
+        result[key] = <String, dynamic>{'__bytes__': base64Encode(value)};
       } else {
         result[key] = value;
       }

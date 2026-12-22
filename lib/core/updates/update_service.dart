@@ -29,9 +29,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '2.0.1',
+    defaultValue: '2.1.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 13);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 14);
 
   static String get display => 'v$version (сборка $build)';
 }
@@ -251,16 +251,16 @@ class UpdateService {
     bool? isWindowsOverride,
     DateTime Function()? clock,
     void Function(int exitCode)? exitCallback,
-  })  : assert(db != null || kvStore != null, 'Нужен db или kvStore'),
-        _store = kvStore ?? _DbUpdateKvStore(db!),
-        _crypto = crypto,
-        _http = httpClient ?? http.Client(),
-        _repository = repository,
-        _updatesDirProvider = updatesDirProvider,
-        _isAndroidOverride = isAndroidOverride,
-        _isWindowsOverride = isWindowsOverride,
-        _clock = clock ?? DateTime.now,
-        _exitCallback = exitCallback ?? exit;
+  }) : assert(db != null || kvStore != null, 'Нужен db или kvStore'),
+       _store = kvStore ?? _DbUpdateKvStore(db!),
+       _crypto = crypto,
+       _http = httpClient ?? http.Client(),
+       _repository = repository,
+       _updatesDirProvider = updatesDirProvider,
+       _isAndroidOverride = isAndroidOverride,
+       _isWindowsOverride = isWindowsOverride,
+       _clock = clock ?? DateTime.now,
+       _exitCallback = exitCallback ?? exit;
 
   static const String updateManifestAssetName = 'lan-sync-update.json';
   static const String androidAssetName = 'lan-sync-android-universal.apk';
@@ -323,7 +323,9 @@ class UpdateService {
   /// Канал обновлений: `stable` (по умолчанию) или `beta` (пре-релизы).
   Future<String> updateChannel() async {
     try {
-      return (await _store.get(KvKeys.updateChannel)) == 'beta' ? 'beta' : 'stable';
+      return (await _store.get(KvKeys.updateChannel)) == 'beta'
+          ? 'beta'
+          : 'stable';
     } catch (_) {
       return 'stable';
     }
@@ -339,7 +341,8 @@ class UpdateService {
   /// прошлая версия становится доступной для отката.
   Future<void> recordLaunchVersion() async {
     try {
-      final recorded = (await _store.get(KvKeys.updateLastInstalledVersion) ?? '').trim();
+      final recorded =
+          (await _store.get(KvKeys.updateLastInstalledVersion) ?? '').trim();
       if (recorded.isNotEmpty && recorded != AppVersion.version) {
         await _store.set(KvKeys.updatePreviousVersion, recorded);
       }
@@ -365,9 +368,9 @@ class UpdateService {
   }
 
   Map<String, String> get _githubHeaders => const <String, String>{
-        'Accept': 'application/vnd.github+json',
-        'User-Agent': 'LAN-Sync-Updater',
-      };
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'LAN-Sync-Updater',
+  };
 
   /// Выбирает релиз GitHub с учётом канала: stable — только стабильные,
   /// beta — включая пре-релизы (первый подходящий из списка).
@@ -417,12 +420,15 @@ class UpdateService {
         final assets = release['assets'];
         if (assets is List &&
             assets.any(
-              (asset) => asset is Map && '${asset['name']}' == updateManifestAssetName,
+              (asset) =>
+                  asset is Map && '${asset['name']}' == updateManifestAssetName,
             )) {
           return release;
         }
       }
-      throw const UpdateException('На beta-канале пока нет релизов с обновлениями');
+      throw const UpdateException(
+        'На beta-канале пока нет релизов с обновлениями',
+      );
     }
     final uri = Uri.parse(
       'https://api.github.com/repos/$_repository/releases/latest',
@@ -468,13 +474,15 @@ class UpdateService {
     if (manifestUrl.isEmpty) {
       throw const UpdateException('Не указан URL манифеста обновления');
     }
-    final manifestResponse = await _http.get(
-      Uri.parse(manifestUrl),
-      headers: const <String, String>{
-        'Accept': 'application/octet-stream',
-        'User-Agent': 'LAN-Sync-Updater',
-      },
-    ).timeout(const Duration(seconds: 20));
+    final manifestResponse = await _http
+        .get(
+          Uri.parse(manifestUrl),
+          headers: const <String, String>{
+            'Accept': 'application/octet-stream',
+            'User-Agent': 'LAN-Sync-Updater',
+          },
+        )
+        .timeout(const Duration(seconds: 20));
     if (manifestResponse.statusCode != 200) {
       throw UpdateException(
         'Не удалось загрузить манифест обновления (код ${manifestResponse.statusCode})',
@@ -484,10 +492,7 @@ class UpdateService {
     if (manifestDecoded is! Map) {
       throw const UpdateException('Некорректный манифест обновления');
     }
-    return _parseManifest(
-      Map<String, dynamic>.from(manifestDecoded),
-      assets,
-    );
+    return _parseManifest(Map<String, dynamic>.from(manifestDecoded), assets);
   }
 
   /// Откат на предыдущую установленную версию: находит её релиз на GitHub,
@@ -506,10 +511,12 @@ class UpdateService {
       _emit(next);
       return next;
     }
-    _emit(_state.copyWith(
-      phase: UpdatePhase.checking,
-      message: 'Поиск релиза v$previous для отката…',
-    ));
+    _emit(
+      _state.copyWith(
+        phase: UpdatePhase.checking,
+        message: 'Поиск релиза v$previous для отката…',
+      ),
+    );
     try {
       final release = await _fetchReleaseForChannel(tag: 'v$previous');
       final info = await _loadReleaseInfo(release);
@@ -577,14 +584,16 @@ class UpdateService {
     }
     _checking = true;
     final previous = _state;
-    _emit(previous.copyWith(
-      phase: UpdatePhase.checking,
-      message: 'Проверка обновлений на GitHub…',
-      progress: 0,
-      receivedBytes: 0,
-      totalBytes: 0,
-      downloadedPath: null,
-    ));
+    _emit(
+      previous.copyWith(
+        phase: UpdatePhase.checking,
+        message: 'Проверка обновлений на GitHub…',
+        progress: 0,
+        receivedBytes: 0,
+        totalBytes: 0,
+        downloadedPath: null,
+      ),
+    );
     try {
       if (!isSupported) {
         throw const UpdateException(
@@ -595,10 +604,14 @@ class UpdateService {
       final info = await _loadReleaseInfo(releaseJson);
       final checkedAt = _clock();
       try {
-        await _store.set(KvKeys.lastUpdateCheckAt, '${checkedAt.millisecondsSinceEpoch}');
+        await _store.set(
+          KvKeys.lastUpdateCheckAt,
+          '${checkedAt.millisecondsSinceEpoch}',
+        );
       } catch (_) {}
 
-      final isNewer = info.build > AppVersion.build ||
+      final isNewer =
+          info.build > AppVersion.build ||
           (info.build == 0 && info.version != AppVersion.version);
       if (!isNewer) {
         final next = const UpdateState().copyWith(
@@ -675,8 +688,13 @@ class UpdateService {
       }
       final item = Map<String, dynamic>.from(itemRaw);
       final name = '${item['name'] ?? ''}';
-      final sha256 = '${item['sha256'] ?? ''}';
+      final sha256 = '${item['sha256'] ?? ''}'.trim().toLowerCase();
       if (name.isEmpty) {
+        return null;
+      }
+      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256)) {
+        // Манифест без корректной контрольной суммы SHA-256 небезопасен:
+        // такой ассет игнорируется и не может быть установлен.
         return null;
       }
       final releaseAsset = releaseAssets[name];
@@ -688,11 +706,20 @@ class UpdateService {
         return null;
       }
       final size = (releaseAsset['size'] as num?)?.toInt() ?? 0;
-      return UpdateAsset(name: name, downloadUrl: url, size: size, sha256: sha256);
+      return UpdateAsset(
+        name: name,
+        downloadUrl: url,
+        size: size,
+        sha256: sha256,
+      );
     }
 
     final abiAssets = <String, UpdateAsset>{};
-    for (final key in const <String>['androidArm64', 'androidArm', 'androidX64']) {
+    for (final key in const <String>[
+      'androidArm64',
+      'androidArm',
+      'androidX64',
+    ]) {
       final parsed = parseAsset(key);
       if (parsed != null) {
         abiAssets[key] = parsed;
@@ -731,6 +758,14 @@ class UpdateService {
     if (info == null || asset == null) {
       return _state;
     }
+    if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(asset.sha256)) {
+      final next = _state.copyWith(
+        phase: UpdatePhase.error,
+        message: 'В манифесте обновления отсутствует корректная контрольная сумма SHA-256',
+      );
+      _emit(next);
+      return next;
+    }
     _downloading = true;
     try {
       final dir = await _updatesDirectory();
@@ -748,23 +783,27 @@ class UpdateService {
           await partFile.delete();
         }
       }
-      _emit(_state.copyWith(
-        phase: UpdatePhase.downloading,
-        progress: asset.size > 0 ? existingLength / asset.size : 0,
-        receivedBytes: existingLength,
-        totalBytes: asset.size,
-        message: existingLength > 0
-            ? 'Докачка обновления v${info.version} с ${(existingLength / (1024 * 1024)).toStringAsFixed(1)} МБ…'
-            : 'Загрузка обновления v${info.version}…',
-        downloadedPath: null,
-      ));
+      _emit(
+        _state.copyWith(
+          phase: UpdatePhase.downloading,
+          progress: asset.size > 0 ? existingLength / asset.size : 0,
+          receivedBytes: existingLength,
+          totalBytes: asset.size,
+          message: existingLength > 0
+              ? 'Докачка обновления v${info.version} с ${(existingLength / (1024 * 1024)).toStringAsFixed(1)} МБ…'
+              : 'Загрузка обновления v${info.version}…',
+          downloadedPath: null,
+        ),
+      );
       final request = http.Request('GET', Uri.parse(asset.downloadUrl));
       request.headers['User-Agent'] = 'LAN-Sync-Updater';
       request.headers['Accept'] = 'application/octet-stream';
       if (existingLength > 0) {
         request.headers['Range'] = 'bytes=$existingLength-';
       }
-      final response = await _http.send(request).timeout(const Duration(seconds: 30));
+      final response = await _http
+          .send(request)
+          .timeout(const Duration(seconds: 30));
       final isPartial = existingLength > 0 && response.statusCode == 206;
       if (response.statusCode != 200 && response.statusCode != 206) {
         throw UpdateException(
@@ -776,13 +815,13 @@ class UpdateService {
       final resumedFrom = isPartial ? existingLength : 0;
       final totalBytes = isPartial
           ? (asset.size > 0
-              ? asset.size
-              : (response.contentLength != null && response.contentLength! > 0
-                  ? resumedFrom + response.contentLength!
-                  : 0))
+                ? asset.size
+                : (response.contentLength != null && response.contentLength! > 0
+                      ? resumedFrom + response.contentLength!
+                      : 0))
           : ((response.contentLength != null && response.contentLength! > 0)
-              ? response.contentLength!
-              : asset.size);
+                ? response.contentLength!
+                : asset.size);
       final sink = partFile.openWrite(
         mode: isPartial ? FileMode.append : FileMode.write,
       );
@@ -790,7 +829,9 @@ class UpdateService {
       final stopwatch = Stopwatch()..start();
       var lastEmitMs = -1000;
       try {
-        await for (final chunk in response.stream.timeout(const Duration(seconds: 60))) {
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 60),
+        )) {
           sink.add(chunk);
           received += chunk.length;
           final elapsedMs = stopwatch.elapsedMilliseconds;
@@ -803,13 +844,15 @@ class UpdateService {
             final percentText = totalBytes > 0
                 ? '${(fraction * 100).round()}%'
                 : '${(received / 1024).round()} КБ';
-            _emit(_state.copyWith(
-              phase: UpdatePhase.downloading,
-              progress: fraction,
-              receivedBytes: received,
-              totalBytes: totalBytes,
-              message: 'Загрузка обновления v${info.version}… $percentText',
-            ));
+            _emit(
+              _state.copyWith(
+                phase: UpdatePhase.downloading,
+                progress: fraction,
+                receivedBytes: received,
+                totalBytes: totalBytes,
+                message: 'Загрузка обновления v${info.version}… $percentText',
+              ),
+            );
           }
         }
         await sink.flush();
@@ -821,6 +864,17 @@ class UpdateService {
         rethrow;
       }
 
+      final downloadedSize = await partFile.exists()
+          ? await partFile.length()
+          : -1;
+      if (asset.size > 0 && downloadedSize != asset.size) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+        throw UpdateException(
+          'Размер загруженного обновления ($downloadedSize байт) не совпадает с манифестом (${asset.size} байт)',
+        );
+      }
       if (asset.sha256.isNotEmpty) {
         final actualSha = await _crypto.sha256File(partFile.path);
         if (actualSha.toLowerCase() != asset.sha256.toLowerCase()) {
@@ -859,7 +913,10 @@ class UpdateService {
         message: 'Истекло время ожидания загрузки обновления',
       );
       _emit(next);
-      await _log(status: SyncLogStatus.error.name, message: 'Тайм-аут загрузки обновления');
+      await _log(
+        status: SyncLogStatus.error.name,
+        message: 'Тайм-аут загрузки обновления',
+      );
       return next;
     } catch (error) {
       final message = error is UpdateException
@@ -888,7 +945,9 @@ class UpdateService {
   }) async {
     final path = _state.downloadedPath;
     final info = _state.latest;
-    if (path == null || info == null || _state.phase != UpdatePhase.readyToInstall) {
+    if (path == null ||
+        info == null ||
+        _state.phase != UpdatePhase.readyToInstall) {
       return _state;
     }
     final file = File(path);
@@ -900,18 +959,19 @@ class UpdateService {
       _emit(next);
       return next;
     }
-    _emit(_state.copyWith(
-      phase: UpdatePhase.installing,
-      message: 'Запуск установки обновления…',
-    ));
+    _emit(
+      _state.copyWith(
+        phase: UpdatePhase.installing,
+        message: 'Запуск установки обновления…',
+      ),
+    );
     try {
       if (isAndroid) {
         final status = await NativeBridge.installApk(path);
         if (status == 'started') {
           final next = _state.copyWith(
             phase: UpdatePhase.readyToInstall,
-            message:
-                'Открыт системный установщик Android. Подтвердите обновление — все данные и настройки сохранятся.',
+            message: 'Открыт системный установщик Android. Подтвердите обновление — все данные и настройки сохранятся.',
           );
           _emit(next);
           await _log(
@@ -924,8 +984,7 @@ class UpdateService {
         if (status == 'permission_required') {
           final next = _state.copyWith(
             phase: UpdatePhase.readyToInstall,
-            message:
-                'Разрешите LAN Sync устанавливать обновления (Настройки → Установка неизвестных приложений) и нажмите «Установить» ещё раз. Разрешение запрашивается один раз.',
+            message: 'Разрешите LAN Sync устанавливать обновления (Настройки → Установка неизвестных приложений) и нажмите «Установить» ещё раз. Разрешение запрашивается один раз.',
           );
           _emit(next);
           return next;
@@ -940,30 +999,27 @@ class UpdateService {
         await dir.create(recursive: true);
         final scriptPath = p.join(dir.path, 'apply_update_$pid.ps1');
         final logPath = p.join(dir.path, 'update_apply.log');
-        await File(scriptPath).writeAsString(_windowsUpdaterScript, flush: true);
-        await Process.start(
-          'powershell.exe',
-          <String>[
-            '-NoProfile',
-            '-ExecutionPolicy',
-            'Bypass',
-            '-WindowStyle',
-            'Hidden',
-            '-File',
-            scriptPath,
-            '-ProcessId',
-            '$pid',
-            '-ZipPath',
-            path,
-            '-InstallDir',
-            installDir,
-            '-ExeName',
-            exeName,
-            '-LogPath',
-            logPath,
-          ],
-          mode: ProcessStartMode.detached,
-        );
+        await File(scriptPath)
+            .writeAsString(_windowsUpdaterScript, flush: true);
+        await Process.start('powershell.exe', <String>[
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-File',
+          scriptPath,
+          '-ProcessId',
+          '$pid',
+          '-ZipPath',
+          path,
+          '-InstallDir',
+          installDir,
+          '-ExeName',
+          exeName,
+          '-LogPath',
+          logPath,
+        ], mode: ProcessStartMode.detached);
         await _log(
           status: SyncLogStatus.success.name,
           message:

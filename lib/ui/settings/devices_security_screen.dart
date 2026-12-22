@@ -10,7 +10,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../l10n_ui.dart' hide DiagnosticLevel;
+
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -37,12 +39,15 @@ class DevicesSecurityScreen extends ConsumerStatefulWidget {
   const DevicesSecurityScreen({super.key});
 
   @override
-  ConsumerState<DevicesSecurityScreen> createState() => _DevicesSecurityScreenState();
+  ConsumerState<DevicesSecurityScreen> createState() =>
+      _DevicesSecurityScreenState();
 }
 
 class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   final TextEditingController _ipController = TextEditingController();
-  final TextEditingController _portController = TextEditingController(text: '48720');
+  final TextEditingController _portController = TextEditingController(
+    text: '48720',
+  );
   final TextEditingController _codeController = TextEditingController();
 
   PairingOffer? _offer;
@@ -69,7 +74,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   bool _mirrorEnabled = true;
   bool _mirrorPermission = false;
   bool _mirrorImportantOnly = false;
-  final TextEditingController _notificationIgnoreController = TextEditingController();
+  final TextEditingController _notificationIgnoreController =
+      TextEditingController();
 
   bool _autofillEnabled = false;
   bool _autofillPermission = false;
@@ -79,10 +85,13 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   String _quietEnd = '07:00';
   int _syncDaysMask = 127;
   bool _syncOnlyWhileCharging = false;
-  final TextEditingController _maxFileSizeController = TextEditingController(text: '0');
+  final TextEditingController _maxFileSizeController = TextEditingController(
+    text: '0',
+  );
   bool _settingsBusy = false;
   bool _webEnabled = false;
   bool _webBusy = false;
+  bool _showWebToken = false;
   String _webToken = '';
   List<String> _webUrls = const <String>[];
 
@@ -157,9 +166,11 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
           _webUrls = urls;
         });
       }
-      _snack(value
-          ? 'Веб-доступ включён. Ссылка содержит токен — не передавайте её посторонним.'
-          : 'Веб-доступ выключен.');
+      _snack(
+        value
+            ? 'Веб-доступ включён. Ссылка содержит токен — не передавайте её посторонним.'
+            : 'Веб-доступ выключен.',
+      );
     } catch (error) {
       await _showMessage('Не удалось изменить веб-доступ', '$error');
     } finally {
@@ -282,13 +293,18 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                                 width: 420,
                                 height: 280,
                                 child: files.isEmpty
-                                    ? const Center(child: Text('Файлов пока нет'))
+                                    ? const Center(
+                                        child: Text('Файлов пока нет'),
+                                      )
                                     : ListView(
                                         children: <Widget>[
                                           for (final name in files)
                                             ListTile(
                                               dense: true,
-                                              leading: const Icon(Icons.insert_drive_file_outlined),
+                                              leading: const Icon(
+                                                Icons
+                                                    .insert_drive_file_outlined,
+                                              ),
                                               title: Text(name),
                                             ),
                                         ],
@@ -296,7 +312,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                               ),
                               actions: <Widget>[
                                 FilledButton(
-                                  onPressed: () => Navigator.of(listContext).pop(),
+                                  onPressed: () =>
+                                      Navigator.of(listContext).pop(),
                                   child: const Text('Закрыть'),
                                 ),
                               ],
@@ -325,12 +342,22 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   Future<void> _refreshQuietHours() async {
     final db = ref.read(appServicesProvider).db;
-    final enabled = (await db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) == 'true';
-    final start = await db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ?? '22:00';
-    final end = await db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
-    final daysMask = int.tryParse(await db.getKv(KvKeys.syncDaysMask, defaultValue: '127') ?? '127') ?? 127;
+    final enabled =
+        (await db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) ==
+        'true';
+    final start =
+        await db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ??
+        '22:00';
+    final end =
+        await db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
+    final daysMask =
+        int.tryParse(
+          await db.getKv(KvKeys.syncDaysMask, defaultValue: '127') ?? '127',
+        ) ??
+        127;
     final chargingOnly =
-        (await db.getKv(KvKeys.syncOnlyWhileCharging, defaultValue: 'false')) == 'true';
+        (await db.getKv(KvKeys.syncOnlyWhileCharging, defaultValue: 'false')) ==
+        'true';
     if (!mounted) {
       return;
     }
@@ -388,14 +415,19 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
         );
     }
     await services.db.updateSettings(patch);
-    await services.db.setKv(KvKeys.syncOnlyWhileCharging, chargingOnly ? 'true' : 'false');
+    await services.db.setKv(
+      KvKeys.syncOnlyWhileCharging,
+      chargingOnly ? 'true' : 'false',
+    );
     await services.engine.reloadSettings();
     await _refreshQuietHours();
-    _snack(profile == 'economy'
-        ? 'Профиль «Экономия»: зарядка для автосинка и видео, лимит 2 МБ/с.'
-        : profile == 'max'
-            ? 'Профиль «Максимум»: минимальные ограничения, полная скорость.'
-            : 'Профиль «Баланс»: стандартные ограничения LAN Sync.');
+    _snack(
+      profile == 'economy'
+          ? 'Профиль «Экономия»: зарядка для автосинка и видео, лимит 2 МБ/с.'
+          : profile == 'max'
+          ? 'Профиль «Максимум»: минимальные ограничения, полная скорость.'
+          : 'Профиль «Баланс»: стандартные ограничения LAN Sync.',
+    );
   }
 
   String _weekdayLabel(int weekday) {
@@ -422,7 +454,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     if (parts.length == 2) {
       final hour = int.tryParse(parts[0]);
       final minute = int.tryParse(parts[1]);
-      if (hour != null && minute != null && hour >= 0 && hour < 24 && minute >= 0 && minute < 60) {
+      if (hour != null &&
+          minute != null &&
+          hour >= 0 &&
+          hour < 24 &&
+          minute >= 0 &&
+          minute < 60) {
         return TimeOfDay(hour: hour, minute: minute);
       }
     }
@@ -446,14 +483,19 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     final db = ref.read(appServicesProvider).db;
     final initial = _parseTimeOfDay(
       isStart ? _quietStart : _quietEnd,
-      fallback: isStart ? const TimeOfDay(hour: 22, minute: 0) : const TimeOfDay(hour: 7, minute: 0),
+      fallback: isStart
+          ? const TimeOfDay(hour: 22, minute: 0)
+          : const TimeOfDay(hour: 7, minute: 0),
     );
     final picked = await showTimePicker(context: context, initialTime: initial);
     if (picked == null || !mounted) {
       return;
     }
     final formatted = _formatTimeOfDay(picked);
-    await db.setKv(isStart ? KvKeys.quietHoursStart : KvKeys.quietHoursEnd, formatted);
+    await db.setKv(
+      isStart ? KvKeys.quietHoursStart : KvKeys.quietHoursEnd,
+      formatted,
+    );
     if (mounted) {
       setState(() {
         if (isStart) {
@@ -480,20 +522,27 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   Future<void> _refreshConflictPolicy() async {
     final db = ref.read(appServicesProvider).db;
-    final policy = await db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ??
+    final policy =
+        await db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ??
         'keepBoth';
-    final maxSize = await db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ?? '0';
+    final maxSize =
+        await db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ?? '0';
     if (!mounted) {
       return;
     }
-    if (!_maxFileSizeController.selection.isValid || _maxFileSizeController.text.isEmpty) {
+    if (!_maxFileSizeController.selection.isValid ||
+        _maxFileSizeController.text.isEmpty) {
       _maxFileSizeController.text = maxSize;
     }
     setState(() {
       _conflictPolicy =
-          const <String>{'keepBoth', 'preferLocal', 'preferRemote'}.contains(policy)
-              ? policy
-              : 'keepBoth';
+          const <String>{
+            'keepBoth',
+            'preferLocal',
+            'preferRemote',
+          }.contains(policy)
+          ? policy
+          : 'keepBoth';
     });
   }
 
@@ -508,9 +557,11 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
         .db
         .setKv(KvKeys.maxReceiveFileSizeMb, '$parsed');
     _maxFileSizeController.text = '$parsed';
-    _snack(parsed == 0
-        ? 'Лимит размера принимаемого файла отключён.'
-        : 'Лимит размера принимаемого файла: $parsed МБ.');
+    _snack(
+      parsed == 0
+          ? 'Лимит размера принимаемого файла отключён.'
+          : 'Лимит размера принимаемого файла: $parsed МБ.',
+    );
   }
 
   Future<void> _exportSettingsBackup() async {
@@ -658,15 +709,20 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   Future<void> _refreshAppearance() async {
     final db = ref.read(appServicesProvider).db;
-    final language = await db.getKv(KvKeys.appLanguage, defaultValue: AppLanguage.system) ??
+    final language =
+        await db.getKv(KvKeys.appLanguage, defaultValue: AppLanguage.system) ??
         AppLanguage.system;
-    final themeMode = await db.getKv(KvKeys.appThemeMode, defaultValue: 'system') ?? 'system';
-    final accent = await db.getKv(KvKeys.appAccent, defaultValue: 'teal') ?? 'teal';
+    final themeMode =
+        await db.getKv(KvKeys.appThemeMode, defaultValue: 'system') ?? 'system';
+    final accent =
+        await db.getKv(KvKeys.appAccent, defaultValue: 'teal') ?? 'teal';
     if (!mounted) {
       return;
     }
     setState(() {
-      _language = AppLanguage.values.contains(language) ? language : AppLanguage.system;
+      _language = AppLanguage.values.contains(language)
+          ? language
+          : AppLanguage.system;
       _themeMode = const <String>{'system', 'light', 'dark'}.contains(themeMode)
           ? themeMode
           : 'system';
@@ -701,9 +757,13 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   Future<void> _refreshNotificationMirror() async {
     final services = ref.read(appServicesProvider);
     final enabled = await services.notificationMirror.isMirroringEnabled();
-    final granted = await services.notificationMirror.isListenerPermissionGranted();
-    final importantOnly = await services.notificationMirror.isImportantOnlyEnabled();
-    final ignores = (await services.notificationMirror.ignoredPatterns()).join(', ');
+    final granted = await services.notificationMirror
+        .isListenerPermissionGranted();
+    final importantOnly = await services.notificationMirror
+        .isImportantOnlyEnabled();
+    final ignores = (await services.notificationMirror.ignoredPatterns()).join(
+      ', ',
+    );
     if (!mounted) {
       return;
     }
@@ -723,12 +783,18 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
         .read(appServicesProvider)
         .notificationMirror
         .setIgnoredPatterns(_notificationIgnoreController.text);
-    final normalized = (await ref.read(appServicesProvider).notificationMirror.ignoredPatterns())
-        .join(', ');
+    final normalized =
+        (await ref
+                .read(appServicesProvider)
+                .notificationMirror
+                .ignoredPatterns())
+            .join(', ');
     _notificationIgnoreController.text = normalized;
-    _snack(normalized.isEmpty
-        ? 'Фильтр уведомлений очищен — зеркалируются все приложения.'
-        : 'Фильтр сохранён: игнорируются $normalized.');
+    _snack(
+      normalized.isEmpty
+          ? 'Фильтр уведомлений очищен — зеркалируются все приложения.'
+          : 'Фильтр сохранён: игнорируются $normalized.',
+    );
   }
 
   Future<void> _refreshWifiDirect() async {
@@ -760,8 +826,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
       if (!granted) {
         if (mounted) {
           setState(() {
-            _p2pStatus =
-                'Подтвердите запрос разрешений «Устройства рядом» и «Местоположение», затем снова нажмите «Найти устройства».';
+            _p2pStatus = 'Подтвердите запрос разрешений «Устройства рядом» и «Местоположение», затем снова нажмите «Найти устройства».';
           });
         }
         return;
@@ -835,7 +900,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     try {
       await services.wifiDirect.disconnect();
       if (ownerIp != null && ownerIp.isNotEmpty) {
-        services.discovery.removeManualEndpoint(ownerIp, LanSyncPort.defaultPort);
+        services.discovery.removeManualEndpoint(
+          ownerIp,
+          LanSyncPort.defaultPort,
+        );
       }
       await _refreshWifiDirect();
       if (mounted) {
@@ -851,7 +919,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   void _syncDevice(PairedDevice device) {
     final services = ref.read(appServicesProvider);
     try {
-      final deviceId = CryptoService.deviceIdFromPublicKey(base64Decode(device.publicKey));
+      final deviceId = CryptoService.deviceIdFromPublicKey(
+        base64Decode(device.publicKey),
+      );
       unawaited(services.engine.syncNow(peerId: deviceId));
       _snack('Синхронизация с ${device.name} запущена.');
     } catch (error) {
@@ -949,7 +1019,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     try {
       final services = ref.read(appServicesProvider);
       final result = await services.pairing.pairWithQr(raw);
-      _snack('Сопряжено с ${result.name} (${result.ip}:${result.port}). Ключи сохранены (TOFU).');
+      _snack(
+        'Сопряжено с ${result.name} (${result.ip}:${result.port}). Ключи сохранены (TOFU).',
+      );
     } on PairingException catch (error) {
       await _showMessage('Ошибка сопряжения', error.message);
     } catch (error) {
@@ -968,7 +1040,8 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
       return;
     }
     final host = _ipController.text.trim();
-    final port = int.tryParse(_portController.text.trim()) ?? LanSyncPort.defaultPort;
+    final port =
+        int.tryParse(_portController.text.trim()) ?? LanSyncPort.defaultPort;
     final code = _codeController.text.trim();
     if (host.isEmpty) {
       _snack('Введите IP-адрес ПК');
@@ -1005,14 +1078,17 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
 
   Future<void> _connectManual() async {
     final host = _ipController.text.trim();
-    final port = int.tryParse(_portController.text.trim()) ?? LanSyncPort.defaultPort;
+    final port =
+        int.tryParse(_portController.text.trim()) ?? LanSyncPort.defaultPort;
     if (host.isEmpty) {
       _snack('Введите IP-адрес устройства');
       return;
     }
     final services = ref.read(appServicesProvider);
     services.discovery.addManualEndpoint(ip: host, port: port, name: host);
-    _snack('Запущено подключение к $host:$port. Статус отображается на дашборде.');
+    _snack(
+      'Запущено подключение к $host:$port. Статус отображается на дашборде.',
+    );
     unawaited(services.engine.syncNow(manualHost: host, manualPort: port));
   }
 
@@ -1068,8 +1144,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   Future<void> _refreshNetwork() async {
     final services = ref.read(appServicesProvider);
     final status = await services.discovery.getTrustedNetworkStatus();
-    final trustedOnlyRaw =
-        await services.db.getKv(KvKeys.trustedOnlyMode, defaultValue: 'false');
+    final trustedOnlyRaw = await services.db.getKv(
+      KvKeys.trustedOnlyMode,
+      defaultValue: 'false',
+    );
     if (mounted) {
       setState(() {
         _networkStatus = status;
@@ -1085,10 +1163,15 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   }
 
   Future<void> _addCurrentNetwork() async {
-    final status = await ref.read(appServicesProvider).discovery.getTrustedNetworkStatus();
+    final status = await ref
+        .read(appServicesProvider)
+        .discovery
+        .getTrustedNetworkStatus();
     final ssid = status.ssid;
     if (!status.wifiConnected || ssid == null || ssid.isEmpty) {
-      _snack('Не удалось определить SSID текущей Wi-Fi сети. Проверьте подключение и разрешение «Местоположение».');
+      _snack(
+        'Не удалось определить SSID текущей Wi-Fi сети. Проверьте подключение и разрешение «Местоположение».',
+      );
       return;
     }
     final services = ref.read(appServicesProvider);
@@ -1154,7 +1237,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   Future<void> _regenerateRecoveryKey() async {
     final services = ref.read(appServicesProvider);
     if (!await services.vault.isInitialized()) {
-      _snack('Сначала создайте хранилище паролей в разделе «Пароли и контакты».');
+      _snack(
+        'Сначала создайте хранилище паролей в разделе «Пароли и контакты».',
+      );
       return;
     }
     if (!mounted) {
@@ -1216,7 +1301,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                  color: Theme.of(dialogContext)
+                      .colorScheme
+                      .surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: SelectableText(
@@ -1327,7 +1414,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
               children: <Widget>[
                 Text(
                   'Язык интерфейса',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 DropdownButton<String>(
@@ -1348,7 +1437,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const Divider(),
                 Text(
                   'Тема оформления',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
@@ -1378,7 +1469,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const SizedBox(height: 14),
                 Text(
                   'Акцентный цвет',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -1400,7 +1493,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Выбранные язык, тема и акцент применяются сразу и сохраняются в базе настроек. Тема и язык также доступны в «Настройки → Оформление» на всех устройствах.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -1428,13 +1523,17 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 if (services.isAndroid) ...<Widget>[
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Зеркалировать уведомления Android на ПК'),
+                    title: const Text(
+                      'Зеркалировать уведомления Android на ПК',
+                    ),
                     subtitle: const Text(
                       'Уведомления приложений телефона приходят на сопряжённый ПК в системный центр уведомлений Windows по E2EE-каналу.',
                     ),
                     value: _mirrorEnabled,
                     onChanged: (value) async {
-                      await services.notificationMirror.setMirroringEnabled(value);
+                      await services.notificationMirror.setMirroringEnabled(
+                        value,
+                      );
                       if (mounted) {
                         setState(() {
                           _mirrorEnabled = value;
@@ -1450,7 +1549,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         _mirrorPermission
                             ? Icons.verified_user_rounded
                             : Icons.warning_amber_rounded,
-                        color: _mirrorPermission ? scheme.primary : scheme.error,
+                        color: _mirrorPermission
+                            ? scheme.primary
+                            : scheme.error,
                         size: 20,
                       ),
                       const SizedBox(width: 8),
@@ -1465,8 +1566,11 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       const SizedBox(width: 8),
                       OutlinedButton.icon(
                         onPressed: () async {
-                          await services.notificationMirror.openListenerSettings();
-                          await Future<void>.delayed(const Duration(milliseconds: 500));
+                          await services.notificationMirror
+                              .openListenerSettings();
+                          await Future<void>.delayed(
+                            const Duration(milliseconds: 500),
+                          );
                           await _refreshNotificationMirror();
                         },
                         icon: const Icon(Icons.settings_outlined),
@@ -1476,14 +1580,18 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Зеркалировать только важные уведомления'),
+                    title: const Text(
+                      'Зеркалировать только важные уведомления',
+                    ),
                     subtitle: const Text(
                       'Высокий приоритет, сообщения, звонки, будильники, напоминания и события. '
                       'Остальные уведомления не отправляются на ПК.',
                     ),
                     value: _mirrorImportantOnly,
                     onChanged: (value) async {
-                      await services.notificationMirror.setImportantOnlyEnabled(value);
+                      await services.notificationMirror.setImportantOnlyEnabled(
+                        value,
+                      );
                       if (mounted) {
                         setState(() => _mirrorImportantOnly = value);
                       }
@@ -1493,8 +1601,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   TextField(
                     controller: _notificationIgnoreController,
                     decoration: InputDecoration(
-                      labelText: context.tr('Игнорировать приложения (пакеты или названия через запятую)'),
-                      hintText: context.tr('com.example.app, Банк, com.google.*'),
+                      labelText: context.tr(
+                        'Игнорировать приложения (пакеты или названия через запятую)',
+                      ),
+                      hintText: context.tr(
+                        'com.example.app, Банк, com.google.*',
+                      ),
                       prefixIcon: const Icon(Icons.filter_alt_outlined),
                       suffixIcon: IconButton(
                         tooltip: context.tr('Сохранить фильтр'),
@@ -1508,13 +1620,18 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   Text(
                     'В открывшемся системном списке выберите «LAN Sync — уведомления». Собственные уведомления LAN Sync не зеркалируются. '
                     'На Android 15+ служба доступа к уведомлениям работает без ограничений foreground dataSync.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ] else ...<Widget>[
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Icon(Icons.notifications_active_outlined, color: scheme.primary),
+                      Icon(
+                        Icons.notifications_active_outlined,
+                        color: scheme.primary,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -1552,7 +1669,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
               children: <Widget>[
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Автозаполнение логинов и паролей из Vault'),
+                  title: const Text(
+                    'Автозаполнение логинов и паролей из Vault',
+                  ),
                   subtitle: const Text(
                     'LAN Sync появляется в подсказках над полями входа в других приложениях и браузерах (Android AutofillService). '
                     'Расшифрованные записи хранятся только в памяти и очищаются при блокировке приложения.',
@@ -1568,7 +1687,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       _autofillPermission
                           ? Icons.verified_user_rounded
                           : Icons.warning_amber_rounded,
-                      color: _autofillPermission ? scheme.primary : scheme.error,
+                      color: _autofillPermission
+                          ? scheme.primary
+                          : scheme.error,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -1584,7 +1705,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     OutlinedButton.icon(
                       onPressed: () async {
                         await NativeBridge.openAutofillSettings();
-                        await Future<void>.delayed(const Duration(milliseconds: 500));
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 500),
+                        );
                         await _refreshAutofill();
                       },
                       icon: const Icon(Icons.settings_outlined),
@@ -1618,7 +1741,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 Text(
                   'Политика при одновременном изменении файла с одинаковым именем на двух устройствах (двусторонняя синхронизация). '
                   'Для ручных копий и фоновой синхронизации правило применяется автоматически.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 DropdownButton<String>(
@@ -1634,7 +1759,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     ),
                     DropdownMenuItem<String>(
                       value: 'preferRemote',
-                      child: Text('Заменять удалённой версией (локальная в корзину)'),
+                      child: Text(
+                        'Заменять удалённой версией (локальная в корзину)',
+                      ),
                     ),
                   ],
                   onChanged: (value) {
@@ -1649,7 +1776,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   keyboardType: TextInputType.number,
                   onSubmitted: (_) => _saveMaxFileSize(),
                   decoration: InputDecoration(
-                    labelText: context.tr('Лимит размера принимаемого файла (МБ, 0 — без лимита)'),
+                    labelText: context.tr(
+                      'Лимит размера принимаемого файла (МБ, 0 — без лимита)',
+                    ),
                     prefixIcon: const Icon(Icons.straighten_rounded),
                     suffixIcon: IconButton(
                       tooltip: context.tr('Сохранить'),
@@ -1661,7 +1790,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const SizedBox(height: 6),
                 Text(
                   'Файлы больше указанного размера не будут приниматься этим устройством (отправка и удалённый проводник не ограничиваются). 0 — без лимита.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -1690,14 +1821,20 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   'Встроенный веб-кабинет открывается в браузере любого устройства в локальной сети (или через VPN/проброс порта '
                   '${WebAccessService.defaultPort}/TCP): список проиндексированных файлов, скачивание и загрузка в корневую папку синхронизации. '
                   'Доступ защищён случайным токеном в ссылке.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Включить веб-доступ (браузерный кабинет)'),
-                  subtitle: const Text('Слушает TCP-порт на всех сетевых интерфейсах, пока LAN Sync запущен.'),
+                  subtitle: const Text(
+                    'Слушает TCP-порт на всех сетевых интерфейсах, пока LAN Sync запущен.',
+                  ),
                   value: _webEnabled,
-                  onChanged: _webBusy ? null : (value) => unawaited(_toggleWebAccess(value)),
+                  onChanged: _webBusy
+                      ? null
+                      : (value) => unawaited(_toggleWebAccess(value)),
                 ),
                 if (_webEnabled && _webUrls.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 4),
@@ -1705,9 +1842,35 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     children: <Widget>[
                       Expanded(
                         child: SelectableText(
-                          'Токен доступа: $_webToken',
-                          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                          'Токен доступа: ${_showWebToken ? _webToken : maskSecret(_webToken)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                          ),
                         ),
+                      ),
+                      IconButton(
+                        tooltip: _showWebToken
+                            ? context.tr('Скрыть')
+                            : context.tr('Показать'),
+                        icon: Icon(
+                          _showWebToken
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                          size: 18,
+                        ),
+                        onPressed: () =>
+                            setState(() => _showWebToken = !_showWebToken),
+                      ),
+                      IconButton(
+                        tooltip: context.tr('Скопировать'),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: _webToken),
+                          );
+                          _snack('Токен веб-доступа скопирован.');
+                        },
                       ),
                     ],
                   ),
@@ -1718,8 +1881,16 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         children: <Widget>[
                           Expanded(
                             child: SelectableText(
-                              url,
-                              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                              _showWebToken || _webToken.isEmpty
+                                  ? url
+                                  : url.replaceAll(
+                                      _webToken,
+                                      maskSecret(_webToken),
+                                    ),
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                           IconButton(
@@ -1738,7 +1909,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     runSpacing: 6,
                     children: <Widget>[
                       OutlinedButton.icon(
-                        onPressed: _webBusy ? null : () => unawaited(_regenerateWebToken()),
+                        onPressed: _webBusy
+                            ? null
+                            : () => unawaited(_regenerateWebToken()),
                         icon: const Icon(Icons.refresh_rounded),
                         label: const Text('Обновить токен'),
                       ),
@@ -1761,7 +1934,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 Text(
                   'Гостевой режим «Отправить рядом»: временная сессия на 5 минут с одноразовым 6-значным кодом и QR. '
                   'Гость открывает страницу в браузере и загружает файлы без сопряжения; они сохраняются в «Загрузки/LAN Sync Guest».',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 FilledButton.tonalIcon(
@@ -1796,7 +1971,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   'Экспорт и импорт параметров лимитов, правил категорий, Ignore-списка, доверенных Wi-Fi сетей и '
                   'пользовательских настроек (язык, тема, уведомления, чат, конфликты, тихие часы). '
                   'Пароли Vault, контакты и ключи устройств в файл не включаются.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -1840,7 +2017,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
               children: <Widget>[
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Не запускать автосинхронизацию в тихие часы'),
+                  title: const Text(
+                    'Не запускать автосинхронизацию в тихие часы',
+                  ),
                   subtitle: const Text(
                     'Ручная синхронизация и передачи по требованию продолжают работать. '
                     'Интервал может переходить через полночь (например, 22:00–07:00).',
@@ -1871,7 +2050,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const SizedBox(height: 10),
                 Text(
                   'Дни автосинхронизации:',
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1893,12 +2074,15 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     'Ручная синхронизация продолжает работать; автосинхронизация ждёт подключения питания.',
                   ),
                   value: _syncOnlyWhileCharging,
-                  onChanged: (value) => unawaited(_setSyncOnlyWhileCharging(value)),
+                  onChanged: (value) =>
+                      unawaited(_setSyncOnlyWhileCharging(value)),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Профили ограничений:',
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1926,7 +2110,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 Text(
                   'В тихие часы и дни вне расписания автосинхронизация (таймер, watcher и фоновая служба) откладывается; '
                   'на дашборде появится уведомление. Ручная синхронизация работает всегда.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -1955,7 +2141,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 Text(
                   'Прямое P2P-соединение Android-устройств без роутера (Wi-Fi Direct, WPS PBC). '
                   'После создания группы используйте IP владельца группы (обычно 192.168.49.1) для подключения по IP или сопряжения.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 if (connection.connected) ...<Widget>[
                   const SizedBox(height: 10),
@@ -1982,7 +2170,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     FilledButton.icon(
                       onPressed: _p2pBusy ? null : _discoverWifiDirect,
                       icon: Icon(
-                        _p2pBusy ? Icons.hourglass_top_rounded : Icons.radar_rounded,
+                        _p2pBusy
+                            ? Icons.hourglass_top_rounded
+                            : Icons.radar_rounded,
                       ),
                       label: Text(_p2pBusy ? 'Поиск…' : 'Найти устройства'),
                     ),
@@ -2008,7 +2198,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 if (_p2pStatus != null) ...<Widget>[
                   const SizedBox(height: 10),
                   Text(_p2pStatus!, style: theme.textTheme.bodySmall),
-                ] else if (_p2pSearched && !_p2pBusy && _p2pPeers.isEmpty) ...<Widget>[
+                ] else if (_p2pSearched &&
+                    !_p2pBusy &&
+                    _p2pPeers.isEmpty) ...<Widget>[
                   const SizedBox(height: 10),
                   Text(
                     'Устройства Wi-Fi Direct не найдены. Убедитесь, что на втором устройстве включён Wi-Fi.',
@@ -2027,7 +2219,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         onPressed: _p2pBusy || peer.status == 3
                             ? null
                             : () => _connectWifiDirect(peer),
-                        child: Text(peer.status == 3 ? 'Подключено' : 'Подключиться'),
+                        child: Text(
+                          peer.status == 3 ? 'Подключено' : 'Подключиться',
+                        ),
                       ),
                     ),
                 ],
@@ -2044,17 +2238,24 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final services = ref.read(appServicesProvider);
-    final pairedDevices = ref.watch(pairedDevicesProvider).asData?.value ?? const <PairedDevice>[];
+    final pairedDevices =
+        ref.watch(pairedDevicesProvider).asData?.value ??
+        const <PairedDevice>[];
     final trustedNetworks =
-        ref.watch(trustedNetworksProvider).asData?.value ?? const <TrustedNetwork>[];
-    final authState = ref.watch(authStateProvider).asData?.value ?? services.auth.state;
+        ref.watch(trustedNetworksProvider).asData?.value ??
+        const <TrustedNetwork>[];
+    final authState =
+        ref.watch(authStateProvider).asData?.value ?? services.auth.state;
     final offer = _offer;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         _buildAppearanceSection(theme),
-        const _SectionHeader(icon: Icons.qr_code_2_rounded, title: 'Сопряжение устройств'),
+        const _SectionHeader(
+          icon: Icons.qr_code_2_rounded,
+          title: 'Сопряжение устройств',
+        ),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -2064,20 +2265,28 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 Text(
                   'Весь трафик в локальной сети строго зашифрован (E2EE: X25519 + Ed25519 + AES-256-GCM). '
                   'Сопряжение по QR или 6-значному коду подтверждает владение ключами взаимной подписью (challenge-response) и сохраняет отпечаток ключа (TOFU).',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (services.isWindows) ...<Widget>[
                   Text(
                     'Сопряжение с Android (ПК создаёт QR-код)',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   if (offer == null || offer.isExpiredAt(DateTime.now()))
                     FilledButton.icon(
                       onPressed: _pairingBusy ? null : _createOffer,
                       icon: const Icon(Icons.qr_code_2_rounded),
-                      label: Text(_pairingBusy ? 'Создание…' : 'Создать QR-код и 6-значный код'),
+                      label: Text(
+                        _pairingBusy
+                            ? 'Создание…'
+                            : 'Создать QR-код и 6-значный код',
+                      ),
                     )
                   else
                     Wrap(
@@ -2103,7 +2312,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              Text('Резервный 6-значный код', style: theme.textTheme.bodySmall),
+                              Text(
+                                'Резервный 6-значный код',
+                                style: theme.textTheme.bodySmall,
+                              ),
                               SelectableText(
                                 offer.code,
                                 style: theme.textTheme.displaySmall?.copyWith(
@@ -2113,11 +2325,15 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              SelectableText('IP: ${offer.ip}\nПорт: ${offer.port}\nУстройство: ${offer.name}'),
+                              SelectableText(
+                                'IP: ${offer.ip}\nПорт: ${offer.port}\nУстройство: ${offer.name}',
+                              ),
                               const SizedBox(height: 8),
                               Text(
                                 'Действует ещё ${offer.remainingAt(DateTime.now()).inSeconds} с (всего 2 минуты).',
-                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.error,
+                                ),
                               ),
                               const SizedBox(height: 10),
                               OutlinedButton.icon(
@@ -2135,7 +2351,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 if (services.isAndroid) ...<Widget>[
                   Text(
                     'Сопряжение с ПК (сканирование QR на ПК)',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -2145,7 +2363,11 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       FilledButton.icon(
                         onPressed: _pairingBusy ? null : _scanQrAndPair,
                         icon: const Icon(Icons.qr_code_scanner_rounded),
-                        label: Text(_pairingBusy ? 'Сопряжение…' : 'Сканировать QR-код на ПК'),
+                        label: Text(
+                          _pairingBusy
+                              ? 'Сопряжение…'
+                              : 'Сканировать QR-код на ПК',
+                        ),
                       ),
                       OutlinedButton.icon(
                         onPressed: _pairingBusy ? null : _pairWithCode,
@@ -2157,13 +2379,17 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   const SizedBox(height: 8),
                   Text(
                     'Для входа по коду укажите IP и порт ПК (из QR на экране ПК) и 6-значный код. Поля IP/порта — ниже.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
                 Text(
                   'Подключение по IP вручную',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -2188,7 +2414,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                       child: TextField(
                         controller: _portController,
                         keyboardType: TextInputType.number,
-                        decoration: InputDecoration(labelText: context.tr('Порт')),
+                        decoration: InputDecoration(
+                          labelText: context.tr('Порт'),
+                        ),
                       ),
                     ),
                     SizedBox(
@@ -2213,14 +2441,18 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const Divider(),
                 Text(
                   'Сопряжённые устройства (${pairedDevices.length})',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 if (pairedDevices.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
                       'Список пуст. Сопрягите устройства по QR-коду или 6-значному коду.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 for (final device in pairedDevices)
@@ -2250,7 +2482,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         ),
                         IconButton(
                           tooltip: context.tr('Отозвать доступ'),
-                          icon: Icon(Icons.link_off_rounded, color: scheme.error),
+                          icon: Icon(
+                            Icons.link_off_rounded,
+                            color: scheme.error,
+                          ),
                           onPressed: () => _revokeDevice(device),
                         ),
                       ],
@@ -2260,7 +2495,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
-        const _SectionHeader(icon: Icons.wifi_lock_rounded, title: 'Доверенные Wi-Fi сети'),
+        const _SectionHeader(
+          icon: Icons.wifi_lock_rounded,
+          title: 'Доверенные Wi-Fi сети',
+        ),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -2268,8 +2506,7 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  _networkStatus?.message ??
-                      'Проверка текущей Wi-Fi сети… (SSID/BSSID требуют разрешения «Местоположение» на Android)',
+                  _networkStatus?.message ?? 'Проверка текущей Wi-Fi сети… (SSID/BSSID требуют разрешения «Местоположение» на Android)',
                   style: theme.textTheme.bodyMedium,
                 ),
                 if (_networkStatus != null && _networkStatus!.wifiConnected)
@@ -2277,7 +2514,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'SSID: ${_networkStatus!.ssid ?? 'не определён'} · BSSID: ${(_networkStatus!.bssid ?? '').isEmpty ? '—' : _networkStatus!.bssid} · IP: ${_networkStatus!.ip ?? '—'}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 const SizedBox(height: 10),
@@ -2299,7 +2538,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Автосинхронизация только в доверенных сетях'),
+                  title: const Text(
+                    'Автосинхронизация только в доверенных сетях',
+                  ),
                   subtitle: const Text(
                     'Защищает от запуска автосинхронизации в публичных Wi-Fi сетях (проверка SSID/BSSID).',
                   ),
@@ -2309,25 +2550,35 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 if (trustedNetworks.isEmpty)
                   Text(
                     'Доверенные сети не добавлены.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 for (final network in trustedNetworks)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.wifi_rounded),
                     title: Text(network.ssid),
-                    subtitle: Text(network.bssid.isEmpty ? 'BSSID не указан' : network.bssid.toUpperCase()),
+                    subtitle: Text(
+                      network.bssid.isEmpty
+                          ? 'BSSID не указан'
+                          : network.bssid.toUpperCase(),
+                    ),
                     trailing: IconButton(
                       tooltip: context.tr('Удалить из доверенных'),
                       icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () => services.db.removeTrustedNetwork(network.id),
+                      onPressed: () =>
+                          services.db.removeTrustedNetwork(network.id),
                     ),
                   ),
               ],
             ),
           ),
         ),
-        const _SectionHeader(icon: Icons.fingerprint_rounded, title: 'Биометрия, PIN и автоблокировка'),
+        const _SectionHeader(
+          icon: Icons.fingerprint_rounded,
+          title: 'Биометрия, PIN и автоблокировка',
+        ),
         Card(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -2342,7 +2593,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         ? 'Доступно: Android BiometricPrompt / Windows Hello. Резервный вход — всегда PIN-код.'
                         : 'Биометрический датчик не найден или не настроен. Используется резервный PIN-код.',
                   ),
-                  value: authState.biometricEnabled && authState.biometricAvailable,
+                  value:
+                      authState.biometricEnabled &&
+                      authState.biometricAvailable,
                   onChanged: authState.biometricAvailable
                       ? (value) => services.auth.setBiometricsEnabled(value)
                       : null,
@@ -2356,15 +2609,32 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text('Автоблокировка при возврате из фона', style: theme.textTheme.bodyMedium),
+                        Text(
+                          'Автоблокировка при возврате из фона',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                         DropdownButton<int>(
-                          value: const <int>{0, 1, 5}.contains(authState.lockTimeoutMinutes)
+                          value:
+                              const <int>{
+                                0,
+                                1,
+                                5,
+                              }.contains(authState.lockTimeoutMinutes)
                               ? authState.lockTimeoutMinutes
                               : 1,
                           items: const <DropdownMenuItem<int>>[
-                            DropdownMenuItem<int>(value: 0, child: Text('Сразу')),
-                            DropdownMenuItem<int>(value: 1, child: Text('1 минута')),
-                            DropdownMenuItem<int>(value: 5, child: Text('5 минут')),
+                            DropdownMenuItem<int>(
+                              value: 0,
+                              child: Text('Сразу'),
+                            ),
+                            DropdownMenuItem<int>(
+                              value: 1,
+                              child: Text('1 минута'),
+                            ),
+                            DropdownMenuItem<int>(
+                              value: 5,
+                              child: Text('5 минут'),
+                            ),
                           ],
                           onChanged: _setLockTimeout,
                         ),
@@ -2380,13 +2650,18 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                 const SizedBox(height: 6),
                 Text(
                   'Экран блокировки и раздел «Пароли» защищены FLAG_SECURE на Android: скриншоты запрещены, содержимое скрыто в недавних задачах.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
           ),
         ),
-        const _SectionHeader(icon: Icons.key_rounded, title: 'Ключ восстановления Vault (Recovery Key)'),
+        const _SectionHeader(
+          icon: Icons.key_rounded,
+          title: 'Ключ восстановления Vault (Recovery Key)',
+        ),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -2399,10 +2674,15 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   Row(
                     children: <Widget>[
                       Icon(
-                        _vaultInitialized && _hasRecoveryKey && _recoveryConfirmed
+                        _vaultInitialized &&
+                                _hasRecoveryKey &&
+                                _recoveryConfirmed
                             ? Icons.verified_rounded
                             : Icons.info_outline_rounded,
-                        color: _vaultInitialized && _hasRecoveryKey && _recoveryConfirmed
+                        color:
+                            _vaultInitialized &&
+                                _hasRecoveryKey &&
+                                _recoveryConfirmed
                             ? scheme.primary
                             : scheme.tertiary,
                       ),
@@ -2412,10 +2692,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                           !_vaultInitialized
                               ? 'Хранилище паролей ещё не создано. Создайте его в разделе «Пароли и контакты» — Recovery Key будет сгенерирован автоматически.'
                               : !_hasRecoveryKey
-                                  ? 'Хранилище получено с сопряжённого устройства. Локальный ключ восстановления ещё не создан.'
-                                  : _recoveryConfirmed
-                                      ? 'Ключ восстановления создан и подтверждён. Храните 25 слов в надёжном месте.'
-                                      : 'Ключ восстановления создан, но не подтверждён. Сохраните его и подтвердите.',
+                              ? 'Хранилище получено с сопряжённого устройства. Локальный ключ восстановления ещё не создан.'
+                              : _recoveryConfirmed
+                              ? 'Ключ восстановления создан и подтверждён. Храните 25 слов в надёжном месте.'
+                              : 'Ключ восстановления создан, но не подтверждён. Сохраните его и подтвердите.',
                           style: theme.textTheme.bodyMedium,
                         ),
                       ),
@@ -2425,7 +2705,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   Text(
                     'Recovery Key — мнемоническая фраза из 25 слов (24 слова энтропии + контрольное слово). '
                     'Она разворачивает мастер-ключ Vault и позволяет восстановить базу паролей из резервного файла .lsyncvault.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Wrap(
@@ -2436,7 +2718,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                         onPressed: _regenerateRecoveryKey,
                         icon: const Icon(Icons.key_rounded),
                         label: Text(
-                          !_hasRecoveryKey ? 'Создать ключ восстановления' : 'Перегенерировать ключ',
+                          !_hasRecoveryKey
+                              ? 'Создать ключ восстановления'
+                              : 'Перегенерировать ключ',
                         ),
                       ),
                       OutlinedButton.icon(
@@ -2457,7 +2741,10 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
         _buildQuietHoursSection(theme),
         const AutomationRulesSection(),
         if (services.wifiDirect.isSupported) _buildWifiDirectSection(theme),
-        const _SectionHeader(icon: Icons.health_and_safety_outlined, title: 'Диагностика, разрешения и автозапуск'),
+        const _SectionHeader(
+          icon: Icons.health_and_safety_outlined,
+          title: 'Диагностика, разрешения и автозапуск',
+        ),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -2470,14 +2757,21 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   children: <Widget>[
                     FilledButton.icon(
                       onPressed: _diagnosticsBusy ? null : _runDiagnostics,
-                      icon: Icon(_diagnosticsBusy ? Icons.hourglass_top_rounded : Icons.network_check_rounded),
-                      label: Text(_diagnosticsBusy ? 'Проверка…' : 'Диагностика сети'),
+                      icon: Icon(
+                        _diagnosticsBusy
+                            ? Icons.hourglass_top_rounded
+                            : Icons.network_check_rounded,
+                      ),
+                      label: Text(
+                        _diagnosticsBusy ? 'Проверка…' : 'Диагностика сети',
+                      ),
                     ),
                     if (services.isAndroid)
                       OutlinedButton.icon(
                         onPressed: () => showDialog<void>(
                           context: context,
-                          builder: (dialogContext) => const _PermissionsWizardDialog(),
+                          builder: (dialogContext) =>
+                              const _PermissionsWizardDialog(),
                         ),
                         icon: const Icon(Icons.app_registration_rounded),
                         label: const Text('Мастер разрешений Android'),
@@ -2489,22 +2783,31 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Автозапуск LAN Sync вместе с Windows'),
-                    subtitle: const Text('launch_at_startup: запуск свёрнутым в системный трей.'),
+                    subtitle: const Text(
+                      'launch_at_startup: запуск свёрнутым в системный трей.',
+                    ),
                     value: _autoStart,
                     onChanged: (value) async {
-                      final enabled = await services.trayService.setAutoStartEnabled(value);
+                      final enabled = await services.trayService
+                          .setAutoStartEnabled(value);
                       if (mounted) {
                         setState(() {
                           _autoStart = enabled;
                         });
                       }
-                      _snack(enabled ? 'Автозапуск включён.' : 'Автозапуск выключен.');
+                      _snack(
+                        enabled
+                            ? 'Автозапуск включён.'
+                            : 'Автозапуск выключен.',
+                      );
                     },
                   ),
                   Text(
                     'Брандмауэр Windows: запустите scripts\\setup_windows_firewall.ps1 от имени администратора — он открывает TCP 48720 и UDP 5353 только для профиля Private. '
                     'Закрытие окна сворачивает приложение в трей (меню: Открыть, Синхронизировать сейчас, Пауза / Возобновить, Выход).',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
                 if (services.isAndroid)
@@ -2512,7 +2815,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(
                       'Фоновая служба dataSync с постоянным уведомлением запускается при старте приложения. Мастер разрешений поможет выдать уведомления, местоположение (SSID), контакты, камеру, доступ к файлам и отключить оптимизацию батареи.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 if (_report != null) ...<Widget>[
@@ -2564,7 +2869,9 @@ class _SectionHeader extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -2588,14 +2895,18 @@ class _DiagnosticsReportView extends StatelessWidget {
         Row(
           children: <Widget>[
             Icon(
-              report.hasErrors ? Icons.warning_amber_rounded : Icons.task_alt_rounded,
+              report.hasErrors
+                  ? Icons.warning_amber_rounded
+                  : Icons.task_alt_rounded,
               color: report.hasErrors ? scheme.error : scheme.primary,
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 'Чек-лист диагностики сети · ${formatDateTime(report.generatedAt)}',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -2638,7 +2949,9 @@ class _DiagnosticsReportView extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         item.title,
-                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(item.details, style: theme.textTheme.bodySmall),
@@ -2654,7 +2967,11 @@ class _DiagnosticsReportView extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              Icon(Icons.lightbulb_outline_rounded, size: 16, color: scheme.primary),
+                              Icon(
+                                Icons.lightbulb_outline_rounded,
+                                size: 16,
+                                color: scheme.primary,
+                              ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -2714,7 +3031,9 @@ class _QrScannerDialogState extends State<_QrScannerDialog> {
           children: <Widget>[
             Text(
               'Сканирование QR-кода LAN Sync',
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
@@ -2795,7 +3114,9 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
       if (result.success) {
         Navigator.of(context).pop(true);
       } else {
-        setState(() => _message = result.message ?? 'Не удалось изменить PIN-код');
+        setState(
+          () => _message = result.message ?? 'Не удалось изменить PIN-код',
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -2823,7 +3144,10 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
               obscureText: true,
               keyboardType: TextInputType.number,
               maxLength: 8,
-              decoration: InputDecoration(labelText: context.tr('Текущий PIN-код'), counterText: ''),
+              decoration: InputDecoration(
+                labelText: context.tr('Текущий PIN-код'),
+                counterText: '',
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -2831,7 +3155,10 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
               obscureText: true,
               keyboardType: TextInputType.number,
               maxLength: 8,
-              decoration: InputDecoration(labelText: context.tr('Новый PIN-код (4–8 цифр)'), counterText: ''),
+              decoration: InputDecoration(
+                labelText: context.tr('Новый PIN-код (4–8 цифр)'),
+                counterText: '',
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -2840,7 +3167,10 @@ class _ChangePinDialogState extends ConsumerState<_ChangePinDialog> {
               keyboardType: TextInputType.number,
               maxLength: 8,
               onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(labelText: context.tr('Повторите новый PIN-код'), counterText: ''),
+              decoration: InputDecoration(
+                labelText: context.tr('Повторите новый PIN-код'),
+                counterText: '',
+              ),
             ),
             if (_message != null) ...<Widget>[
               const SizedBox(height: 8),
@@ -2924,10 +3254,12 @@ class _PermissionsWizardDialog extends ConsumerStatefulWidget {
   const _PermissionsWizardDialog();
 
   @override
-  ConsumerState<_PermissionsWizardDialog> createState() => _PermissionsWizardDialogState();
+  ConsumerState<_PermissionsWizardDialog> createState() =>
+      _PermissionsWizardDialogState();
 }
 
-class _PermissionsWizardDialogState extends ConsumerState<_PermissionsWizardDialog> {
+class _PermissionsWizardDialogState
+    extends ConsumerState<_PermissionsWizardDialog> {
   Map<String, bool>? _status;
   bool _busy = false;
 
@@ -2956,7 +3288,8 @@ class _PermissionsWizardDialogState extends ConsumerState<_PermissionsWizardDial
     setState(() => _busy = true);
     try {
       final services = ref.read(appServicesProvider);
-      final status = await services.backgroundService.requestEssentialPermissions();
+      final status = await services.backgroundService
+          .requestEssentialPermissions();
       if (mounted) {
         setState(() {
           _status = status;
@@ -2987,7 +3320,9 @@ class _PermissionsWizardDialogState extends ConsumerState<_PermissionsWizardDial
                   Text(
                     'Выдайте разрешения для автоматической синхронизации, приёма файлов из «Поделиться», доступа к контактам, QR-сканирования и фоновой работы. '
                     'Для MANAGE_EXTERNAL_STORAGE и отключения оптимизации батареи откроются системные экраны подтверждения.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Expanded(
@@ -2998,11 +3333,17 @@ class _PermissionsWizardDialogState extends ConsumerState<_PermissionsWizardDial
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             leading: Icon(
-                              entry.value ? Icons.check_circle_rounded : Icons.cancel_outlined,
-                              color: entry.value ? scheme.primary : scheme.error,
+                              entry.value
+                                  ? Icons.check_circle_rounded
+                                  : Icons.cancel_outlined,
+                              color: entry.value
+                                  ? scheme.primary
+                                  : scheme.error,
                             ),
                             title: Text(entry.key),
-                            trailing: Text(entry.value ? 'Разрешено' : 'Не выдано'),
+                            trailing: Text(
+                              entry.value ? 'Разрешено' : 'Не выдано',
+                            ),
                           ),
                       ],
                     ),
@@ -3011,10 +3352,15 @@ class _PermissionsWizardDialogState extends ConsumerState<_PermissionsWizardDial
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
                       onPressed: () {
-                        ref.read(appServicesProvider).backgroundService.openAppSettingsPage();
+                        ref
+                            .read(appServicesProvider)
+                            .backgroundService
+                            .openAppSettingsPage();
                       },
                       icon: const Icon(Icons.settings_rounded),
-                      label: const Text('Открыть системные настройки приложения'),
+                      label: const Text(
+                        'Открыть системные настройки приложения',
+                      ),
                     ),
                   ),
                 ],

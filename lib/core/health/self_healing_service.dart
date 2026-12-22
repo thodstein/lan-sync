@@ -33,10 +33,10 @@ class SelfHealingService {
     DateTime Function()? clock,
     Future<Directory?> Function()? tempDirProvider,
     Duration stalePartAge = const Duration(days: 7),
-  })  : _db = db,
-        _clock = clock ?? DateTime.now,
-        _tempDirProvider = tempDirProvider,
-        _stalePartAge = stalePartAge;
+  }) : _db = db,
+       _clock = clock ?? DateTime.now,
+       _tempDirProvider = tempDirProvider,
+       _stalePartAge = stalePartAge;
 
   final AppDatabase _db;
   final DateTime Function() _clock;
@@ -66,18 +66,47 @@ class SelfHealingService {
       issues.add('Не удалось проверить целостность БД: $error');
     }
 
-    // 2. Сверка индекса файлов с диском.
+    // 2. Сверка индекса файлов с диском. При недоступной корневой папке,
+    // недоступных каталогах или массовой недоступности файлов записи НЕ
+    // помечаются удалёнными, чтобы не разослать ложные tombstone-удаления пирам.
     try {
-      final rows = await _db.getAllIndexEntries();
-      for (final row in rows) {
-        if (row.syncState == SyncFileState.deleted.name) {
-          continue;
+      final rootRaw = (await _db.getKv(KvKeys.rootFolderPath))?.trim() ?? '';
+      if (rootRaw.isNotEmpty && !await Directory(rootRaw).exists()) {
+        issues.add(
+          'Корневая папка недоступна ($rootRaw) — сверка индекса пропущена, файлы не помечены удалёнными.',
+        );
+      } else {
+        final rows = await _db.getAllIndexEntries();
+        final active = rows
+            .where((row) => row.syncState != SyncFileState.deleted.name)
+            .toList(growable: false);
+        final missing = <FileIndexEntry>[];
+        for (final row in active) {
+          final file = File(row.absolutePath);
+          if (!await file.exists()) {
+            missing.add(row);
+          }
         }
-        final file = File(row.absolutePath);
-        if (!await file.exists()) {
-          await _db.markIndexDeleted(row.id);
-          repaired++;
-          issues.add('Файл из индекса отсутствует на диске: ${row.relativePath} — запись помечена удалённой.');
+        if (active.length >= 5 && missing.length * 2 > active.length) {
+          issues.add(
+            'Временно недоступна большая часть файлов индекса '
+            '(${missing.length} из ${active.length}) — сверка пропущена, файлы не помечены удалёнными.',
+          );
+        } else {
+          for (final row in missing) {
+            final parent = Directory(p.dirname(row.absolutePath));
+            if (!await parent.exists()) {
+              issues.add(
+                'Каталог файла недоступен: ${p.dirname(row.relativePath)} — запись оставлена без изменений.',
+              );
+              continue;
+            }
+            await _db.markIndexDeleted(row.id);
+            repaired++;
+            issues.add(
+              'Файл из индекса отсутствует на диске: ${row.relativePath} — запись помечена удалённой.',
+            );
+          }
         }
       }
     } catch (error) {
@@ -93,7 +122,9 @@ class SelfHealingService {
         if (!noteIds.contains(attachment.noteId)) {
           await _db.deleteVaultNoteAttachment(attachment.id);
           repaired++;
-          issues.add('Удалено осиротевшее вложение заметки: ${attachment.name}');
+          issues.add(
+            'Удалено осиротевшее вложение заметки: ${attachment.name}',
+          );
         }
       }
     } catch (error) {
@@ -121,7 +152,9 @@ class SelfHealingService {
               if (stat.modified.toUtc().isBefore(cutoff)) {
                 await entity.delete();
                 repaired++;
-                issues.add('Удалён устаревший временный файл: ${p.basename(entity.path)}');
+                issues.add(
+                  'Удалён устаревший временный файл: ${p.basename(entity.path)}',
+                );
               }
             } catch (_) {}
           }
@@ -153,6 +186,8 @@ class SelfHealingService {
 
   Future<DateTime?> lastRunAt() async {
     final ms = int.tryParse(await _db.getKv(KvKeys.selfHealLastAt) ?? '');
-    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    return ms == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
   }
 }

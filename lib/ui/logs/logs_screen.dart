@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../l10n_ui.dart';
 
 import '../../core/database/app_database.dart';
@@ -22,10 +23,31 @@ class LogsScreen extends ConsumerStatefulWidget {
 }
 
 class _LogsScreenState extends ConsumerState<LogsScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
   String? _categoryFilter;
   SyncLogStatus? _statusFilter;
+  bool _busy = false;
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   Future<void> _clearLogs() async {
+    if (_busy) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -43,12 +65,30 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
         ],
       ),
     );
-    if (confirmed == true) {
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
       await ref.read(appServicesProvider).db.clearLogs();
+      if (mounted) {
+        ref.invalidate(logsProvider);
+        _snack('Журнал очищен.');
+      }
+    } catch (error) {
+      _snack('Не удалось очистить журнал: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
   Future<void> _exportDiagnostics() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
     final services = ref.read(appServicesProvider);
     final buffer = StringBuffer()
       ..writeln('LAN Sync — диагностический отчёт')
@@ -82,7 +122,9 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       );
     }
     buffer.writeln();
-    buffer.writeln('Секреты, пароли, мастер-ключи и содержимое буфера обмена в отчёт не включаются.');
+    buffer.writeln(
+      'Секреты, пароли, мастер-ключи и содержимое буфера обмена в отчёт не включаются.',
+    );
     try {
       final stamp = DateTime.now()
           .toIso8601String()
@@ -98,15 +140,40 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       if (uri != null && mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('Диагностика экспортирована: $uri')));
+          ..showSnackBar(
+            SnackBar(content: Text('Диагностика экспортирована: $uri')),
+          );
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('Не удалось сохранить диагностику: $error')));
+          ..showSnackBar(
+            SnackBar(content: Text('Не удалось сохранить диагностику: $error')),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
       }
     }
+  }
+
+  String _directionLabel(String raw) {
+    return switch (raw) {
+      'upload' => 'Отправка',
+      'download' => 'Получение',
+      'local' => 'Локально',
+      'remote' => 'Удалённо',
+      'backup' => 'Резервная копия',
+      'web' => 'Веб-доступ',
+      'chat' => 'Чат',
+      'clipboard' => 'Буфер обмена',
+      'share' => 'Обмен',
+      'notification' => 'Уведомления',
+      'guest' => 'Гостевой приём',
+      _ => raw,
+    };
   }
 
   String _categoryLabel(String raw) {
@@ -120,21 +187,54 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final logs = ref.watch(logsProvider).asData?.value ?? const <SyncLogEntry>[];
-    final filtered = logs.where((entry) {
-      if (_categoryFilter != null && entry.category != _categoryFilter) {
-        return false;
-      }
-      if (_statusFilter != null && entry.status != _statusFilter!.name) {
-        return false;
-      }
-      return true;
-    }).toList(growable: false);
+    final logsAsync = ref.watch(logsProvider);
+    final logs = logsAsync.asData?.value ?? const <SyncLogEntry>[];
+    final normalizedQuery = _query.trim().toLowerCase();
+    final filtered = logs
+        .where((entry) {
+          if (_categoryFilter != null && entry.category != _categoryFilter) {
+            return false;
+          }
+          if (_statusFilter != null && entry.status != _statusFilter!.name) {
+            return false;
+          }
+          if (normalizedQuery.isNotEmpty) {
+            final haystack =
+                '${entry.fileName} ${entry.message} ${entry.category} ${entry.direction}'
+                    .toLowerCase();
+            if (!haystack.contains(normalizedQuery)) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .toList(growable: false);
 
     return Column(
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (value) => setState(() => _query = value),
+            decoration: InputDecoration(
+              labelText: context.tr('Поиск по журналу'),
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: context.tr('Очистить'),
+                      icon: const Icon(Icons.clear_rounded),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           child: Wrap(
             spacing: 14,
             runSpacing: 8,
@@ -183,12 +283,18 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                 },
               ),
               OutlinedButton.icon(
-                onPressed: _exportDiagnostics,
-                icon: const Icon(Icons.file_download_outlined),
+                onPressed: _busy ? null : _exportDiagnostics,
+                icon: _busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.file_download_outlined),
                 label: const Text('Экспорт диагностики'),
               ),
               OutlinedButton.icon(
-                onPressed: _clearLogs,
+                onPressed: _busy || logs.isEmpty ? null : _clearLogs,
                 icon: const Icon(Icons.delete_sweep_outlined),
                 label: const Text('Очистить журнал'),
               ),
@@ -201,28 +307,72 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               'Показано записей: ${filtered.length} из ${logs.length} (Успешно / Ошибка / Конфликт)',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
         const SizedBox(height: 4),
         const Divider(height: 1),
         Expanded(
-          child: filtered.isEmpty
+          child: logsAsync.hasError
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 44,
+                          color: scheme.error,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Не удалось загрузить журнал: ${logsAsync.error}',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.tonalIcon(
+                          onPressed: () => ref.invalidate(logsProvider),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Повторить'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : logsAsync.isLoading && !logsAsync.hasValue
+              ? const Center(child: CircularProgressIndicator())
+              : filtered.isEmpty
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(Icons.receipt_long_outlined, size: 48, color: scheme.onSurfaceVariant),
+                      Icon(
+                        logs.isEmpty && normalizedQuery.isEmpty
+                            ? Icons.receipt_long_outlined
+                            : Icons.search_off_rounded,
+                        size: 48,
+                        color: scheme.onSurfaceVariant,
+                      ),
                       const SizedBox(height: 10),
                       Text(
-                        'Записей пока нет',
+                        logs.isEmpty && normalizedQuery.isEmpty
+                            ? 'Записей пока нет'
+                            : 'По запросу ничего не найдено',
                         style: theme.textTheme.titleMedium,
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Выполните синхронизацию или измените фильтры.',
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        logs.isEmpty && normalizedQuery.isEmpty
+                            ? 'Выполните синхронизацию или измените фильтры.'
+                            : 'Измените поисковый запрос или сбросьте фильтры.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -243,20 +393,24 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                       SyncLogStatus.error => Icons.error_rounded,
                       SyncLogStatus.conflict => Icons.warning_amber_rounded,
                     };
-                    final fileName = entry.fileName.isEmpty ? '—' : entry.fileName;
+                    final fileName = entry.fileName.isEmpty
+                        ? '—'
+                        : entry.fileName;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         leading: Icon(statusIcon, color: statusColor),
                         title: Text(
                           '$fileName · ${status.label}',
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         subtitle: Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
                             '${entry.message}\n'
-                            '${_categoryLabel(entry.category)} · ${entry.direction} · ${formatDateTime(entry.timestamp)}',
+                            '${_categoryLabel(entry.category)} · ${_directionLabel(entry.direction)} · ${formatDateTime(entry.timestamp)}',
                           ),
                         ),
                         isThreeLine: true,

@@ -60,11 +60,7 @@ class _ConnectionSession {
 }
 
 class _PeerConnectResult {
-  const _PeerConnectResult({
-    required this.endpoint,
-    this.session,
-    this.error,
-  });
+  const _PeerConnectResult({required this.endpoint, this.session, this.error});
 
   final DiscoveredPeer endpoint;
   final _ConnectionSession? session;
@@ -77,12 +73,14 @@ class _IncomingChatUpload {
     required this.messageId,
     required this.senderName,
     required this.fileName,
+    required this.connection,
   });
 
   final Future<ReceivedFile> future;
   final String messageId;
   final String senderName;
   final String fileName;
+  final SecureConnection connection;
 }
 
 class _IncomingUpload {
@@ -96,6 +94,7 @@ class _IncomingUpload {
     required this.size,
     required this.modifiedAt,
     required this.senderName,
+    required this.connection,
   });
 
   final Future<ReceivedFile> future;
@@ -107,6 +106,7 @@ class _IncomingUpload {
   final int size;
   final DateTime modifiedAt;
   final String senderName;
+  final SecureConnection connection;
 }
 
 enum _PlanAction { pull, overwrite, conflict, deleteLocal }
@@ -199,18 +199,18 @@ class SyncEngine {
     PowerInfoProvider? powerInfo,
     DiskSpaceService? diskSpace,
     DateTime Function()? clock,
-  })  : _db = db,
-        _crypto = crypto,
-        _scanner = scanner,
-        _server = server,
-        _client = client,
-        _discovery = discovery,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _localIsPc = localIsPcOverride ?? Platform.isWindows,
-        _power = powerInfo ?? BatteryPowerInfoProvider(),
-        _diskSpace = diskSpace ?? DiskSpaceService(),
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _crypto = crypto,
+       _scanner = scanner,
+       _server = server,
+       _client = client,
+       _discovery = discovery,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _localIsPc = localIsPcOverride ?? Platform.isWindows,
+       _power = powerInfo ?? BatteryPowerInfoProvider(),
+       _diskSpace = diskSpace ?? DiskSpaceService(),
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final CryptoService _crypto;
@@ -236,7 +236,8 @@ class SyncEngine {
   final StreamController<List<TransferRecord>> _transfersController =
       StreamController<List<TransferRecord>>.broadcast();
   final List<TransferRecord> _transfers = <TransferRecord>[];
-  final Map<String, _IncomingUpload> _incomingUploads = <String, _IncomingUpload>{};
+  final Map<String, _IncomingUpload> _incomingUploads =
+      <String, _IncomingUpload>{};
   final Map<String, _IncomingChatUpload> _incomingChatUploads =
       <String, _IncomingChatUpload>{};
   static const int _maxTransferHistory = 150;
@@ -261,19 +262,21 @@ class SyncEngine {
   SyncEngineSnapshot get snapshot => _snapshot;
 
   /// История и активные передачи центра передач (новые первыми).
-  List<TransferRecord> get transfers => List<TransferRecord>.unmodifiable(
-        _transfers.reversed,
-      );
+  List<TransferRecord> get transfers =>
+      List<TransferRecord>.unmodifiable(_transfers.reversed);
 
   /// Поток обновлений центра передач.
-  Stream<List<TransferRecord>> get transfersStream => _transfersController.stream;
+  Stream<List<TransferRecord>> get transfersStream =>
+      _transfersController.stream;
 
   bool get isPaused => _paused;
   bool get isSyncing => _activeSync != null;
 
   void _emitTransfers() {
     if (!_disposed && !_transfersController.isClosed) {
-      _transfersController.add(List<TransferRecord>.unmodifiable(_transfers.reversed));
+      _transfersController.add(
+        List<TransferRecord>.unmodifiable(_transfers.reversed),
+      );
     }
   }
 
@@ -290,7 +293,10 @@ class SyncEngine {
     _emitTransfers();
   }
 
-  void _updateTransfer(String id, TransferRecord Function(TransferRecord) update) {
+  void _updateTransfer(
+    String id,
+    TransferRecord Function(TransferRecord) update,
+  ) {
     final index = _transfers.indexWhere((item) => item.id == id);
     if (index < 0) {
       return;
@@ -307,21 +313,25 @@ class SyncEngine {
         .where((item) => item.status == TransferRecordStatus.active)
         .toList(growable: false);
     for (final record in active) {
-      _upsertTransfer(record.copyWith(
-        status: TransferRecordStatus.cancelled,
-        speedBytesPerSecond: 0,
-        updatedAt: _clock(),
-        error: 'Отменено пользователем',
-      ));
+      _upsertTransfer(
+        record.copyWith(
+          status: TransferRecordStatus.cancelled,
+          speedBytesPerSecond: 0,
+          updatedAt: _clock(),
+          error: 'Отменено пользователем',
+        ),
+      );
     }
-    _emit(_snapshot.copyWith(
-      speedBytesPerSecond: 0,
-      currentFile: null,
-      currentCategory: null,
-      pauseReason: 'Синхронизация отменена пользователем',
-      lastError: null,
-      paused: _paused,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        speedBytesPerSecond: 0,
+        currentFile: null,
+        currentCategory: null,
+        pauseReason: 'Синхронизация отменена пользователем',
+        lastError: null,
+        paused: _paused,
+      ),
+    );
     final connection = _lastActiveConnection;
     if (connection != null && !connection.isClosed) {
       try {
@@ -435,8 +445,9 @@ class SyncEngine {
       return;
     }
     _initialized = true;
-    _serverConnectionSubscription =
-        _server.connections.listen(_attachConnection);
+    _serverConnectionSubscription = _server.connections.listen(
+      _attachConnection,
+    );
     for (final connection in _server.activeConnections) {
       if (connection.isHandshakeComplete && !connection.isClosed) {
         _attachConnection(connection);
@@ -466,7 +477,10 @@ class SyncEngine {
     if (!_attachedConnections.add(connection)) {
       return;
     }
-    connection.registerMethodHandler('manifest_request', _handleManifestRequest);
+    connection.registerMethodHandler(
+      'manifest_request',
+      _handleManifestRequest,
+    );
     connection.registerMethodHandler(
       'file_pull',
       (params) => _handleFilePull(connection, params),
@@ -476,12 +490,37 @@ class SyncEngine {
       if (vault == null) {
         return <String, dynamic>{'initialized': false};
       }
+      final rules = await _db.getRules();
+      final canSend = rules.any(
+        (rule) =>
+            rule.enabled &&
+            rule.category == FileCategory.passwords.name &&
+            SyncDirectionX.parse(rule.direction)
+                .allowsSend(localIsPc: _localIsPc),
+      );
+      if (!canSend) {
+        return <String, dynamic>{'initialized': false, 'blocked': true};
+      }
       return vault.handleSnapshotRequest(params);
     });
     connection.registerMethodHandler('vault_apply', (params) async {
       final vault = _passwordVault;
       if (vault == null) {
         return <String, dynamic>{'applied': false};
+      }
+      final rules = await _db.getRules();
+      final canReceive = rules.any(
+        (rule) =>
+            rule.enabled &&
+            rule.category == FileCategory.passwords.name &&
+            SyncDirectionX.parse(rule.direction)
+                .allowsReceive(localIsPc: _localIsPc),
+      );
+      if (!canReceive) {
+        return <String, dynamic>{
+          'applied': false,
+          'error': 'Приём Vault запрещён правилами синхронизации',
+        };
       }
       return vault.handleApplyRequest(params);
     });
@@ -490,12 +529,40 @@ class SyncEngine {
       if (contacts == null) {
         return <String, dynamic>{'records': <Map<String, dynamic>>[]};
       }
+      final rules = await _db.getRules();
+      final canSend = rules.any(
+        (rule) =>
+            rule.enabled &&
+            rule.category == FileCategory.contacts.name &&
+            SyncDirectionX.parse(rule.direction)
+                .allowsSend(localIsPc: _localIsPc),
+      );
+      if (!canSend) {
+        return <String, dynamic>{
+          'records': <Map<String, dynamic>>[],
+          'blocked': true,
+        };
+      }
       return contacts.handleSnapshotRequest(params);
     });
     connection.registerMethodHandler('contacts_apply', (params) async {
       final contacts = _contactsSync;
       if (contacts == null) {
         return <String, dynamic>{'applied': false};
+      }
+      final rules = await _db.getRules();
+      final canReceive = rules.any(
+        (rule) =>
+            rule.enabled &&
+            rule.category == FileCategory.contacts.name &&
+            SyncDirectionX.parse(rule.direction)
+                .allowsReceive(localIsPc: _localIsPc),
+      );
+      if (!canReceive) {
+        return <String, dynamic>{
+          'applied': false,
+          'error': 'Приём контактов запрещён правилами синхронизации',
+        };
       }
       return contacts.handleApplyRequest(params);
     });
@@ -518,7 +585,7 @@ class SyncEngine {
     connection.registerMethodHandler('chat_delete', (params) async {
       final chat = _chatService;
       if (chat != null) {
-        await chat.handleIncomingDelete(params);
+        await chat.handleIncomingDelete(connection, params);
       }
       return <String, dynamic>{'ok': true};
     });
@@ -532,7 +599,7 @@ class SyncEngine {
     connection.registerMethodHandler('chat_react', (params) async {
       final chat = _chatService;
       if (chat != null) {
-        await chat.handleIncomingReaction(params);
+        await chat.handleIncomingReaction(connection, params);
       }
       return <String, dynamic>{'ok': true};
     });
@@ -592,16 +659,24 @@ class SyncEngine {
     if (_lastActiveConnection == null || _lastActiveConnection!.isClosed) {
       _bindActiveConnection(connection);
     }
-    unawaited(connection.done.whenComplete(() {
-      _attachedConnections.remove(connection);
-      if (_lastActiveConnection == connection) {
-        _lastActiveConnection = null;
-        final fallback = activeConnection;
-        if (fallback != null) {
-          _bindActiveConnection(fallback);
+    unawaited(
+      connection.done.whenComplete(() {
+        _attachedConnections.remove(connection);
+        _incomingUploads.removeWhere(
+          (_, upload) => upload.connection == connection,
+        );
+        _incomingChatUploads.removeWhere(
+          (_, upload) => upload.connection == connection,
+        );
+        if (_lastActiveConnection == connection) {
+          _lastActiveConnection = null;
+          final fallback = activeConnection;
+          if (fallback != null) {
+            _bindActiveConnection(fallback);
+          }
         }
-      }
-    }));
+      }),
+    );
   }
 
   void _emit(SyncEngineSnapshot next) {
@@ -642,11 +717,13 @@ class SyncEngine {
     }
     _paused = true;
     _resumeCompleter = Completer<void>();
-    _emit(_snapshot.copyWith(
-      paused: true,
-      phase: _snapshot.isBusy ? EnginePhase.paused : _snapshot.phase,
-      pauseReason: 'Пауза пользователя',
-    ));
+    _emit(
+      _snapshot.copyWith(
+        paused: true,
+        phase: _snapshot.isBusy ? EnginePhase.paused : _snapshot.phase,
+        pauseReason: 'Пауза пользователя',
+      ),
+    );
   }
 
   /// Возобновляет синхронизацию.
@@ -660,11 +737,17 @@ class SyncEngine {
     if (completer != null && !completer.isCompleted) {
       completer.complete();
     }
-    _emit(_snapshot.copyWith(
-      paused: false,
-      phase: _snapshot.phase == EnginePhase.paused ? EnginePhase.syncing : _snapshot.phase,
-      pauseReason: _snapshot.phase == EnginePhase.paused ? null : _snapshot.pauseReason,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        paused: false,
+        phase: _snapshot.phase == EnginePhase.paused
+            ? EnginePhase.syncing
+            : _snapshot.phase,
+        pauseReason: _snapshot.phase == EnginePhase.paused
+            ? null
+            : _snapshot.pauseReason,
+      ),
+    );
   }
 
   /// Переключает паузу.
@@ -732,7 +815,9 @@ class SyncEngine {
   Future<bool> _prepareSyncCycle({required bool auto}) async {
     _cancelRequested = false;
     if (_paused) {
-      _emit(_snapshot.copyWith(paused: true, pauseReason: 'Пауза пользователя'));
+      _emit(
+        _snapshot.copyWith(paused: true, pauseReason: 'Пауза пользователя'),
+      );
       return false;
     }
     await reloadSettings();
@@ -743,24 +828,34 @@ class SyncEngine {
           _emit(_snapshot.copyWith(limitNotice: quiet));
           return false;
         }
-        final daysMask = int.tryParse(
-              await _db.getKv(KvKeys.syncDaysMask, defaultValue: '127') ?? '127',
+        final daysMask =
+            int.tryParse(
+              await _db.getKv(KvKeys.syncDaysMask, defaultValue: '127') ??
+                  '127',
             ) ??
             127;
         final weekday = _clock().toLocal().weekday;
         final dayBit = 1 << (weekday - 1);
         if ((daysMask & dayBit) == 0) {
-          _emit(_snapshot.copyWith(
-            limitNotice: 'Автосинхронизация отключена на сегодня по расписанию дней недели',
-          ));
+          _emit(
+            _snapshot.copyWith(
+              limitNotice: 'Автосинхронизация отключена на сегодня по расписанию дней недели',
+            ),
+          );
           return false;
         }
         final chargingOnly =
-            (await _db.getKv(KvKeys.syncOnlyWhileCharging, defaultValue: 'false')) == 'true';
+            (await _db.getKv(
+              KvKeys.syncOnlyWhileCharging,
+              defaultValue: 'false',
+            )) ==
+            'true';
         if (chargingOnly && !await _power.isCharging()) {
-          _emit(_snapshot.copyWith(
-            limitNotice: 'Автосинхронизация выполняется только при подключении к зарядке',
-          ));
+          _emit(
+            _snapshot.copyWith(
+              limitNotice: 'Автосинхронизация выполняется только при подключении к зарядке',
+            ),
+          );
           return false;
         }
       } catch (_) {
@@ -807,29 +902,33 @@ class SyncEngine {
       final preSettings = await _db.getSettings();
       final preGate = await _evaluateBatteryGate(preSettings);
       if (preGate.pauseAll) {
-        _emit(_snapshot.copyWith(
-          phase: EnginePhase.waitingForCharge,
-          pauseReason: preGate.message,
-          currentFile: null,
-          currentCategory: null,
-          speedBytesPerSecond: 0,
-          paused: _paused,
-        ));
+        _emit(
+          _snapshot.copyWith(
+            phase: EnginePhase.waitingForCharge,
+            pauseReason: preGate.message,
+            currentFile: null,
+            currentCategory: null,
+            speedBytesPerSecond: 0,
+            paused: _paused,
+          ),
+        );
         return false;
       }
     } catch (_) {
       // Если настройки/батарея недоступны — продолжаем обычный сценарий.
     }
 
-    _emit(_snapshot.copyWith(
-      phase: EnginePhase.scanning,
-      currentFile: null,
-      currentCategory: null,
-      speedBytesPerSecond: 0,
-      lastError: null,
-      paused: _paused,
-      pauseReason: _paused ? 'Пауза пользователя' : null,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        phase: EnginePhase.scanning,
+        currentFile: null,
+        currentCategory: null,
+        speedBytesPerSecond: 0,
+        lastError: null,
+        paused: _paused,
+        pauseReason: _paused ? 'Пауза пользователя' : null,
+      ),
+    );
     return true;
   }
 
@@ -898,7 +997,8 @@ class SyncEngine {
       // затем синхронизация выполняется по каждому доступному пиру.
       final attempts = await Future.wait<_PeerConnectResult>(
         candidates.map((endpoint) async {
-          final existing = endpoint.deviceId.isNotEmpty &&
+          final existing =
+              endpoint.deviceId.isNotEmpty &&
                   !endpoint.deviceId.startsWith('manual:')
               ? _findConnectionForPeer(endpoint.deviceId)
               : null;
@@ -954,14 +1054,16 @@ class SyncEngine {
       if (failures.isNotEmpty && succeeded > 0) {
         _emit(_snapshot.copyWith(lastError: failures.first));
       } else if (failures.isNotEmpty && succeeded == 0) {
-        _emit(_snapshot.copyWith(
-          phase: EnginePhase.error,
-          speedBytesPerSecond: 0,
-          currentFile: null,
-          currentCategory: null,
-          paused: _paused,
-          lastError: failures.first,
-        ));
+        _emit(
+          _snapshot.copyWith(
+            phase: EnginePhase.error,
+            speedBytesPerSecond: 0,
+            currentFile: null,
+            currentCategory: null,
+            paused: _paused,
+            lastError: failures.first,
+          ),
+        );
       }
     } catch (error) {
       await _handleSyncError(error, '');
@@ -975,7 +1077,9 @@ class SyncEngine {
     final connection = session.connection;
     final peer = connection.peer;
     if (peer == null) {
-      throw const SyncException('Соединение установлено без данных об устройстве');
+      throw const SyncException(
+        'Соединение установлено без данных об устройстве',
+      );
     }
     _bindActiveConnection(connection);
     if (session.host != null) {
@@ -990,25 +1094,27 @@ class SyncEngine {
       }
     }
     final limits = await _computeLimitNotice();
-    _emit(_snapshot.copyWith(
-      phase: EnginePhase.syncing,
-      peerId: peer.deviceId,
-      peerName: peer.name,
-      peerIp: session.host,
-      peerPlatform: peer.platform,
-      currentFile: null,
-      currentCategory: null,
-      filesTransferred: 0,
-      filesTotal: 0,
-      filesRemaining: 0,
-      bytesTransferred: 0,
-      totalBytes: 0,
-      speedBytesPerSecond: 0,
-      paused: _paused,
-      pauseReason: _paused ? 'Пауза пользователя' : null,
-      limitNotice: limits,
-      lastError: null,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        phase: EnginePhase.syncing,
+        peerId: peer.deviceId,
+        peerName: peer.name,
+        peerIp: session.host,
+        peerPlatform: peer.platform,
+        currentFile: null,
+        currentCategory: null,
+        filesTransferred: 0,
+        filesTotal: 0,
+        filesRemaining: 0,
+        bytesTransferred: 0,
+        totalBytes: 0,
+        speedBytesPerSecond: 0,
+        paused: _paused,
+        pauseReason: _paused ? 'Пауза пользователя' : null,
+        limitNotice: limits,
+        lastError: null,
+      ),
+    );
 
     final outcome = await _runSync(connection, limits);
     final now = _clock();
@@ -1020,21 +1126,23 @@ class SyncEngine {
         status: SyncLogStatus.success.name,
         message: 'Синхронизация отменена пользователем. Незавершённые файлы можно докачать при следующем запуске.',
       );
-      _emit(_snapshot.copyWith(
-        phase: EnginePhase.idle,
-        peerId: peer.deviceId,
-        peerName: peer.name,
-        peerIp: session.host ?? _snapshot.peerIp,
-        peerPlatform: peer.platform,
-        currentFile: null,
-        currentCategory: null,
-        speedBytesPerSecond: 0,
-        filesRemaining: 0,
-        paused: _paused,
-        pauseReason: 'Синхронизация отменена пользователем',
-        lastError: null,
-        lastSyncAt: now,
-      ));
+      _emit(
+        _snapshot.copyWith(
+          phase: EnginePhase.idle,
+          peerId: peer.deviceId,
+          peerName: peer.name,
+          peerIp: session.host ?? _snapshot.peerIp,
+          peerPlatform: peer.platform,
+          currentFile: null,
+          currentCategory: null,
+          speedBytesPerSecond: 0,
+          filesRemaining: 0,
+          paused: _paused,
+          pauseReason: 'Синхронизация отменена пользователем',
+          lastError: null,
+          lastSyncAt: now,
+        ),
+      );
       return;
     }
     try {
@@ -1061,47 +1169,53 @@ class SyncEngine {
       message: phase == EnginePhase.waitingForCharge
           ? 'Синхронизация приостановлена: ${outcome.reason ?? 'низкий заряд батареи'}'
           : phase == EnginePhase.lowDisk
-              ? 'Синхронизация остановлена: ${outcome.reason ?? 'мало места на диске'}'
-              : 'Синхронизация завершена за ${_formatDuration(_clock().difference(startedAt))}: ${summaryParts.join(', ')}${outcome.errors.isEmpty ? '' : '. Первая ошибка: ${outcome.errors.first}'}',
+          ? 'Синхронизация остановлена: ${outcome.reason ?? 'мало места на диске'}'
+          : 'Синхронизация завершена за ${_formatDuration(_clock().difference(startedAt))}: ${summaryParts.join(', ')}${outcome.errors.isEmpty ? '' : '. Первая ошибка: ${outcome.errors.first}'}',
     );
 
-    _emit(_snapshot.copyWith(
-      phase: phase,
-      peerId: peer.deviceId,
-      peerName: peer.name,
-      peerIp: session.host ?? _snapshot.peerIp,
-      peerPlatform: peer.platform,
-      currentFile: null,
-      currentCategory: null,
-      speedBytesPerSecond: 0,
-      filesRemaining: 0,
-      paused: _paused,
-      pauseReason: outcome.phase == EnginePhase.waitingForCharge || outcome.phase == EnginePhase.lowDisk
-          ? outcome.reason
-          : (_paused ? 'Пауза пользователя' : null),
-      limitNotice: outcome.skippedVideos > 0
-          ? 'Видео синхронизируется только на зарядке'
-          : (outcome.skippedOversized > 0
-              ? 'Пропущено крупных файлов: ${outcome.skippedOversized} (лимит размера при приёме)'
-              : (outcome.skippedByRules > 0
-                  ? 'Пропущено правилами автоматизации: ${outcome.skippedByRules}'
-                  : (outcome.reason ?? limits))),
-      lastSyncAt: now,
-      lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        phase: phase,
+        peerId: peer.deviceId,
+        peerName: peer.name,
+        peerIp: session.host ?? _snapshot.peerIp,
+        peerPlatform: peer.platform,
+        currentFile: null,
+        currentCategory: null,
+        speedBytesPerSecond: 0,
+        filesRemaining: 0,
+        paused: _paused,
+        pauseReason:
+            outcome.phase == EnginePhase.waitingForCharge ||
+                outcome.phase == EnginePhase.lowDisk
+            ? outcome.reason
+            : (_paused ? 'Пауза пользователя' : null),
+        limitNotice: outcome.skippedVideos > 0
+            ? 'Видео синхронизируется только на зарядке'
+            : (outcome.skippedOversized > 0
+                  ? 'Пропущено крупных файлов: ${outcome.skippedOversized} (лимит размера при приёме)'
+                  : (outcome.skippedByRules > 0
+                        ? 'Пропущено правилами автоматизации: ${outcome.skippedByRules}'
+                        : (outcome.reason ?? limits))),
+        lastSyncAt: now,
+        lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
+      ),
+    );
   }
 
   Future<void> _handleSyncError(Object error, String fileName) async {
     if (_cancelRequested) {
-      _emit(_snapshot.copyWith(
-        phase: EnginePhase.idle,
-        speedBytesPerSecond: 0,
-        currentFile: null,
-        currentCategory: null,
-        paused: _paused,
-        pauseReason: 'Синхронизация отменена пользователем',
-        lastError: null,
-      ));
+      _emit(
+        _snapshot.copyWith(
+          phase: EnginePhase.idle,
+          speedBytesPerSecond: 0,
+          currentFile: null,
+          currentCategory: null,
+          paused: _paused,
+          pauseReason: 'Синхронизация отменена пользователем',
+          lastError: null,
+        ),
+      );
       return;
     }
     final message = error is SyncException ? error.message : '$error';
@@ -1112,14 +1226,16 @@ class SyncEngine {
       status: SyncLogStatus.error.name,
       message: 'Ошибка синхронизации: $message',
     );
-    _emit(_snapshot.copyWith(
-      phase: EnginePhase.error,
-      speedBytesPerSecond: 0,
-      currentFile: null,
-      currentCategory: null,
-      paused: _paused,
-      lastError: message,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        phase: EnginePhase.error,
+        speedBytesPerSecond: 0,
+        currentFile: null,
+        currentCategory: null,
+        paused: _paused,
+        lastError: message,
+      ),
+    );
   }
 
   int? _parseMinutes(String raw) {
@@ -1142,12 +1258,16 @@ class SyncEngine {
   /// сейчас запрещена расписанием, иначе null.
   Future<String?> _checkQuietHours() async {
     final enabled =
-        (await _db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) == 'true';
+        (await _db.getKv(KvKeys.quietHoursEnabled, defaultValue: 'false')) ==
+        'true';
     if (!enabled) {
       return null;
     }
-    final startRaw = await _db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ?? '22:00';
-    final endRaw = await _db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
+    final startRaw =
+        await _db.getKv(KvKeys.quietHoursStart, defaultValue: '22:00') ??
+        '22:00';
+    final endRaw =
+        await _db.getKv(KvKeys.quietHoursEnd, defaultValue: '07:00') ?? '07:00';
     final start = _parseMinutes(startRaw);
     final end = _parseMinutes(endRaw);
     if (start == null || end == null || start == end) {
@@ -1239,7 +1359,10 @@ class SyncEngine {
       timeout: const Duration(seconds: 4),
     );
     final candidates = endpoints
-        .where((endpoint) => endpoint.paired || endpoint.deviceId.startsWith('manual:'))
+        .where(
+          (endpoint) =>
+              endpoint.paired || endpoint.deviceId.startsWith('manual:'),
+        )
         .toList();
     if (candidates.isEmpty) {
       throw const SyncException(
@@ -1312,7 +1435,8 @@ class SyncEngine {
     final rules = await _db.getRules();
     final settings = await _db.getSettings();
     final chunkCompression =
-        (await _db.getKv(KvKeys.compressionEnabled, defaultValue: 'true')) != 'false';
+        (await _db.getKv(KvKeys.compressionEnabled, defaultValue: 'true')) !=
+        'false';
     final rulesEngine = RulesEngine(db: _db, clock: _clock);
     final automationRules = await rulesEngine.loadRules();
     if (!rulesEngine.allowsPeer(
@@ -1324,9 +1448,11 @@ class SyncEngine {
         fileName: peer.name,
         direction: _receiveDirectionName(FileCategory.custom),
         status: SyncLogStatus.success.name,
-        message: 'Синхронизация с устройством ${peer.name} отключена правилом автоматизации.',
+        message:
+            'Синхронизация с устройством ${peer.name} отключена правилом автоматизации.',
       );
-      outcome.reason = 'Синхронизация с устройством ${peer.name} отключена правилом автоматизации';
+      outcome.reason =
+          'Синхронизация с устройством ${peer.name} отключена правилом автоматизации';
       return outcome;
     }
 
@@ -1434,7 +1560,8 @@ class SyncEngine {
         fileName: peer.name,
         direction: _receiveDirectionName(FileCategory.custom),
         status: SyncLogStatus.success.name,
-        message: 'Пропущено файлов по правилам автоматизации: ${plan.skippedByRules}',
+        message:
+            'Пропущено файлов по правилам автоматизации: ${plan.skippedByRules}',
       );
     }
 
@@ -1446,28 +1573,30 @@ class SyncEngine {
       return outcome;
     }
 
-    _emit(_snapshot.copyWith(
-      phase: EnginePhase.syncing,
-      peerId: peer.deviceId,
-      peerName: peer.name,
-      peerPlatform: peer.platform,
-      currentFile: null,
-      currentCategory: null,
-      filesTransferred: 0,
-      filesTotal: totalItems,
-      filesRemaining: totalItems,
-      bytesTransferred: 0,
-      totalBytes: plan.totalBytes,
-      speedBytesPerSecond: 0,
-      paused: _paused,
-      pauseReason: _paused ? 'Пауза пользователя' : null,
-      limitNotice: plan.skippedVideos > 0
-          ? 'Видео синхронизируется только на зарядке'
-          : (plan.skippedOversized > 0
-              ? 'Пропущено крупных файлов: ${plan.skippedOversized} (лимит размера при приёме)'
-              : limits),
-      lastError: null,
-    ));
+    _emit(
+      _snapshot.copyWith(
+        phase: EnginePhase.syncing,
+        peerId: peer.deviceId,
+        peerName: peer.name,
+        peerPlatform: peer.platform,
+        currentFile: null,
+        currentCategory: null,
+        filesTransferred: 0,
+        filesTotal: totalItems,
+        filesRemaining: totalItems,
+        bytesTransferred: 0,
+        totalBytes: plan.totalBytes,
+        speedBytesPerSecond: 0,
+        paused: _paused,
+        pauseReason: _paused ? 'Пауза пользователя' : null,
+        limitNotice: plan.skippedVideos > 0
+            ? 'Видео синхронизируется только на зарядке'
+            : (plan.skippedOversized > 0
+                  ? 'Пропущено крупных файлов: ${plan.skippedOversized} (лимит размера при приёме)'
+                  : limits),
+        lastError: null,
+      ),
+    );
 
     var completedBytes = 0;
     var processed = 0;
@@ -1507,339 +1636,357 @@ class SyncEngine {
           break;
         }
         if (item.category == FileCategory.videos && !itemGate.allowVideos) {
-        outcome.skippedVideos++;
-        processed++;
-        completedBytes += item.entry.size;
-        if (completedBytes > plan.totalBytes) {
-          completedBytes = plan.totalBytes;
-        }
-        _emit(_snapshot.copyWith(
-          filesTransferred: processed,
-          filesRemaining: totalItems - processed,
-          bytesTransferred: completedBytes,
-          speedBytesPerSecond: 0,
-        ));
-        continue;
-      }
-      if (item.action != _PlanAction.deleteLocal) {
-        final free = await _diskSpace.freeBytes(
-          path: p.dirname(item.targetAbsolutePath),
-        );
-        if (free != null && free < thresholdBytes) {
-          outcome.phase = EnginePhase.lowDisk;
-          outcome.reason =
-              'Недостаточно места на диске: свободно ${_formatBytes(free)}, порог ${settings.diskSpaceThresholdMb} МБ';
-          await _log(
-            category: item.category.name,
-            fileName: item.entry.fileName,
-            direction: _receiveDirectionName(item.category),
-            status: SyncLogStatus.error.name,
-            message: outcome.reason!,
-          );
-          break;
-        }
-      }
-
-      if (item.action == _PlanAction.deleteLocal) {
-        try {
-          final row = item.existingRow!;
-          final file = File(_ioPath(row.absolutePath));
-          if (await file.exists()) {
-            if (_localIsPc) {
-              await _moveToTrash(row.absolutePath);
-            } else {
-              await file.delete();
-            }
+          outcome.skippedVideos++;
+          processed++;
+          completedBytes += item.entry.size;
+          if (completedBytes > plan.totalBytes) {
+            completedBytes = plan.totalBytes;
           }
-          await _db.markIndexDeleted(row.id);
-          outcome.deleted++;
-          await _log(
-            category: item.category.name,
-            fileName: PathSanitizer.fileNameOf(row.relativePath),
-            direction: _receiveDirectionName(item.category),
-            status: SyncLogStatus.success.name,
-            message: 'Удалён локально по синхронизации удалений',
+          _emit(
+            _snapshot.copyWith(
+              filesTransferred: processed,
+              filesRemaining: totalItems - processed,
+              bytesTransferred: completedBytes,
+              speedBytesPerSecond: 0,
+            ),
           );
-        } catch (error) {
-          outcome.errors.add('${item.entry.fileName}: $error');
-          await _log(
-            category: item.category.name,
-            fileName: item.entry.fileName,
-            direction: _receiveDirectionName(item.category),
-            status: SyncLogStatus.error.name,
-            message: 'Не удалось применить удаление: $error',
-          );
+          continue;
         }
-      } else {
-        final entry = item.entry;
-        final category = item.category;
-        final ioPath = _ioPath(item.targetAbsolutePath);
-        final shortSha = entry.sha256.length >= 8
-            ? entry.sha256.substring(0, 8)
-            : entry.sha256;
-        final transferId = '${_crypto.randomHex(8)}-$index-$shortSha';
-        final transferStartedAt = _clock();
-        _upsertTransfer(TransferRecord(
-          id: transferId,
-          peerName: peer.name,
-          fileName: entry.fileName,
-          category: category,
-          receivedBytes: 0,
-          totalBytes: entry.size,
-          speedBytesPerSecond: 0,
-          incoming: true,
-          startedAt: transferStartedAt,
-          updatedAt: transferStartedAt,
-          status: TransferRecordStatus.active,
-        ));
-        try {
-          final received = await FileTransferReceiver.receive(
-            connection: connection,
-            crypto: _crypto,
-            transferId: transferId,
-            remoteRelativePath: entry.relativePath,
-            category: category,
-            expectedSha256: entry.sha256,
-            expectedSize: entry.size,
-            targetAbsolutePath: ioPath,
-            chunkSize: _crypto.chunkSize,
-            allowDelta: true,
-            compress: chunkCompression,
-            beforeFinalize: () async {
-              if (_localIsPc) {
-                try {
-                  await _moveToTrash(item.targetAbsolutePath);
-                } catch (_) {
-                  // Если старую версию не удалось перенести в корзину, перезапись всё равно продолжится.
-                }
-              }
-            },
-            onProgress: (receivedBytes, totalBytes, speed) {
-              _updateTransfer(
-                transferId,
-                (current) => current.copyWith(
-                  receivedBytes: receivedBytes,
-                  totalBytes: totalBytes,
-                  speedBytesPerSecond: speed,
-                  updatedAt: _clock(),
-                  status: TransferRecordStatus.active,
-                ),
-              );
-              activeBytes[index] = receivedBytes;
-              var overall = completedBytes +
-                  activeBytes.values.fold<int>(0, (sum, value) => sum + value);
-              if (overall > plan.totalBytes) {
-                overall = plan.totalBytes;
-              }
-              _emit(_snapshot.copyWith(
-                phase: EnginePhase.syncing,
-                currentFile: entry.fileName,
-                currentCategory: category,
-                filesTransferred: processed,
-                filesTotal: totalItems,
-                filesRemaining: totalItems - processed,
-                bytesTransferred: overall,
-                totalBytes: plan.totalBytes,
-                speedBytesPerSecond: speed,
-                paused: _paused,
-              ));
-            },
+        if (item.action != _PlanAction.deleteLocal) {
+          final free = await _diskSpace.freeBytes(
+            path: p.dirname(item.targetAbsolutePath),
           );
-          _updateTransfer(
-            transferId,
-            (current) => current.copyWith(
-              receivedBytes: entry.size,
+          if (free != null && free < thresholdBytes) {
+            outcome.phase = EnginePhase.lowDisk;
+            outcome.reason =
+                'Недостаточно места на диске: свободно ${_formatBytes(free)}, порог ${settings.diskSpaceThresholdMb} МБ';
+            await _log(
+              category: item.category.name,
+              fileName: item.entry.fileName,
+              direction: _receiveDirectionName(item.category),
+              status: SyncLogStatus.error.name,
+              message: outcome.reason!,
+            );
+            break;
+          }
+        }
+
+        if (item.action == _PlanAction.deleteLocal) {
+          try {
+            final row = item.existingRow!;
+            final file = File(_ioPath(row.absolutePath));
+            if (await file.exists()) {
+              if (_localIsPc) {
+                await _moveToTrash(row.absolutePath);
+              } else {
+                await file.delete();
+              }
+            }
+            await _db.markIndexDeleted(row.id);
+            outcome.deleted++;
+            await _log(
+              category: item.category.name,
+              fileName: PathSanitizer.fileNameOf(row.relativePath),
+              direction: _receiveDirectionName(item.category),
+              status: SyncLogStatus.success.name,
+              message: 'Удалён локально по синхронизации удалений',
+            );
+          } catch (error) {
+            outcome.errors.add('${item.entry.fileName}: $error');
+            await _log(
+              category: item.category.name,
+              fileName: item.entry.fileName,
+              direction: _receiveDirectionName(item.category),
+              status: SyncLogStatus.error.name,
+              message: 'Не удалось применить удаление: $error',
+            );
+          }
+        } else {
+          final entry = item.entry;
+          final category = item.category;
+          final ioPath = _ioPath(item.targetAbsolutePath);
+          final shortSha = entry.sha256.length >= 8
+              ? entry.sha256.substring(0, 8)
+              : entry.sha256;
+          final transferId = '${_crypto.randomHex(8)}-$index-$shortSha';
+          final transferStartedAt = _clock();
+          _upsertTransfer(
+            TransferRecord(
+              id: transferId,
+              peerName: peer.name,
+              fileName: entry.fileName,
+              category: category,
+              receivedBytes: 0,
               totalBytes: entry.size,
               speedBytesPerSecond: 0,
-              status: TransferRecordStatus.completed,
-              updatedAt: _clock(),
-              error: null,
+              incoming: true,
+              startedAt: transferStartedAt,
+              updatedAt: transferStartedAt,
+              status: TransferRecordStatus.active,
             ),
           );
           try {
-            await File(ioPath).setLastModified(entry.modifiedAt.toLocal());
-          } catch (_) {}
-          await _db.upsertIndexEntry(
-            relativePath: item.indexRelativePath,
-            absolutePath: item.targetAbsolutePath,
-            category: category.name,
-            size: entry.size,
-            modifiedAt: entry.modifiedAt.toUtc(),
-            sha256: entry.sha256,
-            syncState: SyncFileState.synced.name,
-            lastSyncedAt: _clock(),
-            originalRelativePath: item.originalRelativePath ?? entry.relativePath,
-          );
-          outcome.pulled++;
-          final resumedNote = received.resumedFromOffset > 0
-              ? ', докачано с ${received.resumedFromOffset} байт'
-              : '';
-          final deltaNote = received.deltaSkippedBlocks > 0
-              ? ', дельта: переиспользовано ${_formatBytes(received.deltaReusedBytes)} (${received.deltaSkippedBlocks} блоков)'
-              : '';
-          if (item.action == _PlanAction.conflict) {
-            outcome.conflicts++;
+            final received = await FileTransferReceiver.receive(
+              connection: connection,
+              crypto: _crypto,
+              transferId: transferId,
+              remoteRelativePath: entry.relativePath,
+              category: category,
+              expectedSha256: entry.sha256,
+              expectedSize: entry.size,
+              targetAbsolutePath: ioPath,
+              chunkSize: _crypto.chunkSize,
+              allowDelta: true,
+              compress: chunkCompression,
+              beforeFinalize: () async {
+                if (_localIsPc) {
+                  try {
+                    await _moveToTrash(item.targetAbsolutePath);
+                  } catch (_) {
+                    // Если старую версию не удалось перенести в корзину, перезапись всё равно продолжится.
+                  }
+                }
+              },
+              onProgress: (receivedBytes, totalBytes, speed) {
+                _updateTransfer(
+                  transferId,
+                  (current) => current.copyWith(
+                    receivedBytes: receivedBytes,
+                    totalBytes: totalBytes,
+                    speedBytesPerSecond: speed,
+                    updatedAt: _clock(),
+                    status: TransferRecordStatus.active,
+                  ),
+                );
+                activeBytes[index] = receivedBytes;
+                var overall =
+                    completedBytes +
+                    activeBytes.values.fold<int>(
+                      0,
+                      (sum, value) => sum + value,
+                    );
+                if (overall > plan.totalBytes) {
+                  overall = plan.totalBytes;
+                }
+                _emit(
+                  _snapshot.copyWith(
+                    phase: EnginePhase.syncing,
+                    currentFile: entry.fileName,
+                    currentCategory: category,
+                    filesTransferred: processed,
+                    filesTotal: totalItems,
+                    filesRemaining: totalItems - processed,
+                    bytesTransferred: overall,
+                    totalBytes: plan.totalBytes,
+                    speedBytesPerSecond: speed,
+                    paused: _paused,
+                  ),
+                );
+              },
+            );
+            _updateTransfer(
+              transferId,
+              (current) => current.copyWith(
+                receivedBytes: entry.size,
+                totalBytes: entry.size,
+                speedBytesPerSecond: 0,
+                status: TransferRecordStatus.completed,
+                updatedAt: _clock(),
+                error: null,
+              ),
+            );
+            try {
+              await File(ioPath).setLastModified(entry.modifiedAt.toLocal());
+            } catch (_) {}
+            await _db.upsertIndexEntry(
+              relativePath: item.indexRelativePath,
+              absolutePath: item.targetAbsolutePath,
+              category: category.name,
+              size: entry.size,
+              modifiedAt: entry.modifiedAt.toUtc(),
+              sha256: entry.sha256,
+              syncState: SyncFileState.synced.name,
+              lastSyncedAt: _clock(),
+              originalRelativePath:
+                  item.originalRelativePath ?? entry.relativePath,
+            );
+            outcome.pulled++;
+            final resumedNote = received.resumedFromOffset > 0
+                ? ', докачано с ${received.resumedFromOffset} байт'
+                : '';
+            final deltaNote = received.deltaSkippedBlocks > 0
+                ? ', дельта: переиспользовано ${_formatBytes(received.deltaReusedBytes)} (${received.deltaSkippedBlocks} блоков)'
+                : '';
+            if (item.action == _PlanAction.conflict) {
+              outcome.conflicts++;
+              await _log(
+                category: category.name,
+                fileName: entry.fileName,
+                direction: _receiveDirectionName(category),
+                status: SyncLogStatus.conflict.name,
+                message:
+                    'Конфликт: локальная версия не перезаписана, копия сохранена как ${PathSanitizer.fileNameOf(item.indexRelativePath)}$resumedNote$deltaNote',
+              );
+            } else {
+              await _log(
+                category: category.name,
+                fileName: entry.fileName,
+                direction: _receiveDirectionName(category),
+                status: SyncLogStatus.success.name,
+                message:
+                    '${item.action == _PlanAction.overwrite ? 'Файл обновлён' : 'Получен файл'} (${_formatBytes(entry.size)})$resumedNote$deltaNote',
+              );
+            }
+          } on FileTransferException catch (error) {
+            if (_cancelRequested) {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  status: TransferRecordStatus.cancelled,
+                  speedBytesPerSecond: 0,
+                  updatedAt: _clock(),
+                  error: 'Отменено пользователем',
+                ),
+              );
+              outcome.cancelled = true;
+              break;
+            }
+            _updateTransfer(
+              transferId,
+              (current) => current.copyWith(
+                status: TransferRecordStatus.failed,
+                speedBytesPerSecond: 0,
+                updatedAt: _clock(),
+                error: error.message,
+              ),
+            );
+            outcome.errors.add('${entry.fileName}: ${error.message}');
             await _log(
               category: category.name,
               fileName: entry.fileName,
               direction: _receiveDirectionName(category),
-              status: SyncLogStatus.conflict.name,
-              message:
-                  'Конфликт: локальная версия не перезаписана, копия сохранена как ${PathSanitizer.fileNameOf(item.indexRelativePath)}$resumedNote$deltaNote',
+              status: SyncLogStatus.error.name,
+              message: 'Ошибка передачи файла: ${error.message}',
             );
-          } else {
+          } on RemoteCallException catch (error) {
+            if (_cancelRequested) {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  status: TransferRecordStatus.cancelled,
+                  speedBytesPerSecond: 0,
+                  updatedAt: _clock(),
+                  error: 'Отменено пользователем',
+                ),
+              );
+              outcome.cancelled = true;
+              break;
+            }
+            _updateTransfer(
+              transferId,
+              (current) => current.copyWith(
+                status: TransferRecordStatus.failed,
+                speedBytesPerSecond: 0,
+                updatedAt: _clock(),
+                error: error.message,
+              ),
+            );
+            outcome.errors.add('${entry.fileName}: ${error.message}');
             await _log(
               category: category.name,
               fileName: entry.fileName,
               direction: _receiveDirectionName(category),
-              status: SyncLogStatus.success.name,
+              status: SyncLogStatus.error.name,
               message:
-                  '${item.action == _PlanAction.overwrite ? 'Файл обновлён' : 'Получен файл'} (${_formatBytes(entry.size)})$resumedNote$deltaNote',
+                  'Удалённое устройство не смогло отдать файл: ${error.message}',
             );
-          }
-        } on FileTransferException catch (error) {
-          if (_cancelRequested) {
+          } on FileSystemException catch (error) {
             _updateTransfer(
               transferId,
               (current) => current.copyWith(
-                status: TransferRecordStatus.cancelled,
+                status: TransferRecordStatus.failed,
                 speedBytesPerSecond: 0,
                 updatedAt: _clock(),
-                error: 'Отменено пользователем',
+                error: error.message,
               ),
             );
-            outcome.cancelled = true;
-            break;
-          }
-          _updateTransfer(
-            transferId,
-            (current) => current.copyWith(
-              status: TransferRecordStatus.failed,
-              speedBytesPerSecond: 0,
-              updatedAt: _clock(),
-              error: error.message,
-            ),
-          );
-          outcome.errors.add('${entry.fileName}: ${error.message}');
-          await _log(
-            category: category.name,
-            fileName: entry.fileName,
-            direction: _receiveDirectionName(category),
-            status: SyncLogStatus.error.name,
-            message: 'Ошибка передачи файла: ${error.message}',
-          );
-        } on RemoteCallException catch (error) {
-          if (_cancelRequested) {
+            outcome.errors.add('${entry.fileName}: ${error.message}');
+            await _log(
+              category: category.name,
+              fileName: entry.fileName,
+              direction: _receiveDirectionName(category),
+              status: SyncLogStatus.error.name,
+              message: 'Ошибка файловой системы: ${error.message}',
+            );
+          } catch (error) {
+            if (_cancelRequested) {
+              _updateTransfer(
+                transferId,
+                (current) => current.copyWith(
+                  status: TransferRecordStatus.cancelled,
+                  speedBytesPerSecond: 0,
+                  updatedAt: _clock(),
+                  error: 'Отменено пользователем',
+                ),
+              );
+              outcome.cancelled = true;
+              break;
+            }
             _updateTransfer(
               transferId,
               (current) => current.copyWith(
-                status: TransferRecordStatus.cancelled,
+                status: TransferRecordStatus.failed,
                 speedBytesPerSecond: 0,
                 updatedAt: _clock(),
-                error: 'Отменено пользователем',
+                error: '$error',
               ),
             );
-            outcome.cancelled = true;
-            break;
-          }
-          _updateTransfer(
-            transferId,
-            (current) => current.copyWith(
-              status: TransferRecordStatus.failed,
-              speedBytesPerSecond: 0,
-              updatedAt: _clock(),
-              error: error.message,
-            ),
-          );
-          outcome.errors.add('${entry.fileName}: ${error.message}');
-          await _log(
-            category: category.name,
-            fileName: entry.fileName,
-            direction: _receiveDirectionName(category),
-            status: SyncLogStatus.error.name,
-            message: 'Удалённое устройство не смогло отдать файл: ${error.message}',
-          );
-        } on FileSystemException catch (error) {
-          _updateTransfer(
-            transferId,
-            (current) => current.copyWith(
-              status: TransferRecordStatus.failed,
-              speedBytesPerSecond: 0,
-              updatedAt: _clock(),
-              error: error.message,
-            ),
-          );
-          outcome.errors.add('${entry.fileName}: ${error.message}');
-          await _log(
-            category: category.name,
-            fileName: entry.fileName,
-            direction: _receiveDirectionName(category),
-            status: SyncLogStatus.error.name,
-            message: 'Ошибка файловой системы: ${error.message}',
-          );
-        } catch (error) {
-          if (_cancelRequested) {
-            _updateTransfer(
-              transferId,
-              (current) => current.copyWith(
-                status: TransferRecordStatus.cancelled,
-                speedBytesPerSecond: 0,
-                updatedAt: _clock(),
-                error: 'Отменено пользователем',
-              ),
+            outcome.errors.add('${entry.fileName}: $error');
+            await _log(
+              category: category.name,
+              fileName: entry.fileName,
+              direction: _receiveDirectionName(category),
+              status: SyncLogStatus.error.name,
+              message: 'Ошибка приёма файла: $error',
             );
-            outcome.cancelled = true;
-            break;
-          }
-          _updateTransfer(
-            transferId,
-            (current) => current.copyWith(
-              status: TransferRecordStatus.failed,
-              speedBytesPerSecond: 0,
-              updatedAt: _clock(),
-              error: '$error',
-            ),
-          );
-          outcome.errors.add('${entry.fileName}: $error');
-          await _log(
-            category: category.name,
-            fileName: entry.fileName,
-            direction: _receiveDirectionName(category),
-            status: SyncLogStatus.error.name,
-            message: 'Ошибка приёма файла: $error',
-          );
-          if (connection.isClosed) {
-            break;
+            if (connection.isClosed) {
+              break;
+            }
           }
         }
-      }
 
-      activeBytes.remove(index);
-      processed++;
-      if (item.action != _PlanAction.deleteLocal) {
-        completedBytes += item.entry.size;
-        if (completedBytes > plan.totalBytes) {
-          completedBytes = plan.totalBytes;
+        activeBytes.remove(index);
+        processed++;
+        if (item.action != _PlanAction.deleteLocal) {
+          completedBytes += item.entry.size;
+          if (completedBytes > plan.totalBytes) {
+            completedBytes = plan.totalBytes;
+          }
         }
-      }
-      _emit(_snapshot.copyWith(
-        filesTransferred: processed,
-        filesTotal: totalItems,
-        filesRemaining: totalItems - processed,
-        bytesTransferred: completedBytes,
-        totalBytes: plan.totalBytes,
-        speedBytesPerSecond: 0,
-        currentFile: null,
-        currentCategory: null,
-        paused: _paused,
-        pauseReason: _paused ? 'Пауза пользователя' : _snapshot.pauseReason,
-      ));
+        _emit(
+          _snapshot.copyWith(
+            filesTransferred: processed,
+            filesTotal: totalItems,
+            filesRemaining: totalItems - processed,
+            bytesTransferred: completedBytes,
+            totalBytes: plan.totalBytes,
+            speedBytesPerSecond: 0,
+            currentFile: null,
+            currentCategory: null,
+            paused: _paused,
+            pauseReason: _paused ? 'Пауза пользователя' : _snapshot.pauseReason,
+          ),
+        );
       }
     }
 
-    await Future.wait(List<Future<void>>.generate(workerCount, (_) => worker()));
+    await Future.wait(
+      List<Future<void>>.generate(workerCount, (_) => worker()),
+    );
 
-    if (outcome.phase == EnginePhase.idle && !outcome.cancelled && !_cancelRequested) {
+    if (outcome.phase == EnginePhase.idle &&
+        !outcome.cancelled &&
+        !_cancelRequested) {
       await _syncVaultServices(connection, rules, outcome);
     }
     return outcome;
@@ -1866,7 +2013,9 @@ class SyncEngine {
     return _BatteryGate(
       pauseAll: false,
       allowVideos: !videoOnlyCharging,
-      message: videoOnlyCharging ? 'Видео синхронизируется только на зарядке' : null,
+      message: videoOnlyCharging
+          ? 'Видео синхронизируется только на зарядке'
+          : null,
     );
   }
 
@@ -1942,11 +2091,17 @@ class SyncEngine {
     required String peerName,
   }) async {
     final conflictPolicy =
-        await _db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ?? 'keepBoth';
+        await _db.getKv(KvKeys.conflictPolicy, defaultValue: 'keepBoth') ??
+        'keepBoth';
     final maxReceiveSizeMb =
-        int.tryParse(await _db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ?? '0') ?? 0;
-    final maxReceiveBytes =
-        maxReceiveSizeMb > 0 ? maxReceiveSizeMb * 1024 * 1024 : 0;
+        int.tryParse(
+          await _db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ??
+              '0',
+        ) ??
+        0;
+    final maxReceiveBytes = maxReceiveSizeMb > 0
+        ? maxReceiveSizeMb * 1024 * 1024
+        : 0;
     final localRows = await _db.getAllIndexEntries();
     final activeBySha = <String, FileIndexEntry>{};
     final activeByCategoryName = <String, List<FileIndexEntry>>{};
@@ -1990,8 +2145,9 @@ class SyncEngine {
       // Для категории может быть несколько правил (произвольные папки):
       // удаления применяем, если они включены хотя бы у одного принимающего
       // правила; целевой путь — по первому правилу с заданной подпапкой назначения.
-      final allowDeletions =
-          receiveRules.any((candidate) => candidate.syncDeletions);
+      final allowDeletions = receiveRules.any(
+        (candidate) => candidate.syncDeletions,
+      );
       final isBidirectional = receiveRules.any(
         (candidate) =>
             SyncDirectionX.parse(candidate.direction) ==
@@ -2018,14 +2174,16 @@ class SyncEngine {
             )
             .toList();
         for (final row in rows) {
-          items.add(_PlanItem(
-            action: _PlanAction.deleteLocal,
-            entry: entry,
-            existingRow: row,
-            targetAbsolutePath: row.absolutePath,
-            indexRelativePath: row.relativePath,
-            category: category,
-          ));
+          items.add(
+            _PlanItem(
+              action: _PlanAction.deleteLocal,
+              entry: entry,
+              existingRow: row,
+              targetAbsolutePath: row.absolutePath,
+              indexRelativePath: row.relativePath,
+              category: category,
+            ),
+          );
         }
         continue;
       }
@@ -2051,11 +2209,11 @@ class SyncEngine {
         continue;
       }
 
-      final key =
-          '${category.name}|${entry.fileName.toLowerCase()}';
-      final sameNameRows = (activeByCategoryName[key] ?? const <FileIndexEntry>[])
-          .where((row) => row.sha256 != entry.sha256)
-          .toList();
+      final key = '${category.name}|${entry.fileName.toLowerCase()}';
+      final sameNameRows =
+          (activeByCategoryName[key] ?? const <FileIndexEntry>[])
+              .where((row) => row.sha256 != entry.sha256)
+              .toList();
 
       FileIndexEntry? overwriteRow;
       FileIndexEntry? conflictRow;
@@ -2070,12 +2228,12 @@ class SyncEngine {
           }
           break;
         }
-        final localChanged = row.modifiedAt
-            .toUtc()
-            .isAfter(last.toUtc().add(const Duration(seconds: 1)));
-        final remoteChanged = entry.modifiedAt
-            .toUtc()
-            .isAfter(last.toUtc().subtract(const Duration(seconds: 1)));
+        final localChanged = row.modifiedAt.toUtc().isAfter(
+          last.toUtc().add(const Duration(seconds: 1)),
+        );
+        final remoteChanged = entry.modifiedAt.toUtc().isAfter(
+          last.toUtc().subtract(const Duration(seconds: 1)),
+        );
         if (localChanged && remoteChanged) {
           if (isBidirectional) {
             conflictRow = row;
@@ -2120,15 +2278,17 @@ class SyncEngine {
         if (conflictPolicy == 'preferRemote') {
           // Политика «заменить удалённым»: локальная версия уходит в корзину
           // (на ПК) либо перезаписывается (на Android).
-          items.add(_PlanItem(
-            action: _PlanAction.overwrite,
-            entry: entry,
-            existingRow: conflictRow,
-            targetAbsolutePath: conflictRow.absolutePath,
-            indexRelativePath: conflictRow.relativePath,
-            category: category,
-            originalRelativePath: entry.relativePath,
-          ));
+          items.add(
+            _PlanItem(
+              action: _PlanAction.overwrite,
+              entry: entry,
+              existingRow: conflictRow,
+              targetAbsolutePath: conflictRow.absolutePath,
+              indexRelativePath: conflictRow.relativePath,
+              category: category,
+              originalRelativePath: entry.relativePath,
+            ),
+          );
           totalBytes += entry.size;
           continue;
         }
@@ -2142,30 +2302,35 @@ class SyncEngine {
         );
         final absoluteDir = p.dirname(conflictRow.absolutePath);
         final relativeDir = PathSanitizer.directoryOf(conflictRow.relativePath);
-        items.add(_PlanItem(
-          action: _PlanAction.conflict,
-          entry: entry,
-          existingRow: conflictRow,
-          targetAbsolutePath: p.join(absoluteDir, conflictName),
-          indexRelativePath:
-              relativeDir.isEmpty ? conflictName : '$relativeDir/$conflictName',
-          category: category,
-          originalRelativePath: entry.relativePath,
-        ));
+        items.add(
+          _PlanItem(
+            action: _PlanAction.conflict,
+            entry: entry,
+            existingRow: conflictRow,
+            targetAbsolutePath: p.join(absoluteDir, conflictName),
+            indexRelativePath: relativeDir.isEmpty
+                ? conflictName
+                : '$relativeDir/$conflictName',
+            category: category,
+            originalRelativePath: entry.relativePath,
+          ),
+        );
         totalBytes += entry.size;
         continue;
       }
 
       if (overwriteRow != null) {
-        items.add(_PlanItem(
-          action: _PlanAction.overwrite,
-          entry: entry,
-          existingRow: overwriteRow,
-          targetAbsolutePath: overwriteRow.absolutePath,
-          indexRelativePath: overwriteRow.relativePath,
-          category: category,
-          originalRelativePath: entry.relativePath,
-        ));
+        items.add(
+          _PlanItem(
+            action: _PlanAction.overwrite,
+            entry: entry,
+            existingRow: overwriteRow,
+            targetAbsolutePath: overwriteRow.absolutePath,
+            indexRelativePath: overwriteRow.relativePath,
+            category: category,
+            originalRelativePath: entry.relativePath,
+          ),
+        );
         totalBytes += entry.size;
         continue;
       }
@@ -2190,18 +2355,22 @@ class SyncEngine {
           );
           absolutePath = p.join(p.dirname(absolutePath), altName);
           final relativeDir = PathSanitizer.directoryOf(relativePath);
-          relativePath = relativeDir.isEmpty ? altName : '$relativeDir/$altName';
+          relativePath = relativeDir.isEmpty
+              ? altName
+              : '$relativeDir/$altName';
         }
       }
-      items.add(_PlanItem(
-        action: _PlanAction.pull,
-        entry: entry,
-        existingRow: null,
-        targetAbsolutePath: absolutePath,
-        indexRelativePath: relativePath,
-        category: category,
-        originalRelativePath: entry.relativePath,
-      ));
+      items.add(
+        _PlanItem(
+          action: _PlanAction.pull,
+          entry: entry,
+          existingRow: null,
+          targetAbsolutePath: absolutePath,
+          indexRelativePath: relativePath,
+          category: category,
+          originalRelativePath: entry.relativePath,
+        ),
+      );
       totalBytes += entry.size;
     }
 
@@ -2224,13 +2393,16 @@ class SyncEngine {
     if (_localIsPc) {
       final root = await _scanner.resolveRootFolderPath();
       if (root.isEmpty) {
-        throw const SyncException('Не выбрана корневая папка ПК для приёма файлов');
+        throw const SyncException(
+          'Не выбрана корневая папка ПК для приёма файлов',
+        );
       }
       final subpath = rule.targetSubpath.trim().isNotEmpty
           ? rule.targetSubpath.trim()
           : category.name;
       final layoutByDate =
-          (await _db.getKv(KvKeys.layoutByDate, defaultValue: 'true')) != 'false';
+          (await _db.getKv(KvKeys.layoutByDate, defaultValue: 'true')) !=
+          'false';
       final String relativeRaw;
       if (layoutByDate) {
         final month = timestamp.toLocal().month.toString().padLeft(2, '0');
@@ -2338,22 +2510,26 @@ class SyncEngine {
         if (!seenDeleted.add('${row.category}|${row.sha256}')) {
           continue;
         }
-        entries.add(ManifestEntry(
-          relativePath: row.relativePath,
-          category: category,
-          size: row.size,
-          modifiedAt: row.modifiedAt,
-          sha256: row.sha256,
-          deleted: true,
-        ).toJson());
+        entries.add(
+          ManifestEntry(
+            relativePath: row.relativePath,
+            category: category,
+            size: row.size,
+            modifiedAt: row.modifiedAt,
+            sha256: row.sha256,
+            deleted: true,
+          ).toJson(),
+        );
       } else if (row.syncState != SyncFileState.failed.name) {
-        entries.add(ManifestEntry(
-          relativePath: row.relativePath,
-          category: category,
-          size: row.size,
-          modifiedAt: row.modifiedAt,
-          sha256: row.sha256,
-        ).toJson());
+        entries.add(
+          ManifestEntry(
+            relativePath: row.relativePath,
+            category: category,
+            size: row.size,
+            modifiedAt: row.modifiedAt,
+            sha256: row.sha256,
+          ).toJson(),
+        );
       }
     }
     return <String, dynamic>{
@@ -2382,18 +2558,17 @@ class SyncEngine {
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
     final compress = params['compress'] != false;
     final delta = params['delta'] == true;
-    final deltaBlockSize = (params['deltaBlockSize'] as num?)?.toInt() ?? 256 * 1024;
-    List<String>? deltaHashes;
+    final rawDeltaBlockSize = (params['deltaBlockSize'] as num?)?.toInt();
     final rawDeltaHashes = params['deltaHashes'];
-    if (delta && rawDeltaHashes is List) {
-      deltaHashes = rawDeltaHashes.map((item) => '$item').toList(growable: false);
-    }
+    List<String>? deltaHashes;
+    var deltaBlockSize = 256 * 1024;
 
     FileIndexEntry? row = await _db.findIndexEntry(relativePath, category.name);
     if (row == null ||
         row.sha256 != sha256 ||
         row.syncState == SyncFileState.deleted.name) {
-      row = await _db.findActiveBySha(sha256, category: category.name) ??
+      row =
+          await _db.findActiveBySha(sha256, category: category.name) ??
           await _db.findActiveBySha(sha256);
     }
     if (row == null) {
@@ -2416,6 +2591,25 @@ class SyncEngine {
         'error':
             'Размер файла изменился после индексации (ожидалось ${row.size}, фактически $actualSize)',
       };
+    }
+    // Валидация параметров дельты от пира: недопустимый размер блока или
+    // завышенный список хешей не должен приводить к OOM/CPU-нагрузке —
+    // в таком случае дельта игнорируется и выполняется полная передача.
+    if (delta &&
+        rawDeltaBlockSize != null &&
+        rawDeltaBlockSize >= 64 * 1024 &&
+        rawDeltaBlockSize <= 4 * 1024 * 1024 &&
+        rawDeltaHashes is List &&
+        rawDeltaHashes.length <= 1 << 20) {
+      final expectedBlocks = actualSize <= 0
+          ? 0
+          : (actualSize + rawDeltaBlockSize - 1) ~/ rawDeltaBlockSize;
+      if (expectedBlocks > 0 && rawDeltaHashes.length == expectedBlocks) {
+        deltaBlockSize = rawDeltaBlockSize;
+        deltaHashes = rawDeltaHashes
+            .map((item) => '$item')
+            .toList(growable: false);
+      }
     }
     final result = await FileTransferSender.sendFile(
       connection: connection,
@@ -2462,7 +2656,9 @@ class SyncEngine {
     return segments.join('/');
   }
 
-  Future<Map<String, dynamic>> _handleRemoteList(Map<String, dynamic> params) async {
+  Future<Map<String, dynamic>> _handleRemoteList(
+    Map<String, dynamic> params,
+  ) async {
     final query = _paramString(params, 'query').trim().toLowerCase();
     final categoryFilter = _paramString(params, 'category').trim();
     final hasFolder = params.containsKey('folder');
@@ -2495,7 +2691,9 @@ class SyncEngine {
 
     // Старый формат (без параметра folder): плоский список всех файлов.
     if (!hasFolder) {
-      final limited = matching.length > 1000 ? matching.sublist(0, 1000) : matching;
+      final limited = matching.length > 1000
+          ? matching.sublist(0, 1000)
+          : matching;
       return <String, dynamic>{
         'entries': limited.map(_remoteFileJson).toList(growable: false),
         'total': matching.length,
@@ -2523,7 +2721,8 @@ class SyncEngine {
         final existing = folders[childPath];
         folders[childPath] = (
           count: (existing?.count ?? 0) + 1,
-          modifiedAt: existing == null || row.modifiedAt.isAfter(existing.modifiedAt)
+          modifiedAt:
+              existing == null || row.modifiedAt.isAfter(existing.modifiedAt)
               ? row.modifiedAt
               : existing.modifiedAt,
         );
@@ -2559,21 +2758,26 @@ class SyncEngine {
     } catch (_) {
       // Физический каталог недоступен — показываем только индекс.
     }
-    final folderList = folders.entries
-        .map(
-          (entry) => <String, dynamic>{
-            'path': entry.key,
-            'name': entry.key.contains('/')
-                ? entry.key.substring(entry.key.lastIndexOf('/') + 1)
-                : entry.key,
-            'count': entry.value.count,
-            'modifiedAt': entry.value.modifiedAt.toUtc().millisecondsSinceEpoch,
-          },
-        )
-        .toList()
-      ..sort(
-        (a, b) => '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()),
-      );
+    final folderList =
+        folders.entries
+            .map(
+              (entry) => <String, dynamic>{
+                'path': entry.key,
+                'name': entry.key.contains('/')
+                    ? entry.key.substring(entry.key.lastIndexOf('/') + 1)
+                    : entry.key,
+                'count': entry.value.count,
+                'modifiedAt': entry.value.modifiedAt
+                    .toUtc()
+                    .millisecondsSinceEpoch,
+              },
+            )
+            .toList()
+          ..sort(
+            (a, b) => '${a['name']}'.toLowerCase().compareTo(
+              '${b['name']}'.toLowerCase(),
+            ),
+          );
     if (entries.length > 1000) {
       entries.removeRange(1000, entries.length);
     }
@@ -2618,7 +2822,9 @@ class SyncEngine {
       for (final item in rawEntries) {
         if (item is Map) {
           try {
-            final entry = RemoteFileEntry.fromJson(Map<String, dynamic>.from(item));
+            final entry = RemoteFileEntry.fromJson(
+              Map<String, dynamic>.from(item),
+            );
             if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
               entries.add(entry);
             }
@@ -2647,7 +2853,9 @@ class SyncEngine {
     return RemoteListing(
       entries: entries,
       folders: folders,
-      total: (response['total'] as num?)?.toInt() ?? entries.length + folders.length,
+      total:
+          (response['total'] as num?)?.toInt() ??
+          entries.length + folders.length,
     );
   }
 
@@ -2699,7 +2907,9 @@ class SyncEngine {
     return null;
   }
 
-  Future<Map<String, dynamic>> _handleRemoteMkdir(Map<String, dynamic> params) async {
+  Future<Map<String, dynamic>> _handleRemoteMkdir(
+    Map<String, dynamic> params,
+  ) async {
     final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
     final rawName = _paramString(params, 'name').trim();
     if (rawName.isEmpty) {
@@ -2711,7 +2921,10 @@ class SyncEngine {
     }
     final root = await _scanner.resolveRootFolderPath();
     if (root.trim().isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Корневая папка не выбрана'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Корневая папка не выбрана',
+      };
     }
     final relativeParts = <String>[
       if (folder.isNotEmpty) ...folder.split('/'),
@@ -2738,22 +2951,35 @@ class SyncEngine {
     }
   }
 
-  Future<Map<String, dynamic>> _handleRemoteRename(Map<String, dynamic> params) async {
-    final relativePath = _paramString(params, 'relativePath').replaceAll('\\', '/');
+  Future<Map<String, dynamic>> _handleRemoteRename(
+    Map<String, dynamic> params,
+  ) async {
+    final relativePath = _paramString(
+      params,
+      'relativePath',
+    ).replaceAll('\\', '/');
     final rawName = _paramString(params, 'newName').trim();
     if (relativePath.isEmpty || rawName.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Не указан файл или новое имя'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Не указан файл или новое имя',
+      };
     }
     final row = await _findRemoteRow(relativePath);
     if (row == null) {
-      return <String, dynamic>{'ok': false, 'error': 'Файл не найден в индексе'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Файл не найден в индексе',
+      };
     }
     final safeName = PathSanitizer.sanitizeFileName(rawName);
     if (safeName.isEmpty || safeName == 'unnamed') {
       return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя файла'};
     }
     final dirRelative = PathSanitizer.directoryOf(relativePath);
-    final newRelative = dirRelative.isEmpty ? safeName : '$dirRelative/$safeName';
+    final newRelative = dirRelative.isEmpty
+        ? safeName
+        : '$dirRelative/$safeName';
     if (newRelative == relativePath) {
       return <String, dynamic>{'ok': true, 'relativePath': relativePath};
     }
@@ -2766,11 +2992,17 @@ class SyncEngine {
     }
     final source = File(_ioPath(row.absolutePath));
     if (!await source.exists()) {
-      return <String, dynamic>{'ok': false, 'error': 'Файл отсутствует на диске'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Файл отсутствует на диске',
+      };
     }
     final newAbsolute = p.join(p.dirname(row.absolutePath), safeName);
     if (await File(_ioPath(newAbsolute)).exists()) {
-      return <String, dynamic>{'ok': false, 'error': 'Файл с таким именем уже существует'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Файл с таким именем уже существует',
+      };
     }
     try {
       await source.rename(_ioPath(newAbsolute));
@@ -2785,7 +3017,8 @@ class SyncEngine {
         fileName: safeName,
         direction: 'remote',
         status: SyncLogStatus.success.name,
-        message: 'Файл переименован через удалённый проводник: $relativePath → $newRelative',
+        message:
+            'Файл переименован через удалённый проводник: $relativePath → $newRelative',
       );
       return <String, dynamic>{
         'ok': true,
@@ -2797,14 +3030,22 @@ class SyncEngine {
     }
   }
 
-  Future<Map<String, dynamic>> _handleRemoteDelete(Map<String, dynamic> params) async {
-    final relativePath = _paramString(params, 'relativePath').replaceAll('\\', '/');
+  Future<Map<String, dynamic>> _handleRemoteDelete(
+    Map<String, dynamic> params,
+  ) async {
+    final relativePath = _paramString(
+      params,
+      'relativePath',
+    ).replaceAll('\\', '/');
     if (relativePath.isEmpty) {
       return <String, dynamic>{'ok': false, 'error': 'Не указан файл'};
     }
     final row = await _findRemoteRow(relativePath);
     if (row == null) {
-      return <String, dynamic>{'ok': false, 'error': 'Файл не найден в индексе'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Файл не найден в индексе',
+      };
     }
     try {
       final absolute = row.absolutePath;
@@ -2822,7 +3063,8 @@ class SyncEngine {
         fileName: PathSanitizer.fileNameOf(row.relativePath),
         direction: 'remote',
         status: SyncLogStatus.success.name,
-        message: 'Файл удалён через удалённый проводник: $relativePath${_localIsPc ? ' (перемещён в корзину версий)' : ''}',
+        message:
+            'Файл удалён через удалённый проводник: $relativePath${_localIsPc ? ' (перемещён в корзину версий)' : ''}',
       );
       return <String, dynamic>{'ok': true};
     } catch (error) {
@@ -2864,13 +3106,18 @@ class SyncEngine {
       timeout: const Duration(seconds: 15),
     );
     if (response['ok'] != true) {
-      throw SyncException('${response['error'] ?? 'Не удалось переименовать файл'}');
+      throw SyncException(
+        '${response['error'] ?? 'Не удалось переименовать файл'}',
+      );
     }
     return '${response['relativePath'] ?? entry.relativePath}';
   }
 
   /// Удаляет файл на сопряжённом устройстве (на ПК — в корзину версий).
-  Future<void> deleteRemoteEntry(RemoteFileEntry entry, {String? peerId}) async {
+  Future<void> deleteRemoteEntry(
+    RemoteFileEntry entry, {
+    String? peerId,
+  }) async {
     final connection = await _ensureServiceConnection(peerId: peerId);
     final response = await connection.request(
       'remote_delete',
@@ -2950,7 +3197,9 @@ class SyncEngine {
               final entry = RemoteFileEntry.fromJson(payload);
               await deleteRemoteEntry(entry, peerId: targetPeer);
             default:
-              throw SyncException('Неизвестный тип операции очереди: ${row.type}');
+              throw SyncException(
+                'Неизвестный тип операции очереди: ${row.type}',
+              );
           }
           await _db.deleteRemoteQueueEntry(row.id);
           done++;
@@ -2993,10 +3242,27 @@ class SyncEngine {
 
   FileCategory _inferCategoryFromPath(String path) {
     final ext = p.extension(path).toLowerCase();
-    if (const <String>{'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif'}.contains(ext)) {
+    if (const <String>{
+      '.jpg',
+      '.jpeg',
+      '.png',
+      '.gif',
+      '.webp',
+      '.bmp',
+      '.heic',
+      '.heif',
+    }.contains(ext)) {
       return FileCategory.photos;
     }
-    if (const <String>{'.mp4', '.mov', '.mkv', '.avi', '.webm', '.3gp', '.m4v'}.contains(ext)) {
+    if (const <String>{
+      '.mp4',
+      '.mov',
+      '.mkv',
+      '.avi',
+      '.webm',
+      '.3gp',
+      '.m4v',
+    }.contains(ext)) {
       return FileCategory.videos;
     }
     return FileCategory.documents;
@@ -3012,11 +3278,20 @@ class SyncEngine {
     final fileNameRaw = _paramString(params, 'fileName').trim();
     final size = (params['size'] as num?)?.toInt() ?? -1;
     final category = fileCategoryFromWire(_paramString(params, 'category'));
-    if (transferId.isEmpty || sha256.isEmpty || fileNameRaw.isEmpty || size < 0) {
-      return <String, dynamic>{'ok': false, 'error': 'Некорректные параметры загрузки'};
+    if (transferId.isEmpty ||
+        sha256.isEmpty ||
+        fileNameRaw.isEmpty ||
+        size < 0) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Некорректные параметры загрузки',
+      };
     }
     if (!category.isFileCategory) {
-      return <String, dynamic>{'ok': false, 'error': 'Недопустимая категория файла'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Недопустимая категория файла',
+      };
     }
     final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
     try {
@@ -3024,20 +3299,49 @@ class SyncEngine {
       final rules = await _db.getRules();
       SyncRule? rule;
       for (final candidate in rules) {
-        if (candidate.category == category.name && candidate.enabled) {
+        if (candidate.category == category.name &&
+            candidate.enabled &&
+            SyncDirectionX.parse(candidate.direction)
+                .allowsReceive(localIsPc: _localIsPc)) {
           rule = candidate;
           break;
         }
       }
-      rule ??= SyncRule(
-        id: 0,
+      if (rule == null) {
+        return <String, dynamic>{
+          'ok': false,
+          'error':
+              'Приём категории «${category.label}» запрещён правилами синхронизации',
+        };
+      }
+      final maxReceiveMb =
+          int.tryParse(
+            await _db.getKv(KvKeys.maxReceiveFileSizeMb, defaultValue: '0') ??
+                '0',
+          ) ??
+          0;
+      if (maxReceiveMb > 0 && size > maxReceiveMb * 1024 * 1024) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Файл превышает лимит размера при приёме ($maxReceiveMb МБ)',
+        };
+      }
+      final rulesEngine = RulesEngine(db: _db, clock: _clock);
+      final automationRules = await rulesEngine.loadRules();
+      final ruleContext = FileRuleContext(
+        peerName: senderName,
+        peerPlatform: connection.peer?.platform ?? '',
         category: category.name,
-        sourcePath: '',
-        targetSubpath: '',
-        direction: SyncDirection.bidirectional.name,
-        enabled: true,
-        syncDeletions: false,
+        relativePath: safeName,
+        sizeBytes: size,
       );
+      if (!rulesEngine.allowsPeer(automationRules, ruleContext) ||
+          rulesEngine.shouldSkipFile(automationRules, ruleContext)) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Загрузка отклонена правилами автоматизации',
+        };
+      }
       final now = _clock();
       final entry = ManifestEntry(
         relativePath: safeName,
@@ -3087,6 +3391,7 @@ class SyncEngine {
         size: size,
         modifiedAt: now.toUtc(),
         senderName: senderName,
+        connection: connection,
       );
       return <String, dynamic>{'ok': true};
     } catch (error) {
@@ -3127,7 +3432,8 @@ class SyncEngine {
         fileName: PathSanitizer.fileNameOf(upload.indexRelativePath),
         direction: 'upload',
         status: SyncLogStatus.success.name,
-        message: 'Получен файл от ${upload.senderName} через загрузку на устройство (${_formatBytes(upload.size)}): ${upload.indexRelativePath}',
+        message:
+            'Получен файл от ${upload.senderName} через загрузку на устройство (${_formatBytes(upload.size)}): ${upload.indexRelativePath}',
       );
       return <String, dynamic>{
         'ok': true,
@@ -3140,7 +3446,8 @@ class SyncEngine {
         fileName: upload.originalRelativePath,
         direction: 'upload',
         status: SyncLogStatus.error.name,
-        message: 'Ошибка приёма загружаемого файла от ${upload.senderName}: $error',
+        message:
+            'Ошибка приёма загружаемого файла от ${upload.senderName}: $error',
       );
       return <String, dynamic>{'ok': false, 'error': '$error'};
     }
@@ -3151,7 +3458,9 @@ class SyncEngine {
       final support = await getApplicationSupportDirectory();
       return Directory(p.join(support.path, 'chat_attachments'));
     } catch (_) {
-      return Directory(p.join(Directory.systemTemp.path, 'lan_sync_chat_attachments'));
+      return Directory(
+        p.join(Directory.systemTemp.path, 'lan_sync_chat_attachments'),
+      );
     }
   }
 
@@ -3170,10 +3479,34 @@ class SyncEngine {
         fileNameRaw.isEmpty ||
         sha256.isEmpty ||
         size < 0) {
-      return <String, dynamic>{'ok': false, 'error': 'Некорректные параметры вложения'};
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Некорректные параметры вложения',
+      };
     }
     final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
+    if (size > 200 * 1024 * 1024) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Вложение больше 200 МБ отклонено',
+      };
+    }
     try {
+      final rulesEngine = RulesEngine(db: _db, clock: _clock);
+      final automationRules = await rulesEngine.loadRules();
+      if (!rulesEngine.allowsPeer(
+        automationRules,
+        FileRuleContext(
+          peerName: senderName,
+          peerPlatform: connection.peer?.platform ?? '',
+        ),
+      )) {
+        return <String, dynamic>{
+          'ok': false,
+          'error':
+              'Вложения от этого устройства отключены правилом автоматизации',
+        };
+      }
       final root = await _chatAttachmentsRoot();
       final safeSender = PathSanitizer.sanitizeFileName(senderName);
       final safeMessage = PathSanitizer.sanitizeFileName(messageId);
@@ -3195,6 +3528,7 @@ class SyncEngine {
         messageId: messageId,
         senderName: senderName,
         fileName: safeName,
+        connection: connection,
       );
       return <String, dynamic>{'ok': true};
     } catch (error) {
@@ -3225,7 +3559,8 @@ class SyncEngine {
         fileName: upload.fileName,
         direction: 'chat',
         status: SyncLogStatus.success.name,
-        message: 'Получено вложение LAN-чата от ${upload.senderName} (${_formatBytes(received.size)}): $savedPath',
+        message:
+            'Получено вложение LAN-чата от ${upload.senderName} (${_formatBytes(received.size)}): $savedPath',
       );
       return <String, dynamic>{'ok': true, 'size': received.size};
     } catch (error) {
@@ -3234,7 +3569,8 @@ class SyncEngine {
         fileName: upload.fileName,
         direction: 'chat',
         status: SyncLogStatus.error.name,
-        message: 'Ошибка приёма вложения LAN-чата от ${upload.senderName}: $error',
+        message:
+            'Ошибка приёма вложения LAN-чата от ${upload.senderName}: $error',
       );
       return <String, dynamic>{'ok': false, 'error': '$error'};
     }
@@ -3256,19 +3592,21 @@ class SyncEngine {
     final peerName = connection.peer?.name ?? 'peer';
     final transferId = 'chat-$messageId-${_crypto.randomHex(4)}';
     final startedAt = _clock();
-    _upsertTransfer(TransferRecord(
-      id: transferId,
-      peerName: peerName,
-      fileName: fileName,
-      category: FileCategory.custom,
-      receivedBytes: 0,
-      totalBytes: size,
-      speedBytesPerSecond: 0,
-      incoming: false,
-      startedAt: startedAt,
-      updatedAt: startedAt,
-      status: TransferRecordStatus.active,
-    ));
+    _upsertTransfer(
+      TransferRecord(
+        id: transferId,
+        peerName: peerName,
+        fileName: fileName,
+        category: FileCategory.custom,
+        receivedBytes: 0,
+        totalBytes: size,
+        speedBytesPerSecond: 0,
+        incoming: false,
+        startedAt: startedAt,
+        updatedAt: startedAt,
+        status: TransferRecordStatus.active,
+      ),
+    );
     var began = false;
     try {
       final begin = await connection.request(
@@ -3379,19 +3717,21 @@ class SyncEngine {
     final shortSha = sha256.length >= 8 ? sha256.substring(0, 8) : sha256;
     final transferId = 'upload-${_crypto.randomHex(6)}-$shortSha';
     final startedAt = _clock();
-    _upsertTransfer(TransferRecord(
-      id: transferId,
-      peerName: peerName,
-      fileName: fileName,
-      category: targetCategory,
-      receivedBytes: 0,
-      totalBytes: size,
-      speedBytesPerSecond: 0,
-      incoming: false,
-      startedAt: startedAt,
-      updatedAt: startedAt,
-      status: TransferRecordStatus.active,
-    ));
+    _upsertTransfer(
+      TransferRecord(
+        id: transferId,
+        peerName: peerName,
+        fileName: fileName,
+        category: targetCategory,
+        receivedBytes: 0,
+        totalBytes: size,
+        speedBytesPerSecond: 0,
+        incoming: false,
+        startedAt: startedAt,
+        updatedAt: startedAt,
+        status: TransferRecordStatus.active,
+      ),
+    );
     var began = false;
     try {
       final begin = await connection.request(
@@ -3464,7 +3804,8 @@ class SyncEngine {
         fileName: fileName,
         direction: 'upload',
         status: SyncLogStatus.success.name,
-        message: 'Файл отправлен на устройство $peerName (${_formatBytes(size)}): $relativePath',
+        message:
+            'Файл отправлен на устройство $peerName (${_formatBytes(size)}): $relativePath',
       );
       return relativePath;
     } catch (error) {
@@ -3506,12 +3847,9 @@ class SyncEngine {
       base = await getExternalStorageDirectory();
     }
     base ??= await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(
-      base.path,
-      'LAN Sync Remote',
-      safePeer,
-      entry.category.name,
-    ));
+    final dir = Directory(
+      p.join(base.path, 'LAN Sync Remote', safePeer, entry.category.name),
+    );
     await dir.create(recursive: true);
     final targetPath = PathSanitizer.joinAbsolute(
       dir.path,
@@ -3522,19 +3860,21 @@ class SyncEngine {
         : entry.sha256;
     final transferId = 'remote-${_crypto.randomHex(6)}-$shortSha';
     final startedAt = _clock();
-    _upsertTransfer(TransferRecord(
-      id: transferId,
-      peerName: remoteName,
-      fileName: entry.fileName,
-      category: entry.category,
-      receivedBytes: 0,
-      totalBytes: entry.size,
-      speedBytesPerSecond: 0,
-      incoming: true,
-      startedAt: startedAt,
-      updatedAt: startedAt,
-      status: TransferRecordStatus.active,
-    ));
+    _upsertTransfer(
+      TransferRecord(
+        id: transferId,
+        peerName: remoteName,
+        fileName: entry.fileName,
+        category: entry.category,
+        receivedBytes: 0,
+        totalBytes: entry.size,
+        speedBytesPerSecond: 0,
+        incoming: true,
+        startedAt: startedAt,
+        updatedAt: startedAt,
+        status: TransferRecordStatus.active,
+      ),
+    );
     try {
       final received = await FileTransferReceiver.receive(
         connection: connection,
@@ -3572,14 +3912,16 @@ class SyncEngine {
         ),
       );
       try {
-        await File(_ioPath(targetPath)).setLastModified(entry.modifiedAt.toLocal());
+        await File(_ioPath(targetPath))
+            .setLastModified(entry.modifiedAt.toLocal());
       } catch (_) {}
       await _log(
         category: entry.category.name,
         fileName: entry.fileName,
         direction: 'download',
         status: SyncLogStatus.success.name,
-        message: 'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): ${received.path}',
+        message:
+            'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): ${received.path}',
       );
       return received.path;
     } catch (error) {
@@ -3611,11 +3953,13 @@ class SyncEngine {
     } catch (_) {
       base = Directory.systemTemp;
     }
-    final dir = Directory(p.join(
-      base.path,
-      'lan_sync_preview',
-      PathSanitizer.sanitizeFileName(remoteName),
-    ));
+    final dir = Directory(
+      p.join(
+        base.path,
+        'lan_sync_preview',
+        PathSanitizer.sanitizeFileName(remoteName),
+      ),
+    );
     await dir.create(recursive: true);
     final safeName = PathSanitizer.sanitizeFileName(entry.fileName);
     final prefix = entry.sha256.length >= 8
@@ -3772,26 +4116,31 @@ class SyncEngine {
           } else {
             deletedAt = (await batchEntity.stat()).modified;
           }
-          await for (final entity
-              in batchEntity.list(recursive: true, followLinks: false)) {
+          await for (final entity in batchEntity.list(
+            recursive: true,
+            followLinks: false,
+          )) {
             if (entity is! File) {
               continue;
             }
             try {
-              final entityPath =
-                  PathSanitizer.stripWindowsLongPathPrefix(entity.path);
+              final entityPath = PathSanitizer.stripWindowsLongPathPrefix(
+                entity.path,
+              );
               final batchPath = PathSanitizer.stripWindowsLongPathPrefix(
                 batchEntity.path,
               );
               final relative = p.relative(entityPath, from: batchPath);
               final stat = await entity.stat();
-              items.add(TrashItem(
-                batchName: batchName,
-                relativePath: relative.replaceAll('\\', '/'),
-                size: stat.size,
-                deletedAt: deletedAt,
-                originalPath: p.join(root, relative),
-              ));
+              items.add(
+                TrashItem(
+                  batchName: batchName,
+                  relativePath: relative.replaceAll('\\', '/'),
+                  size: stat.size,
+                  deletedAt: deletedAt,
+                  originalPath: p.join(root, relative),
+                ),
+              );
             } catch (_) {
               // Отдельный повреждённый элемент корзины пропускаем.
             }
@@ -3803,14 +4152,16 @@ class SyncEngine {
             final name = p.basename(
               PathSanitizer.stripWindowsLongPathPrefix(batchEntity.path),
             );
-            items.add(TrashItem(
-              batchName: '',
-              relativePath: name,
-              size: stat.size,
-              deletedAt: stat.modified,
-              originalPath: p.join(root, 'Restored', name),
-              legacy: true,
-            ));
+            items.add(
+              TrashItem(
+                batchName: '',
+                relativePath: name,
+                size: stat.size,
+                deletedAt: stat.modified,
+                originalPath: p.join(root, 'Restored', name),
+                legacy: true,
+              ),
+            );
           } catch (_) {}
         }
       }
@@ -3853,7 +4204,9 @@ class SyncEngine {
   /// для старого формата). При занятом пути создаётся копия с суффиксом конфликта.
   Future<String> restoreTrashItem(TrashItem item) async {
     if (!_localIsPc) {
-      throw const SyncException('Восстановление из корзины доступно только на ПК');
+      throw const SyncException(
+        'Восстановление из корзины доступно только на ПК',
+      );
     }
     final root = await _scanner.resolveRootFolderPath();
     if (root.isEmpty) {
@@ -3867,10 +4220,9 @@ class SyncEngine {
       targetOriginal = p.join(root, 'Restored', item.relativePath);
     } else {
       final batchDir = p.join(trashPath, item.batchName);
-      source = File(_ioPath(p.joinAll(<String>[
-        batchDir,
-        ...item.relativePath.split('/'),
-      ])));
+      source = File(
+        _ioPath(p.joinAll(<String>[batchDir, ...item.relativePath.split('/')])),
+      );
       targetOriginal = p.joinAll(<String>[
         root,
         ...item.relativePath.split('/'),
@@ -3932,7 +4284,9 @@ class SyncEngine {
       return 0;
     }
     final settings = await _db.getSettings();
-    final cutoff = _clock().subtract(Duration(days: settings.trashRetentionDays));
+    final cutoff = _clock().subtract(
+      Duration(days: settings.trashRetentionDays),
+    );
     var removed = 0;
     try {
       await for (final entity in dir.list(followLinks: false)) {
@@ -3957,7 +4311,10 @@ class SyncEngine {
   // ---------------------------------------------------------------------------
 
   /// Добавляет файлы из Share Intent в индекс и немедленно запускает синхронизацию.
-  Future<int> handleSharedFiles(List<String> paths, {String? senderHint}) async {
+  Future<int> handleSharedFiles(
+    List<String> paths, {
+    String? senderHint,
+  }) async {
     if (paths.isEmpty) {
       return 0;
     }

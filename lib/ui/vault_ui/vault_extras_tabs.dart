@@ -135,7 +135,10 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(appServicesProvider).vault.createPasskey(
+      await ref
+          .read(appServicesProvider)
+          .vault
+          .createPasskey(
             rpId: rpController.text,
             rpName: rpNameController.text,
             username: userController.text,
@@ -164,7 +167,9 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Удалить passkey?'),
-        content: Text('${entry.rpId} · ${entry.username} будет удалён из Vault без возможности восстановления.'),
+        content: Text(
+          '${entry.rpId} · ${entry.username} будет удалён из Vault без возможности восстановления.',
+        ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -192,7 +197,10 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
           .exportPasskeyDescriptor(entry.id);
       await Clipboard.setData(ClipboardData(text: json));
       if (mounted) {
-        _snack(context, 'Публичный дескриптор passkey скопирован в буфер обмена.');
+        _snack(
+          context,
+          'Публичный дескриптор passkey скопирован в буфер обмена.',
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -216,7 +224,9 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
                 child: Text(
                   'Passkeys хранятся локально в зашифрованном виде (ECDSA P-256, AES-256-GCM). '
                   'Публичный дескриптор можно скопировать для использования в WebAuthn-сценариях.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -232,53 +242,62 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
           child: items == null
               ? const Center(child: CircularProgressIndicator())
               : items.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Passkeys пока нет. Создайте первый ключ — он появится здесь.',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, index) {
-                        final entry = items[index];
-                        return Card(
-                          margin: EdgeInsets.zero,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: scheme.primaryContainer,
-                              child: Icon(Icons.vpn_key_rounded, color: scheme.onPrimaryContainer),
-                            ),
-                            title: Text(
-                              entry.rpName.isEmpty ? entry.rpId : '${entry.rpName} (${entry.rpId})',
-                            ),
-                            subtitle: Text(
-                              '${entry.username} · ${entry.algorithm} · подписей: ${entry.signCount}\n'
-                              'Создан: ${formatDateTime(entry.createdAt.toLocal())}',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            isThreeLine: true,
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                IconButton(
-                                  tooltip: 'Копировать публичный дескриптор',
-                                  icon: const Icon(Icons.copy_rounded, size: 18),
-                                  onPressed: () => unawaited(_exportDescriptor(entry)),
-                                ),
-                                IconButton(
-                                  tooltip: context.tr('Удалить'),
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                                  onPressed: () => unawaited(_delete(entry)),
-                                ),
-                              ],
-                            ),
+              ? Center(
+                  child: Text(
+                    'Passkeys пока нет. Создайте первый ключ — он появится здесь.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (context, index) {
+                    final entry = items[index];
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: scheme.primaryContainer,
+                          child: Icon(
+                            Icons.vpn_key_rounded,
+                            color: scheme.onPrimaryContainer,
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                        title: Text(
+                          entry.rpName.isEmpty
+                              ? entry.rpId
+                              : '${entry.rpName} (${entry.rpId})',
+                        ),
+                        subtitle: Text(
+                          '${entry.username} · ${entry.algorithm} · подписей: ${entry.signCount}\n'
+                          'Создан: ${formatDateTime(entry.createdAt.toLocal())}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        isThreeLine: true,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            IconButton(
+                              tooltip: 'Копировать публичный дескриптор',
+                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              onPressed: () =>
+                                  unawaited(_exportDescriptor(entry)),
+                            ),
+                            IconButton(
+                              tooltip: context.tr('Удалить'),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                              ),
+                              onPressed: () => unawaited(_delete(entry)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -421,7 +440,9 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Удалить заметку?'),
-        content: Text('Заметка «${note.title}» и её вложения будут удалены без возможности восстановления.'),
+        content: Text(
+          'Заметка «${note.title}» и её вложения будут удалены без возможности восстановления.',
+        ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -443,7 +464,9 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
 
   Future<void> _addAttachment(VaultNote note) async {
     try {
-      final picked = await FilePicker.pickFile(dialogTitle: 'Вложение к защищённой заметке');
+      final picked = await FilePicker.pickFile(
+        dialogTitle: 'Вложение к защищённой заметке',
+      );
       final path = picked?.path;
       if (path == null || path.isEmpty || !mounted) {
         return;
@@ -455,7 +478,10 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
         }
         return;
       }
-      await ref.read(appServicesProvider).vault.addNoteAttachment(
+      await ref
+          .read(appServicesProvider)
+          .vault
+          .addNoteAttachment(
             noteId: note.id,
             name: p.basename(path),
             bytes: bytes,
@@ -497,18 +523,25 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            Future<List<VaultNoteAttachment>> loader() =>
-                ref.read(appServicesProvider).vault.listNoteAttachments(note.id);
+            Future<List<VaultNoteAttachment>> loader() => ref
+                .read(appServicesProvider)
+                .vault
+                .listNoteAttachments(note.id);
             return AlertDialog(
               icon: const Icon(Icons.attach_file_rounded),
-              title: Text('Вложения · ${note.title}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(
+                'Вложения · ${note.title}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               content: SizedBox(
                 width: 520,
                 height: 360,
                 child: FutureBuilder<List<VaultNoteAttachment>>(
                   future: loader(),
                   builder: (context, snapshot) {
-                    final items = snapshot.data ?? const <VaultNoteAttachment>[];
+                    final items =
+                        snapshot.data ?? const <VaultNoteAttachment>[];
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Center(child: CircularProgressIndicator());
                     }
@@ -532,8 +565,12 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               IconButton(
-                                tooltip: 'Извлечь (расшифровать во временную папку)',
-                                icon: const Icon(Icons.file_download_outlined, size: 20),
+                                tooltip:
+                                    'Извлечь (расшифровать во временную папку)',
+                                icon: const Icon(
+                                  Icons.file_download_outlined,
+                                  size: 20,
+                                ),
                                 onPressed: () async {
                                   try {
                                     final bytes = await ref
@@ -541,23 +578,36 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
                                         .vault
                                         .readNoteAttachment(item.id);
                                     final base = await getTemporaryDirectory();
-                                    final dir = Directory(p.join(base.path, 'lan_sync_vault_notes'));
+                                    final dir = Directory(
+                                      p.join(base.path, 'lan_sync_vault_notes'),
+                                    );
                                     await dir.create(recursive: true);
-                                    final out = File(p.join(dir.path, item.name));
+                                    final out = File(
+                                      p.join(dir.path, item.name),
+                                    );
                                     await out.writeAsBytes(bytes, flush: true);
                                     if (context.mounted) {
-                                      _snack(context, 'Файл расшифрован: ${out.path}');
+                                      _snack(
+                                        context,
+                                        'Файл расшифрован: ${out.path}',
+                                      );
                                     }
                                   } catch (error) {
                                     if (context.mounted) {
-                                      _snack(context, 'Не удалось расшифровать вложение: $error');
+                                      _snack(
+                                        context,
+                                        'Не удалось расшифровать вложение: $error',
+                                      );
                                     }
                                   }
                                 },
                               ),
                               IconButton(
                                 tooltip: context.tr('Удалить'),
-                                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 20,
+                                ),
                                 onPressed: () async {
                                   await ref
                                       .read(appServicesProvider)
@@ -611,7 +661,9 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
               Expanded(
                 child: Text(
                   'Защищённые заметки и вложения шифруются мастер-ключом Vault (AES-256-GCM) и хранятся только на устройстве.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -627,53 +679,60 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
           child: notes == null
               ? const Center(child: CircularProgressIndicator())
               : notes.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Защищённых заметок пока нет.',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: notes.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, index) {
-                        final note = notes[index];
-                        return Card(
-                          margin: EdgeInsets.zero,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: scheme.secondaryContainer,
-                              child: Icon(
-                                Icons.sticky_note_2_outlined,
-                                color: scheme.onSecondaryContainer,
-                              ),
-                            ),
-                            title: Text(note.title),
-                            subtitle: Text(
-                              'Обновлена: ${formatDateTime(note.updatedAt.toLocal())}',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            onTap: () => unawaited(_edit(note)),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                IconButton(
-                                  tooltip: 'Вложения',
-                                  icon: const Icon(Icons.attach_file_rounded, size: 20),
-                                  onPressed: () => unawaited(_openAttachments(note)),
-                                ),
-                                IconButton(
-                                  tooltip: context.tr('Удалить'),
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                                  onPressed: () => unawaited(_delete(note)),
-                                ),
-                              ],
-                            ),
+              ? Center(
+                  child: Text(
+                    'Защищённых заметок пока нет.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: notes.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (context, index) {
+                    final note = notes[index];
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: scheme.secondaryContainer,
+                          child: Icon(
+                            Icons.sticky_note_2_outlined,
+                            color: scheme.onSecondaryContainer,
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                        title: Text(note.title),
+                        subtitle: Text(
+                          'Обновлена: ${formatDateTime(note.updatedAt.toLocal())}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        onTap: () => unawaited(_edit(note)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            IconButton(
+                              tooltip: 'Вложения',
+                              icon: const Icon(
+                                Icons.attach_file_rounded,
+                                size: 20,
+                              ),
+                              onPressed: () =>
+                                  unawaited(_openAttachments(note)),
+                            ),
+                            IconButton(
+                              tooltip: context.tr('Удалить'),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                              ),
+                              onPressed: () => unawaited(_delete(note)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -695,6 +754,7 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
   bool _loaded = false;
   bool _enabled = false;
   bool _busy = false;
+  bool _showToken = false;
   bool _breachEnabled = false;
   bool _breachBusy = false;
   String _token = '';
@@ -777,10 +837,16 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
     }
     setState(() => _busy = true);
     try {
-      final token = await ref.read(appServicesProvider).vaultBridge.regenerateToken();
+      final token = await ref
+          .read(appServicesProvider)
+          .vaultBridge
+          .regenerateToken();
       if (mounted) {
         setState(() => _token = token);
-        _snack(context, 'Токен моста обновлён — старое значение в расширении больше не действует.');
+        _snack(
+          context,
+          'Токен моста обновлён — старое значение в расширении больше не действует.',
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -813,8 +879,14 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
     }
     setState(() => _breachBusy = true);
     try {
-      final findings = await ref.read(appServicesProvider).vault.runBackgroundBreachCheck();
-      final lastCheck = await ref.read(appServicesProvider).vault.lastBreachCheckAt();
+      final findings = await ref
+          .read(appServicesProvider)
+          .vault
+          .runBackgroundBreachCheck();
+      final lastCheck = await ref
+          .read(appServicesProvider)
+          .vault
+          .lastBreachCheckAt();
       if (mounted) {
         setState(() {
           _findings = findings;
@@ -860,33 +932,57 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
                   children: <Widget>[
                     Text(
                       'Мост Vault для расширения Chrome/Edge/Firefox',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Расширение из папки browser_extension обращается к локальному мосту на 127.0.0.1:${VaultBridgeServicePorts.port} '
                       'и подставляет логины/пароли в формы входа. Мост слушает только loopback и требует токен.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Включить мост автозаполнения'),
                       value: _enabled,
-                      onChanged: _busy ? null : (value) => unawaited(_toggleBridge(value)),
+                      onChanged: _busy
+                          ? null
+                          : (value) => unawaited(_toggleBridge(value)),
                     ),
                     Row(
                       children: <Widget>[
                         Expanded(
                           child: SelectableText(
-                            'URL: $_url\nТокен: $_token',
-                            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                            'URL: $_url\nТокен: ${_showToken ? _token : maskSecret(_token)}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                            ),
                           ),
+                        ),
+                        IconButton(
+                          tooltip: _showToken
+                              ? context.tr('Скрыть')
+                              : context.tr('Показать'),
+                          icon: Icon(
+                            _showToken
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                            size: 18,
+                          ),
+                          onPressed: () =>
+                              setState(() => _showToken = !_showToken),
                         ),
                         IconButton(
                           tooltip: 'Копировать токен',
                           icon: const Icon(Icons.copy_rounded, size: 18),
                           onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: _token));
+                            await Clipboard.setData(
+                              ClipboardData(text: _token),
+                            );
                             if (context.mounted) {
                               _snack(context, 'Токен скопирован.');
                             }
@@ -917,26 +1013,39 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
                     const Divider(height: 26),
                     Text(
                       'Фоновый мониторинг утечек (Have I Been Pwned, k-anonymity)',
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Проверка отправляет только первые 5 символов SHA-1 хеша пароля. При включённом мониторинге проверка выполняется автоматически (не чаще раза в 24 часа) и пишет сводку в журнал.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Фоновая проверка утечек'),
                       subtitle: _lastCheck == null
                           ? const Text('Ещё не выполнялась')
-                          : Text('Последняя проверка: ${formatDateTime(_lastCheck!.toLocal())}'),
+                          : Text(
+                              'Последняя проверка: ${formatDateTime(_lastCheck!.toLocal())}',
+                            ),
                       value: _breachEnabled,
-                      onChanged: (value) => unawaited(_toggleBreachMonitor(value)),
+                      onChanged: (value) =>
+                          unawaited(_toggleBreachMonitor(value)),
                     ),
                     FilledButton.tonalIcon(
                       onPressed: _breachBusy ? null : _runBreachCheck,
-                      icon: Icon(_breachBusy ? Icons.hourglass_top_rounded : Icons.gpp_maybe_outlined),
-                      label: Text(_breachBusy ? 'Проверка…' : 'Проверить сейчас'),
+                      icon: Icon(
+                        _breachBusy
+                            ? Icons.hourglass_top_rounded
+                            : Icons.gpp_maybe_outlined,
+                      ),
+                      label: Text(
+                        _breachBusy ? 'Проверка…' : 'Проверить сейчас',
+                      ),
                     ),
                     if (_findings.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 10),
@@ -961,7 +1070,9 @@ class _VaultBridgeDialogState extends ConsumerState<VaultBridgeDialog> {
                       const SizedBox(height: 10),
                       Text(
                         _error!,
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.error,
+                        ),
                       ),
                     ],
                   ],

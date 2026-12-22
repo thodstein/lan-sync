@@ -11,7 +11,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
@@ -47,14 +46,16 @@ class WebAccessService {
     this.portOverride,
     Future<Directory> Function()? downloadsDirProvider,
     DateTime Function()? clock,
-  })  : _db = db,
-        _scanner = scanner,
-        _localName = localName,
-        _downloadsDirProvider = downloadsDirProvider,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _scanner = scanner,
+       _localName = localName,
+       _downloadsDirProvider = downloadsDirProvider,
+       _clock = clock ?? DateTime.now;
 
   static const int defaultPort = 48730;
   static const int maxUploadBytes = 300 * 1024 * 1024;
+  static const int maxFailedAttemptsPerWindow = 8;
+  static const Duration failedAttemptsWindow = Duration(minutes: 1);
 
   final AppDatabase _db;
   final FileScanner _scanner;
@@ -65,6 +66,8 @@ class WebAccessService {
   final DateTime Function() _clock;
 
   final Random _random = Random.secure();
+  final Map<String, List<DateTime>> _failedAttempts =
+      <String, List<DateTime>>{};
   HttpServer? _server;
   String? _guestCode;
   DateTime? _guestExpiresAt;
@@ -73,6 +76,41 @@ class WebAccessService {
 
   bool get isRunning => _server != null;
   int get boundPort => _server?.port ?? portOverride ?? defaultPort;
+
+  String _clientIp(shelf.Request request) {
+    try {
+      final info = request.context['shelf.io.connection_info'];
+      if (info is HttpConnectionInfo) {
+        return info.remoteAddress.address;
+      }
+    } catch (_) {}
+    return 'unknown';
+  }
+
+  bool _isRateLimited(String ip) {
+    final list = _failedAttempts[ip];
+    if (list == null) {
+      return false;
+    }
+    final now = _clock();
+    list.removeWhere((time) => now.difference(time) > failedAttemptsWindow);
+    if (list.isEmpty) {
+      _failedAttempts.remove(ip);
+      return false;
+    }
+    return list.length >= maxFailedAttemptsPerWindow;
+  }
+
+  void _recordFailure(String ip) {
+    _failedAttempts.putIfAbsent(ip, () => <DateTime>[]).add(_clock());
+    if (_failedAttempts.length > 512) {
+      final now = _clock();
+      _failedAttempts.removeWhere(
+        (_, list) =>
+            list.isEmpty || now.difference(list.last) > failedAttemptsWindow,
+      );
+    }
+  }
 
   Future<Directory> _downloadsDir() async {
     final provider = _downloadsDirProvider;
@@ -109,13 +147,19 @@ class WebAccessService {
     if (portOverride != null) {
       return portOverride!;
     }
-    final raw = await _db.getKv(KvKeys.webAccessPort, defaultValue: '$defaultPort');
+    final raw = await _db.getKv(
+      KvKeys.webAccessPort,
+      defaultValue: '$defaultPort',
+    );
     final parsed = int.tryParse(raw ?? '');
-    return (parsed != null && parsed > 0 && parsed < 65536) ? parsed : defaultPort;
+    return (parsed != null && parsed > 0 && parsed < 65536)
+        ? parsed
+        : defaultPort;
   }
 
   Future<bool> isPersistentEnabled() async =>
-      (await _db.getKv(KvKeys.webAccessEnabled, defaultValue: 'false')) == 'true';
+      (await _db.getKv(KvKeys.webAccessEnabled, defaultValue: 'false')) ==
+      'true';
 
   /// Запускает постоянный веб-доступ (если включён в настройках).
   Future<void> initialize() async {
@@ -205,7 +249,9 @@ class WebAccessService {
   }
 
   /// Запускает временную гостевую сессию приёма файлов.
-  Future<GuestSession> startGuest({Duration ttl = const Duration(minutes: 5)}) async {
+  Future<GuestSession> startGuest({
+    Duration ttl = const Duration(minutes: 5),
+  }) async {
     await _ensureServer();
     _guestCode ??= (_random.nextInt(900000) + 100000).toString();
     final now = _clock();
@@ -266,19 +312,39 @@ class WebAccessService {
     return shelf.Response(
       status,
       body: jsonEncode(body),
-      headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+      headers: <String, String>{
+        'content-type': 'application/json; charset=utf-8',
+      },
     );
   }
 
   Future<shelf.Response> _handleRequest(shelf.Request request) async {
     try {
+      final clientIp = _clientIp(request);
+      if (_isRateLimited(clientIp)) {
+        return shelf.Response(
+          429,
+          body: jsonEncode(<String, dynamic>{
+            'ok': false,
+            'error': 'Слишком много неверных попыток доступа. Повторите позже.',
+          }),
+          headers: <String, String>{
+            'content-type': 'application/json; charset=utf-8',
+            'retry-after': '60',
+          },
+        );
+      }
       final token = request.url.queryParameters['token'] ?? '';
       final persistent = await isPersistentEnabled();
       final validPersistent = persistent && token == await _token();
       final validGuest = await _isValidGuestToken(token);
       if (!validPersistent && !validGuest) {
-        return shelf.Response.forbidden('Неверный или истёкший токен доступа LAN Sync');
+        _recordFailure(clientIp);
+        return shelf.Response.forbidden(
+          'Неверный или истёкший токен доступа LAN Sync',
+        );
       }
+      _failedAttempts.remove(clientIp);
       final path = '/${request.url.path}';
       if (request.method == 'GET' && path == '/') {
         return shelf.Response.ok(
@@ -291,7 +357,10 @@ class WebAccessService {
       }
       return await _handlePersistent(request, path, token);
     } catch (error) {
-      return _jsonResponse(<String, dynamic>{'ok': false, 'error': '$error'}, status: 500);
+      return _jsonResponse(<String, dynamic>{
+        'ok': false,
+        'error': '$error',
+      }, status: 500);
     }
   }
 
@@ -301,23 +370,34 @@ class WebAccessService {
     String token,
   ) async {
     if (request.method == 'GET' && path == '/api/guest/list') {
-      return _jsonResponse(<String, dynamic>{'ok': true, 'files': await listGuestFiles()});
+      return _jsonResponse(<String, dynamic>{
+        'ok': true,
+        'files': await listGuestFiles(),
+      });
     }
     if (request.method == 'POST' && path == '/api/guest/upload') {
       final name = request.url.queryParameters['name'] ?? '';
-      final bytes = await _readBody(request);
-      if (bytes == null) {
-        return _jsonResponse(
-          <String, dynamic>{'ok': false, 'error': 'Файл слишком большой'},
-          status: 413,
-        );
-      }
-      final dir = _guestDir ?? Directory(p.join((await _downloadsDir()).path, 'LAN Sync Guest'));
+      final dir =
+          _guestDir ??
+          Directory(p.join((await _downloadsDir()).path, 'LAN Sync Guest'));
       await dir.create(recursive: true);
-      final safeName = _uniqueName(dir, PathSanitizer.sanitizeFileName(name.isEmpty ? 'file.bin' : name));
+      final safeName = _uniqueName(
+        dir,
+        PathSanitizer.sanitizeFileName(name.isEmpty ? 'file.bin' : name),
+      );
       final file = File(p.join(dir.path, safeName));
-      await file.writeAsBytes(bytes, flush: true);
-      await _log('guest', safeName, 'Файл принят в гостевом режиме: ${file.path}');
+      final written = await _writeStreamToFile(request, file, maxUploadBytes);
+      if (written < 0) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Файл слишком большой',
+        }, status: 413);
+      }
+      await _log(
+        'guest',
+        safeName,
+        'Файл принят в гостевом режиме: ${file.path}',
+      );
       return _jsonResponse(<String, dynamic>{'ok': true, 'file': safeName});
     }
     return shelf.Response.notFound('Not found');
@@ -353,7 +433,9 @@ class WebAccessService {
           'modifiedAt': row.modifiedAt.toUtc().millisecondsSinceEpoch,
         });
       }
-      entries.sort((a, b) => '${b['modifiedAt']}'.compareTo('${a['modifiedAt']}'));
+      entries.sort(
+        (a, b) => '${b['modifiedAt']}'.compareTo('${a['modifiedAt']}'),
+      );
       return _jsonResponse(<String, dynamic>{'ok': true, 'entries': entries});
     }
     if (request.method == 'GET' && path.startsWith('/api/download/')) {
@@ -364,7 +446,8 @@ class WebAccessService {
       final rows = await _db.getAllIndexEntries();
       FileIndexEntry? row;
       for (final candidate in rows) {
-        if (candidate.id == id && candidate.syncState != SyncFileState.deleted.name) {
+        if (candidate.id == id &&
+            candidate.syncState != SyncFileState.deleted.name) {
           row = candidate;
           break;
         }
@@ -382,35 +465,37 @@ class WebAccessService {
         headers: <String, String>{
           'content-type': 'application/octet-stream',
           'content-length': '${await file.length()}',
-          'content-disposition': 'attachment; filename="${Uri.encodeComponent(name)}"',
+          'content-disposition':
+              'attachment; filename="${Uri.encodeComponent(name)}"',
         },
       );
     }
     if (request.method == 'POST' && path == '/api/upload') {
       final name = request.url.queryParameters['name'] ?? '';
       if (name.trim().isEmpty) {
-        return _jsonResponse(
-          <String, dynamic>{'ok': false, 'error': 'Не передано имя файла'},
-          status: 400,
-        );
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Не передано имя файла',
+        }, status: 400);
       }
-      final bytes = await _readBody(request);
-      if (bytes == null) {
-        return _jsonResponse(
-          <String, dynamic>{'ok': false, 'error': 'Файл больше допустимого размера'},
-          status: 413,
-        );
+      final contentLength = request.contentLength;
+      if (contentLength != null && contentLength > maxUploadBytes) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Файл больше допустимого размера',
+        }, status: 413);
       }
       final root = await _scanner.resolveRootFolderPath();
       if (root.trim().isEmpty) {
-        return _jsonResponse(
-          <String, dynamic>{'ok': false, 'error': 'Корневая папка синхронизации не выбрана'},
-          status: 400,
-        );
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Корневая папка синхронизации не выбрана',
+        }, status: 400);
       }
       final categoryRaw = request.url.queryParameters['category'] ?? '';
       final category = FileCategory.values.firstWhere(
-        (candidate) => candidate.isFileCategory && candidate.name == categoryRaw,
+        (candidate) =>
+            candidate.isFileCategory && candidate.name == categoryRaw,
         orElse: () => FileCategory.documents,
       );
       final now = _clock();
@@ -434,39 +519,78 @@ class WebAccessService {
         );
       }
       final target = File(absolute);
-      await target.parent.create(recursive: true);
-      await target.writeAsBytes(bytes, flush: true);
-      final sha256 = crypto.sha256.convert(bytes).toString();
+      final written = await _writeStreamToFile(request, target, maxUploadBytes);
+      if (written < 0) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Файл больше допустимого размера',
+        }, status: 413);
+      }
+      final digest = await crypto.sha256.bind(target.openRead()).first;
+      final sha256 = digest.toString();
       await _db.upsertIndexEntry(
         relativePath: relative,
         absolutePath: absolute,
         category: category.name,
-        size: bytes.length,
+        size: written,
         modifiedAt: now.toUtc(),
         sha256: sha256,
         syncState: SyncFileState.synced.name,
         lastSyncedAt: now,
         originalRelativePath: relative,
       );
-      await _log(category.name, safeName, 'Файл загружен через веб-доступ: $relative');
+      await _log(
+        category.name,
+        safeName,
+        'Файл загружен через веб-доступ: $relative',
+      );
       return _jsonResponse(<String, dynamic>{'ok': true, 'path': relative});
     }
     return shelf.Response.notFound('Not found');
   }
 
-  Future<Uint8List?> _readBody(shelf.Request request) async {
+  /// Потоково записывает тело запроса в файл (без буферизации 300 МБ в RAM).
+  /// Возвращает количество записанных байт или -1, если превышен лимит.
+  Future<int> _writeStreamToFile(
+    shelf.Request request,
+    File file,
+    int maxBytes,
+  ) async {
     final contentLength = request.contentLength;
-    if (contentLength != null && contentLength > maxUploadBytes) {
-      return null;
+    if (contentLength != null && contentLength > maxBytes) {
+      return -1;
     }
-    final builder = BytesBuilder(copy: false);
-    await for (final chunk in request.read()) {
-      builder.add(chunk);
-      if (builder.length > maxUploadBytes) {
-        return null;
+    await file.parent.create(recursive: true);
+    final sink = file.openWrite();
+    var total = 0;
+    try {
+      await for (final chunk in request.read()) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          await sink.close();
+          try {
+            if (await file.exists()) {
+              await file.delete();
+            }
+          } catch (_) {}
+          return -1;
+        }
+        sink.add(chunk);
       }
+      await sink.flush();
+      await sink.close();
+      return total;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      try {
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {}
+      rethrow;
     }
-    return builder.takeBytes();
   }
 
   String _uniqueName(Directory dir, String name) {

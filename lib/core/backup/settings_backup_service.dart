@@ -19,11 +19,9 @@ class SettingsBackupException implements Exception {
 }
 
 class SettingsBackupService {
-  SettingsBackupService({
-    required AppDatabase db,
-    DateTime Function()? clock,
-  })  : _db = db,
-        _clock = clock ?? DateTime.now;
+  SettingsBackupService({required AppDatabase db, DateTime Function()? clock})
+    : _db = db,
+      _clock = clock ?? DateTime.now;
 
   static const String format = 'lansync-settings';
   static const int formatVersion = 1;
@@ -63,7 +61,18 @@ class SettingsBackupService {
     KvKeys.backupSecondaryDir,
     KvKeys.backupTertiaryDir,
     KvKeys.backupRetentionCount,
+    KvKeys.updateChannel,
+    KvKeys.chatGroups,
+    KvKeys.relayUrl,
+    KvKeys.relayEnabled,
   ];
+
+  /// Ключи, привязанные к конкретному устройству: при импорте настроек их не
+  /// удаляем, даже если в файле экспорта они отсутствуют.
+  static const Set<String> deviceSpecificKvKeys = <String>{
+    KvKeys.rootFolderPath,
+    KvKeys.androidAutoStart,
+  };
 
   final AppDatabase _db;
   final DateTime Function() _clock;
@@ -95,27 +104,28 @@ class SettingsBackupService {
         'parallelTransfers': settings.parallelTransfers,
       },
       'rules': rules
-          .map((rule) => <String, dynamic>{
-                'category': rule.category,
-                'sourcePath': rule.sourcePath,
-                'targetSubpath': rule.targetSubpath,
-                'direction': rule.direction,
-                'enabled': rule.enabled,
-                'syncDeletions': rule.syncDeletions,
-              })
+          .map(
+            (rule) => <String, dynamic>{
+              'category': rule.category,
+              'sourcePath': rule.sourcePath,
+              'targetSubpath': rule.targetSubpath,
+              'direction': rule.direction,
+              'enabled': rule.enabled,
+              'syncDeletions': rule.syncDeletions,
+            },
+          )
           .toList(growable: false),
       'ignorePatterns': ignores
-          .map((row) => <String, dynamic>{
-                'pattern': row.pattern,
-                'isDefault': row.isDefault,
-                'enabled': row.enabled,
-              })
+          .map(
+            (row) => <String, dynamic>{
+              'pattern': row.pattern,
+              'isDefault': row.isDefault,
+              'enabled': row.enabled,
+            },
+          )
           .toList(growable: false),
       'trustedNetworks': networks
-          .map((row) => <String, dynamic>{
-                'ssid': row.ssid,
-                'bssid': row.bssid,
-              })
+          .map((row) => <String, dynamic>{'ssid': row.ssid, 'bssid': row.bssid})
           .toList(growable: false),
       'kv': kv,
     };
@@ -134,14 +144,20 @@ class SettingsBackupService {
       }
       map = Map<String, dynamic>.from(decoded);
     } catch (_) {
-      throw const SettingsBackupException('Файл резервной копии настроек повреждён');
+      throw const SettingsBackupException(
+        'Файл резервной копии настроек повреждён',
+      );
     }
     if (map['format'] != format) {
-      throw const SettingsBackupException('Это не файл резервной копии настроек LAN Sync');
+      throw const SettingsBackupException(
+        'Это не файл резервной копии настроек LAN Sync',
+      );
     }
     final version = (map['version'] as num?)?.toInt() ?? 0;
     if (version <= 0 || version > formatVersion) {
-      throw SettingsBackupException('Неподдерживаемая версия файла настроек: $version');
+      throw SettingsBackupException(
+        'Неподдерживаемая версия файла настроек: $version',
+      );
     }
     final settingsRaw = map['settings'];
     if (settingsRaw is! Map) {
@@ -158,29 +174,45 @@ class SettingsBackupService {
 
     await _db.transaction(() async {
       final current = await _db.getSettings();
-      await _db.updateSettings(AppSettingsCompanion(
-        batteryThreshold: Value(intOf('batteryThreshold', current.batteryThreshold).clamp(0, 100)),
-        syncVideoOnlyWhileCharging: Value(
-          settings.containsKey('syncVideoOnlyWhileCharging')
-              ? settings['syncVideoOnlyWhileCharging'] == true
-              : current.syncVideoOnlyWhileCharging,
+      await _db.updateSettings(
+        AppSettingsCompanion(
+          batteryThreshold: Value(
+            intOf('batteryThreshold', current.batteryThreshold).clamp(0, 100),
+          ),
+          syncVideoOnlyWhileCharging: Value(
+            settings.containsKey('syncVideoOnlyWhileCharging')
+                ? settings['syncVideoOnlyWhileCharging'] == true
+                : current.syncVideoOnlyWhileCharging,
+          ),
+          diskSpaceThresholdMb: Value(
+            intOf(
+              'diskSpaceThresholdMb',
+              current.diskSpaceThresholdMb,
+            ).clamp(64, 1024 * 1024),
+          ),
+          bandwidthLimitMbPerSec: Value(
+            intOf(
+              'bandwidthLimitMbPerSec',
+              current.bandwidthLimitMbPerSec,
+            ).clamp(0, 10000),
+          ),
+          trashRetentionDays: Value(
+            intOf(
+              'trashRetentionDays',
+              current.trashRetentionDays,
+            ).clamp(1, 3650),
+          ),
+          clipboardAutoClearSeconds: Value(
+            intOf(
+              'clipboardAutoClearSeconds',
+              current.clipboardAutoClearSeconds,
+            ).clamp(5, 3600),
+          ),
+          parallelTransfers: Value(
+            intOf('parallelTransfers', current.parallelTransfers).clamp(1, 4),
+          ),
         ),
-        diskSpaceThresholdMb: Value(
-          intOf('diskSpaceThresholdMb', current.diskSpaceThresholdMb).clamp(64, 1024 * 1024),
-        ),
-        bandwidthLimitMbPerSec: Value(
-          intOf('bandwidthLimitMbPerSec', current.bandwidthLimitMbPerSec).clamp(0, 10000),
-        ),
-        trashRetentionDays: Value(
-          intOf('trashRetentionDays', current.trashRetentionDays).clamp(1, 3650),
-        ),
-        clipboardAutoClearSeconds: Value(
-          intOf('clipboardAutoClearSeconds', current.clipboardAutoClearSeconds).clamp(5, 3600),
-        ),
-        parallelTransfers: Value(
-          intOf('parallelTransfers', current.parallelTransfers).clamp(1, 4),
-        ),
-      ));
+      );
 
       final rulesRaw = map['rules'];
       if (rulesRaw is List) {
@@ -194,14 +226,16 @@ class SettingsBackupService {
           if (category.isEmpty) {
             continue;
           }
-          await _db.insertRule(SyncRulesCompanion.insert(
-            category: category,
-            sourcePath: Value('${rule['sourcePath'] ?? ''}'),
-            targetSubpath: Value('${rule['targetSubpath'] ?? ''}'),
-            direction: Value('${rule['direction'] ?? 'bidirectional'}'),
-            enabled: Value(rule['enabled'] != false),
-            syncDeletions: Value(rule['syncDeletions'] == true),
-          ));
+          await _db.insertRule(
+            SyncRulesCompanion.insert(
+              category: category,
+              sourcePath: Value('${rule['sourcePath'] ?? ''}'),
+              targetSubpath: Value('${rule['targetSubpath'] ?? ''}'),
+              direction: Value('${rule['direction'] ?? 'bidirectional'}'),
+              enabled: Value(rule['enabled'] != false),
+              syncDeletions: Value(rule['syncDeletions'] == true),
+            ),
+          );
         }
       }
 
@@ -250,6 +284,8 @@ class SettingsBackupService {
         for (final key in portableKvKeys) {
           if (kv.containsKey(key)) {
             await _db.setKv(key, '${kv[key]}');
+          } else if (!deviceSpecificKvKeys.contains(key)) {
+            await _db.removeKv(key);
           }
         }
       }

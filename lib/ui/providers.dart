@@ -127,7 +127,9 @@ class AppServices {
 
 /// Провайдер контейнера сервисов (переопределяется в main через ProviderScope).
 final appServicesProvider = Provider<AppServices>((ref) {
-  throw StateError('appServicesProvider должен быть переопределён в ProviderScope');
+  throw StateError(
+    'appServicesProvider должен быть переопределён в ProviderScope',
+  );
 });
 
 /// Поток снимков движка синхронизации (начинается с текущего значения).
@@ -220,6 +222,47 @@ final updateStateProvider = StreamProvider<UpdateState>((ref) async* {
   final update = ref.watch(appServicesProvider).update;
   yield update.state;
   yield* update.stateStream;
+});
+
+/// Выбранная вкладка корневой навигации (0 — дашборд, 1 — категории, 2 — Vault,
+/// 3 — чат, 4 — устройства и безопасность, 5 — журнал).
+class SelectedTabNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void select(int index) {
+    state = index.clamp(0, 5);
+  }
+}
+
+final selectedTabProvider = NotifierProvider<SelectedTabNotifier, int>(
+  SelectedTabNotifier.new,
+);
+
+/// Индекс проиндексированных файлов (для обзорной панели дашборда).
+final indexEntriesProvider = StreamProvider<List<FileIndexEntry>>((ref) {
+  return ref.watch(appServicesProvider).db.watchIndexEntries();
+});
+
+/// Количество активных записей Vault (без расшифровки паролей).
+final vaultEntryCountProvider = StreamProvider<int>((ref) {
+  return ref
+      .watch(appServicesProvider)
+      .vault
+      .watchEntries()
+      .map((entries) => entries.length);
+});
+
+/// Время последней резервной копии 3-2-1 (UTC ms в KV), null — копий ещё не было.
+final backupLastAtProvider = StreamProvider<DateTime?>((ref) {
+  return ref.watch(appServicesProvider).db.watchKv(KvKeys.backupLastAt).map((
+    raw,
+  ) {
+    final ms = int.tryParse(raw ?? '');
+    return ms == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  });
 });
 
 /// Правило для конкретной категории (первое из списка) или null.

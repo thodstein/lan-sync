@@ -79,7 +79,8 @@ class TotpItem {
   final int digits;
   final int period;
 
-  String get title => issuer.isEmpty ? (account.isEmpty ? 'TOTP' : account) : issuer;
+  String get title =>
+      issuer.isEmpty ? (account.isEmpty ? 'TOTP' : account) : issuer;
 }
 
 /// Старый пароль из истории изменений записи (расшифровывается после re-auth).
@@ -128,7 +129,9 @@ class PasswordHealthReport {
       return 1;
     }
     final problemEntries = (weakEntries + reusedEntries).clamp(0, totalEntries);
-    return ((totalEntries - problemEntries) / totalEntries).clamp(0.0, 1.0).toDouble();
+    return ((totalEntries - problemEntries) / totalEntries)
+        .clamp(0.0, 1.0)
+        .toDouble();
   }
 }
 
@@ -297,12 +300,12 @@ class PasswordVaultService {
     DateTime Function()? clock,
     this.recoveryIterations = 100000,
     Future<Directory?> Function()? backupDirectoryProvider,
-  })  : _db = db,
-        _crypto = crypto,
-        _store = secretStore,
-        _clipboard = clipboard,
-        _clock = clock ?? DateTime.now,
-        _backupDirectoryProvider = backupDirectoryProvider;
+  }) : _db = db,
+       _crypto = crypto,
+       _store = secretStore,
+       _clipboard = clipboard,
+       _clock = clock ?? DateTime.now,
+       _backupDirectoryProvider = backupDirectoryProvider;
 
   /// Имя автоматической резервной копии в системной подпапке [КорневаяПапка]/Vault.
   static const String automaticBackupFileName = 'lan_sync_backup.lsyncvault';
@@ -478,7 +481,10 @@ class PasswordVaultService {
     final saltB64 = await _store.read(_recoverySaltKey);
     final wrapB64 = await _store.read(_recoveryWrapKey);
     final verifier = await _store.read(_recoveryVerifierKey);
-    if (saltB64 == null || wrapB64 == null || saltB64.isEmpty || wrapB64.isEmpty) {
+    if (saltB64 == null ||
+        wrapB64 == null ||
+        saltB64.isEmpty ||
+        wrapB64.isEmpty) {
       throw const VaultException(
         'Ключ восстановления для этого устройства не найден. Импортируйте резервный файл .lsyncvault.',
       );
@@ -487,12 +493,16 @@ class PasswordVaultService {
     try {
       key = _crypto.parseRecoveryKey(phrase);
     } on FormatException catch (error) {
-      throw VaultException('Некорректный ключ восстановления: ${error.message}');
+      throw VaultException(
+        'Некорректный ключ восстановления: ${error.message}',
+      );
     }
     if (verifier != null &&
         verifier.isNotEmpty &&
         !_crypto.verifyRecoveryKey(phrase, expectedVerifier: verifier)) {
-      throw const VaultException('Ключ восстановления не подходит к этому хранилищу');
+      throw const VaultException(
+        'Ключ восстановления не подходит к этому хранилищу',
+      );
     }
     Uint8List master;
     try {
@@ -503,7 +513,9 @@ class PasswordVaultService {
         iterations: recoveryIterations,
       );
     } catch (_) {
-      throw const VaultException('Не удалось расшифровать мастер-ключ по Recovery Key');
+      throw const VaultException(
+        'Не удалось расшифровать мастер-ключ по Recovery Key',
+      );
     }
     await _setMasterKey(master);
     await _store.write(_recoveryConfirmedKey, 'true');
@@ -520,7 +532,11 @@ class PasswordVaultService {
 
   List<int> _aadFor(String entryId) => utf8.encode('$_aadPrefix$entryId');
 
-  Future<String> _encryptWithKey(String plain, List<int> key, String entryId) async {
+  Future<String> _encryptWithKey(
+    String plain,
+    List<int> key,
+    String entryId,
+  ) async {
     final envelope = await _crypto.encryptBytes(
       utf8.encode(plain),
       key,
@@ -529,7 +545,11 @@ class PasswordVaultService {
     return base64Encode(envelope);
   }
 
-  Future<String> _decryptWithKey(String encryptedBase64, List<int> key, String entryId) async {
+  Future<String> _decryptWithKey(
+    String encryptedBase64,
+    List<int> key,
+    String entryId,
+  ) async {
     if (encryptedBase64.isEmpty) {
       return '';
     }
@@ -569,10 +589,15 @@ class PasswordVaultService {
 
   /// Поток активных записей с поиском.
   Stream<List<PasswordEntry>> watchEntries({String query = ''}) {
-    return _db.watchPasswordEntries().map((entries) => _filterEntries(entries, query));
+    return _db.watchPasswordEntries().map(
+      (entries) => _filterEntries(entries, query),
+    );
   }
 
-  List<PasswordEntry> _filterEntries(List<PasswordEntry> entries, String query) {
+  List<PasswordEntry> _filterEntries(
+    List<PasswordEntry> entries,
+    String query,
+  ) {
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) {
       return entries;
@@ -648,7 +673,11 @@ class PasswordVaultService {
     var passwordChanged = false;
     if (existing.encryptedPassword.isNotEmpty) {
       try {
-        final oldPassword = await _decryptWithKey(existing.encryptedPassword, key, id);
+        final oldPassword = await _decryptWithKey(
+          existing.encryptedPassword,
+          key,
+          id,
+        );
         passwordChanged = oldPassword != password;
       } catch (_) {
         // Не удалось расшифровать старый пароль — сохраняем как есть, без истории.
@@ -700,14 +729,22 @@ class PasswordVaultService {
   }
 
   /// История изменений пароля записи (расшифрованные пароли; вызывать после re-auth).
-  Future<List<PasswordHistoryItem>> revealPasswordHistory(String entryId) async {
+  Future<List<PasswordHistoryItem>> revealPasswordHistory(
+    String entryId,
+  ) async {
     final key = await _requireMasterKey();
     final rows = await _db.getPasswordHistory(entryId);
     final result = <PasswordHistoryItem>[];
     for (final row in rows) {
       try {
-        final plain = await _decryptWithKey(row.encryptedPassword, key, entryId);
-        result.add(PasswordHistoryItem(password: plain, changedAt: row.changedAt));
+        final plain = await _decryptWithKey(
+          row.encryptedPassword,
+          key,
+          entryId,
+        );
+        result.add(
+          PasswordHistoryItem(password: plain, changedAt: row.changedAt),
+        );
       } catch (_) {
         // Повреждённая запись истории пропускается.
       }
@@ -738,9 +775,14 @@ class PasswordVaultService {
   // TOTP-аутентификатор (RFC 6238): секреты шифруются мастер-ключом Vault
   // ---------------------------------------------------------------------------
 
-  List<int> _totpAadFor(String entryId) => utf8.encode('$_totpAadPrefix$entryId');
+  List<int> _totpAadFor(String entryId) =>
+      utf8.encode('$_totpAadPrefix$entryId');
 
-  Future<String> _encryptTotpSecret(String plain, List<int> key, String entryId) async {
+  Future<String> _encryptTotpSecret(
+    String plain,
+    List<int> key,
+    String entryId,
+  ) async {
     final envelope = await _crypto.encryptBytes(
       utf8.encode(plain),
       key,
@@ -749,7 +791,11 @@ class PasswordVaultService {
     return base64Encode(envelope);
   }
 
-  Future<String> _decryptTotpSecret(String encryptedBase64, List<int> key, String entryId) async {
+  Future<String> _decryptTotpSecret(
+    String encryptedBase64,
+    List<int> key,
+    String entryId,
+  ) async {
     try {
       final clear = await _crypto.decryptBytes(
         base64Decode(encryptedBase64),
@@ -777,7 +823,11 @@ class PasswordVaultService {
         continue;
       }
       try {
-        final secret = await _decryptTotpSecret(row.encryptedSecret, key, row.id);
+        final secret = await _decryptTotpSecret(
+          row.encryptedSecret,
+          key,
+          row.id,
+        );
         result.add(
           TotpItem(
             id: row.id,
@@ -797,7 +847,9 @@ class PasswordVaultService {
     }
     result.sort((a, b) {
       final byIssuer = a.issuer.toLowerCase().compareTo(b.issuer.toLowerCase());
-      return byIssuer != 0 ? byIssuer : a.account.toLowerCase().compareTo(b.account.toLowerCase());
+      return byIssuer != 0
+          ? byIssuer
+          : a.account.toLowerCase().compareTo(b.account.toLowerCase());
     });
     return result;
   }
@@ -904,9 +956,9 @@ class PasswordVaultService {
       return;
     }
     final now = _clock().toUtc();
-    await _db.upsertTotpEntry(_totpToCompanion(
-      existing.copyWith(updatedAt: now, isDeleted: true),
-    ));
+    await _db.upsertTotpEntry(
+      _totpToCompanion(existing.copyWith(updatedAt: now, isDeleted: true)),
+    );
     await _touchVaultUpdatedAt(now);
     _scheduleAutoBackup();
   }
@@ -969,7 +1021,11 @@ class PasswordVaultService {
     if (entry == null || entry.isDeleted) {
       throw const VaultException('Запись пароля не найдена');
     }
-    final password = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
+    final password = await _decryptWithKey(
+      entry.encryptedPassword,
+      key,
+      entry.id,
+    );
     final payload = <String, dynamic>{
       'title': entry.title,
       'username': entry.username,
@@ -1017,7 +1073,9 @@ class PasswordVaultService {
       }
       wrapper = Map<String, dynamic>.from(decoded);
     } catch (_) {
-      throw const VaultException('Код шаринга повреждён или имеет неверный формат');
+      throw const VaultException(
+        'Код шаринга повреждён или имеет неверный формат',
+      );
     }
     if (wrapper['format'] != _shareFormat) {
       throw const VaultException('Это не код шаринга LAN Sync Vault');
@@ -1026,7 +1084,9 @@ class PasswordVaultService {
     final dataRaw = '${wrapper['data'] ?? ''}';
     final iterations = (wrapper['iterations'] as num?)?.toInt() ?? 100000;
     if (saltRaw.isEmpty || dataRaw.isEmpty) {
-      throw const VaultException('В коде шаринга отсутствуют данные шифрования');
+      throw const VaultException(
+        'В коде шаринга отсутствуют данные шифрования',
+      );
     }
     try {
       final salt = base64Decode(saltRaw);
@@ -1088,8 +1148,18 @@ class PasswordVaultService {
       <String>['name', 'url', 'username', 'password', 'note'],
     ];
     for (final entry in entries) {
-      final password = await _decryptWithKey(entry.encryptedPassword, key, entry.id);
-      rows.add(<String>[entry.title, entry.url, entry.username, password, entry.notes]);
+      final password = await _decryptWithKey(
+        entry.encryptedPassword,
+        key,
+        entry.id,
+      );
+      rows.add(<String>[
+        entry.title,
+        entry.url,
+        entry.username,
+        password,
+        entry.notes,
+      ]);
     }
     return encodeCsv(rows);
   }
@@ -1104,7 +1174,9 @@ class PasswordVaultService {
     var start = 0;
     final first = rows.first.map((cell) => cell.trim().toLowerCase()).toList();
     if (first.isNotEmpty &&
-        (first.first == 'name' || first.contains('url') || first.contains('password'))) {
+        (first.first == 'name' ||
+            first.contains('url') ||
+            first.contains('password'))) {
       start = 1;
     }
     final now = _clock().toUtc();
@@ -1125,19 +1197,21 @@ class PasswordVaultService {
       }
       final id = _newUuid();
       final encrypted = await _encryptWithKey(password, key, id);
-      newEntries.add(PasswordEntry(
-        id: id,
-        title: name.isEmpty ? (url.isNotEmpty ? url : 'Без названия') : name,
-        username: username,
-        encryptedPassword: encrypted,
-        url: url,
-        notes: note,
-        category: '',
-        tags: '',
-        isFavorite: false,
-        updatedAt: now,
-        isDeleted: false,
-      ));
+      newEntries.add(
+        PasswordEntry(
+          id: id,
+          title: name.isEmpty ? (url.isNotEmpty ? url : 'Без названия') : name,
+          username: username,
+          encryptedPassword: encrypted,
+          url: url,
+          notes: note,
+          category: '',
+          tags: '',
+          isFavorite: false,
+          updatedAt: now,
+          isDeleted: false,
+        ),
+      );
     }
     if (newEntries.isNotEmpty) {
       await _db.upsertPasswordEntries(newEntries.map(_entryToCompanion));
@@ -1210,7 +1284,9 @@ class PasswordVaultService {
       }
       map = Map<String, dynamic>.from(decoded);
     } catch (_) {
-      throw const VaultException('Файл .lsyncvault повреждён или имеет неверный формат');
+      throw const VaultException(
+        'Файл .lsyncvault повреждён или имеет неверный формат',
+      );
     }
     if (map['format'] != _vaultFileFormat) {
       throw const VaultException('Это не файл резервной копии .lsyncvault');
@@ -1224,17 +1300,26 @@ class PasswordVaultService {
     final wrapB64 = '${recovery['wrappedMasterKey'] ?? ''}';
     final verifier = '${recovery['verifier'] ?? ''}';
     if (saltB64.isEmpty || wrapB64.isEmpty) {
-      throw const VaultException('В файле отсутствуют параметры обёртки мастер-ключа');
+      throw const VaultException(
+        'В файле отсутствуют параметры обёртки мастер-ключа',
+      );
     }
     final RecoveryKey recoveryKey;
     try {
       recoveryKey = _crypto.parseRecoveryKey(recoveryPhrase);
     } on FormatException catch (error) {
-      throw VaultException('Некорректный ключ восстановления: ${error.message}');
+      throw VaultException(
+        'Некорректный ключ восстановления: ${error.message}',
+      );
     }
     if (verifier.isNotEmpty &&
-        !_crypto.verifyRecoveryKey(recoveryPhrase, expectedVerifier: verifier)) {
-      throw const VaultException('Ключ восстановления не подходит к файлу .lsyncvault');
+        !_crypto.verifyRecoveryKey(
+          recoveryPhrase,
+          expectedVerifier: verifier,
+        )) {
+      throw const VaultException(
+        'Ключ восстановления не подходит к файлу .lsyncvault',
+      );
     }
     Uint8List master;
     try {
@@ -1245,12 +1330,16 @@ class PasswordVaultService {
         iterations: recoveryIterations,
       );
     } catch (_) {
-      throw const VaultException('Не удалось расшифровать мастер-ключ файла по Recovery Key');
+      throw const VaultException(
+        'Не удалось расшифровать мастер-ключ файла по Recovery Key',
+      );
     }
     final entries = _parseEntries(map['entries']);
     // Проверяем выборочно, что записи действительно зашифрованы этим мастер-ключом.
     var checked = 0;
-    for (final entry in entries.where((item) => !item.isDeleted && item.encryptedPassword.isNotEmpty)) {
+    for (final entry in entries.where(
+      (item) => !item.isDeleted && item.encryptedPassword.isNotEmpty,
+    )) {
       await _decryptWithKey(entry.encryptedPassword, master, entry.id);
       checked++;
       if (checked >= 3) {
@@ -1261,8 +1350,12 @@ class PasswordVaultService {
     final localEntries = oldKey == null
         ? const <PasswordEntry>[]
         : await _db.getPasswordEntries(includeDeleted: true);
-    final localTotp = oldKey == null ? const <TotpEntry>[] : await _db.getTotpEntries();
-    final localHistory = oldKey == null ? const <_HistoryRow>[] : await _loadHistoryRows();
+    final localTotp = oldKey == null
+        ? const <TotpEntry>[]
+        : await _db.getTotpEntries();
+    final localHistory = oldKey == null
+        ? const <_HistoryRow>[]
+        : await _loadHistoryRows();
     final incomingTotp = _parseTotpEntries(map['totpEntries']);
     final incomingHistory = _parseHistoryRows(map['history']);
 
@@ -1487,14 +1580,16 @@ class PasswordVaultService {
       );
       await _log(
         fileName: automaticBackupFileName,
-        message: 'Автоматическая резервная копия Vault обновлена: ${target.path}',
+        message:
+            'Автоматическая резервная копия Vault обновлена: ${target.path}',
       );
       return target.path;
     } catch (error) {
       try {
         await _log(
           fileName: automaticBackupFileName,
-          message: 'Не удалось создать автоматическую резервную копию Vault: $error',
+          message:
+              'Не удалось создать автоматическую резервную копию Vault: $error',
         );
       } catch (_) {}
       return null;
@@ -1523,7 +1618,9 @@ class PasswordVaultService {
         }
       }
       if (updatedAt == null) {
-        final ms = int.tryParse(await _db.getKv(KvKeys.vaultBackupUpdatedAt) ?? '');
+        final ms = int.tryParse(
+          await _db.getKv(KvKeys.vaultBackupUpdatedAt) ?? '',
+        );
         if (ms != null) {
           updatedAt = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
         }
@@ -1575,18 +1672,40 @@ class PasswordVaultService {
     }
     final incomingKeyB64 = '${params['masterKey'] ?? ''}';
     if (incomingKeyB64.isEmpty) {
-      return <String, dynamic>{'applied': false, 'error': 'Не передан мастер-ключ'};
+      return <String, dynamic>{
+        'applied': false,
+        'error': 'Не передан мастер-ключ',
+      };
     }
     final Uint8List incomingKey;
     try {
       incomingKey = Uint8List.fromList(base64Decode(incomingKeyB64));
       if (incomingKey.length != 32) {
-        return <String, dynamic>{'applied': false, 'error': 'Неверная длина мастер-ключа'};
+        return <String, dynamic>{
+          'applied': false,
+          'error': 'Неверная длина мастер-ключа',
+        };
       }
     } catch (_) {
-      return <String, dynamic>{'applied': false, 'error': 'Некорректный мастер-ключ'};
+      return <String, dynamic>{
+        'applied': false,
+        'error': 'Некорректный мастер-ключ',
+      };
     }
     final incomingEntries = _parseEntries(params['entries']);
+    final incomingTotp = _parseTotpEntries(params['totpEntries']);
+    final incomingHistory = _parseHistoryRows(params['history']);
+    if (!await _isValidSnapshot(
+      key: incomingKey,
+      entries: incomingEntries,
+      totpRows: incomingTotp,
+      historyRows: incomingHistory,
+    )) {
+      return <String, dynamic>{
+        'applied': false,
+        'error': 'Записи Vault не расшифровываются переданным мастер-ключом',
+      };
+    }
     final localKey = await _readMasterKey();
     final localEntries = await _db.getPasswordEntries(includeDeleted: true);
     final merged = <String, PasswordEntry>{
@@ -1610,7 +1729,6 @@ class PasswordVaultService {
         );
       }
     }
-    final incomingTotp = _parseTotpEntries(params['totpEntries']);
     final localTotp = await _db.getTotpEntries();
     final mergedTotp = <String, TotpEntry>{
       for (final row in incomingTotp) row.id: row,
@@ -1634,7 +1752,6 @@ class PasswordVaultService {
       }
     }
     final localHistory = await _loadHistoryRows();
-    final incomingHistory = _parseHistoryRows(params['history']);
     final mergedHistory = await _mergeHistoryAcrossKeys(
       localRows: localHistory,
       localKey: localKey,
@@ -1660,6 +1777,38 @@ class PasswordVaultService {
     };
   }
 
+  /// Проверяет, что все переданные записи расшифровываются указанным
+  /// мастер-ключом (защита от записи нерасшифровываемого «мусора» в Vault).
+  Future<bool> _isValidSnapshot({
+    required Uint8List key,
+    required List<PasswordEntry> entries,
+    required List<TotpEntry> totpRows,
+    required List<_HistoryRow> historyRows,
+  }) async {
+    try {
+      for (final entry in entries) {
+        if (entry.encryptedPassword.isNotEmpty) {
+          await _decryptWithKey(entry.encryptedPassword, key, entry.id);
+        }
+      }
+      for (final row in totpRows) {
+        if (row.encryptedSecret.isNotEmpty) {
+          await _decryptTotpSecret(row.encryptedSecret, key, row.id);
+        }
+      }
+      for (final row in historyRows) {
+        if (row.encryptedPassword.isNotEmpty) {
+          await _decryptWithKey(row.encryptedPassword, key, row.entryId);
+        }
+      }
+      return true;
+    } on VaultException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Синхронизация Vault с партнёром по защищённому соединению.
   ///
   /// Политика слияния: объединение записей по id, при равном updatedAt
@@ -1676,6 +1825,33 @@ class PasswordVaultService {
     }
     final localKey = await _readMasterKey();
     final localInitialized = localKey != null;
+    if (!canReceive) {
+      // Режим «только отправка»: не запрашиваем и не принимаем чужие данные,
+      // отправляем собственный снимок Vault без слияния с удалёнными записями.
+      if (!canSend || !localInitialized) {
+        return;
+      }
+      final localEntries = await _db.getPasswordEntries(includeDeleted: true);
+      final localTotp = await _db.getTotpEntries();
+      final localHistory = await _loadHistoryRows();
+      await connection.request(
+        'vault_apply',
+        params: <String, dynamic>{
+          'initialized': true,
+          'masterKey': base64Encode(localKey),
+          'updatedAt': await _vaultUpdatedAtMs(),
+          'entries': localEntries.map(_entryToJson).toList(growable: false),
+          'totpEntries': localTotp.map(_totpToJson).toList(growable: false),
+          'history': localHistory
+              .map(_historyRowToJson)
+              .toList(growable: false),
+        },
+        timeout: const Duration(seconds: 25),
+      );
+      _scheduleAutoBackup();
+      unawaited(refreshAutofillCache());
+      return;
+    }
     final remote = await connection.request(
       'vault_snapshot',
       params: const <String, dynamic>{},
@@ -1696,7 +1872,9 @@ class PasswordVaultService {
             'updatedAt': await _vaultUpdatedAtMs(),
             'entries': localEntries.map(_entryToJson).toList(growable: false),
             'totpEntries': localTotp.map(_totpToJson).toList(growable: false),
-            'history': localHistory.map(_historyRowToJson).toList(growable: false),
+            'history': localHistory
+                .map(_historyRowToJson)
+                .toList(growable: false),
           },
           timeout: const Duration(seconds: 25),
         );
@@ -1726,6 +1904,18 @@ class PasswordVaultService {
       throw const VaultException('Партнёр передал мастер-ключ неверной длины');
     }
     final remoteEntries = _parseEntries(remote['entries']);
+    final remoteTotp = _parseTotpEntries(remote['totpEntries']);
+    final remoteHistory = _parseHistoryRows(remote['history']);
+    if (!await _isValidSnapshot(
+      key: remoteKey,
+      entries: remoteEntries,
+      totpRows: remoteTotp,
+      historyRows: remoteHistory,
+    )) {
+      throw const VaultException(
+        'Снимок Vault партнёра не расшифровывается переданным мастер-ключом',
+      );
+    }
     final localEntries = await _db.getPasswordEntries(includeDeleted: true);
     final sameKey = _bytesEqual(localKey, remoteKey);
     final localUpdatedAt = await _vaultUpdatedAtMs();
@@ -1739,7 +1929,8 @@ class PasswordVaultService {
     } else if (canSend && !canReceive) {
       weWin = true;
     } else {
-      weWin = localUpdatedAt > remoteUpdatedAt ||
+      weWin =
+          localUpdatedAt > remoteUpdatedAt ||
           (localUpdatedAt == remoteUpdatedAt &&
               _fingerprint(localKey).compareTo(_fingerprint(remoteKey)) >= 0);
     }
@@ -1751,21 +1942,19 @@ class PasswordVaultService {
       remoteKey: remoteKey,
       winnerKey: winnerKey,
     );
-    final remoteTotp = _parseTotpEntries(remote['totpEntries']);
     final localTotp = await _db.getTotpEntries();
     final mergedTotp = await _mergeTotpAcrossKeys(
       localRows: localTotp,
       localKey: localKey,
-      remoteRows: remoteTotp,
+      remoteRows: canReceive ? remoteTotp : const <TotpEntry>[],
       remoteKey: remoteKey,
       winnerKey: winnerKey,
     );
-    final remoteHistory = _parseHistoryRows(remote['history']);
     final localHistory = await _loadHistoryRows();
     final mergedHistory = await _mergeHistoryAcrossKeys(
       localRows: localHistory,
       localKey: localKey,
-      remoteRows: remoteHistory,
+      remoteRows: canReceive ? remoteHistory : const <_HistoryRow>[],
       remoteKey: remoteKey,
       winnerKey: winnerKey,
     );
@@ -1791,7 +1980,9 @@ class PasswordVaultService {
           'updatedAt': updatedAt,
           'entries': merged.map(_entryToJson).toList(growable: false),
           'totpEntries': mergedTotp.map(_totpToJson).toList(growable: false),
-          'history': mergedHistory.map(_historyRowToJson).toList(growable: false),
+          'history': mergedHistory
+              .map(_historyRowToJson)
+              .toList(growable: false),
         },
         timeout: const Duration(seconds: 25),
       );
@@ -1812,11 +2003,23 @@ class PasswordVaultService {
       throw const VaultException('Некорректный мастер-ключ в снимке Vault');
     }
     if (key.length != 32) {
-      throw const VaultException('Мастер-ключ в снимке Vault имеет неверную длину');
+      throw const VaultException(
+        'Мастер-ключ в снимке Vault имеет неверную длину',
+      );
     }
     final entries = _parseEntries(remote['entries']);
     final totpRows = _parseTotpEntries(remote['totpEntries']);
     final historyRows = _parseHistoryRows(remote['history']);
+    if (!await _isValidSnapshot(
+      key: key,
+      entries: entries,
+      totpRows: totpRows,
+      historyRows: historyRows,
+    )) {
+      throw const VaultException(
+        'Снимок Vault не расшифровывается переданным мастер-ключом',
+      );
+    }
     await _setMasterKey(key);
     final existing = await _db.getPasswordEntries(includeDeleted: true);
     for (final old in existing) {
@@ -1875,7 +2078,11 @@ class PasswordVaultService {
         sourceKey,
         item.entry.id,
       );
-      final reencrypted = await _encryptWithKey(plain, winnerKey, item.entry.id);
+      final reencrypted = await _encryptWithKey(
+        plain,
+        winnerKey,
+        item.entry.id,
+      );
       result.add(item.entry.copyWith(encryptedPassword: reencrypted));
     }
     return result;
@@ -1892,7 +2099,11 @@ class PasswordVaultService {
       return entry;
     }
     try {
-      final plain = await _decryptWithKey(entry.encryptedPassword, fromKey, entry.id);
+      final plain = await _decryptWithKey(
+        entry.encryptedPassword,
+        fromKey,
+        entry.id,
+      );
       final reencrypted = await _encryptWithKey(plain, toKey, entry.id);
       return entry.copyWith(encryptedPassword: reencrypted);
     } catch (_) {
@@ -1932,11 +2143,16 @@ class PasswordVaultService {
     return false;
   }
 
-  bool _hasEntryDifferences(List<PasswordEntry> before, List<PasswordEntry> after) {
+  bool _hasEntryDifferences(
+    List<PasswordEntry> before,
+    List<PasswordEntry> after,
+  ) {
     if (before.length != after.length) {
       return true;
     }
-    final beforeById = <String, PasswordEntry>{for (final entry in before) entry.id: entry};
+    final beforeById = <String, PasswordEntry>{
+      for (final entry in before) entry.id: entry,
+    };
     for (final entry in after) {
       final old = beforeById[entry.id];
       if (old == null ||
@@ -1973,7 +2189,8 @@ class PasswordVaultService {
 
   /// Включено ли автозаполнение форм Android (AutofillService).
   Future<bool> isAutofillEnabled() async =>
-      (await _db.getKv(KvKeys.autofillEnabled, defaultValue: 'false')) == 'true';
+      (await _db.getKv(KvKeys.autofillEnabled, defaultValue: 'false')) ==
+      'true';
 
   /// Включает/выключает автозаполнение и синхронизирует кэш в нативную службу.
   Future<void> setAutofillEnabled(bool enabled) async {
@@ -2056,18 +2273,23 @@ class PasswordVaultService {
         if (plain.isEmpty) {
           continue;
         }
-        final sha1 = crypto.sha1.convert(utf8.encode(plain)).toString().toUpperCase();
+        final sha1 = crypto.sha1
+            .convert(utf8.encode(plain))
+            .toString()
+            .toUpperCase();
         final prefix = sha1.substring(0, 5);
         final suffix = sha1.substring(5);
         if (checkedHashes.containsKey(sha1)) {
           final known = checkedHashes[sha1]!;
           if (known > 0) {
-            result.add(BreachedPasswordInfo(
-              entryId: entry.id,
-              title: entry.title,
-              username: entry.username,
-              count: known,
-            ));
+            result.add(
+              BreachedPasswordInfo(
+                entryId: entry.id,
+                title: entry.title,
+                username: entry.username,
+                count: known,
+              ),
+            );
           }
           continue;
         }
@@ -2091,12 +2313,14 @@ class PasswordVaultService {
         final count = hibpCountForSuffix(suffix, body);
         checkedHashes[sha1] = count;
         if (count > 0) {
-          result.add(BreachedPasswordInfo(
-            entryId: entry.id,
-            title: entry.title,
-            username: entry.username,
-            count: count,
-          ));
+          result.add(
+            BreachedPasswordInfo(
+              entryId: entry.id,
+              title: entry.title,
+              username: entry.username,
+              count: count,
+            ),
+          );
         }
       }
       result.sort((a, b) => b.count.compareTo(a.count));
@@ -2129,7 +2353,9 @@ class PasswordVaultService {
     final key = await _requireMasterKey();
     final domain = rpId.trim().toLowerCase();
     if (domain.isEmpty) {
-      throw const VaultException('Укажите домен сайта (rpId), например example.com');
+      throw const VaultException(
+        'Укажите домен сайта (rpId), например example.com',
+      );
     }
     final account = username.trim();
     if (account.isEmpty) {
@@ -2144,7 +2370,8 @@ class PasswordVaultService {
     final yBytes = _bigIntToFixedBytes(y, 32);
     final publicBytes = <int>[0x04, ...xBytes, ...yBytes];
     final id = _newUuid();
-    final credentialId = base64UrlEncode(_crypto.randomBytes(32)).replaceAll('=', '');
+    final credentialId = base64UrlEncode(_crypto.randomBytes(32))
+        .replaceAll('=', '');
     final privatePayload = jsonEncode(<String, dynamic>{
       'd': base64UrlEncode(_bigIntToFixedBytes(d, 32)),
       'x': base64UrlEncode(xBytes),
@@ -2206,7 +2433,9 @@ class PasswordVaultService {
       key,
       aad: utf8.encode('$_passkeyAadPrefix$id'),
     );
-    final payload = Map<String, dynamic>.from(jsonDecode(utf8.decode(clear)) as Map);
+    final payload = Map<String, dynamic>.from(
+      jsonDecode(utf8.decode(clear)) as Map,
+    );
     final d = _bigIntFromBytes(
       base64Url.decode(base64Url.normalize('${payload['d']}')),
     );
@@ -2217,10 +2446,14 @@ class PasswordVaultService {
       base64Url.decode(base64Url.normalize('${payload['y']}')),
     );
     final domain = pc.ECCurve_prime256v1();
-    final signer = pc.ECDSASigner(pc.SHA256Digest(), pc.HMac(pc.SHA256Digest(), 64));
-    signer.init(true, pc.PrivateKeyParameter<pc.ECPrivateKey>(
-      pc.ECPrivateKey(d, domain),
-    ));
+    final signer = pc.ECDSASigner(
+      pc.SHA256Digest(),
+      pc.HMac(pc.SHA256Digest(), 64),
+    );
+    signer.init(
+      true,
+      pc.PrivateKeyParameter<pc.ECPrivateKey>(pc.ECPrivateKey(d, domain)),
+    );
     final ecSig = signer.generateSignature(
       Uint8List.fromList(challenge),
     ) as pc.ECSignature;
@@ -2348,7 +2581,10 @@ class PasswordVaultService {
   Future<void> deleteNote(String noteId) async {
     await _db.deleteVaultNoteHard(noteId);
     await _touchVaultUpdatedAt();
-    await _log(fileName: 'Заметки', message: 'Защищённая заметка удалена из Vault.');
+    await _log(
+      fileName: 'Заметки',
+      message: 'Защищённая заметка удалена из Vault.',
+    );
   }
 
   /// Добавляет зашифрованное вложение к заметке (байты шифруются AES-256-GCM).
@@ -2412,7 +2648,8 @@ class PasswordVaultService {
 
   /// Включён ли фоновый мониторинг утечек HIBP.
   Future<bool> isBreachMonitorEnabled() async =>
-      (await _db.getKv(KvKeys.breachMonitorEnabled, defaultValue: 'false')) == 'true';
+      (await _db.getKv(KvKeys.breachMonitorEnabled, defaultValue: 'false')) ==
+      'true';
 
   Future<void> setBreachMonitorEnabled(bool enabled) async {
     await _db.setKv(KvKeys.breachMonitorEnabled, enabled ? 'true' : 'false');
@@ -2421,7 +2658,9 @@ class PasswordVaultService {
   Future<DateTime?> lastBreachCheckAt() async {
     final raw = await _db.getKv(KvKeys.breachLastCheckAt);
     final ms = int.tryParse(raw ?? '');
-    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    return ms == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
   }
 
   /// Последние сохранённые результаты фоновой проверки утечек.
@@ -2438,12 +2677,14 @@ class PasswordVaultService {
       final result = <BreachedPasswordInfo>[];
       for (final item in decoded) {
         if (item is Map) {
-          result.add(BreachedPasswordInfo(
-            entryId: '${item['entryId'] ?? ''}',
-            title: '${item['title'] ?? ''}',
-            username: '${item['username'] ?? ''}',
-            count: (item['count'] as num?)?.toInt() ?? 0,
-          ));
+          result.add(
+            BreachedPasswordInfo(
+              entryId: '${item['entryId'] ?? ''}',
+              title: '${item['title'] ?? ''}',
+              username: '${item['username'] ?? ''}',
+              count: (item['count'] as num?)?.toInt() ?? 0,
+            ),
+          );
         }
       }
       return result;
@@ -2463,17 +2704,24 @@ class PasswordVaultService {
     final now = _clock().toUtc();
     try {
       final findings = await checkBreachedPasswords(client: client);
-      await _db.setKv(KvKeys.breachLastCheckAt, '${now.millisecondsSinceEpoch}');
+      await _db.setKv(
+        KvKeys.breachLastCheckAt,
+        '${now.millisecondsSinceEpoch}',
+      );
       await _db.setKv(
         KvKeys.breachLastFindings,
-        jsonEncode(findings
-            .map((item) => <String, dynamic>{
+        jsonEncode(
+          findings
+              .map(
+                (item) => <String, dynamic>{
                   'entryId': item.entryId,
                   'title': item.title,
                   'username': item.username,
                   'count': item.count,
-                })
-            .toList(growable: false)),
+                },
+              )
+              .toList(growable: false),
+        ),
       );
       await _log(
         fileName: 'Мониторинг утечек',
@@ -2483,7 +2731,10 @@ class PasswordVaultService {
       );
       return findings;
     } on VaultException {
-      await _db.setKv(KvKeys.breachLastCheckAt, '${now.millisecondsSinceEpoch}');
+      await _db.setKv(
+        KvKeys.breachLastCheckAt,
+        '${now.millisecondsSinceEpoch}',
+      );
       rethrow;
     }
   }
@@ -2495,19 +2746,21 @@ class PasswordVaultService {
   Future<List<_HistoryRow>> _loadHistoryRows() async {
     final rows = await _db.getAllPasswordHistories();
     return rows
-        .map((row) => _HistoryRow(
-              entryId: row.entryId,
-              encryptedPassword: row.encryptedPassword,
-              changedAt: row.changedAt,
-            ))
+        .map(
+          (row) => _HistoryRow(
+            entryId: row.entryId,
+            encryptedPassword: row.encryptedPassword,
+            changedAt: row.changedAt,
+          ),
+        )
         .toList(growable: false);
   }
 
   Map<String, dynamic> _historyRowToJson(_HistoryRow row) => <String, dynamic>{
-        'entryId': row.entryId,
-        'encryptedPassword': row.encryptedPassword,
-        'changedAt': row.changedAt.toUtc().millisecondsSinceEpoch,
-      };
+    'entryId': row.entryId,
+    'encryptedPassword': row.encryptedPassword,
+    'changedAt': row.changedAt.toUtc().millisecondsSinceEpoch,
+  };
 
   List<_HistoryRow> _parseHistoryRows(dynamic raw) {
     final result = <_HistoryRow>[];
@@ -2524,11 +2777,13 @@ class PasswordVaultService {
           final changedAt = changedRaw is int
               ? DateTime.fromMillisecondsSinceEpoch(changedRaw, isUtc: true)
               : DateTime.tryParse('$changedRaw') ?? DateTime.now().toUtc();
-          result.add(_HistoryRow(
-            entryId: entryId,
-            encryptedPassword: encrypted,
-            changedAt: changedAt,
-          ));
+          result.add(
+            _HistoryRow(
+              entryId: entryId,
+              encryptedPassword: encrypted,
+              changedAt: changedAt,
+            ),
+          );
         }
       }
     }
@@ -2574,8 +2829,7 @@ class PasswordVaultService {
         return;
       }
       final changedAt = row.changedAt.toUtc();
-      final keyId =
-          '${row.entryId}|${changedAt.millisecondsSinceEpoch}|$plain';
+      final keyId = '${row.entryId}|${changedAt.millisecondsSinceEpoch}|$plain';
       if (merged.containsKey(keyId)) {
         return;
       }
@@ -2600,13 +2854,18 @@ class PasswordVaultService {
     return result;
   }
 
-  bool _hasHistoryDifferences(List<_HistoryRow> before, List<_HistoryRow> after) {
+  bool _hasHistoryDifferences(
+    List<_HistoryRow> before,
+    List<_HistoryRow> after,
+  ) {
     if (before.length != after.length) {
       return true;
     }
     final beforeKeys = before
-        .map((row) =>
-            '${row.entryId}|${row.changedAt.toUtc().millisecondsSinceEpoch}|${row.encryptedPassword}')
+        .map(
+          (row) =>
+              '${row.entryId}|${row.changedAt.toUtc().millisecondsSinceEpoch}|${row.encryptedPassword}',
+        )
         .toSet();
     for (final row in after) {
       final key =
@@ -2623,18 +2882,18 @@ class PasswordVaultService {
   // ---------------------------------------------------------------------------
 
   Map<String, dynamic> _entryToJson(PasswordEntry entry) => <String, dynamic>{
-        'id': entry.id,
-        'title': entry.title,
-        'username': entry.username,
-        'encryptedPassword': entry.encryptedPassword,
-        'url': entry.url,
-        'notes': entry.notes,
-        'category': entry.category,
-        'tags': entry.tags,
-        'isFavorite': entry.isFavorite,
-        'updatedAt': entry.updatedAt.toUtc().millisecondsSinceEpoch,
-        'isDeleted': entry.isDeleted,
-      };
+    'id': entry.id,
+    'title': entry.title,
+    'username': entry.username,
+    'encryptedPassword': entry.encryptedPassword,
+    'url': entry.url,
+    'notes': entry.notes,
+    'category': entry.category,
+    'tags': entry.tags,
+    'isFavorite': entry.isFavorite,
+    'updatedAt': entry.updatedAt.toUtc().millisecondsSinceEpoch,
+    'isDeleted': entry.isDeleted,
+  };
 
   PasswordEntry _entryFromJson(Map<String, dynamic> json) {
     final updatedRaw = json['updatedAt'];
@@ -2656,17 +2915,17 @@ class PasswordVaultService {
   }
 
   Map<String, dynamic> _totpToJson(TotpEntry entry) => <String, dynamic>{
-        'id': entry.id,
-        'issuer': entry.issuer,
-        'account': entry.account,
-        'encryptedSecret': entry.encryptedSecret,
-        'algorithm': entry.algorithm,
-        'digits': entry.digits,
-        'period': entry.period,
-        'createdAt': entry.createdAt.toUtc().millisecondsSinceEpoch,
-        'updatedAt': entry.updatedAt.toUtc().millisecondsSinceEpoch,
-        'isDeleted': entry.isDeleted,
-      };
+    'id': entry.id,
+    'issuer': entry.issuer,
+    'account': entry.account,
+    'encryptedSecret': entry.encryptedSecret,
+    'algorithm': entry.algorithm,
+    'digits': entry.digits,
+    'period': entry.period,
+    'createdAt': entry.createdAt.toUtc().millisecondsSinceEpoch,
+    'updatedAt': entry.updatedAt.toUtc().millisecondsSinceEpoch,
+    'isDeleted': entry.isDeleted,
+  };
 
   TotpEntry _totpFromJson(Map<String, dynamic> json) {
     DateTime parseTime(dynamic raw, DateTime fallback) {
@@ -2683,7 +2942,8 @@ class PasswordVaultService {
       issuer: '${json['issuer'] ?? ''}',
       account: '${json['account'] ?? ''}',
       encryptedSecret: '${json['encryptedSecret'] ?? ''}',
-      algorithm: TotpAlgorithmX.parse('${json['algorithm'] ?? 'SHA1'}').wireName,
+      algorithm: TotpAlgorithmX.parse('${json['algorithm'] ?? 'SHA1'}')
+          .wireName,
       digits: ((json['digits'] as num?)?.toInt() ?? 6).clamp(6, 8),
       period: ((json['period'] as num?)?.toInt() ?? 30).clamp(1, 300),
       createdAt: created,
@@ -2774,7 +3034,11 @@ class PasswordVaultService {
       return row;
     }
     try {
-      final plain = await _decryptTotpSecret(row.encryptedSecret, fromKey, row.id);
+      final plain = await _decryptTotpSecret(
+        row.encryptedSecret,
+        fromKey,
+        row.id,
+      );
       final encrypted = await _encryptTotpSecret(plain, toKey, row.id);
       return row.copyWith(encryptedSecret: encrypted);
     } catch (_) {
@@ -2822,7 +3086,9 @@ class PasswordVaultService {
     if (before.length != after.length) {
       return true;
     }
-    final beforeById = <String, TotpEntry>{for (final row in before) row.id: row};
+    final beforeById = <String, TotpEntry>{
+      for (final row in before) row.id: row,
+    };
     for (final row in after) {
       final old = beforeById[row.id];
       if (old == null ||
@@ -2896,7 +3162,8 @@ class PasswordVaultService {
 
   Future<void> _touchVaultUpdatedAt([DateTime? at]) async {
     final nowMs = (at ?? _clock()).toUtc().millisecondsSinceEpoch;
-    final existing = int.tryParse(await _db.getKv(KvKeys.vaultUpdatedAt) ?? '') ?? 0;
+    final existing =
+        int.tryParse(await _db.getKv(KvKeys.vaultUpdatedAt) ?? '') ?? 0;
     await _writeVaultUpdatedAtMs(math.max(nowMs, existing));
   }
 

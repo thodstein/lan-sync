@@ -1,7 +1,7 @@
 name: lan_sync
 description: "LAN Sync — автоматическая локальная синхронизация файлов, контактов и паролей между Windows и Android без облака."
-publish_to: 'none'
-version: 2.0.1+13
+publish_to: "none"
+version: 2.1.0+14
 
 environment:
   sdk: ^3.14.3

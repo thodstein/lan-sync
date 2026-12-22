@@ -46,11 +46,12 @@ class NotificationMirrorService {
   NotificationMirrorService({
     required AppDatabase db,
     DateTime Function()? clock,
-  })  : _db = db,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _clock = clock ?? DateTime.now;
 
-  static const EventChannel _eventChannel =
-      EventChannel('lan_sync/notifications');
+  static const EventChannel _eventChannel = EventChannel(
+    'lan_sync/notifications',
+  );
 
   final AppDatabase _db;
   final DateTime Function() _clock;
@@ -80,7 +81,10 @@ class NotificationMirrorService {
 
   /// Включено ли зеркалирование исходящих уведомлений Android → ПК.
   Future<bool> isMirroringEnabled() async {
-    final value = await _db.getKv(KvKeys.notificationMirroring, defaultValue: 'true');
+    final value = await _db.getKv(
+      KvKeys.notificationMirroring,
+      defaultValue: 'true',
+    );
     return value != 'false';
   }
 
@@ -92,11 +96,18 @@ class NotificationMirrorService {
   /// Зеркалировать только важные уведомления (высокий приоритет, звонки,
   /// сообщения, будильники, напоминания).
   Future<bool> isImportantOnlyEnabled() async =>
-      (await _db.getKv(KvKeys.notificationImportantOnly, defaultValue: 'false')) == 'true';
+      (await _db.getKv(
+        KvKeys.notificationImportantOnly,
+        defaultValue: 'false',
+      )) ==
+      'true';
 
   /// Включает/выключает фильтр «только важные» и синхронизирует его с Android.
   Future<void> setImportantOnlyEnabled(bool enabled) async {
-    await _db.setKv(KvKeys.notificationImportantOnly, enabled ? 'true' : 'false');
+    await _db.setKv(
+      KvKeys.notificationImportantOnly,
+      enabled ? 'true' : 'false',
+    );
     await NativeBridge.setNotificationImportantOnly(enabled);
   }
 
@@ -107,7 +118,9 @@ class NotificationMirrorService {
     }
     _initialized = true;
     try {
-      await NativeBridge.setNotificationImportantOnly(await isImportantOnlyEnabled());
+      await NativeBridge.setNotificationImportantOnly(
+        await isImportantOnlyEnabled(),
+      );
       _subscription = _eventChannel.receiveBroadcastStream().listen(
         (event) {
           if (event is Map) {
@@ -141,7 +154,9 @@ class NotificationMirrorService {
     }
     final appName = '${raw['appName'] ?? ''}'.trim();
     final ignored = await ignoredPatterns();
-    if (ignored.any((pattern) => _matchesIgnore(pattern, packageName, appName))) {
+    if (ignored.any(
+      (pattern) => _matchesIgnore(pattern, packageName, appName),
+    )) {
       return;
     }
     final postedRaw = raw['postedAt'];
@@ -149,7 +164,8 @@ class NotificationMirrorService {
         ? DateTime.fromMillisecondsSinceEpoch(postedRaw.toInt(), isUtc: true)
         : _clock().toUtc();
     final connection = _activeConnection;
-    final valid = connection != null &&
+    final valid =
+        connection != null &&
         !connection.isClosed &&
         connection.isHandshakeComplete;
     final target = valid ? connection : await _tryProvider();
@@ -179,7 +195,8 @@ class NotificationMirrorService {
 
   /// Список шаблонов игнорирования (пакет или название приложения, через запятую).
   Future<List<String>> ignoredPatterns() async {
-    final raw = await _db.getKv(KvKeys.notificationIgnores, defaultValue: '') ?? '';
+    final raw =
+        await _db.getKv(KvKeys.notificationIgnores, defaultValue: '') ?? '';
     return raw
         .split(RegExp(r'[,\n;]'))
         .map((item) => item.trim().toLowerCase())
@@ -204,7 +221,10 @@ class NotificationMirrorService {
       final prefix = pattern.substring(0, pattern.length - 1);
       return pkg.startsWith(prefix) || app.startsWith(prefix);
     }
-    return pkg == pattern || app == pattern || pkg.contains(pattern) || app.contains(pattern);
+    return pkg == pattern ||
+        app == pattern ||
+        pkg.contains(pattern) ||
+        app.contains(pattern);
   }
 
   Future<SecureConnection?> _tryProvider() async {
@@ -251,8 +271,7 @@ class NotificationMirrorService {
     try {
       await _db.upsertNotificationEntry(
         NotificationEntriesCompanion.insert(
-          id:
-              '${connection.remoteDeviceId ?? 'peer'}-${postedAt.millisecondsSinceEpoch}-${notification.displayTitle.hashCode}',
+          id: '${connection.remoteDeviceId ?? 'peer'}-${postedAt.millisecondsSinceEpoch}-${notification.displayTitle.hashCode}',
           deviceName: Value(sender),
           packageName: Value(packageName),
           appName: Value(appName),
@@ -279,7 +298,9 @@ class NotificationMirrorService {
         direction: 'notification',
         status: SyncLogStatus.success.name,
         message:
-            '${notification.displayTitle}${body.isEmpty ? '' : ' — $body'} (устройство: $sender)',
+            'Уведомление от ${appName.isNotEmpty ? appName : packageName}: '
+            '${title.isEmpty ? 'без заголовка' : title} (устройство: $sender). '
+            'Текст уведомления не сохраняется в журнале.',
       );
     } catch (_) {
       // Журнал не критичен.
@@ -296,9 +317,8 @@ class NotificationMirrorService {
       return false;
     }
     final current = _activeConnection;
-    final target = (current != null &&
-            !current.isClosed &&
-            current.isHandshakeComplete)
+    final target =
+        (current != null && !current.isClosed && current.isHandshakeComplete)
         ? current
         : await _tryProvider();
     if (target == null) {

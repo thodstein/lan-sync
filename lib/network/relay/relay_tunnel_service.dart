@@ -44,14 +44,14 @@ class RelayTunnelService {
     required String localDeviceId,
     required void Function(SecureConnection connection) onConnection,
     DateTime Function()? clock,
-  })  : _db = db,
-        _crypto = crypto,
-        _lookupPairedPeer = lookupPairedPeer,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _localDeviceId = localDeviceId,
-        _onConnection = onConnection,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _crypto = crypto,
+       _lookupPairedPeer = lookupPairedPeer,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _localDeviceId = localDeviceId,
+       _onConnection = onConnection,
+       _clock = clock ?? DateTime.now;
 
   static const Duration _minBackoff = Duration(seconds: 2);
   static const Duration _maxBackoff = Duration(seconds: 45);
@@ -67,7 +67,8 @@ class RelayTunnelService {
 
   final StreamController<RelayTunnelStatus> _statusController =
       StreamController<RelayTunnelStatus>.broadcast();
-  final Set<String> _loops = <String>{};
+  final Map<String, int> _loops = <String, int>{};
+  int _generation = 0;
   final Set<SecureConnection> _tunnels = <SecureConnection>{};
   final Map<String, String> _peerErrors = <String, String>{};
 
@@ -87,11 +88,13 @@ class RelayTunnelService {
       (await _db.getKv(KvKeys.relayEnabled, defaultValue: 'false')) == 'true';
 
   RelayTunnelStatus get status => RelayTunnelStatus(
-        running: _started,
-        url: _url,
-        activePeers: _tunnels.where((c) => !c.isClosed && c.isHandshakeComplete).length,
-        lastError: _peerErrors.isEmpty ? null : _peerErrors.values.first,
-      );
+    running: _started,
+    url: _url,
+    activePeers: _tunnels
+        .where((c) => !c.isClosed && c.isHandshakeComplete)
+        .length,
+    lastError: _peerErrors.isEmpty ? null : _peerErrors.values.first,
+  );
 
   void _emitStatus() {
     if (!_disposed && !_statusController.isClosed) {
@@ -157,6 +160,8 @@ class RelayTunnelService {
     }
     _url = normalized;
     _started = true;
+    _generation++;
+    _loops.clear();
     _peerErrors.remove('_config');
     await _refreshLoops();
     _refreshTimer?.cancel();
@@ -167,27 +172,35 @@ class RelayTunnelService {
   }
 
   Future<void> _refreshLoops() async {
+    final generation = _generation;
     if (!_started || _disposed) {
       return;
     }
     try {
       final peers = await listPairedPeers(_db);
+      if (!_started || _disposed || generation != _generation) {
+        return;
+      }
       final known = peers.map((peer) => peer.deviceId).toSet();
       for (final peerId in known) {
-        if (_loops.add(peerId)) {
-          unawaited(_runPeerLoop(peerId));
+        if (_loops[peerId] != generation) {
+          _loops[peerId] = generation;
+          unawaited(_runPeerLoop(peerId, generation));
         }
       }
       // Убираем loops для отвязанных устройств (сами завершатся по проверке).
-      _loops.removeWhere((peerId) => !known.contains(peerId));
+      _loops.removeWhere(
+        (peerId, gen) => gen == generation && !known.contains(peerId),
+      );
     } catch (_) {}
   }
 
-  Future<void> _runPeerLoop(String peerId) async {
+  Future<void> _runPeerLoop(String peerId, int generation) async {
     var backoff = _minBackoff;
-    while (_started && !_disposed) {
+    bool isCurrent() => _started && !_disposed && generation == _generation;
+    while (isCurrent()) {
       final paired = await _lookupPairedPeer(peerId);
-      if (paired == null) {
+      if (paired == null || !isCurrent()) {
         break;
       }
       WebSocketChannel? channel;
@@ -200,6 +213,10 @@ class RelayTunnelService {
         final uri = base.replace(queryParameters: query);
         channel = IOWebSocketChannel.connect(uri);
         await channel.ready.timeout(const Duration(seconds: 15));
+        if (!isCurrent()) {
+          await channel.sink.close();
+          break;
+        }
         final isServer = _localDeviceId.compareTo(peerId) > 0;
         connection = SecureConnection(
           channel: channel,
@@ -211,7 +228,7 @@ class RelayTunnelService {
           expectedDeviceId: isServer ? null : peerId,
         );
         await connection.handshakeFuture.timeout(const Duration(seconds: 25));
-        if (!_started || _disposed) {
+        if (!isCurrent()) {
           await connection.close(reason: 'relay stopped');
           break;
         }
@@ -223,8 +240,10 @@ class RelayTunnelService {
         await connection.done;
       } catch (error) {
         final message = '$error';
-        _peerErrors[peerId] = message;
-        _emitStatus();
+        if (generation == _generation) {
+          _peerErrors[peerId] = message;
+          _emitStatus();
+        }
         try {
           if (connection != null) {
             await connection.close(reason: 'relay error');
@@ -238,7 +257,7 @@ class RelayTunnelService {
           _emitStatus();
         }
       }
-      if (!_started || _disposed) {
+      if (!isCurrent()) {
         break;
       }
       // Если после обрыва соединения устройство отвязали — выходим из цикла.
@@ -248,13 +267,19 @@ class RelayTunnelService {
       try {
         await Future<void>.delayed(backoff);
       } catch (_) {}
+      if (!isCurrent()) {
+        break;
+      }
       backoff = backoff * 2 > _maxBackoff ? _maxBackoff : backoff * 2;
     }
-    _loops.remove(peerId);
+    if (_loops[peerId] == generation) {
+      _loops.remove(peerId);
+    }
   }
 
   Future<void> stop() async {
     _started = false;
+    _generation++;
     _refreshTimer?.cancel();
     _refreshTimer = null;
     final active = _tunnels.toList(growable: false);

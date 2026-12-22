@@ -53,7 +53,9 @@ class DbEncryptionManager {
       }
     }
     final random = Random.secure();
-    final key = Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
+    final key = Uint8List.fromList(
+      List<int>.generate(32, (_) => random.nextInt(256)),
+    );
     await store.write(keyStoreKey, _bytesToHex(key));
     return key;
   }
@@ -139,7 +141,8 @@ class DbEncryptionManager {
     if (cipher == null) {
       return const DbEncryptionStatus(
         encrypted: false,
-        warning: 'SQLCipher недоступен в этой сборке — база данных не зашифрована',
+        warning:
+            'SQLCipher недоступен в этой сборке — база данных не зашифрована',
       );
     }
     final file = File(dbPath);
@@ -155,11 +158,21 @@ class DbEncryptionManager {
       // Подчищаем оставшуюся открытую копию от прошлой миграции.
       _secureDelete(backupPlain);
     }
+    // Удаляем осиротевшие временные зашифрованные копии от прерванных миграций.
+    try {
+      for (final entity in file.parent.listSync(followLinks: false)) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.isEmpty
+              ? ''
+              : entity.uri.pathSegments.last;
+          if (name.startsWith('lan_sync.enc.') && name.endsWith('.sqlite')) {
+            _secureDelete(entity);
+          }
+        }
+      }
+    } catch (_) {}
     if (!file.existsSync()) {
-      return DbEncryptionStatus(
-        encrypted: true,
-        cipher: cipher,
-      );
+      return DbEncryptionStatus(encrypted: true, cipher: cipher);
     }
     if (!isPlaintextSqliteFile(file)) {
       // Уже зашифрована (или повреждена) — проверим ключ.
@@ -168,8 +181,7 @@ class DbEncryptionManager {
       }
       return const DbEncryptionStatus(
         encrypted: false,
-        warning:
-            'Файл базы данных зашифрован, но ключ недоступен. Проверьте хранилище ключей ОС.',
+        warning: 'Файл базы данных зашифрован, но ключ недоступен. Проверьте хранилище ключей ОС.',
       );
     }
     // Перешифровываем существующую открытую базу.
@@ -191,7 +203,9 @@ class DbEncryptionManager {
       plain.close();
       plain = null;
       if (!_canOpenWithKey(encryptedPath, key)) {
-        throw StateError('Зашифрованная копия не прошла проверку ключом SQLCipher');
+        throw StateError(
+          'Зашифрованная копия не прошла проверку ключом SQLCipher',
+        );
       }
       // Удаляем старые WAL/SHM и заменяем файл зашифрованной копией.
       for (final suffix in <String>['-wal', '-shm']) {
@@ -237,19 +251,19 @@ class DbEncryptionManager {
     }
   }
 
-  /// Удаляет файл и при невозможности — затирает его содержимое нулями.
+  /// Безвозвратно удаляет файл: сначала затирает содержимое нулями, затем
+  /// удаляет (при невозможности перезаписи пытается хотя бы удалить файл).
   static bool _secureDelete(File file) {
     try {
-      if (file.existsSync()) {
-        file.deleteSync();
+      if (!file.existsSync()) {
+        return true;
       }
-      return true;
-    } catch (_) {
       try {
-        if (file.existsSync()) {
-          final length = file.lengthSync();
-          final raf = file.openSync(mode: FileMode.write);
+        final length = file.lengthSync();
+        if (length > 0) {
+          final raf = file.openSync(mode: FileMode.append);
           try {
+            raf.setPositionSync(0);
             final zeros = Uint8List(64 * 1024);
             var remaining = length;
             while (remaining > 0) {
@@ -257,15 +271,20 @@ class DbEncryptionManager {
               raf.writeFromSync(zeros, 0, chunk);
               remaining -= chunk;
             }
+            raf.flushSync();
           } finally {
             raf.closeSync();
           }
-          file.deleteSync();
         }
-        return true;
       } catch (_) {
-        return false;
+        // Перезапись недоступна (например, файл только для чтения) — пробуем удалить.
       }
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

@@ -44,7 +44,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse(await bridgeFetch('/api/entries', { domain: message.domain || '' }));
         break;
       case 'password':
-        sendResponse(await bridgeFetch('/api/password', { id: message.id || '' }));
+        sendResponse(await bridgeFetch('/api/password', { id: message.id || '', domain: message.domain || '' }));
         break;
       default:
         sendResponse({ ok: false, error: 'Неизвестный запрос' });

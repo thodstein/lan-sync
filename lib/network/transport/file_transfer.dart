@@ -70,20 +70,29 @@ class FileTransferSender {
     final raf = await file.open(mode: FileMode.read);
     try {
       final ranges = <({int index, int offset, int length})>[];
-      final expectedBlocks =
-          deltaBlockSize > 0 ? blockCountForSize(size, deltaBlockSize) : 0;
-      final useDelta = deltaBlockHashes != null &&
-          size > 0 &&
-          deltaBlockSize > 0 &&
-          deltaBlockHashes.length == expectedBlocks;
+      final safeBlockSize =
+          deltaBlockSize >= 64 * 1024 && deltaBlockSize <= 4 * 1024 * 1024
+          ? deltaBlockSize
+          : 0;
+      final safeHashes =
+          safeBlockSize > 0 &&
+              deltaBlockHashes != null &&
+              deltaBlockHashes.length <= 1 << 20
+          ? deltaBlockHashes
+          : null;
+      final expectedBlocks = safeBlockSize > 0
+          ? blockCountForSize(size, safeBlockSize)
+          : 0;
+      final useDelta =
+          safeHashes != null && size > 0 && safeHashes.length == expectedBlocks;
       var skippedBlocks = 0;
       var bytesReused = 0;
       var deltaTotalBytes = 0;
       if (useDelta) {
         var covered = 0;
         for (var block = 0; block < expectedBlocks; block++) {
-          final blockOffset = block * deltaBlockSize;
-          final blockLength = math.min(deltaBlockSize, size - blockOffset);
+          final blockOffset = block * safeBlockSize;
+          final blockLength = math.min(safeBlockSize, size - blockOffset);
           await raf.setPosition(blockOffset);
           final blockBytes = await raf.read(blockLength);
           if (blockBytes.length != blockLength) {
@@ -93,7 +102,7 @@ class FileTransferSender {
           }
           final blockHash = crypto.sha256.convert(blockBytes).toString();
           covered += blockLength;
-          if (blockHash == deltaBlockHashes[block]) {
+          if (blockHash == safeHashes[block]) {
             skippedBlocks++;
             bytesReused += blockLength;
             onProgress?.call(covered, size, blockOffset ~/ chunkSize);
@@ -199,8 +208,12 @@ class FileTransferReceiver {
     bool compress = true,
     int deltaBlockSize = defaultDeltaBlockSize,
     Future<void> Function()? beforeFinalize,
-    void Function(int receivedBytes, int totalBytes, double speedBytesPerSecond)?
-        onProgress,
+    void Function(
+      int receivedBytes,
+      int totalBytes,
+      double speedBytesPerSecond,
+    )?
+    onProgress,
   }) async {
     final target = File(targetAbsolutePath);
     final partFile = File(partialPath ?? '$targetAbsolutePath.part');
@@ -278,8 +291,12 @@ class FileTransferReceiver {
     required int deltaBlockSize,
     required bool useDelta,
     Future<void> Function()? beforeFinalize,
-    void Function(int receivedBytes, int totalBytes, double speedBytesPerSecond)?
-        onProgress,
+    void Function(
+      int receivedBytes,
+      int totalBytes,
+      double speedBytesPerSecond,
+    )?
+    onProgress,
   }) async {
     await target.parent.create(recursive: true);
     await partFile.parent.create(recursive: true);
@@ -291,7 +308,9 @@ class FileTransferReceiver {
       deltaHashes = await computeBlockHashes(partFile, deltaBlockSize);
       alignedOffset = 0;
     } else {
-      var existingLength = await partFile.exists() ? await partFile.length() : 0;
+      var existingLength = await partFile.exists()
+          ? await partFile.length()
+          : 0;
       if (existingLength > expectedSize) {
         // Повреждённый или чужой .part — начинаем заново.
         existingLength = 0;
@@ -347,11 +366,13 @@ class FileTransferReceiver {
           return;
         }
         if (useDelta) {
-          final headerTotal = (frame.header['deltaTotalBytes'] as num?)?.toInt();
+          final headerTotal = (frame.header['deltaTotalBytes'] as num?)
+              ?.toInt();
           if (headerTotal != null && headerTotal >= 0) {
             deltaTotalBytes = headerTotal;
           }
-          if (frame.offset < 0 || frame.offset + payload.length > expectedSize) {
+          if (frame.offset < 0 ||
+              frame.offset + payload.length > expectedSize) {
             chunkError = 'Чанк дельты выходит за пределы файла';
             return;
           }
@@ -368,10 +389,8 @@ class FileTransferReceiver {
           // передаётся только разница (totalWire), поэтому прогресс =
           // reusedBytes + уже принятые байты дельты.
           final virtualReceived = totalWire > 0
-              ? (expectedSize -
-                      totalWire +
-                      deltaWireBytes.clamp(0, totalWire))
-                  .clamp(0, expectedSize)
+              ? (expectedSize - totalWire + deltaWireBytes.clamp(0, totalWire))
+                    .clamp(0, expectedSize)
               : 0;
           final nowMicros = stopwatch.elapsedMicroseconds;
           if (onProgress != null &&
@@ -403,7 +422,8 @@ class FileTransferReceiver {
         }
         final nowMicros = stopwatch.elapsedMicroseconds;
         if (onProgress != null &&
-            (receivedBytes >= expectedSize || nowMicros - lastProgressAt >= 100000)) {
+            (receivedBytes >= expectedSize ||
+                nowMicros - lastProgressAt >= 100000)) {
           lastProgressAt = nowMicros;
           final seconds = nowMicros / 1000000.0;
           final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
@@ -551,8 +571,12 @@ class FilePushReceiver {
     required int expectedSize,
     required String targetAbsolutePath,
     Future<void> Function()? beforeFinalize,
-    void Function(int receivedBytes, int totalBytes, double speedBytesPerSecond)?
-        onProgress,
+    void Function(
+      int receivedBytes,
+      int totalBytes,
+      double speedBytesPerSecond,
+    )?
+    onProgress,
     Duration timeout = const Duration(minutes: 5),
   }) {
     final target = File(targetAbsolutePath);
@@ -580,6 +604,11 @@ class FilePushReceiver {
       try {
         raf.closeSync();
       } catch (_) {}
+      try {
+        if (partFile.existsSync()) {
+          partFile.deleteSync();
+        }
+      } catch (_) {}
       completer.completeError(error);
     }
 
@@ -605,24 +634,36 @@ class FilePushReceiver {
       completer.complete();
     }
 
-    timer = Timer(timeout, () {
-      fail(const FileTransferException('Таймаут приёма загружаемого файла'));
-    });
+    // Idle-тайм-аут: сбрасывается на каждом принятом чанке, поэтому долгие
+    // загрузки с прогрессом не обрываются, а зависшие — завершаются.
+    void resetIdleTimer() {
+      timer?.cancel();
+      timer = Timer(timeout, () {
+        fail(const FileTransferException('Таймаут приёма загружаемого файла'));
+      });
+    }
+
+    resetIdleTimer();
     subscription = connection.incomingChunks.listen(
       (frame) {
         if (frame.transferId != transferId || completer.isCompleted) {
           return;
         }
+        resetIdleTimer();
         if (frame.sha256 != expectedSha256) {
-          fail(const FileTransferException(
-            'SHA-256 в заголовке чанка не совпадает с ожидаемым',
-          ));
+          fail(
+            const FileTransferException(
+              'SHA-256 в заголовке чанка не совпадает с ожидаемым',
+            ),
+          );
           return;
         }
         if (frame.offset != receivedBytes) {
-          fail(FileTransferException(
-            'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes',
-          ));
+          fail(
+            FileTransferException(
+              'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes',
+            ),
+          );
           return;
         }
         var payload = frame.data;
@@ -630,13 +671,19 @@ class FilePushReceiver {
           try {
             payload = decompressChunk(frame.data);
           } catch (_) {
-            fail(const FileTransferException('Не удалось распаковать сжатый чанк'));
+            fail(
+              const FileTransferException('Не удалось распаковать сжатый чанк'),
+            );
             return;
           }
         }
         final declaredLength = (frame.header['length'] as num?)?.toInt();
         if (declaredLength != null && declaredLength != payload.length) {
-          fail(const FileTransferException('Длина чанка не совпадает с заголовком'));
+          fail(
+            const FileTransferException(
+              'Длина чанка не совпадает с заголовком',
+            ),
+          );
           return;
         }
         try {
@@ -647,14 +694,17 @@ class FilePushReceiver {
         }
         receivedBytes += payload.length;
         if (receivedBytes > expectedSize) {
-          fail(FileTransferException(
-            'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',
-          ));
+          fail(
+            FileTransferException(
+              'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',
+            ),
+          );
           return;
         }
         final nowMicros = stopwatch.elapsedMicroseconds;
         if (onProgress != null &&
-            (receivedBytes >= expectedSize || nowMicros - lastProgressAt >= 100000)) {
+            (receivedBytes >= expectedSize ||
+                nowMicros - lastProgressAt >= 100000)) {
           lastProgressAt = nowMicros;
           final seconds = nowMicros / 1000000.0;
           final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
@@ -669,9 +719,11 @@ class FilePushReceiver {
       },
       onDone: () {
         if (!completer.isCompleted) {
-          fail(const FileTransferException(
-            'Соединение закрыто до завершения приёма файла',
-          ));
+          fail(
+            const FileTransferException(
+              'Соединение закрыто до завершения приёма файла',
+            ),
+          );
         }
       },
     );
@@ -680,7 +732,9 @@ class FilePushReceiver {
     }
 
     return completer.future.then((_) async {
-      final actualLength = await partFile.exists() ? await partFile.length() : -1;
+      final actualLength = await partFile.exists()
+          ? await partFile.length()
+          : -1;
       if (actualLength != expectedSize) {
         try {
           await partFile.delete();

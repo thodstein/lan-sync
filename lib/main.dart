@@ -110,8 +110,8 @@ Future<AppServices> _bootstrapLanSync({
   final deviceName = isAndroid
       ? 'Android-${identity.deviceId.substring(0, 4).toUpperCase()}'
       : (hostname.isNotEmpty && hostname.toLowerCase() != 'localhost'
-          ? hostname
-          : 'Windows-ПК');
+            ? hostname
+            : 'Windows-ПК');
   final localPlatform = isAndroid
       ? DevicePlatform.android.name
       : (isWindows ? DevicePlatform.windows.name : DevicePlatform.unknown.name);
@@ -205,6 +205,7 @@ Future<AppServices> _bootstrapLanSync({
     crypto: crypto,
     deviceName: deviceName,
     appVersion: AppVersion.version,
+    secretStore: secretStore,
   );
   final selfHealing = SelfHealingService(db: db);
   final vaultBridge = VaultBridgeService(db: db, vault: vault);
@@ -239,14 +240,15 @@ Future<AppServices> _bootstrapLanSync({
         body: message.body.isNotEmpty
             ? message.body
             : (message.attachmentName.isNotEmpty
-                ? 'Вложение: ${message.attachmentName}'
-                : 'Новое сообщение'),
+                  ? 'Вложение: ${message.attachmentName}'
+                  : 'Новое сообщение'),
         id: 48750,
       ),
     );
     unawaited(() async {
       try {
-        final current = int.tryParse(await db.getKv(KvKeys.chatUnread) ?? '') ?? 0;
+        final current =
+            int.tryParse(await db.getKv(KvKeys.chatUnread) ?? '') ?? 0;
         await db.setKv(KvKeys.chatUnread, '${current + 1}');
       } catch (_) {
         // Счётчик непрочитанных не критичен.
@@ -305,12 +307,14 @@ Future<AppServices> _bootstrapLanSync({
     try {
       final now = DateTime.now().toUtc();
       final lastHeal = await selfHealing.lastRunAt();
-      if (lastHeal == null || now.difference(lastHeal) > const Duration(hours: 24)) {
+      if (lastHeal == null ||
+          now.difference(lastHeal) > const Duration(hours: 24)) {
         await selfHealing.run();
       }
       if (await vault.isBreachMonitorEnabled()) {
         final lastCheck = await vault.lastBreachCheckAt();
-        if (lastCheck == null || now.difference(lastCheck) > const Duration(hours: 24)) {
+        if (lastCheck == null ||
+            now.difference(lastCheck) > const Duration(hours: 24)) {
           try {
             await vault.runBackgroundBreachCheck();
           } catch (_) {
@@ -404,9 +408,10 @@ Future<AppServices> _bootstrapLanSync({
     await trayService.initialize();
     engine.stateStream.listen((snapshot) {
       final peer = snapshot.peerName == null ? '' : ' · ${snapshot.peerName}';
-      final progress = snapshot.phase == EnginePhase.syncing && snapshot.totalBytes > 0
+      final progress =
+          snapshot.phase == EnginePhase.syncing && snapshot.totalBytes > 0
           ? ' · ${(snapshot.bytesTransferred / snapshot.totalBytes * 100).clamp(0, 100).round()}%'
-              '${snapshot.currentFile == null ? '' : ' (${snapshot.currentFile})'}'
+                '${snapshot.currentFile == null ? '' : ' (${snapshot.currentFile})'}'
           : '';
       unawaited(
         trayService.setStatusText('${snapshot.phase.label}$peer$progress'),
@@ -430,7 +435,9 @@ Future<AppServices> _bootstrapLanSync({
         if (localAppData == null || localAppData.isEmpty) {
           return;
         }
-        final queueFile = File(p.join(localAppData, 'LAN Sync', 'pending_sends.txt'));
+        final queueFile = File(
+          p.join(localAppData, 'LAN Sync', 'pending_sends.txt'),
+        );
         if (!await queueFile.exists()) {
           return;
         }
@@ -462,8 +469,9 @@ Future<AppServices> _bootstrapLanSync({
     EnginePhase? lastAlertPhase;
     DateTime lastAlertAt = DateTime.fromMillisecondsSinceEpoch(0);
     engine.stateStream.listen((snapshot) {
-      final peerText =
-          snapshot.peerName == null ? '' : ' · ${snapshot.peerName}';
+      final peerText = snapshot.peerName == null
+          ? ''
+          : ' · ${snapshot.peerName}';
       final isPausedByCondition =
           snapshot.phase == EnginePhase.waitingForCharge ||
           snapshot.phase == EnginePhase.lowDisk;
@@ -558,7 +566,8 @@ Future<void> _processCliSend({
           fileName: fileName,
           direction: 'upload',
           status: SyncLogStatus.success.name,
-          message: 'Файл отправлен по команде --send на сопряжённое устройство: $relative',
+          message:
+              'Файл отправлен по команде --send на сопряжённое устройство: $relative',
         );
       } catch (_) {}
       unawaited(

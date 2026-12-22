@@ -32,6 +32,18 @@ String formatDuration(Duration duration) {
   return '${(duration.inMilliseconds / 1000).toStringAsFixed(1)} с';
 }
 
+/// Маскирует секрет (токен/ключ) для отображения на экране: оставляет первые
+/// и последние 4 символа. Короткие значения скрываются полностью.
+String maskSecret(String secret) {
+  if (secret.isEmpty) {
+    return '';
+  }
+  if (secret.length <= 10) {
+    return '•' * secret.length;
+  }
+  return '${secret.substring(0, 4)}••••••${secret.substring(secret.length - 4)}';
+}
+
 String formatDateTime(DateTime? value) {
   if (value == null) {
     return '—';

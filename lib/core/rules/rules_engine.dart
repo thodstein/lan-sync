@@ -15,12 +15,7 @@ import 'dart:convert';
 import '../../core/database/app_database.dart';
 
 /// Тип правила автоматизации.
-enum AutomationRuleType {
-  schedule,
-  network,
-  device,
-  filter,
-}
+enum AutomationRuleType { schedule, network, device, filter }
 
 /// Действие правила.
 enum AutomationRuleAction {
@@ -354,8 +349,8 @@ bool _timeInWindow(int minuteOfDay, int start, int end) {
 /// Движок правил: хранение, сериализация и применение.
 class RulesEngine {
   RulesEngine({required AppDatabase db, DateTime Function()? clock})
-      : _db = db,
-        _clock = clock ?? DateTime.now;
+    : _db = db,
+      _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final DateTime Function() _clock;
@@ -440,7 +435,7 @@ class RulesEngine {
       ),
       AutomationRule(
         id: 'tpl-workdays',
-        name: 'Только по будням (пн–пт)',
+        name: 'Без автосинхронизации по выходным',
         type: AutomationRuleType.schedule,
         action: AutomationRuleAction.pause,
         daysMask: 0x60,
@@ -500,6 +495,8 @@ class RulesEngine {
   ) {
     String? blockedReason;
     String? blockedRuleId;
+    String? allowedRuleId;
+    String? allowedReason;
     for (final rule in rules) {
       if (!rule.enabled) {
         continue;
@@ -514,16 +511,23 @@ class RulesEngine {
         continue;
       }
       if (rule.action == AutomationRuleAction.allow) {
-        return AutoSyncRuleDecision(
-          allowed: true,
-          reason: 'Разрешено правилом «${rule.name}»',
-          matchedRuleId: rule.id,
-        );
-      }
-      if (rule.action == AutomationRuleAction.pause && blockedReason == null) {
-        blockedReason = 'Автосинхронизация отложена правилом «${rule.name}» (${rule.conditionLabel})';
+        // Разрешающее правило — исключение; результат не зависит от порядка
+        // правил в списке (allow перекрывает любые pause).
+        allowedRuleId ??= rule.id;
+        allowedReason ??= 'Разрешено правилом «${rule.name}»';
+      } else if (rule.action == AutomationRuleAction.pause &&
+          blockedReason == null) {
+        blockedReason =
+            'Автосинхронизация отложена правилом «${rule.name}» (${rule.conditionLabel})';
         blockedRuleId = rule.id;
       }
+    }
+    if (allowedRuleId != null) {
+      return AutoSyncRuleDecision(
+        allowed: true,
+        reason: allowedReason,
+        matchedRuleId: allowedRuleId,
+      );
     }
     if (blockedReason != null) {
       return AutoSyncRuleDecision(
@@ -584,7 +588,8 @@ class RulesEngine {
         continue;
       }
       if (rule.platform.trim().isNotEmpty &&
-          rule.platform.trim().toLowerCase() != ctx.peerPlatform.toLowerCase()) {
+          rule.platform.trim().toLowerCase() !=
+              ctx.peerPlatform.toLowerCase()) {
         continue;
       }
       if (rule.devicePattern.trim().isNotEmpty &&

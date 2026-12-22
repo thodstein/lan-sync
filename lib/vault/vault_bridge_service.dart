@@ -23,8 +23,8 @@ class VaultBridgeService {
     required PasswordVaultService vault,
     this.bindAddress,
     this.portOverride,
-  })  : _db = db,
-        _vault = vault;
+  }) : _db = db,
+       _vault = vault;
 
   static const int defaultPort = 48731;
 
@@ -57,7 +57,8 @@ class VaultBridgeService {
   }
 
   Future<bool> isEnabled() async =>
-      (await _db.getKv(KvKeys.vaultBridgeEnabled, defaultValue: 'false')) == 'true';
+      (await _db.getKv(KvKeys.vaultBridgeEnabled, defaultValue: 'false')) ==
+      'true';
 
   Future<void> initialize() async {
     if (await isEnabled()) {
@@ -105,22 +106,74 @@ class VaultBridgeService {
     _server = null;
   }
 
-  Map<String, String> get _corsHeaders => const <String, String>{
-        'access-control-allow-origin': '*',
-        'access-control-allow-methods': 'GET, OPTIONS',
-        'access-control-allow-headers': 'content-type',
-      };
+  static const List<String> _allowedOriginPrefixes = <String>[
+    'chrome-extension://',
+    'moz-extension://',
+    'safari-web-extension://',
+  ];
 
-  shelf.Response _json(Map<String, dynamic> body, {int status = 200}) {
+  Map<String, String> _corsHeadersFor(shelf.Request request) {
+    final origin = (request.headers['origin'] ?? '').trim();
+    if (origin.isEmpty) {
+      return const <String, String>{};
+    }
+    final allowed = _allowedOriginPrefixes.any(origin.startsWith);
+    if (!allowed) {
+      return const <String, String>{};
+    }
+    return <String, String>{
+      'access-control-allow-origin': origin,
+      'access-control-allow-methods': 'GET, OPTIONS',
+      'access-control-allow-headers': 'content-type',
+      'vary': 'Origin',
+    };
+  }
+
+  bool _isForbiddenOrigin(shelf.Request request) {
+    final origin = (request.headers['origin'] ?? '').trim();
+    if (origin.isEmpty) {
+      return false;
+    }
+    return !_allowedOriginPrefixes.any(origin.startsWith);
+  }
+
+  shelf.Response _json(
+    Map<String, dynamic> body, {
+    int status = 200,
+    Map<String, String> cors = const <String, String>{},
+  }) {
     return shelf.Response(
       status,
       body: jsonEncode(body),
       headers: <String, String>{
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
-        ..._corsHeaders,
+        ...cors,
       },
     );
+  }
+
+  /// Сравнение токена за постоянное время (без раннего выхода по длине).
+  bool _constantTimeEquals(String a, String b) {
+    final left = utf8.encode(a);
+    final right = utf8.encode(b);
+    var diff = left.length ^ right.length;
+    final length = left.length > right.length ? left.length : right.length;
+    for (var i = 0; i < length; i++) {
+      final x = i < left.length ? left[i] : 0;
+      final y = i < right.length ? right[i] : 0;
+      diff |= x ^ y;
+    }
+    return diff == 0;
+  }
+
+  bool _hostMatchesDomain(String host, String domain) {
+    if (domain.isEmpty || host.isEmpty) {
+      return false;
+    }
+    return host == domain ||
+        host.endsWith('.$domain') ||
+        domain.endsWith('.$host');
   }
 
   String _hostOf(String url) {
@@ -137,16 +190,26 @@ class VaultBridgeService {
   }
 
   Future<shelf.Response> _handleRequest(shelf.Request request) async {
+    final cors = _corsHeadersFor(request);
     try {
+      if (_isForbiddenOrigin(request)) {
+        // Запросы со сторонних сайтов к локальному мосту отклоняем: читать
+        // ответ может только расширение браузера (chrome-extension:// и т.п.).
+        return _json(<String, dynamic>{
+          'ok': false,
+          'error': 'Origin не разрешён',
+        }, status: 403);
+      }
       if (request.method == 'OPTIONS') {
-        return shelf.Response.ok('', headers: _corsHeaders);
+        return shelf.Response.ok('', headers: cors);
       }
       final tokenParam = request.url.queryParameters['token'] ?? '';
       final expected = await token();
-      if (tokenParam != expected) {
+      if (!_constantTimeEquals(tokenParam, expected)) {
         return _json(
           <String, dynamic>{'ok': false, 'error': 'Неверный токен моста Vault'},
           status: 403,
+          cors: cors,
         );
       }
       final path = '/${request.url.path}';
@@ -156,16 +219,19 @@ class VaultBridgeService {
           'initialized': await _vault.isInitialized(),
           'service': 'lan-sync-vault-bridge',
           'version': 1,
-        });
+        }, cors: cors);
       }
       if (!await _vault.isInitialized()) {
         return _json(
           <String, dynamic>{'ok': false, 'error': 'Хранилище Vault не создано'},
           status: 409,
+          cors: cors,
         );
       }
       if (request.method == 'GET' && path == '/api/entries') {
-        final domain = (request.url.queryParameters['domain'] ?? '').trim().toLowerCase();
+        final domain = (request.url.queryParameters['domain'] ?? '')
+            .trim()
+            .toLowerCase();
         final query = (request.url.queryParameters['q'] ?? '').trim();
         final entries = await _vault.searchEntries(query: query);
         final matched = <Map<String, dynamic>>[];
@@ -175,7 +241,7 @@ class VaultBridgeService {
             if (host.isEmpty) {
               continue;
             }
-            if (host != domain && !host.endsWith('.$domain') && !domain.endsWith('.$host')) {
+            if (!_hostMatchesDomain(host, domain)) {
               continue;
             }
           }
@@ -190,22 +256,51 @@ class VaultBridgeService {
             break;
           }
         }
-        return _json(<String, dynamic>{'ok': true, 'entries': matched});
+        return _json(<String, dynamic>{
+          'ok': true,
+          'entries': matched,
+        }, cors: cors);
       }
       if (request.method == 'GET' && path == '/api/password') {
         final id = (request.url.queryParameters['id'] ?? '').trim();
+        final domain = (request.url.queryParameters['domain'] ?? '')
+            .trim()
+            .toLowerCase();
         if (id.isEmpty) {
           return _json(
             <String, dynamic>{'ok': false, 'error': 'Не указан id записи'},
             status: 400,
+            cors: cors,
+          );
+        }
+        if (domain.isEmpty) {
+          return _json(
+            <String, dynamic>{'ok': false, 'error': 'Не указан домен страницы'},
+            status: 400,
+            cors: cors,
           );
         }
         final entries = await _vault.searchEntries();
-        final entry = entries.where((candidate) => candidate.id == id).firstOrNull;
+        final entry = entries
+            .where((candidate) => candidate.id == id)
+            .firstOrNull;
         if (entry == null) {
           return _json(
             <String, dynamic>{'ok': false, 'error': 'Запись не найдена'},
             status: 404,
+            cors: cors,
+          );
+        }
+        // Пароль отдаётся только если запись относится к домену страницы,
+        // запросившей автозаполнение.
+        if (!_hostMatchesDomain(_hostOf(entry.url), domain)) {
+          return _json(
+            <String, dynamic>{
+              'ok': false,
+              'error': 'Запись не относится к домену страницы',
+            },
+            status: 403,
+            cors: cors,
           );
         }
         final password = await _vault.revealPassword(id);
@@ -215,16 +310,18 @@ class VaultBridgeService {
           'title': entry.title,
           'username': entry.username,
           'password': password,
-        });
+        }, cors: cors);
       }
       return _json(
         <String, dynamic>{'ok': false, 'error': 'Не найдено'},
         status: 404,
+        cors: cors,
       );
     } catch (error) {
       return _json(
         <String, dynamic>{'ok': false, 'error': '$error'},
         status: 500,
+        cors: cors,
       );
     }
   }

@@ -37,8 +37,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   String _searchQuery = '';
   String _selectedGroupId = '';
   List<ChatGroup> _groups = const <ChatGroup>[];
-  ChatPresence _localPresence =
-      ChatPresence(status: 'available', updatedAt: DateTime.now());
+  ChatPresence _localPresence = ChatPresence(
+    status: 'available',
+    updatedAt: DateTime.now(),
+  );
   ChatPresence? _remotePresence;
   ChatMessageRow? _replyTo;
   bool _recording = false;
@@ -161,7 +163,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   decoration: BoxDecoration(
                     color: message.reaction == emoji
                         ? Theme.of(dialogContext).colorScheme.primaryContainer
-                        : Theme.of(dialogContext).colorScheme.surfaceContainerHighest,
+                        : Theme.of(dialogContext)
+                              .colorScheme
+                              .surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(emoji, style: const TextStyle(fontSize: 24)),
@@ -186,7 +190,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     try {
-      await ref.read(appServicesProvider).chat.setReaction(message.id, selected);
+      await ref
+          .read(appServicesProvider)
+          .chat
+          .setReaction(message.id, selected);
     } catch (error) {
       _snack('Не удалось поставить реакцию: $error');
     }
@@ -292,7 +299,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     try {
-      final presence = await services.chat.setLocalPresence(status, controller.text);
+      final presence = await services.chat.setLocalPresence(
+        status,
+        controller.text,
+      );
       if (mounted) {
         setState(() => _localPresence = presence);
       }
@@ -507,153 +517,167 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               ),
                             )
                           : notifications.isNotEmpty
-                              ? ListView.separated(
-                                  itemCount: filtered.length,
-                                  separatorBuilder: (_, _) => const Divider(height: 1),
-                                  itemBuilder: (context, index) {
-                                    final entry = filtered[index];
-                                    final title = entry.title.isEmpty
-                                        ? (entry.appName.isEmpty
-                                            ? entry.packageName
-                                            : entry.appName)
-                                        : '${entry.appName}: ${entry.title}';
-                                    return ListTile(
-                                      dense: true,
-                                      leading: const Icon(Icons.notifications_outlined),
-                                      title: Text(
-                                        title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      subtitle: Text(
-                                        '${entry.body.isEmpty ? 'Без текста' : entry.body}\n${entry.deviceName} · ${formatDateTime(entry.postedAt.toLocal())}',
-                                        style: Theme.of(context).textTheme.bodySmall,
-                                      ),
-                                      isThreeLine: true,
-                                      trailing: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: <Widget>[
-                                          if (entry.canReply)
-                                            OutlinedButton.icon(
-                                              onPressed: () async {
-                                                final replyController =
-                                                    TextEditingController();
-                                                final text =
-                                                    await showDialog<String>(
-                                                  context: context,
-                                                  builder: (replyContext) =>
-                                                      AlertDialog(
-                                                    icon: const Icon(
-                                                      Icons.reply_rounded,
+                          ? ListView.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final entry = filtered[index];
+                                final title = entry.title.isEmpty
+                                    ? (entry.appName.isEmpty
+                                          ? entry.packageName
+                                          : entry.appName)
+                                    : '${entry.appName}: ${entry.title}';
+                                return ListTile(
+                                  dense: true,
+                                  leading: const Icon(
+                                    Icons.notifications_outlined,
+                                  ),
+                                  title: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    '${entry.body.isEmpty ? 'Без текста' : entry.body}\n${entry.deviceName} · ${formatDateTime(entry.postedAt.toLocal())}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                  isThreeLine: true,
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      if (entry.canReply)
+                                        OutlinedButton.icon(
+                                          onPressed: () async {
+                                            final replyController =
+                                                TextEditingController();
+                                            final text = await showDialog<String>(
+                                              context: context,
+                                              builder: (replyContext) => AlertDialog(
+                                                icon: const Icon(
+                                                  Icons.reply_rounded,
+                                                ),
+                                                title: Text(
+                                                  'Ответ на уведомление · ${entry.appName}',
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                content: TextField(
+                                                  controller: replyController,
+                                                  autofocus: true,
+                                                  minLines: 1,
+                                                  maxLines: 4,
+                                                  decoration: InputDecoration(
+                                                    labelText: context.tr(
+                                                      'Ответ',
                                                     ),
-                                                    title: Text(
-                                                      'Ответ на уведомление · ${entry.appName}',
-                                                      maxLines: 2,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
+                                                    prefixIcon: const Icon(
+                                                      Icons.message_outlined,
                                                     ),
-                                                    content: TextField(
-                                                      controller: replyController,
-                                                      autofocus: true,
-                                                      minLines: 1,
-                                                      maxLines: 4,
-                                                      decoration: InputDecoration(
-                                                        labelText:
-                                                            context.tr('Ответ'),
-                                                        prefixIcon: const Icon(
-                                                          Icons.message_outlined,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    actions: <Widget>[
-                                                      TextButton(
-                                                        onPressed: () =>
-                                                            Navigator.of(
+                                                  ),
+                                                ),
+                                                actions: <Widget>[
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(
                                                           replyContext,
                                                         ).pop(),
-                                                        child: const Text('Отмена'),
-                                                      ),
-                                                      FilledButton(
-                                                        onPressed: () =>
-                                                            Navigator.of(
+                                                    child: const Text('Отмена'),
+                                                  ),
+                                                  FilledButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(
                                                           replyContext,
                                                         ).pop(
                                                           replyController.text,
                                                         ),
-                                                        child: const Text('Отправить'),
-                                                      ),
-                                                    ],
+                                                    child: const Text(
+                                                      'Отправить',
+                                                    ),
                                                   ),
-                                                );
-                                                if (text == null || !context.mounted) {
-                                                  return;
-                                                }
-                                                final ok = await services
-                                                    .notificationMirror
-                                                    .replyToNotification(
+                                                ],
+                                              ),
+                                            );
+                                            if (text == null ||
+                                                !context.mounted) {
+                                              return;
+                                            }
+                                            final ok = await services
+                                                .notificationMirror
+                                                .replyToNotification(
                                                   entry,
                                                   text,
                                                 );
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(context)
-                                                    ..hideCurrentSnackBar()
-                                                    ..showSnackBar(
-                                                      SnackBar(
-                                                        content: Text(
-                                                          ok
-                                                              ? 'Ответ отправлен на устройство.'
-                                                              : 'Не удалось отправить ответ — телефон не на связи.',
-                                                        ),
-                                                      ),
-                                                    );
-                                                }
-                                              },
-                                              icon: const Icon(
-                                                Icons.reply_rounded,
-                                                size: 16,
-                                              ),
-                                              label: const Text('Ответить'),
-                                            ),
-                                          IconButton(
-                                            tooltip: 'Удалить из истории',
-                                            icon: const Icon(
-                                              Icons.delete_outline_rounded,
-                                              size: 18,
-                                            ),
-                                            onPressed: () async {
-                                              await services.db
-                                                  .deleteNotificationEntry(entry.id);
-                                              if (context.mounted) {
-                                                setDialogState(() {});
-                                              }
-                                            },
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                ..hideCurrentSnackBar()
+                                                ..showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      ok
+                                                          ? 'Ответ отправлен на устройство.'
+                                                          : 'Не удалось отправить ответ — телефон не на связи.',
+                                                    ),
+                                                  ),
+                                                );
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.reply_rounded,
+                                            size: 16,
                                           ),
-                                        ],
+                                          label: const Text('Ответить'),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Удалить из истории',
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () async {
+                                          await services.db
+                                              .deleteNotificationEntry(
+                                                entry.id,
+                                              );
+                                          if (context.mounted) {
+                                            setDialogState(() {});
+                                          }
+                                        },
                                       ),
-                                    );
-                                  },
-                                )
-                              : ListView.separated(
-                                  itemCount: filteredLogs.length,
-                                  separatorBuilder: (_, _) => const Divider(height: 1),
-                                  itemBuilder: (context, index) {
-                                    final entry = filteredLogs[index];
-                                    return ListTile(
-                                      dense: true,
-                                      leading: const Icon(Icons.notifications_outlined),
-                                      title: Text(
-                                        entry.fileName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      subtitle: Text(
-                                        '${entry.message}\n${formatDateTime(entry.timestamp)}',
-                                        style: Theme.of(context).textTheme.bodySmall,
-                                      ),
-                                      isThreeLine: true,
-                                    );
-                                  },
-                                ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            )
+                          : ListView.separated(
+                              itemCount: filteredLogs.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final entry = filteredLogs[index];
+                                return ListTile(
+                                  dense: true,
+                                  leading: const Icon(
+                                    Icons.notifications_outlined,
+                                  ),
+                                  title: Text(
+                                    entry.fileName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    '${entry.message}\n${formatDateTime(entry.timestamp)}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                  isThreeLine: true,
+                                );
+                              },
+                            ),
                     ),
                   ],
                 ),
@@ -672,8 +696,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _afterSendResult(ChatMessageRow message) {
+    if (!mounted) {
+      return;
+    }
     if (message.status == 'pending') {
-      _snack('Сообщение в очереди — отправится автоматически при подключении к устройству.');
+      _snack(
+        'Сообщение в очереди — отправится автоматически при подключении к устройству.',
+      );
     } else if (message.status == 'failed') {
       _snack('Не удалось отправить — нажмите «Повторить» в сообщении.');
     }
@@ -695,11 +724,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         replyPreview: reply == null ? '' : _previewOf(reply),
         groupId: _selectedGroupId,
       );
-      _controller.clear();
-      if (mounted) {
-        setState(() => _replyTo = null);
-        _focusNode.requestFocus();
+      if (!mounted) {
+        return;
       }
+      _controller.clear();
+      setState(() => _replyTo = null);
+      _focusNode.requestFocus();
       _afterSendResult(message);
     } on ChatException catch (error) {
       _snack(error.message);
@@ -739,10 +769,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         replyPreview: reply == null ? '' : _previewOf(reply),
         groupId: _selectedGroupId,
       );
-      _controller.clear();
-      if (mounted) {
-        setState(() => _replyTo = null);
+      if (!mounted) {
+        return;
       }
+      _controller.clear();
+      setState(() => _replyTo = null);
       _afterSendResult(message);
     } on ChatException catch (error) {
       _snack(error.message);
@@ -802,7 +833,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           return;
         }
         setState(() {
-          _recordElapsedMs = DateTime.now().difference(_recordStartedAt!).inMilliseconds;
+          _recordElapsedMs = DateTime.now()
+              .difference(_recordStartedAt!)
+              .inMilliseconds;
         });
       });
     } catch (error) {
@@ -841,6 +874,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     final reply = _replyTo;
+    if (!mounted) {
+      return;
+    }
     setState(() => _sending = true);
     try {
       final services = ref.read(appServicesProvider);
@@ -853,8 +889,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
       if (mounted) {
         setState(() => _replyTo = null);
+        _afterSendResult(message);
       }
-      _afterSendResult(message);
     } on ChatException catch (error) {
       _snack(error.message);
     } catch (error) {
@@ -912,12 +948,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     final services = ref.read(appServicesProvider);
-    if (_selectedGroupId.isEmpty) {
-      await services.chat.clearHistory();
-    } else {
-      await services.db.deleteGroupChatMessages(_selectedGroupId);
+    try {
+      if (_selectedGroupId.isEmpty) {
+        await services.chat.clearHistory();
+      } else {
+        await services.db.deleteGroupChatMessages(_selectedGroupId);
+      }
+      _snack('История чата очищена.');
+    } catch (error) {
+      _snack('Не удалось очистить историю: $error');
     }
-    _snack('История чата очищена.');
   }
 
   String _formatVoiceDuration(int millis) {
@@ -955,18 +995,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final visibleMessages = normalizedQuery.isEmpty
         ? conversationMessages
         : conversationMessages
-            .where(
-              (message) =>
-                  message.body.toLowerCase().contains(normalizedQuery) ||
-                  message.attachmentName.toLowerCase().contains(normalizedQuery) ||
-                  message.senderName.toLowerCase().contains(normalizedQuery),
-            )
-            .toList(growable: false);
+              .where(
+                (message) =>
+                    message.body.toLowerCase().contains(normalizedQuery) ||
+                    message.attachmentName.toLowerCase().contains(
+                      normalizedQuery,
+                    ) ||
+                    message.senderName.toLowerCase().contains(normalizedQuery),
+              )
+              .toList(growable: false);
     final reversed = visibleMessages.reversed.toList(growable: false);
     final activeConnection = services.engine.activeConnection;
     final hasConnection = activeConnection != null;
     final remoteDeviceId = activeConnection?.remoteDeviceId ?? '';
-    final remotePresence = _remotePresence ?? services.chat.remotePresenceFor(remoteDeviceId);
+    final remotePresence =
+        _remotePresence ?? services.chat.remotePresenceFor(remoteDeviceId);
 
     return Column(
       children: <Widget>[
@@ -979,48 +1022,72 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Icon(
-                        hasConnection ? Icons.lock_rounded : Icons.lock_open_rounded,
-                        color: hasConnection ? scheme.primary : scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              selectedGroup == null
-                                  ? 'LAN-чат с сопряжёнными устройствами'
-                                  : 'Группа «${selectedGroup.name}»',
-                              style: theme.textTheme.titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700),
+                  LayoutBuilder(
+                    builder: (context, headerConstraints) {
+                      final compactHeader = headerConstraints.maxWidth < 460;
+                      return Row(
+                        children: <Widget>[
+                          Icon(
+                            hasConnection
+                                ? Icons.lock_rounded
+                                : Icons.lock_open_rounded,
+                            color: hasConnection
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  selectedGroup == null
+                                      ? 'LAN-чат с сопряжёнными устройствами'
+                                      : 'Группа «${selectedGroup.name}»',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  selectedGroup == null
+                                      ? (hasConnection
+                                            ? 'Защищённое E2EE-соединение активно. Текст, голосовые и вложения доставляются мгновенно.'
+                                            : 'Сообщения можно писать офлайн — они уйдут из очереди при подключении к сопряжённому устройству.')
+                                      : 'Участников: ${selectedGroup.memberIds.length} · сообщения рассылаются каждому по E2EE-каналу.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              selectedGroup == null
-                                  ? (hasConnection
-                                      ? 'Защищённое E2EE-соединение активно. Текст, голосовые и вложения доставляются мгновенно.'
-                                      : 'Сообщения можно писать офлайн — они уйдут из очереди при подключении к сопряжённому устройству.')
-                                  : 'Участников: ${selectedGroup.memberIds.length} · сообщения рассылаются каждому по E2EE-каналу.',
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          IconButton(
+                            tooltip: 'История уведомлений',
+                            onPressed: _showNotificationHistory,
+                            icon: const Icon(
+                              Icons.notifications_active_outlined,
                             ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'История уведомлений',
-                        onPressed: _showNotificationHistory,
-                        icon: const Icon(Icons.notifications_active_outlined),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: conversationMessages.isEmpty ? null : _clearHistory,
-                        icon: const Icon(Icons.delete_sweep_outlined),
-                        label: const Text('Очистить'),
-                      ),
-                    ],
+                          ),
+                          if (compactHeader)
+                            IconButton(
+                              tooltip: context.tr('Очистить'),
+                              onPressed: conversationMessages.isEmpty
+                                  ? null
+                                  : _clearHistory,
+                              icon: const Icon(Icons.delete_sweep_outlined),
+                            )
+                          else
+                            OutlinedButton.icon(
+                              onPressed: conversationMessages.isEmpty
+                                  ? null
+                                  : _clearHistory,
+                              icon: const Icon(Icons.delete_sweep_outlined),
+                              label: const Text('Очистить'),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -1057,7 +1124,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       if (_selectedGroupId.isNotEmpty)
                         OutlinedButton.icon(
                           onPressed: _deleteSelectedGroup,
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                          ),
                           label: const Text('Удалить группу'),
                         ),
                     ],
@@ -1075,7 +1145,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       ),
                       if (hasConnection)
                         Chip(
-                          avatar: const Icon(Icons.person_pin_circle_outlined, size: 16),
+                          avatar: const Icon(
+                            Icons.person_pin_circle_outlined,
+                            size: 16,
+                          ),
                           label: Text(
                             'Собеседник: ${remotePresence?.label ?? 'статус неизвестен'}',
                           ),
@@ -1110,53 +1183,84 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
         Expanded(
           child: messagesAsync.hasError
-              ? Center(child: Text('Ошибка загрузки чата: ${messagesAsync.error}'))
-              : visibleMessages.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(28),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(
-                              conversationMessages.isEmpty
-                                  ? Icons.forum_outlined
-                                  : Icons.search_off_rounded,
-                              size: 52,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              conversationMessages.isEmpty
-                                  ? 'Пока нет сообщений. Напишите первое сообщение — оно придёт по E2EE-каналу.'
-                                  : 'Сообщений по запросу «$_searchQuery» не найдено.',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ],
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 44,
+                          color: scheme.error,
                         ),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: _scrollController,
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                      itemCount: reversed.length,
-                      itemBuilder: (context, index) {
-                        final message = reversed[index];
-                        return _ChatBubble(
-                          message: message,
-                          showSenderName: selectedGroup != null && !message.outgoing,
-                          onRetry: message.outgoing &&
-                                  (message.status == 'failed' || message.status == 'pending')
-                              ? () => unawaited(_retry(message))
-                              : null,
-                          onDelete: () => unawaited(_confirmDelete(message)),
-                          onReply: () => _startReply(message),
-                          onReact: () => unawaited(_react(message)),
-                        );
-                      },
+                        const SizedBox(height: 10),
+                        Text(
+                          'Ошибка загрузки чата: ${messagesAsync.error}',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.tonalIcon(
+                          onPressed: () => ref.invalidate(chatMessagesProvider),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Повторить'),
+                        ),
+                      ],
                     ),
+                  ),
+                )
+              : messagesAsync.isLoading && !messagesAsync.hasValue
+              ? const Center(child: CircularProgressIndicator())
+              : visibleMessages.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          conversationMessages.isEmpty
+                              ? Icons.forum_outlined
+                              : Icons.search_off_rounded,
+                          size: 52,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          conversationMessages.isEmpty
+                              ? 'Пока нет сообщений. Напишите первое сообщение — оно придёт по E2EE-каналу.'
+                              : 'Сообщений по запросу «$_searchQuery» не найдено.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scrollController,
+                  reverse: true,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  itemCount: reversed.length,
+                  itemBuilder: (context, index) {
+                    final message = reversed[index];
+                    return _ChatBubble(
+                      message: message,
+                      showSenderName:
+                          selectedGroup != null && !message.outgoing,
+                      onRetry:
+                          message.outgoing &&
+                              (message.status == 'failed' ||
+                                  message.status == 'pending')
+                          ? () => unawaited(_retry(message))
+                          : null,
+                      onDelete: () => unawaited(_confirmDelete(message)),
+                      onReply: () => _startReply(message),
+                      onReact: () => unawaited(_react(message)),
+                    );
+                  },
+                ),
         ),
         SafeArea(
           top: false,
@@ -1168,7 +1272,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 if (_replyTo != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(10),
@@ -1186,8 +1293,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             children: <Widget>[
                               Text(
                                 'Ответ для ${_replyTo!.senderName.isEmpty ? 'собеседника' : _replyTo!.senderName}',
-                                style: theme.textTheme.labelSmall
-                                    ?.copyWith(fontWeight: FontWeight.w700),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                               Text(
                                 _previewOf(_replyTo!),
@@ -1212,61 +1320,93 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Row(
                       children: <Widget>[
-                        Icon(Icons.fiber_manual_record_rounded, color: scheme.error, size: 16),
+                        Icon(
+                          Icons.fiber_manual_record_rounded,
+                          color: scheme.error,
+                          size: 16,
+                        ),
                         const SizedBox(width: 6),
-                        Text(
-                          'Запись голосового сообщения… ${_formatVoiceDuration(_recordElapsedMs)}',
-                          style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                        Expanded(
+                          child: Text(
+                            'Запись голосового сообщения… ${_formatVoiceDuration(_recordElapsedMs)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.error,
+                            ),
+                          ),
                         ),
                       ],
                     ),
                   ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    IconButton.filledTonal(
-                      tooltip: 'Прикрепить файл',
-                      onPressed: _sending || _recording ? null : _pickAttachment,
-                      icon: const Icon(Icons.attach_file_rounded),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton.filledTonal(
-                      tooltip: _recording ? 'Остановить и отправить' : 'Записать голосовое',
-                      onPressed: _sending ? null : _toggleRecording,
-                      style: _recording
-                          ? IconButton.styleFrom(
-                              backgroundColor: scheme.errorContainer,
-                              foregroundColor: scheme.onErrorContainer,
-                            )
-                          : null,
-                      icon: Icon(
-                        _recording ? Icons.stop_rounded : Icons.mic_rounded,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        focusNode: _focusNode,
-                        minLines: 1,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => unawaited(_send()),
-                        decoration: InputDecoration(
-                          labelText: context.tr('Сообщение…'),
-                          prefixIcon: const Icon(Icons.chat_bubble_outline_rounded),
+                LayoutBuilder(
+                  builder: (context, composerConstraints) {
+                    final compactComposer = composerConstraints.maxWidth < 520;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: <Widget>[
+                        IconButton.filledTonal(
+                          tooltip: 'Прикрепить файл',
+                          onPressed: _sending || _recording
+                              ? null
+                              : _pickAttachment,
+                          icon: const Icon(Icons.attach_file_rounded),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton.icon(
-                      onPressed: _sending || _recording ? null : _send,
-                      icon: Icon(
-                        _sending ? Icons.hourglass_top_rounded : Icons.send_rounded,
-                      ),
-                      label: const Text('Отправить'),
-                    ),
-                  ],
+                        const SizedBox(width: 6),
+                        IconButton.filledTonal(
+                          tooltip: _recording
+                              ? 'Остановить и отправить'
+                              : 'Записать голосовое',
+                          onPressed: _sending ? null : _toggleRecording,
+                          style: _recording
+                              ? IconButton.styleFrom(
+                                  backgroundColor: scheme.errorContainer,
+                                  foregroundColor: scheme.onErrorContainer,
+                                )
+                              : null,
+                          icon: Icon(
+                            _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _controller,
+                            focusNode: _focusNode,
+                            minLines: 1,
+                            maxLines: 4,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => unawaited(_send()),
+                            decoration: InputDecoration(
+                              labelText: context.tr('Сообщение…'),
+                              prefixIcon: const Icon(
+                                Icons.chat_bubble_outline_rounded,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        if (compactComposer)
+                          IconButton.filled(
+                            tooltip: context.tr('Отправить'),
+                            onPressed: _sending || _recording ? null : _send,
+                            icon: Icon(
+                              _sending
+                                  ? Icons.hourglass_top_rounded
+                                  : Icons.send_rounded,
+                            ),
+                          )
+                        else
+                          FilledButton.icon(
+                            onPressed: _sending || _recording ? null : _send,
+                            icon: Icon(
+                              _sending
+                                  ? Icons.hourglass_top_rounded
+                                  : Icons.send_rounded,
+                            ),
+                            label: const Text('Отправить'),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -1302,6 +1442,44 @@ class _ChatBubbleState extends State<_ChatBubble> {
   AudioPlayer? _player;
   StreamSubscription<void>? _completeSubscription;
   bool _playingAudio = false;
+  bool _localImageExists = false;
+  String _checkedImagePath = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshImageAvailability());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.attachmentPath != widget.message.attachmentPath) {
+      unawaited(_refreshImageAvailability());
+    }
+  }
+
+  /// Асинхронно проверяет наличие локального файла вложения (без синхронного
+  /// `existsSync` в build, который блокирует кадр на сетевых дисках).
+  Future<void> _refreshImageAvailability() async {
+    final path = widget.message.attachmentPath;
+    if (path == _checkedImagePath) {
+      return;
+    }
+    _checkedImagePath = path;
+    var exists = false;
+    if (path.isNotEmpty) {
+      try {
+        exists = await File(path).exists();
+      } catch (_) {
+        exists = false;
+      }
+    }
+    if (!mounted || exists == _localImageExists) {
+      return;
+    }
+    setState(() => _localImageExists = exists);
+  }
 
   @override
   void dispose() {
@@ -1332,7 +1510,9 @@ class _ChatBubbleState extends State<_ChatBubble> {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
-            const SnackBar(content: Text('Аудиофайл ещё не получен или отсутствует.')),
+            const SnackBar(
+              content: Text('Аудиофайл ещё не получен или отсутствует.'),
+            ),
           );
       }
       return;
@@ -1363,7 +1543,9 @@ class _ChatBubbleState extends State<_ChatBubble> {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('Не удалось воспроизвести аудио: $error')));
+          ..showSnackBar(
+            SnackBar(content: Text('Не удалось воспроизвести аудио: $error')),
+          );
       }
     }
   }
@@ -1381,14 +1563,18 @@ class _ChatBubbleState extends State<_ChatBubble> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final outgoing = message.outgoing;
-    final bubbleColor = outgoing ? scheme.primaryContainer : scheme.surfaceContainerHighest;
+    final bubbleColor = outgoing
+        ? scheme.primaryContainer
+        : scheme.surfaceContainerHighest;
     final textColor = outgoing ? scheme.onPrimaryContainer : scheme.onSurface;
     final status = message.status;
     final pending = outgoing && status == 'pending';
     final failed = outgoing && status == 'failed';
-    final isVoice = message.kind == 'voice' || _isAudioName(message.attachmentName);
+    final isVoice =
+        message.kind == 'voice' || _isAudioName(message.attachmentName);
     final attachmentLower = message.attachmentName.toLowerCase();
-    final isImageAttachment = attachmentLower.endsWith('.jpg') ||
+    final isImageAttachment =
+        attachmentLower.endsWith('.jpg') ||
         attachmentLower.endsWith('.jpeg') ||
         attachmentLower.endsWith('.png') ||
         attachmentLower.endsWith('.gif') ||
@@ -1397,10 +1583,11 @@ class _ChatBubbleState extends State<_ChatBubble> {
     final localAttachmentFile = message.attachmentPath.isEmpty
         ? null
         : File(message.attachmentPath);
-    final hasLocalImage = isImageAttachment &&
+    final hasLocalImage =
+        isImageAttachment &&
         !isVoice &&
         localAttachmentFile != null &&
-        localAttachmentFile.existsSync();
+        _localImageExists;
     return Align(
       alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -1421,9 +1608,12 @@ class _ChatBubbleState extends State<_ChatBubble> {
               ),
             ),
             child: Column(
-              crossAxisAlignment: outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              crossAxisAlignment: outgoing
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
               children: <Widget>[
-                if (!outgoing && (widget.showSenderName || message.senderName.isNotEmpty))
+                if (!outgoing &&
+                    (widget.showSenderName || message.senderName.isNotEmpty))
                   Text(
                     message.senderName,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -1434,7 +1624,10 @@ class _ChatBubbleState extends State<_ChatBubble> {
                 if (message.replyPreview.isNotEmpty)
                   Container(
                     margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
                     decoration: BoxDecoration(
                       color: outgoing
                           ? scheme.onPrimaryContainer.withValues(alpha: 0.08)
@@ -1465,7 +1658,10 @@ class _ChatBubbleState extends State<_ChatBubble> {
                 if (message.attachmentName.isNotEmpty) ...<Widget>[
                   Container(
                     margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: outgoing
                           ? scheme.onPrimaryContainer.withValues(alpha: 0.08)
@@ -1481,8 +1677,11 @@ class _ChatBubbleState extends State<_ChatBubble> {
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               IconButton.filledTonal(
-                                tooltip: _playingAudio ? 'Пауза' : 'Воспроизвести',
-                                onPressed: () => unawaited(_toggleAudio(message)),
+                                tooltip: _playingAudio
+                                    ? 'Пауза'
+                                    : 'Воспроизвести',
+                                onPressed: () =>
+                                    unawaited(_toggleAudio(message)),
                                 icon: Icon(
                                   _playingAudio
                                       ? Icons.pause_rounded
@@ -1490,24 +1689,30 @@ class _ChatBubbleState extends State<_ChatBubble> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    'Голосовое сообщение',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: textColor,
-                                      fontWeight: FontWeight.w700,
+                              Flexible(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Text(
+                                      'Голосовое сообщение',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: textColor,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
-                                  ),
-                                  Text(
-                                    '${_formatVoiceDuration(message.voiceDurationMs)} · ${formatBytes(message.attachmentSize)}',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: textColor.withValues(alpha: 0.75),
+                                    Text(
+                                      '${_formatVoiceDuration(message.voiceDurationMs)} · ${formatBytes(message.attachmentSize)}',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: textColor.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                          ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ],
                           )
@@ -1516,7 +1721,10 @@ class _ChatBubbleState extends State<_ChatBubble> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 260, maxHeight: 190),
+                                constraints: const BoxConstraints(
+                                  maxWidth: 260,
+                                  maxHeight: 190,
+                                ),
                                 child: Image.file(
                                   localAttachmentFile,
                                   fit: BoxFit.cover,
@@ -1547,19 +1755,23 @@ class _ChatBubbleState extends State<_ChatBubble> {
                                       message.attachmentName,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: textColor,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: textColor,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
                                     Text(
                                       '${formatBytes(message.attachmentSize)}'
                                       '${message.attachmentPath.isEmpty ? '' : '\n${message.attachmentPath}'}',
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: textColor.withValues(alpha: 0.75),
-                                      ),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: textColor.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                          ),
                                     ),
                                   ],
                                 ),
@@ -1574,12 +1786,17 @@ class _ChatBubbleState extends State<_ChatBubble> {
                 if (message.body.isNotEmpty)
                   SelectableText(
                     message.body,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: textColor),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: textColor,
+                    ),
                   ),
                 if (message.reaction.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 4),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: scheme.surface,
                       borderRadius: BorderRadius.circular(12),
@@ -1591,31 +1808,51 @@ class _ChatBubbleState extends State<_ChatBubble> {
                   ),
                 ],
                 const SizedBox(height: 4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 0,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
                     if (pending) ...<Widget>[
-                      Icon(Icons.schedule_rounded, size: 14, color: scheme.tertiary),
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 14,
+                        color: scheme.tertiary,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         'В очереди',
-                        style: theme.textTheme.labelSmall?.copyWith(color: scheme.tertiary),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.tertiary,
+                        ),
                       ),
                       const SizedBox(width: 6),
                     ] else if (failed) ...<Widget>[
-                      Icon(Icons.error_outline_rounded, size: 14, color: scheme.error),
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 14,
+                        color: scheme.error,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         'Ошибка отправки',
-                        style: theme.textTheme.labelSmall?.copyWith(color: scheme.error),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.error,
+                        ),
                       ),
                       const SizedBox(width: 6),
                     ] else if (outgoing && status == 'read') ...<Widget>[
-                      Icon(Icons.done_all_rounded, size: 14, color: scheme.primary),
+                      Icon(
+                        Icons.done_all_rounded,
+                        size: 14,
+                        color: scheme.primary,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         'Прочитано',
-                        style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                        ),
                       ),
                       const SizedBox(width: 6),
                     ] else if (outgoing && status == 'sent') ...<Widget>[
@@ -1639,14 +1876,14 @@ class _ChatBubbleState extends State<_ChatBubble> {
                         color: textColor.withValues(alpha: 0.7),
                       ),
                     ),
-                    if ((pending || failed) && widget.onRetry != null) ...<Widget>[
+                    if ((pending || failed) &&
+                        widget.onRetry != null) ...<Widget>[
                       const SizedBox(width: 4),
                       TextButton(
                         onPressed: widget.onRetry,
                         style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(48, 40),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         child: const Text('Повторить'),
@@ -1655,12 +1892,14 @@ class _ChatBubbleState extends State<_ChatBubble> {
                     if (widget.onReply != null)
                       IconButton(
                         tooltip: 'Ответить',
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
                         icon: Icon(
                           Icons.reply_rounded,
-                          size: 15,
+                          size: 18,
                           color: textColor.withValues(alpha: 0.6),
                         ),
                         onPressed: widget.onReply,
@@ -1668,12 +1907,14 @@ class _ChatBubbleState extends State<_ChatBubble> {
                     if (widget.onReact != null)
                       IconButton(
                         tooltip: 'Реакция',
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
                         icon: Icon(
                           Icons.add_reaction_outlined,
-                          size: 15,
+                          size: 18,
                           color: textColor.withValues(alpha: 0.6),
                         ),
                         onPressed: widget.onReact,
@@ -1681,12 +1922,14 @@ class _ChatBubbleState extends State<_ChatBubble> {
                     if (widget.onDelete != null)
                       IconButton(
                         tooltip: context.tr('Удалить'),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
                         icon: Icon(
                           Icons.delete_outline_rounded,
-                          size: 15,
+                          size: 18,
                           color: textColor.withValues(alpha: 0.55),
                         ),
                         onPressed: widget.onDelete,

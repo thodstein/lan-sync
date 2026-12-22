@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'l10n_ui.dart';
 
 import '../core/database/app_database.dart';
@@ -16,6 +17,7 @@ import 'chat/chat_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'logs/logs_screen.dart';
 import 'providers.dart';
+import 'search/command_palette.dart';
 import 'settings/categories_screen.dart';
 import 'settings/devices_security_screen.dart';
 import 'vault_ui/passwords_contacts_screen.dart';
@@ -85,9 +87,7 @@ class LanSyncRoot extends ConsumerWidget {
     final auth = ref.read(appServicesProvider).auth;
     final state = asyncState.asData?.value ?? auth.state;
     if (state.initializing) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -105,6 +105,13 @@ class LanSyncRoot extends ConsumerWidget {
         },
         const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
           ref.read(appServicesProvider).auth.lock();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
+          final services = ref.read(appServicesProvider);
+          if (services.auth.state.isLocked) {
+            return;
+          }
+          unawaited(showCommandPalette(context, ref));
         },
       },
       child: Focus(
@@ -170,9 +177,15 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
-  int _selectedIndex = 0;
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   bool _vaultUnlocked = false;
+  bool _reauthInProgress = false;
+
+  /// Вкладки, которые уже открывались: остальные не строим, пока их не
+  /// выберут, — так состояние экранов сохраняется при переключении, но
+  /// неиспользуемые разделы не создают фоновой нагрузки.
+  final Set<int> _visitedTabs = <int>{0};
 
   @override
   void initState() {
@@ -195,12 +208,14 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       return;
     }
     if (action == 'clipboard') {
-      setState(() => _selectedIndex = 0);
+      ref.read(selectedTabProvider.notifier).select(0);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text('LAN Sync Clipboard: карточка общего буфера находится на дашборде.'),
+            content: Text(
+              'LAN Sync Clipboard: карточка общего буфера находится на дашборде.',
+            ),
           ),
         );
     }
@@ -208,7 +223,10 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
 
   Future<void> _maybeShowOnboarding() async {
     final services = ref.read(appServicesProvider);
-    final seen = await services.db.getKv(KvKeys.onboardingSeen, defaultValue: 'false');
+    final seen = await services.db.getKv(
+      KvKeys.onboardingSeen,
+      defaultValue: 'false',
+    );
     if (seen == 'true' || !mounted) {
       return;
     }
@@ -246,31 +264,39 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       unawaited(ref.read(appServicesProvider).db.setKv(KvKeys.chatUnread, '0'));
     }
     if (index == 2 && !_vaultUnlocked) {
+      if (_reauthInProgress) {
+        return;
+      }
       // Повторная биометрическая/PIN-проверка перед открытием раздела «Пароли».
-      final ok = await requireReauth(
-        context,
-        ref,
-        reason: 'Подтвердите личность, чтобы открыть раздел «Пароли и контакты»',
-      );
+      _reauthInProgress = true;
+      bool ok = false;
+      try {
+        ok = await requireReauth(
+          context,
+          ref,
+          reason:
+              'Подтвердите личность, чтобы открыть раздел «Пароли и контакты»',
+        );
+      } finally {
+        _reauthInProgress = false;
+      }
       if (!ok || !mounted) {
         return;
       }
       setState(() {
         _vaultUnlocked = true;
-        _selectedIndex = 2;
       });
+      ref.read(selectedTabProvider.notifier).select(2);
       return;
     }
     if (index != 2) {
       _vaultUnlocked = false;
     }
-    setState(() {
-      _selectedIndex = index;
-    });
+    ref.read(selectedTabProvider.notifier).select(index);
   }
 
-  Widget _buildScreen() {
-    switch (_selectedIndex) {
+  Widget _buildScreen(int selectedIndex) {
+    switch (selectedIndex) {
       case 0:
         return const DashboardScreen();
       case 1:
@@ -308,6 +334,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final engineAsync = ref.watch(engineStateProvider);
     final snapshot = engineAsync.asData?.value ?? services.engine.snapshot;
     final chatUnread = ref.watch(chatUnreadProvider).asData?.value ?? 0;
+    final selectedIndex = ref.watch(selectedTabProvider);
     Widget navIcon(IconData icon, int index) {
       if (index == 3 && chatUnread > 0) {
         return Badge(
@@ -317,81 +344,100 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       }
       return Icon(icon);
     }
-    final screen = KeyedSubtree(
-      key: ValueKey<int>(_selectedIndex),
-      child: _buildScreen(),
+
+    _visitedTabs.add(selectedIndex);
+    final screen = IndexedStack(
+      index: selectedIndex,
+      children: <Widget>[
+        for (var i = 0; i < _destinations.length; i++)
+          _visitedTabs.contains(i) ? _buildScreen(i) : const SizedBox.shrink(),
+      ],
     );
 
     if (isDesktop) {
       return Scaffold(
         body: SafeArea(
           child: Row(
-          children: <Widget>[
-            NavigationRail(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: _onSelect,
-              extended: extended,
-              minWidth: 76,
-              labelType: extended ? null : NavigationRailLabelType.all,
-              leading: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: CircleAvatar(
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Icon(
-                    Icons.sync_lock_rounded,
-                    color: theme.colorScheme.onPrimaryContainer,
+            children: <Widget>[
+              NavigationRail(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: _onSelect,
+                extended: extended,
+                minWidth: 76,
+                labelType: extended ? null : NavigationRailLabelType.all,
+                leading: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      CircleAvatar(
+                        backgroundColor: theme.colorScheme.primaryContainer,
+                        child: Icon(
+                          Icons.sync_lock_rounded,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      IconButton(
+                        tooltip: context.tr('Поиск и действия (Ctrl+K)'),
+                        onPressed: () =>
+                            unawaited(showCommandPalette(context, ref)),
+                        icon: const Icon(Icons.search_rounded),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              destinations: <NavigationRailDestination>[
-                for (var i = 0; i < _destinations.length; i++)
-                  NavigationRailDestination(
-                    icon: Tooltip(
-                      message: context.tr(_destinations[i].label),
-                      child: navIcon(_destinations[i].icon, i),
+                destinations: <NavigationRailDestination>[
+                  for (var i = 0; i < _destinations.length; i++)
+                    NavigationRailDestination(
+                      icon: Tooltip(
+                        message: context.tr(_destinations[i].label),
+                        child: navIcon(_destinations[i].icon, i),
+                      ),
+                      selectedIcon: navIcon(_destinations[i].selectedIcon, i),
+                      label: Text(_destinations[i].label),
                     ),
-                    selectedIcon: navIcon(_destinations[i].selectedIcon, i),
-                    label: Text(_destinations[i].label),
-                  ),
-              ],
-              trailing: Expanded(
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        IconButton(
-                          tooltip: snapshot.paused ? 'Возобновить' : 'Пауза',
-                          onPressed: _togglePause,
-                          icon: Icon(
-                            snapshot.paused
-                                ? Icons.play_arrow_rounded
-                                : Icons.pause_rounded,
+                ],
+                trailing: Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          IconButton(
+                            tooltip: context.tr(
+                              snapshot.paused ? 'Возобновить' : 'Пауза',
+                            ),
+                            onPressed: _togglePause,
+                            icon: Icon(
+                              snapshot.paused
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.pause_rounded,
+                            ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: context.tr('Заблокировать'),
-                          onPressed: _lockNow,
-                          icon: const Icon(Icons.lock_outline_rounded),
-                        ),
-                      ],
+                          IconButton(
+                            tooltip: context.tr('Заблокировать'),
+                            onPressed: _lockNow,
+                            icon: const Icon(Icons.lock_outline_rounded),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1240),
-                  child: screen,
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1240),
+                    child: screen,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
           ),
         ),
       );
@@ -402,7 +448,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(context.tr(_destinations[_selectedIndex].label)),
+            Text(context.tr(_destinations[selectedIndex].label)),
             Text(
               '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -413,7 +459,12 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         ),
         actions: <Widget>[
           IconButton(
-            tooltip: snapshot.paused ? 'Возобновить' : 'Пауза',
+            tooltip: context.tr('Поиск и действия'),
+            onPressed: () => unawaited(showCommandPalette(context, ref)),
+            icon: const Icon(Icons.search_rounded),
+          ),
+          IconButton(
+            tooltip: context.tr(snapshot.paused ? 'Возобновить' : 'Пауза'),
             onPressed: _togglePause,
             icon: Icon(
               snapshot.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
@@ -428,7 +479,7 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
       ),
       body: SafeArea(top: false, bottom: false, child: screen),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
+        selectedIndex: selectedIndex,
         onDestinationSelected: _onSelect,
         destinations: <NavigationDestination>[
           for (var i = 0; i < _destinations.length; i++)

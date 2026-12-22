@@ -88,7 +88,7 @@
           + escapeHtml(entry.username || entry.url || '') + '</small>';
         item.addEventListener('mousedown', (event) => {
           event.preventDefault();
-          chrome.runtime.sendMessage({ type: 'password', id: entry.id }, (data) => {
+          chrome.runtime.sendMessage({ type: 'password', id: entry.id, domain }, (data) => {
             if (data && data.ok) {
               fillFields(findUsernameInput(passwordInput), passwordInput, data.username, data.password);
             }

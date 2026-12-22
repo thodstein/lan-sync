@@ -23,7 +23,8 @@ class RemoteBrowserDialog extends ConsumerStatefulWidget {
   const RemoteBrowserDialog({super.key});
 
   @override
-  ConsumerState<RemoteBrowserDialog> createState() => _RemoteBrowserDialogState();
+  ConsumerState<RemoteBrowserDialog> createState() =>
+      _RemoteBrowserDialogState();
 }
 
 class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
@@ -66,7 +67,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
 
   Future<void> _refreshQueueCount() async {
     try {
-      final count = await ref.read(appServicesProvider).engine.pendingRemoteQueueCount();
+      final count = await ref
+          .read(appServicesProvider)
+          .engine
+          .pendingRemoteQueueCount();
       if (mounted) {
         setState(() => _queueCount = count);
       }
@@ -188,7 +192,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       await _refreshQueueCount();
       _snack('Связи нет — операция добавлена в офлайн-очередь ($error)');
     } catch (queueError) {
-      _snack('Не удалось выполнить операцию и поставить в очередь: $error / $queueError');
+      _snack(
+        'Не удалось выполнить операцию и поставить в очередь: $error / $queueError',
+      );
     }
   }
 
@@ -267,7 +273,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
         icon: const Icon(Icons.create_new_folder_outlined),
         title: const Text('Новая папка на устройстве'),
         content: SizedBox(
-          width: 380,
+          width: (MediaQuery.sizeOf(dialogContext).width - 128).clamp(
+            200.0,
+            380.0,
+          ),
           child: TextField(
             controller: controller,
             autofocus: true,
@@ -283,7 +292,8 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
             child: const Text('Отмена'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
             child: const Text('Создать'),
           ),
         ],
@@ -316,7 +326,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
         icon: const Icon(Icons.drive_file_rename_outline_rounded),
         title: const Text('Переименовать файл на устройстве'),
         content: SizedBox(
-          width: 420,
+          width: (MediaQuery.sizeOf(dialogContext).width - 128).clamp(
+            200.0,
+            420.0,
+          ),
           child: TextField(
             controller: controller,
             autofocus: true,
@@ -332,7 +345,8 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
             child: const Text('Отмена'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
             child: const Text('Переименовать'),
           ),
         ],
@@ -407,8 +421,14 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
               icon: const Icon(Icons.cloud_queue_rounded),
               title: const Text('Офлайн-очередь удалённого проводника'),
               content: SizedBox(
-                width: 620,
-                height: 420,
+                width: (MediaQuery.sizeOf(context).width - 96).clamp(
+                  260.0,
+                  620.0,
+                ),
+                height: (MediaQuery.sizeOf(context).height - 280).clamp(
+                  200.0,
+                  420.0,
+                ),
                 child: FutureBuilder<List<RemoteQueueEntry>>(
                   future: loader(),
                   builder: (context, snapshot) {
@@ -520,17 +540,44 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   bool get _downloading => _activeKey != null;
 
   static const Set<String> _imageExt = <String>{
-    '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic',
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.heic',
   };
   static const Set<String> _textExt = <String>{
-    '.txt', '.md', '.json', '.csv', '.log', '.xml', '.yaml', '.yml',
-    '.ini', '.conf', '.dart',
+    '.txt',
+    '.md',
+    '.json',
+    '.csv',
+    '.log',
+    '.xml',
+    '.yaml',
+    '.yml',
+    '.ini',
+    '.conf',
+    '.dart',
   };
   static const Set<String> _audioExt = <String>{
-    '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac',
+    '.mp3',
+    '.m4a',
+    '.aac',
+    '.wav',
+    '.ogg',
+    '.opus',
+    '.flac',
   };
   static const Set<String> _videoExt = <String>{
-    '.mp4', '.mov', '.mkv', '.avi', '.webm', '.3gp', '.m4v',
+    '.mp4',
+    '.mov',
+    '.mkv',
+    '.avi',
+    '.webm',
+    '.3gp',
+    '.m4v',
   };
 
   String _extensionOf(String name) {
@@ -588,13 +635,17 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
           const Icon(Icons.visibility_outlined),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(entry.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: Text(
+              entry.fileName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
       content: SizedBox(
-        width: 760,
-        height: 540,
+        width: (MediaQuery.sizeOf(context).width - 112).clamp(260.0, 760.0),
+        height: (MediaQuery.sizeOf(context).height - 260).clamp(220.0, 540.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -603,8 +654,8 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
             Text(
               '${entry.category.label} · ${formatBytes(entry.size)} · ${formatDateTime(entry.modifiedAt)} · ${entry.relativePath}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -633,8 +684,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
             child: Image.file(
               File(path),
               fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) =>
-                  const Center(child: Text('Не удалось отобразить изображение')),
+              errorBuilder: (context, error, stackTrace) => const Center(
+                child: Text('Не удалось отобразить изображение'),
+              ),
             ),
           ),
         ),
@@ -647,8 +699,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
     if (!mounted) {
       return;
     }
-    final clipped =
-        bytes.length > 200 * 1024 ? bytes.sublist(0, 200 * 1024) : bytes;
+    final clipped = bytes.length > 200 * 1024
+        ? bytes.sublist(0, 200 * 1024)
+        : bytes;
     final text = utf8.decode(clipped, allowMalformed: true);
     if (!mounted) {
       return;
@@ -661,9 +714,7 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
           padding: const EdgeInsets.all(12),
           child: SelectableText(
             text.isEmpty ? 'Файл пуст' : text,
-            style: Theme.of(dialogContext)
-                .textTheme
-                .bodySmall
+            style: Theme.of(dialogContext).textTheme.bodySmall
                 ?.copyWith(fontFamily: 'monospace'),
           ),
         ),
@@ -702,11 +753,12 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                     Slider(
                       value: duration.inMilliseconds > 0
                           ? (position.inMilliseconds / duration.inMilliseconds)
-                              .clamp(0.0, 1.0)
+                                .clamp(0.0, 1.0)
                           : 0,
                       onChanged: (value) {
                         final target = Duration(
-                          milliseconds: (duration.inMilliseconds * value).round(),
+                          milliseconds: (duration.inMilliseconds * value)
+                              .round(),
                         );
                         unawaited(player.seek(target));
                       },
@@ -726,7 +778,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                         setDialogState(() => playing = !playing);
                       },
                       icon: Icon(
-                        playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                        playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
                       ),
                       label: Text(playing ? 'Пауза' : 'Играть'),
                     ),
@@ -799,7 +853,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
                           ),
-                          label: Text(active.value.isPlaying ? 'Пауза' : 'Играть'),
+                          label: Text(
+                            active.value.isPlaying ? 'Пауза' : 'Играть',
+                          ),
                         ),
                       ),
                     ],
@@ -853,7 +909,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
       children.add(const Icon(Icons.chevron_right_rounded, size: 16));
       children.add(
         TextButton(
-          onPressed: i == segments.length - 1 ? null : () => _openFolder(target),
+          onPressed: i == segments.length - 1
+              ? null
+              : () => _openFolder(target),
           child: Text(segment),
         ),
       );
@@ -870,10 +928,14 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
     final scheme = theme.colorScheme;
     final downloading = _downloading;
     final isEmpty = _entries.isEmpty && _folders.isEmpty;
+    final screen = MediaQuery.sizeOf(context);
+    final dialogWidth = (screen.width - 32).clamp(280.0, 860.0);
+    final dialogHeight = (screen.height - 48).clamp(320.0, 660.0);
     return Dialog(
+      insetPadding: const EdgeInsets.all(16),
       child: SizedBox(
-        width: 860,
-        height: 660,
+        width: dialogWidth,
+        height: dialogHeight,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -889,13 +951,15 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                       children: <Widget>[
                         Text(
                           'Удалённый проводник 2.0',
-                          style: theme.textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         Text(
                           'Дерево папок, медиа-предпросмотр, переименование/удаление и офлайн-очередь операций по E2EE-каналу.',
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -926,75 +990,108 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onSubmitted: (_) => unawaited(_load()),
-                      decoration: InputDecoration(
-                        labelText: context.tr('Поиск файлов на устройстве'),
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: IconButton(
-                          tooltip: context.tr('Найти'),
-                          onPressed: downloading ? null : _load,
-                          icon: const Icon(Icons.arrow_forward_rounded),
-                        ),
+              LayoutBuilder(
+                builder: (context, toolbarConstraints) {
+                  final compactToolbar = toolbarConstraints.maxWidth < 640;
+                  final searchField = TextField(
+                    controller: _searchController,
+                    onSubmitted: (_) => unawaited(_load()),
+                    decoration: InputDecoration(
+                      labelText: context.tr('Поиск файлов на устройстве'),
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: IconButton(
+                        tooltip: context.tr('Найти'),
+                        onPressed: downloading ? null : _load,
+                        icon: const Icon(Icons.arrow_forward_rounded),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 170,
-                    child: DropdownButtonFormField<FileCategory?>(
-                      initialValue: _category,
-                      decoration: InputDecoration(
-                        labelText: context.tr('Категория'),
-                        prefixIcon: const Icon(Icons.filter_list_rounded),
+                  );
+                  final categoryField = DropdownButtonFormField<FileCategory?>(
+                    initialValue: _category,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: context.tr('Категория'),
+                      prefixIcon: const Icon(Icons.filter_list_rounded),
+                    ),
+                    items: <DropdownMenuItem<FileCategory?>>[
+                      const DropdownMenuItem<FileCategory?>(
+                        value: null,
+                        child: Text('Все'),
                       ),
-                      items: <DropdownMenuItem<FileCategory?>>[
-                        const DropdownMenuItem<FileCategory?>(
-                          value: null,
-                          child: Text('Все'),
-                        ),
-                        for (final category in FileCategory.values)
-                          if (category.isFileCategory)
-                            DropdownMenuItem<FileCategory?>(
-                              value: category,
-                              child: Text(category.label),
-                            ),
-                      ],
-                      onChanged: downloading
+                      for (final category in FileCategory.values)
+                        if (category.isFileCategory)
+                          DropdownMenuItem<FileCategory?>(
+                            value: category,
+                            child: Text(category.label),
+                          ),
+                    ],
+                    onChanged: downloading
+                        ? null
+                        : (value) {
+                            setState(() {
+                              _category = value;
+                            });
+                            unawaited(_load());
+                          },
+                  );
+                  final actionButtons = <Widget>[
+                    IconButton.filledTonal(
+                      tooltip: context.tr('Обновить'),
+                      onPressed: downloading || _uploading ? null : _load,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                    IconButton.filledTonal(
+                      tooltip: 'Новая папка',
+                      onPressed: downloading || _uploading
                           ? null
-                          : (value) {
-                              setState(() {
-                                _category = value;
-                              });
-                              unawaited(_load());
-                            },
+                          : _createFolder,
+                      icon: const Icon(Icons.create_new_folder_outlined),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filledTonal(
-                    tooltip: context.tr('Обновить'),
-                    onPressed: downloading || _uploading ? null : _load,
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filledTonal(
-                    tooltip: 'Новая папка',
-                    onPressed: downloading || _uploading ? null : _createFolder,
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                  ),
-                  const SizedBox(width: 6),
-                  FilledButton.tonalIcon(
-                    onPressed: downloading || _uploading ? null : _pickAndUpload,
-                    icon: Icon(
-                      _uploading ? Icons.hourglass_top_rounded : Icons.upload_file_rounded,
+                    FilledButton.tonalIcon(
+                      onPressed: downloading || _uploading
+                          ? null
+                          : _pickAndUpload,
+                      icon: Icon(
+                        _uploading
+                            ? Icons.hourglass_top_rounded
+                            : Icons.upload_file_rounded,
+                      ),
+                      label: Text(_uploading ? 'Отправка…' : 'Загрузить'),
                     ),
-                    label: Text(_uploading ? 'Отправка…' : 'Загрузить'),
-                  ),
-                ],
+                  ];
+                  if (compactToolbar) {
+                    // Узкие экраны (Android): поиск отдельной строкой, а
+                    // фильтр и действия переносятся через Wrap без overflow.
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        searchField,
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            SizedBox(width: 170, child: categoryField),
+                            ...actionButtons,
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: <Widget>[
+                      Expanded(child: searchField),
+                      const SizedBox(width: 10),
+                      SizedBox(width: 170, child: categoryField),
+                      const SizedBox(width: 6),
+                      for (final button in actionButtons) ...<Widget>[
+                        button,
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 6),
               _buildBreadcrumbs(theme),
@@ -1028,7 +1125,10 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                     Expanded(
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(6),
-                        child: LinearProgressIndicator(value: _progress, minHeight: 8),
+                        child: LinearProgressIndicator(
+                          value: _progress,
+                          minHeight: 8,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1044,161 +1144,165 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                 child: _loading && isEmpty
                     ? const Center(child: CircularProgressIndicator())
                     : _error != null && isEmpty
-                        ? Center(
-                            child: Column(
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.cloud_off_outlined,
+                              size: 46,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Не удалось получить список файлов:\n$_error',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton.tonalIcon(
+                              onPressed: _load,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Повторить'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.folder_off_outlined,
+                              size: 46,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              _searchController.text.trim().isEmpty
+                                  ? 'Папка пуста. Можно создать папку или загрузить файл на устройство.'
+                                  : 'По запросу ничего не найдено.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: _folders.length + _entries.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          if (index < _folders.length) {
+                            final folder = _folders[index];
+                            return ListTile(
+                              leading: Icon(
+                                Icons.folder_rounded,
+                                color: scheme.primary,
+                              ),
+                              title: Text(folder.name),
+                              subtitle: Text(
+                                'Папка · файлов: ${folder.count} · ${formatDateTime(folder.modifiedAt)}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () => _openFolder(folder.path),
+                            );
+                          }
+                          final entry = _entries[index - _folders.length];
+                          final key = _keyOf(entry);
+                          final savedPath = _downloaded[key];
+                          final isActive = _activeKey == key;
+                          return ListTile(
+                            leading: Icon(_iconFor(entry.category)),
+                            title: Text(
+                              entry.fileName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              '${entry.category.label} · ${formatBytes(entry.size)} · ${formatDateTime(entry.modifiedAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
-                                Icon(
-                                  Icons.cloud_off_outlined,
-                                  size: 46,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'Не удалось получить список файлов:\n$_error',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                                const SizedBox(height: 12),
-                                FilledButton.tonalIcon(
-                                  onPressed: _load,
-                                  icon: const Icon(Icons.refresh_rounded),
-                                  label: const Text('Повторить'),
+                                if (_isPreviewable(entry))
+                                  IconButton.filledTonal(
+                                    tooltip: context.tr('Предпросмотр'),
+                                    onPressed:
+                                        !_uploading && _previewKey == null
+                                        ? () => unawaited(_previewFile(entry))
+                                        : null,
+                                    icon: Icon(
+                                      _previewKey == key
+                                          ? Icons.hourglass_top_rounded
+                                          : Icons.visibility_outlined,
+                                    ),
+                                  ),
+                                if (_isPreviewable(entry))
+                                  const SizedBox(width: 4),
+                                if (savedPath != null)
+                                  Tooltip(
+                                    message: 'Сохранено: $savedPath',
+                                    child: Icon(
+                                      Icons.check_circle_rounded,
+                                      color: scheme.primary,
+                                    ),
+                                  )
+                                else
+                                  IconButton.filledTonal(
+                                    tooltip: context.tr('Скачать'),
+                                    onPressed: downloading
+                                        ? null
+                                        : () => unawaited(_download(entry)),
+                                    icon: Icon(
+                                      isActive
+                                          ? Icons.hourglass_top_rounded
+                                          : Icons.download_rounded,
+                                    ),
+                                  ),
+                                PopupMenuButton<String>(
+                                  tooltip: 'Действия',
+                                  onSelected: (action) {
+                                    switch (action) {
+                                      case 'rename':
+                                        unawaited(_renameEntry(entry));
+                                      case 'delete':
+                                        unawaited(_deleteEntry(entry));
+                                    }
+                                  },
+                                  itemBuilder: (menuContext) =>
+                                      const <PopupMenuEntry<String>>[
+                                        PopupMenuItem<String>(
+                                          value: 'rename',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(Icons.edit_outlined),
+                                            title: Text('Переименовать'),
+                                          ),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'delete',
+                                          child: ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            leading: Icon(
+                                              Icons.delete_outline_rounded,
+                                            ),
+                                            title: Text('Удалить'),
+                                          ),
+                                        ),
+                                      ],
                                 ),
                               ],
                             ),
-                          )
-                        : isEmpty
-                            ? Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.folder_off_outlined,
-                                      size: 46,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      _searchController.text.trim().isEmpty
-                                          ? 'Папка пуста. Можно создать папку или загрузить файл на устройство.'
-                                          : 'По запросу ничего не найдено.',
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodyMedium,
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : ListView.separated(
-                                itemCount: _folders.length + _entries.length,
-                                separatorBuilder: (_, _) => const Divider(height: 1),
-                                itemBuilder: (context, index) {
-                                  if (index < _folders.length) {
-                                    final folder = _folders[index];
-                                    return ListTile(
-                                      leading: Icon(
-                                        Icons.folder_rounded,
-                                        color: scheme.primary,
-                                      ),
-                                      title: Text(folder.name),
-                                      subtitle: Text(
-                                        'Папка · файлов: ${folder.count} · ${formatDateTime(folder.modifiedAt)}',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                      trailing: const Icon(Icons.chevron_right_rounded),
-                                      onTap: () => _openFolder(folder.path),
-                                    );
-                                  }
-                                  final entry = _entries[index - _folders.length];
-                                  final key = _keyOf(entry);
-                                  final savedPath = _downloaded[key];
-                                  final isActive = _activeKey == key;
-                                  return ListTile(
-                                    leading: Icon(_iconFor(entry.category)),
-                                    title: Text(
-                                      entry.fileName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: Text(
-                                      '${entry.category.label} · ${formatBytes(entry.size)} · ${formatDateTime(entry.modifiedAt)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: <Widget>[
-                                        if (_isPreviewable(entry))
-                                          IconButton.filledTonal(
-                                            tooltip: context.tr('Предпросмотр'),
-                                            onPressed: !_uploading && _previewKey == null
-                                                ? () => unawaited(_previewFile(entry))
-                                                : null,
-                                            icon: Icon(
-                                              _previewKey == key
-                                                  ? Icons.hourglass_top_rounded
-                                                  : Icons.visibility_outlined,
-                                            ),
-                                          ),
-                                        if (_isPreviewable(entry)) const SizedBox(width: 4),
-                                        if (savedPath != null)
-                                          Tooltip(
-                                            message: 'Сохранено: $savedPath',
-                                            child: Icon(
-                                              Icons.check_circle_rounded,
-                                              color: scheme.primary,
-                                            ),
-                                          )
-                                        else
-                                          IconButton.filledTonal(
-                                            tooltip: context.tr('Скачать'),
-                                            onPressed: downloading
-                                                ? null
-                                                : () => unawaited(_download(entry)),
-                                            icon: Icon(
-                                              isActive
-                                                  ? Icons.hourglass_top_rounded
-                                                  : Icons.download_rounded,
-                                            ),
-                                          ),
-                                        PopupMenuButton<String>(
-                                          tooltip: 'Действия',
-                                          onSelected: (action) {
-                                            switch (action) {
-                                              case 'rename':
-                                                unawaited(_renameEntry(entry));
-                                              case 'delete':
-                                                unawaited(_deleteEntry(entry));
-                                            }
-                                          },
-                                          itemBuilder: (menuContext) =>
-                                              const <PopupMenuEntry<String>>[
-                                            PopupMenuItem<String>(
-                                              value: 'rename',
-                                              child: ListTile(
-                                                dense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                                leading: Icon(Icons.edit_outlined),
-                                                title: Text('Переименовать'),
-                                              ),
-                                            ),
-                                            PopupMenuItem<String>(
-                                              value: 'delete',
-                                              child: ListTile(
-                                                dense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                                leading: Icon(Icons.delete_outline_rounded),
-                                                title: Text('Удалить'),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
+                          );
+                        },
+                      ),
               ),
               const SizedBox(height: 8),
               Row(
