@@ -461,10 +461,10 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   `sync_engine_remote.dart`, `sync_engine_trash.dart`, `sync_engine_share.dart`) без изменения поведения;
   добавлены тесты миграций схемы v1→v7, v5→v7, v6→v7 и widget-тесты новых диалогов/плиток; полный EN-словарь
   для всех новых строк и динамических шаблонов.
-- **Тесты:** 178 тестов (добавлены `transfer_center_test.dart`, `transfer_center_ui_test.dart`,
+- **Тесты:** 185 тестов (добавлены `transfer_center_test.dart`, `transfer_center_ui_test.dart`,
   `chat_groups_test.dart`, `paired_devices_test.dart`, `diagnostics_health_test.dart`,
   `vault_health_totp_test.dart`, `migrations_test.dart`, `widgets_v230_test.dart`).
-- **Проверки v2.3.0:** `flutter analyze` без замечаний, 178 тестов, CI-сборки Android APK и Windows x64 — зелёные;
+- **Проверки v2.3.0:** `flutter analyze` без замечаний, 185 тестов, CI-сборки Android APK и Windows x64 — зелёные;
   релиз v2.3.0 публикуется автоматически после зелёного CI.
 
 ## Автоматический релиз v2.2.1
