@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'app.dart';
 import 'core/auth/auth_service.dart';
 import 'core/backup/backup_service.dart';
+import 'core/backup/backup_scheduler_service.dart';
 import 'core/crypto/crypto_service.dart';
 import 'core/crypto/secret_store.dart';
 import 'core/database/app_database.dart';
@@ -214,6 +215,11 @@ Future<AppServices> _bootstrapLanSync({
     secretStore: secretStore,
   );
   final selfHealing = SelfHealingService(db: db);
+  final backupScheduler = BackupSchedulerService(
+    db: db,
+    backup: backup,
+    secretStore: secretStore,
+  );
   final vaultBridge = VaultBridgeService(db: db, vault: vault);
   final diagnostics = NetworkDiagnosticsService(
     db: db,
@@ -326,6 +332,12 @@ Future<AppServices> _bootstrapLanSync({
       if (lastHeal == null ||
           now.difference(lastHeal) > const Duration(hours: 24)) {
         await selfHealing.run();
+      }
+      // Плановое резервное копирование и напоминания о свежей копии.
+      try {
+        await backupScheduler.tick();
+      } catch (_) {
+        // Планировщик не должен ломать обслуживание.
       }
       if (await vault.isBreachMonitorEnabled()) {
         final lastCheck = await vault.lastBreachCheckAt();
@@ -559,6 +571,7 @@ Future<AppServices> _bootstrapLanSync({
     vaultBridge: vaultBridge,
     securityAudit: securityAudit,
     backup: backup,
+    backupScheduler: backupScheduler,
     selfHealing: selfHealing,
     crashReporting: crashReporting,
     dbEncryption: dbEncryption,

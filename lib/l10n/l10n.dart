@@ -117,5 +117,7 @@ String translateRu(String source, {required String languageCode}) {
       .replaceAll(' ошибок', ' errors')
       .replaceAll(' удалено', ' deleted')
       .replaceAll(' получено файлов', ' files received');
+  // Книжные кавычки вокруг имён и названий в английском тексте — прямые.
+  result = result.replaceAll('«', '"').replaceAll('»', '"');
   return result;
 }

@@ -37,7 +37,7 @@ class PairedDevices extends Table {
   DateTimeColumn get lastSyncAt => dateTime().nullable()();
 }
 
-/// История передач центра передач (Drift, schema v7).
+/// История передач центра передач (Drift, schema v8).
 @DataClassName('TransferHistoryRow')
 class TransferHistory extends Table {
   TextColumn get id => text()();
@@ -52,6 +52,9 @@ class TransferHistory extends Table {
   TextColumn get error => text().nullable()();
   TextColumn get sha256 => text().withDefault(const Constant(''))();
   TextColumn get localPath => text().withDefault(const Constant(''))();
+
+  /// Относительный путь файла на удалённом устройстве (для точечного повтора).
+  TextColumn get remoteRelativePath => text().withDefault(const Constant(''))();
   DateTimeColumn get startedAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 
@@ -402,6 +405,21 @@ class KvKeys {
   static const String securityAuditLastAt = 'security_audit_last_at';
   static const String chatGroups = 'chat_groups';
 
+  /// Per-device переопределения категорий (JSON: deviceId → category → override).
+  static const String deviceSyncOverrides = 'device_sync_overrides';
+
+  /// Кэш статусов сопряжённых устройств (JSON).
+  static const String deviceStatusCache = 'device_status_cache';
+
+  /// Расписание резервного копирования 3-2-1.
+  static const String backupScheduleEnabled = 'backup_schedule_enabled';
+  static const String backupScheduleDaysMask = 'backup_schedule_days_mask';
+  static const String backupScheduleMinuteOfDay =
+      'backup_schedule_minute_of_day';
+  static const String backupScheduleLastRunAt = 'backup_schedule_last_run_at';
+  static const String backupReminderEnabled = 'backup_reminder_enabled';
+  static const String backupReminderLastAt = 'backup_reminder_last_at';
+
   /// Активные ссылки для безопасного скачивания файлов (JSON-список).
   /// Не является переносимым параметром (содержит одноразовые токены).
   static const String shareLinks = 'share_links';
@@ -502,7 +520,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration {
@@ -571,6 +589,16 @@ class AppDatabase extends _$AppDatabase {
         if (from < 7) {
           await m.createTable(transferHistory);
           await m.addColumn(pairedDevices, pairedDevices.lastSyncAt);
+        }
+        if (from < 8) {
+          // transferHistory создана в v7 уже с актуальной схемой — колонку
+          // добавляем только при обновлении с уже существующей версии 7.
+          if (from >= 7) {
+            await m.addColumn(
+              transferHistory,
+              transferHistory.remoteRelativePath,
+            );
+          }
         }
       },
       beforeOpen: (details) async {
@@ -1645,13 +1673,19 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  Future<List<RemoteQueueEntry>> getRemoteQueueEntries({String? status}) {
+  Future<List<RemoteQueueEntry>> getRemoteQueueEntries({
+    String? status,
+    String? peerId,
+  }) {
     final query = select(remoteQueueEntries)
       ..orderBy(<OrderClauseGenerator<$RemoteQueueEntriesTable>>[
         (t) => OrderingTerm(expression: t.id),
       ]);
     if (status != null && status.isNotEmpty) {
       query.where((t) => t.status.equals(status));
+    }
+    if (peerId != null && peerId.isNotEmpty) {
+      query.where((t) => t.peerId.equals(peerId));
     }
     return query.get();
   }
@@ -1673,14 +1707,27 @@ class AppDatabase extends _$AppDatabase {
     return (delete(remoteQueueEntries)..where((t) => t.id.equals(id))).go();
   }
 
-  Future<void> clearRemoteQueueEntries() => delete(remoteQueueEntries).go();
+  /// Очищает очередь операций; при непустом [peerId] — только этого устройства.
+  Future<void> clearRemoteQueueEntries({String? peerId}) async {
+    if (peerId == null || peerId.isEmpty) {
+      await delete(remoteQueueEntries).go();
+      return;
+    }
+    await (delete(
+      remoteQueueEntries,
+    )..where((t) => t.peerId.equals(peerId))).go();
+  }
 
   /// Возвращает все невыполненные операции очереди в статус `pending`
-  /// (для кнопки «Повторить»/«Выполнить сейчас»).
-  Future<int> resetFailedRemoteQueueEntries() async {
-    final failed = await (select(
-      remoteQueueEntries,
-    )..where((t) => t.status.equals('failed'))).get();
+  /// (для кнопки «Повторить»/«Выполнить сейчас»). При непустом [peerId] —
+  /// только операции этого устройства.
+  Future<int> resetFailedRemoteQueueEntries({String? peerId}) async {
+    final query = select(remoteQueueEntries)
+      ..where((t) => t.status.equals('failed'));
+    if (peerId != null && peerId.isNotEmpty) {
+      query.where((t) => t.peerId.equals(peerId));
+    }
+    final failed = await query.get();
     for (final row in failed) {
       await (update(
         remoteQueueEntries,

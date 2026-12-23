@@ -437,51 +437,25 @@ class LanChatService {
     }
     groups[index] = updated;
     await _saveGroups(groups);
-    if (!renamed && !membersChanged) {
-      return updated;
-    }
-    final now = _clock().toUtc();
-    final messages = <ChatMessageRow>[];
-    if (renamed) {
-      messages.add(
-        _buildSystemMessage(
-          groupId: updated.id,
-          body: 'Группа переименована: «${existing.name}» → «$trimmedName»',
-          sentAt: now,
-        ),
+    if (renamed || membersChanged) {
+      final now = _clock().toUtc();
+      final messages = _buildGroupChangeMessages(
+        existing: existing,
+        updated: updated,
+        addedIds: addedIds,
+        removedIds: removedIds,
+        sentAt: now,
       );
+      for (final message in messages) {
+        await _persist(message);
+        _emitMessage(message);
+      }
+      if (removedIds.isNotEmpty) {
+        _clearTypingForMembers(removedIds);
+      }
     }
-    if (addedIds.isNotEmpty) {
-      final addedNames = addedIds
-          .map((memberId) => mergedNames[memberId] ?? memberId)
-          .join(', ');
-      messages.add(
-        _buildSystemMessage(
-          groupId: updated.id,
-          body: 'Добавлен участник: $addedNames',
-          sentAt: now,
-        ),
-      );
-    }
-    if (removedIds.isNotEmpty) {
-      final removedNames = removedIds
-          .map((memberId) {
-            final stored = existing.memberNames[memberId]?.trim() ?? '';
-            return stored.isNotEmpty ? stored : memberId;
-          })
-          .join(', ');
-      messages.add(
-        _buildSystemMessage(
-          groupId: updated.id,
-          body: 'Участник удалён: $removedNames',
-          sentAt: now,
-        ),
-      );
-    }
-    for (final message in messages) {
-      await _persist(message);
-      _emitMessage(message);
-    }
+    // Рассылаем обновление всем участникам прежнего и нового состава.
+    await _broadcastGroupUpdate(existing: existing, updated: updated);
     return updated;
   }
 
@@ -500,9 +474,309 @@ class LanChatService {
     );
   }
 
-  /// Покидает групповой чат: удаляет группу из локального хранилища и стирает
-  /// её сообщения на этом устройстве (у других участников переписка остаётся).
-  Future<void> leaveGroup(String groupId) => _removeGroup(groupId);
+  /// Строит системные сообщения об изменении названия/состава группы.
+  /// Если название и состав не изменились — возвращает пустой список.
+  List<ChatMessageRow> _buildGroupChangeMessages({
+    required ChatGroup existing,
+    required ChatGroup updated,
+    required List<String> addedIds,
+    required List<String> removedIds,
+    required DateTime sentAt,
+  }) {
+    final messages = <ChatMessageRow>[];
+    if (existing.name != updated.name) {
+      messages.add(
+        _buildSystemMessage(
+          groupId: updated.id,
+          body: 'Группа переименована: «${existing.name}» → «${updated.name}»',
+          sentAt: sentAt,
+        ),
+      );
+    }
+    if (addedIds.isNotEmpty) {
+      final addedNames = addedIds
+          .map((memberId) {
+            final stored = updated.memberNames[memberId]?.trim() ?? '';
+            return stored.isNotEmpty ? stored : memberId;
+          })
+          .join(', ');
+      messages.add(
+        _buildSystemMessage(
+          groupId: updated.id,
+          body: 'Добавлен участник: $addedNames',
+          sentAt: sentAt,
+        ),
+      );
+    }
+    if (removedIds.isNotEmpty) {
+      final removedNames = removedIds
+          .map((memberId) {
+            final stored = existing.memberNames[memberId]?.trim() ?? '';
+            return stored.isNotEmpty ? stored : memberId;
+          })
+          .join(', ');
+      messages.add(
+        _buildSystemMessage(
+          groupId: updated.id,
+          body: 'Участник удалён: $removedNames',
+          sentAt: sentAt,
+        ),
+      );
+    }
+    return messages;
+  }
+
+  /// Рассылает `chat_group_update` всем доступным соединениям участников
+  /// прежнего и нового состава группы. Ошибки отдельных соединений
+  /// игнорируются (например, старый клиент без обработчика).
+  Future<void> _broadcastGroupUpdate({
+    required ChatGroup existing,
+    required ChatGroup updated,
+  }) async {
+    final unionIds = <String>[];
+    for (final memberId in <String>[
+      ...existing.memberIds,
+      ...updated.memberIds,
+    ]) {
+      final id = memberId.trim();
+      if (id.isNotEmpty && !unionIds.contains(id)) {
+        unionIds.add(id);
+      }
+    }
+    if (unionIds.isEmpty) {
+      return;
+    }
+    final combined = ChatGroup(
+      id: updated.id,
+      name: updated.name,
+      memberIds: unionIds,
+      memberNames: updated.memberNames,
+      createdAt: existing.createdAt,
+    );
+    final connections = await _groupConnections(combined);
+    if (connections.isEmpty) {
+      return;
+    }
+    final params = <String, dynamic>{
+      'groupId': updated.id,
+      'name': updated.name,
+      'memberIds': updated.memberIds,
+      'memberNames': updated.memberNames,
+    };
+    await Future.wait(<Future<void>>[
+      for (final connection in connections)
+        () async {
+          try {
+            await connection.request(
+              'chat_group_update',
+              params: params,
+              timeout: const Duration(seconds: 8),
+            );
+          } catch (_) {
+            // Участник офлайн или клиент ещё не умеет chat_group_update.
+          }
+        }(),
+    ]);
+  }
+
+  /// Обрабатывает входящий RPC `chat_group_update` от участника группы:
+  /// применяет авторитетные название, состав и имена участников, создаёт
+  /// локальные системные сообщения и не пересылает RPC дальше.
+  Future<void> handleIncomingGroupUpdate(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final groupId = '${params['groupId'] ?? ''}'.trim();
+    if (groupId.isEmpty) {
+      return;
+    }
+    final rawName = '${params['name'] ?? ''}'.trim();
+    final name = rawName.isEmpty ? 'Группа' : rawName;
+    final rawIds = params['memberIds'];
+    final memberIds = <String>[];
+    if (rawIds is List) {
+      for (final item in rawIds) {
+        final value = '$item'.trim();
+        if (value.isNotEmpty && !memberIds.contains(value)) {
+          memberIds.add(value);
+          if (memberIds.length >= maxGroupMembers) {
+            break;
+          }
+        }
+      }
+    }
+    // Пустой список участников — некорректное обновление, игнорируем.
+    if (memberIds.isEmpty) {
+      return;
+    }
+    final remoteId = (connection.remoteDeviceId ?? '').trim();
+    if (remoteId.isNotEmpty && !memberIds.contains(remoteId)) {
+      // Отправитель авторитетного списка всегда остаётся участником.
+      if (memberIds.length >= maxGroupMembers) {
+        memberIds.removeLast();
+      }
+      memberIds.add(remoteId);
+    }
+    final rawNames = <String, String>{};
+    final rawNamesParam = params['memberNames'];
+    if (rawNamesParam is Map) {
+      rawNamesParam.forEach((key, value) {
+        final id = '$key'.trim();
+        final label = '$value'.trim();
+        if (id.isNotEmpty && label.isNotEmpty) {
+          rawNames[id] = label;
+        }
+      });
+    }
+    final remoteName = (connection.peer?.name ?? '').trim();
+    final groups = List<ChatGroup>.of(await loadGroups());
+    final index = groups.indexWhere((group) => group.id == groupId);
+    final existing = index >= 0 ? groups[index] : null;
+    final memberNames = <String, String>{};
+    for (final memberId in memberIds) {
+      final incoming = rawNames[memberId] ?? '';
+      final previous = existing?.memberNames[memberId]?.trim() ?? '';
+      if (incoming.isNotEmpty) {
+        memberNames[memberId] = incoming;
+      } else if (previous.isNotEmpty) {
+        memberNames[memberId] = previous;
+      } else if (memberId == remoteId && remoteName.isNotEmpty) {
+        memberNames[memberId] = remoteName;
+      } else {
+        memberNames[memberId] = memberId;
+      }
+    }
+    final updated = ChatGroup(
+      id: groupId,
+      name: name,
+      memberIds: memberIds,
+      memberNames: memberNames,
+      createdAt: existing?.createdAt ?? _clock().toUtc(),
+    );
+    if (existing == null) {
+      groups.add(updated);
+      await _saveGroups(groups);
+      return;
+    }
+    final addedIds = memberIds
+        .where((memberId) => !existing.memberIds.contains(memberId))
+        .toList(growable: false);
+    final removedIds = existing.memberIds
+        .where((memberId) => !memberIds.contains(memberId))
+        .toList(growable: false);
+    final renamed = existing.name != name;
+    final membersChanged = addedIds.isNotEmpty || removedIds.isNotEmpty;
+    final namesChanged = !_sameStringMap(existing.memberNames, memberNames);
+    if (!renamed && !membersChanged && !namesChanged) {
+      return;
+    }
+    groups[index] = updated;
+    await _saveGroups(groups);
+    if (removedIds.isNotEmpty) {
+      _clearTypingForMembers(removedIds);
+    }
+    if (!renamed && !membersChanged) {
+      return;
+    }
+    final messages = _buildGroupChangeMessages(
+      existing: existing,
+      updated: updated,
+      addedIds: addedIds,
+      removedIds: removedIds,
+      sentAt: _clock().toUtc(),
+    );
+    for (final message in messages) {
+      await _persist(message);
+      _emitMessage(message);
+    }
+  }
+
+  /// Обрабатывает входящий RPC `chat_group_leave`: удаляет покинувшего
+  /// участника из группы и добавляет системное сообщение. Если участников не
+  /// осталось — удаляет группу и её переписку локально.
+  Future<void> handleIncomingGroupLeave(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final groupId = '${params['groupId'] ?? ''}'.trim();
+    final remoteId = (connection.remoteDeviceId ?? '').trim();
+    if (groupId.isEmpty || remoteId.isEmpty) {
+      return;
+    }
+    final groups = List<ChatGroup>.of(await loadGroups());
+    final index = groups.indexWhere((group) => group.id == groupId);
+    if (index < 0) {
+      return;
+    }
+    final existing = groups[index];
+    if (!existing.memberIds.contains(remoteId)) {
+      return;
+    }
+    final storedName = existing.memberNames[remoteId]?.trim() ?? '';
+    final peerName = (connection.peer?.name ?? '').trim();
+    final displayName = storedName.isNotEmpty
+        ? storedName
+        : (peerName.isNotEmpty ? peerName : remoteId);
+    final remainingIds = existing.memberIds
+        .where((memberId) => memberId != remoteId)
+        .toList(growable: false);
+    _clearTypingForMembers(<String>[remoteId]);
+    if (remainingIds.isEmpty) {
+      groups.removeAt(index);
+      await _saveGroups(groups);
+      await _db.deleteGroupChatMessages(existing.id);
+      _clearGroupTyping(existing.id, existing);
+      return;
+    }
+    final remainingNames = <String, String>{};
+    for (final memberId in remainingIds) {
+      final stored = existing.memberNames[memberId]?.trim() ?? '';
+      remainingNames[memberId] = stored.isNotEmpty ? stored : memberId;
+    }
+    groups[index] = ChatGroup(
+      id: existing.id,
+      name: existing.name,
+      memberIds: remainingIds,
+      memberNames: remainingNames,
+      createdAt: existing.createdAt,
+    );
+    await _saveGroups(groups);
+    final message = _buildSystemMessage(
+      groupId: existing.id,
+      body: 'Участник покинул группу: $displayName',
+      sentAt: _clock().toUtc(),
+    );
+    await _persist(message);
+    _emitMessage(message);
+  }
+
+  /// Покидает групповой чат: уведомляет участников (`chat_group_leave`),
+  /// удаляет группу из локального хранилища и стирает её сообщения на этом
+  /// устройстве (у других участников переписка остаётся).
+  Future<void> leaveGroup(String groupId) async {
+    final id = groupId.trim();
+    if (id.isNotEmpty) {
+      final existing = await _groupById(id);
+      if (existing != null) {
+        final connections = await _groupConnections(existing);
+        await Future.wait(<Future<void>>[
+          for (final connection in connections)
+            () async {
+              try {
+                await connection.request(
+                  'chat_group_leave',
+                  params: <String, dynamic>{'groupId': id},
+                  timeout: const Duration(seconds: 8),
+                );
+              } catch (_) {
+                // Офлайн-участник или старый клиент не должны мешать выходу.
+              }
+            }(),
+        ]);
+      }
+    }
+    await _removeGroup(id);
+  }
 
   /// Удаляет групповой чат локально (алиас [leaveGroup]).
   Future<void> deleteGroup(String groupId) => _removeGroup(groupId);
@@ -563,17 +837,10 @@ class LanChatService {
     );
   }
 
-  /// Сбрасывает троттлинг и активные индикаторы набора участников удалённой
-  /// группы.
-  void _clearGroupTyping(String groupId, ChatGroup? group) {
-    final targetKey = 'group:$groupId';
-    _lastTypingSentAt.remove(targetKey);
-    _lastTypingValue.remove(targetKey);
-    if (group == null) {
-      return;
-    }
+  /// Сбрасывает индикаторы набора текста для указанных участников.
+  void _clearTypingForMembers(Iterable<String> memberIds) {
     final now = _clock().toUtc();
-    for (final memberId in group.memberIds) {
+    for (final memberId in memberIds) {
       final removed = _typing.remove(memberId);
       if (removed != null && !_typingController.isClosed) {
         _typingController.add(
@@ -586,6 +853,18 @@ class LanChatService {
         );
       }
     }
+  }
+
+  /// Сбрасывает троттлинг и активные индикаторы набора участников удалённой
+  /// группы.
+  void _clearGroupTyping(String groupId, ChatGroup? group) {
+    final targetKey = 'group:$groupId';
+    _lastTypingSentAt.remove(targetKey);
+    _lastTypingValue.remove(targetKey);
+    if (group == null) {
+      return;
+    }
+    _clearTypingForMembers(group.memberIds);
   }
 
   Future<ChatPresence> getLocalPresence() async {
@@ -1238,6 +1517,107 @@ class LanChatService {
       replyToId: replyToId,
       replyPreview: replyPreview,
     );
+  }
+
+  /// Пересылает сообщение [message] в личный чат (`targetGroupId == null`) или
+  /// в группу [targetGroupId]. Вложение пересылается, только если локальный
+  /// файл ещё доступен; иначе пересылается одна подпись (если она есть).
+  /// Ответы и реакции не переносятся.
+  Future<ChatMessageRow> forwardMessage(
+    ChatMessageRow message, {
+    String? targetGroupId,
+  }) async {
+    final groupId = targetGroupId?.trim() ?? '';
+    final body = message.body.trim();
+    final hasAttachment = message.attachmentName.isNotEmpty;
+    if (body.isEmpty && !hasAttachment) {
+      throw const ChatException('Нечего пересылать');
+    }
+    if (hasAttachment) {
+      final path = message.attachmentPath.trim();
+      var fileAvailable = false;
+      if (path.isNotEmpty) {
+        try {
+          fileAvailable = await File(path).exists();
+        } catch (_) {
+          fileAvailable = false;
+        }
+      }
+      if (fileAvailable) {
+        return sendAttachment(path, caption: body, groupId: groupId);
+      }
+      if (body.isNotEmpty) {
+        return sendMessage(body, groupId: groupId);
+      }
+      throw const ChatException('Вложение недоступно для пересылки');
+    }
+    return sendMessage(body, groupId: groupId);
+  }
+
+  /// Строит текстовый экспорт переписки (транскрипт) по возрастанию времени
+  /// отправки. Системные сообщения оформляются отдельной строкой, вложения и
+  /// голосовые отмечаются в квадратных скобках.
+  static String buildChatTranscript(
+    List<ChatMessageRow> messages, {
+    String title = 'LAN Sync — LAN-чат',
+  }) {
+    final sorted = List<ChatMessageRow>.of(messages)
+      ..sort((a, b) {
+        final byTime = a.sentAt.compareTo(b.sentAt);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
+    final buffer = StringBuffer()
+      ..writeln(title)
+      ..writeln();
+    if (sorted.isEmpty) {
+      buffer.writeln('Сообщений нет.');
+      return buffer.toString();
+    }
+    String two(int value) => value.toString().padLeft(2, '0');
+    for (final message in sorted) {
+      if (message.kind == 'system') {
+        buffer.writeln('— ${message.body} —');
+        continue;
+      }
+      final local = message.sentAt.toLocal();
+      final stamp =
+          '${two(local.day)}.${two(local.month)}.${local.year.toString().padLeft(4, '0')} '
+          '${two(local.hour)}:${two(local.minute)}';
+      final sender = message.senderName.trim().isNotEmpty
+          ? message.senderName.trim()
+          : (message.outgoing ? 'Вы' : 'Собеседник');
+      final line = StringBuffer('[$stamp] $sender:');
+      final body = message.body.trim();
+      if (body.isNotEmpty) {
+        line.write(' $body');
+      }
+      if (message.kind == 'voice') {
+        final seconds = (message.voiceDurationMs / 1000).round();
+        line.write(' [голосовое, $seconds с]');
+      } else if (message.attachmentName.isNotEmpty) {
+        line.write(
+          ' [вложение: ${message.attachmentName}, '
+          '${_formatTranscriptSize(message.attachmentSize)}]',
+        );
+      }
+      buffer.writeln(line.toString());
+    }
+    return buffer.toString();
+  }
+
+  static String _formatTranscriptSize(int bytes) {
+    if (bytes < 1024) {
+      return '$bytes Б';
+    }
+    final kb = bytes / 1024;
+    if (kb < 1024) {
+      return '${kb.toStringAsFixed(1)} КБ';
+    }
+    final mb = kb / 1024;
+    if (mb < 1024) {
+      return '${mb.toStringAsFixed(1)} МБ';
+    }
+    return '${(mb / 1024).toStringAsFixed(2)} ГБ';
   }
 
   Future<ChatMessageRow> _sendGroupAttachment({

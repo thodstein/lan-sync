@@ -10,7 +10,9 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
+import '../../core/rules/device_sync_overrides.dart';
 import '../../sync/device/device_control_service.dart';
 import '../../sync/device/paired_devices_service.dart';
 import '../dashboard/remote_browser_dialog.dart';
@@ -53,8 +55,11 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
   String? _error;
 
   final Map<String, DeviceStatus> _statuses = <String, DeviceStatus>{};
+  final Map<String, DateTime> _statusAt = <String, DateTime>{};
   final Map<String, String> _statusErrors = <String, String>{};
   final Set<String> _statusBusy = <String>{};
+  final Map<String, int> _queueCounts = <String, int>{};
+  final Set<String> _queueBusy = <String>{};
   final Set<int> _busyIds = <int>{};
   final Map<int, _UploadProgress> _uploads = <int, _UploadProgress>{};
 
@@ -135,10 +140,36 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
           .map((view) => view.deviceId)
           .where((id) => id.isNotEmpty)
           .toSet();
+      final queueCounts = await _fetchQueueCounts(validIds);
+      if (!mounted || token != _loadToken) {
+        return;
+      }
       _statuses.removeWhere((id, _) => !validIds.contains(id));
+      _statusAt.removeWhere((id, _) => !validIds.contains(id));
       _statusErrors.removeWhere((id, _) => !validIds.contains(id));
+      _statusBusy.removeWhere((id) => !validIds.contains(id));
+      _queueCounts.removeWhere((id, _) => !validIds.contains(id));
+      _queueBusy.removeWhere((id) => !validIds.contains(id));
+      for (final view in devices) {
+        final id = view.deviceId;
+        if (id.isEmpty) {
+          continue;
+        }
+        final cached = view.cachedStatus;
+        if (cached == null) {
+          continue;
+        }
+        final cachedAt = view.cachedStatusAt;
+        final knownAt = _statusAt[id];
+        if (knownAt == null ||
+            (cachedAt != null && cachedAt.isAfter(knownAt))) {
+          _statuses[id] = cached;
+          _statusAt[id] = cachedAt ?? DateTime.now().toUtc();
+        }
+      }
       setState(() {
         _devices = devices;
+        _queueCounts.addAll(queueCounts);
         _loading = false;
         _error = null;
       });
@@ -151,6 +182,36 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
         _error = '$error';
       });
     }
+  }
+
+  /// Загружает количество отложенных операций для каждого устройства.
+  Future<Map<String, int>> _fetchQueueCounts(Iterable<String> peerIds) async {
+    final result = <String, int>{};
+    await Future.wait(
+      peerIds.map((peerId) async {
+        result[peerId] = await _queueCountFor(peerId);
+      }),
+    );
+    return result;
+  }
+
+  Future<int> _queueCountFor(String peerId) async {
+    if (peerId.isEmpty) {
+      return 0;
+    }
+    try {
+      return await _services.engine.pendingRemoteQueueCount(peerId: peerId);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> _refreshQueueCountFor(String peerId) async {
+    final count = await _queueCountFor(peerId);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _queueCounts[peerId] = count);
   }
 
   /// Периодически обновляет только признак online, не перезагружая список.
@@ -181,7 +242,11 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
     if (_busyIds.contains(view.device.id)) {
       return true;
     }
-    return view.deviceId.isNotEmpty && _statusBusy.contains(view.deviceId);
+    final peerId = view.deviceId;
+    if (peerId.isEmpty) {
+      return false;
+    }
+    return _statusBusy.contains(peerId) || _queueBusy.contains(peerId);
   }
 
   bool _canRunNetworkAction(PairedDeviceView view) =>
@@ -225,6 +290,7 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
     );
     if (mounted) {
       _refreshOnline();
+      unawaited(_refreshQueueCountFor(view.deviceId));
     }
   }
 
@@ -345,11 +411,115 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
     }
   }
 
+  Future<void> _openDeviceRules(PairedDeviceView view) async {
+    final deviceId = view.deviceId;
+    if (deviceId.isEmpty || _isBusy(view)) {
+      return;
+    }
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DeviceRulesDialog(
+        db: _services.db,
+        deviceId: deviceId,
+        deviceName: view.device.name,
+      ),
+    );
+    if (saved == true && mounted) {
+      _snack('Правила для устройства сохранены');
+    }
+  }
+
+  Future<void> _processQueue(PairedDeviceView view) async {
+    final peerId = view.deviceId;
+    if (peerId.isEmpty || _queueBusy.contains(peerId) || _isBusy(view)) {
+      return;
+    }
+    setState(() => _queueBusy.add(peerId));
+    try {
+      final done = await _services.engine.processRemoteQueue(
+        peerId: peerId,
+        includeFailed: true,
+      );
+      await _refreshQueueCountFor(peerId);
+      if (!mounted) {
+        return;
+      }
+      if (done > 0) {
+        _snack('Очередь устройства обработана: выполнено $done');
+      } else {
+        _snack('Очередь пуста или операции не выполнены');
+      }
+    } catch (error) {
+      if (mounted) {
+        _snack('Не удалось обработать очередь: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _queueBusy.remove(peerId));
+      }
+    }
+  }
+
+  Future<void> _clearQueue(PairedDeviceView view) async {
+    final peerId = view.deviceId;
+    if (peerId.isEmpty || _queueBusy.contains(peerId) || _isBusy(view)) {
+      return;
+    }
+    final name = view.device.name;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          icon: const Icon(Icons.delete_sweep_outlined),
+          title: const Text('Очистить очередь устройства?'),
+          content: Text(
+            'Удалить все отложенные операции для устройства «$name»?',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Очистить'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _queueBusy.add(peerId));
+    try {
+      await _services.engine.clearRemoteQueue(peerId: peerId);
+      await _refreshQueueCountFor(peerId);
+      if (mounted) {
+        _snack('Очередь устройства очищена');
+      }
+    } catch (error) {
+      if (mounted) {
+        _snack('Не удалось очистить очередь: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _queueBusy.remove(peerId));
+      }
+    }
+  }
+
   Future<void> _checkStatus(PairedDeviceView view) async {
     final peerId = view.deviceId;
     if (peerId.isEmpty || _statusBusy.contains(peerId)) {
       return;
     }
+    final hadCached = _statuses.containsKey(peerId);
     setState(() {
       _statusBusy.add(peerId);
       _statusErrors.remove(peerId);
@@ -364,18 +534,21 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
       return;
     }
     final status = fetched;
+    final failureMessage = hadCached
+        ? 'Не удалось обновить статус устройства (устройство не в сети?) — показаны последние данные'
+        : 'Не удалось получить статус устройства (устройство не в сети?)';
     setState(() {
       _statusBusy.remove(peerId);
       if (status != null) {
         _statuses[peerId] = status;
+        _statusAt[peerId] = DateTime.now().toUtc();
         _statusErrors.remove(peerId);
       } else {
-        _statusErrors[peerId] =
-            'Не удалось получить статус устройства (устройство не в сети?)';
+        _statusErrors[peerId] = failureMessage;
       }
     });
     if (status == null) {
-      _snack('Не удалось получить статус устройства (устройство не в сети?)');
+      _snack(failureMessage);
     }
   }
 
@@ -528,8 +701,11 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
             .toList(growable: false);
         if (deviceId.isNotEmpty) {
           _statuses.remove(deviceId);
+          _statusAt.remove(deviceId);
           _statusErrors.remove(deviceId);
           _statusBusy.remove(deviceId);
+          _queueCounts.remove(deviceId);
+          _queueBusy.remove(deviceId);
         }
         _uploads.remove(rowId);
       });
@@ -586,7 +762,12 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
     return parts.join(' · ');
   }
 
-  String _semanticLabel(PairedDeviceView view, DeviceStatus? status) {
+  String _semanticLabel(
+    PairedDeviceView view,
+    DeviceStatus? status, {
+    DateTime? statusAt,
+    int queueCount = 0,
+  }) {
     final device = view.device;
     final address = device.lastIp.trim().isEmpty
         ? 'IP не определён'
@@ -618,8 +799,14 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
       if (version.isNotEmpty) {
         parts.add('версия $version');
       }
+      if (statusAt != null) {
+        parts.add('последние данные ${formatDateTime(statusAt)}');
+      }
     }
-    if (_busyIds.contains(device.id)) {
+    if (view.deviceId.isNotEmpty && queueCount > 0) {
+      parts.add('операций в очереди $queueCount');
+    }
+    if (_isBusy(view)) {
       parts.add('выполняется действие');
     }
     return parts.join(', ');
@@ -763,10 +950,16 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
     final device = view.device;
     final peerId = view.deviceId;
     final validId = peerId.isNotEmpty;
-    final status = validId ? _statuses[peerId] : null;
+    final status = validId ? (_statuses[peerId] ?? view.cachedStatus) : null;
+    final statusAt = validId
+        ? (_statusAt[peerId] ?? view.cachedStatusAt)
+        : null;
+    final queueCount = validId ? (_queueCounts[peerId] ?? 0) : 0;
     final statusError = validId ? _statusErrors[peerId] : null;
     final busy = _isBusy(view);
     final actionBusy = _busyIds.contains(device.id);
+    final queueBusy = validId && _queueBusy.contains(peerId);
+    final showSpinner = actionBusy || queueBusy;
     final canRun = _canRunNetworkAction(view);
     final upload = _uploads[device.id];
     final lastSync = device.lastSyncAt;
@@ -787,7 +980,12 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
           children: <Widget>[
             Semantics(
               container: true,
-              label: _semanticLabel(view, validId ? status : null),
+              label: _semanticLabel(
+                view,
+                validId ? status : null,
+                statusAt: statusAt,
+                queueCount: queueCount,
+              ),
               child: ExcludeSemantics(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -825,7 +1023,7 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
                                           ),
                                     ),
                                   ),
-                                  if (actionBusy) ...<Widget>[
+                                  if (showSpinner) ...<Widget>[
                                     const SizedBox(width: 8),
                                     const SizedBox(
                                       width: 16,
@@ -911,6 +1109,15 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
                             ),
                         ],
                       ),
+                      if (statusAt != null) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Последние данные: ${formatDateTime(statusAt)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
                     if (status != null && statusError != null) ...<Widget>[
                       const SizedBox(height: 8),
@@ -927,6 +1134,16 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
             ),
             if (validId) ...<Widget>[
               const SizedBox(height: 8),
+              Text(
+                'Операций в очереди: $queueCount',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: queueCount > 0
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
+                  fontWeight: queueCount > 0 ? FontWeight.w600 : null,
+                ),
+              ),
+              const SizedBox(height: 6),
               if (status != null)
                 Align(
                   alignment: Alignment.centerRight,
@@ -997,6 +1214,28 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
                   icon: Icons.phonelink_ring_rounded,
                   label: 'Найти устройство',
                   onPressed: canRun ? () => unawaited(_ringDevice(view)) : null,
+                ),
+                _actionButton(
+                  context,
+                  icon: Icons.tune_rounded,
+                  label: 'Правила синхронизации',
+                  onPressed: validId && !busy
+                      ? () => unawaited(_openDeviceRules(view))
+                      : null,
+                ),
+                _actionButton(
+                  context,
+                  icon: Icons.playlist_play_rounded,
+                  label: 'Выполнить очередь',
+                  onPressed: canRun
+                      ? () => unawaited(_processQueue(view))
+                      : null,
+                ),
+                _actionButton(
+                  context,
+                  icon: Icons.delete_sweep_outlined,
+                  label: 'Очистить очередь',
+                  onPressed: canRun ? () => unawaited(_clearQueue(view)) : null,
                 ),
                 _actionButton(
                   context,
@@ -1172,6 +1411,443 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Закрыть'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Локальное состояние строки правила в диалоге переопределений устройства.
+class _RuleEditState {
+  _RuleEditState({
+    required this.rule,
+    required this.enabled,
+    required this.direction,
+  });
+
+  final SyncRule rule;
+  bool enabled;
+  SyncDirection direction;
+}
+
+/// Диалог per-device переопределений правил синхронизации.
+class _DeviceRulesDialog extends StatefulWidget {
+  const _DeviceRulesDialog({
+    required this.db,
+    required this.deviceId,
+    required this.deviceName,
+  });
+
+  final AppDatabase db;
+  final String deviceId;
+  final String deviceName;
+
+  @override
+  State<_DeviceRulesDialog> createState() => _DeviceRulesDialogState();
+}
+
+class _DeviceRulesDialogState extends State<_DeviceRulesDialog> {
+  List<_RuleEditState> _edits = const <_RuleEditState>[];
+  Set<String> _overrideCategories = <String>{};
+  bool _loading = true;
+  bool _saving = false;
+  bool _resetting = false;
+  String? _error;
+  int _loadToken = 0;
+
+  bool get _busy => _saving || _resetting;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  void _snack(String message) {
+    if (!mounted) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _load() async {
+    final token = ++_loadToken;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final rules = await widget.db.getRules();
+      final all = await DeviceSyncOverrides.load(widget.db);
+      if (!mounted || token != _loadToken) {
+        return;
+      }
+      final forDevice = all[widget.deviceId];
+      final edits = <_RuleEditState>[];
+      for (final rule in rules) {
+        final override = forDevice?[rule.category];
+        final overrideDirection = override?.direction?.trim() ?? '';
+        edits.add(
+          _RuleEditState(
+            rule: rule,
+            enabled: override?.enabled ?? rule.enabled,
+            direction: overrideDirection.isEmpty
+                ? SyncDirectionX.parse(rule.direction)
+                : SyncDirectionX.parse(overrideDirection),
+          ),
+        );
+      }
+      setState(() {
+        _edits = edits;
+        _overrideCategories = forDevice?.keys.toSet() ?? <String>{};
+        _loading = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted || token != _loadToken) {
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _error = '$error';
+      });
+    }
+  }
+
+  bool _matchesGlobal(_RuleEditState edit) {
+    return edit.enabled == edit.rule.enabled &&
+        edit.direction.name == SyncDirectionX.parse(edit.rule.direction).name;
+  }
+
+  bool _differsFromGlobal(_RuleEditState edit) => !_matchesGlobal(edit);
+
+  Future<void> _save() async {
+    if (_busy || _loading || _error != null) {
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      for (final edit in _edits) {
+        final category = edit.rule.category;
+        if (_matchesGlobal(edit)) {
+          await DeviceSyncOverrides.clearOverride(
+            widget.db,
+            widget.deviceId,
+            category,
+          );
+        } else {
+          await DeviceSyncOverrides.setOverride(
+            widget.db,
+            widget.deviceId,
+            category,
+            enabled: edit.enabled,
+            direction: edit.direction.name,
+          );
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _saving = false);
+        _snack('Не удалось сохранить правила: $error');
+      }
+    }
+  }
+
+  Future<void> _resetOverrides() async {
+    if (_busy) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.restart_alt_rounded),
+        title: const Text('Сбросить переопределения?'),
+        content: Text(
+          'Для устройства «${widget.deviceName}» снова будут действовать общие правила синхронизации.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Сбросить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _resetting = true);
+    try {
+      await DeviceSyncOverrides.clearDevice(widget.db, widget.deviceId);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _resetting = false;
+        _overrideCategories = <String>{};
+        _edits = <_RuleEditState>[
+          for (final edit in _edits)
+            _RuleEditState(
+              rule: edit.rule,
+              enabled: edit.rule.enabled,
+              direction: SyncDirectionX.parse(edit.rule.direction),
+            ),
+        ];
+      });
+      _snack('Переопределения для устройства сброшены');
+    } catch (error) {
+      if (mounted) {
+        setState(() => _resetting = false);
+        _snack('Не удалось сбросить переопределения: $error');
+      }
+    }
+  }
+
+  String _categoryLabel(String raw) {
+    final category = fileCategoryFromWire(raw);
+    for (final item in FileCategory.values) {
+      if (item.name == raw) {
+        return category.label;
+      }
+    }
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? category.label : trimmed;
+  }
+
+  Widget _buildRuleTile(BuildContext context, _RuleEditState edit) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final overridden =
+        _overrideCategories.contains(edit.rule.category) ||
+        _differsFromGlobal(edit);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      _categoryLabel(edit.rule.category),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (overridden) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'Переопределено',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onTertiaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch(
+                value: edit.enabled,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => edit.enabled = value),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: <Widget>[
+              Text(
+                'Направление:',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButton<SyncDirection>(
+                  value: edit.direction,
+                  isExpanded: true,
+                  onChanged: _busy
+                      ? null
+                      : (value) {
+                          if (value == null) {
+                            return;
+                          }
+                          setState(() => edit.direction = value);
+                        },
+                  items: <DropdownMenuItem<SyncDirection>>[
+                    for (final direction in SyncDirection.values)
+                      DropdownMenuItem<SyncDirection>(
+                        value: direction,
+                        child: Text(direction.label),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (overridden)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Общее правило: '
+                '${edit.rule.enabled ? context.tr('включено') : context.tr('выключено')} · '
+                '${context.tr(SyncDirectionX.parse(edit.rule.direction).label)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, ThemeData theme, ColorScheme scheme) {
+    if (_loading) {
+      return const SizedBox(
+        height: 120,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_error != null) {
+      return SizedBox(
+        height: 170,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.error_outline_rounded, size: 40, color: scheme.error),
+              const SizedBox(height: 8),
+              Text(
+                'Не удалось загрузить правила синхронизации:\n$_error',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                onPressed: () => unawaited(_load()),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Повторить'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_edits.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Text(
+          'Нет категорий синхронизации',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    final maxListHeight = (MediaQuery.sizeOf(context).height - 300).clamp(
+      180.0,
+      460.0,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'Устройство: ${widget.deviceName}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: scheme.primary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Переопределения действуют только для этого устройства и имеют приоритет над общими правилами.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxListHeight),
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: _edits.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) =>
+                _buildRuleTile(context, _edits[index]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final width = (MediaQuery.sizeOf(context).width - 96).clamp(280.0, 520.0);
+    final hasAnyOverride =
+        _overrideCategories.isNotEmpty || _edits.any(_differsFromGlobal);
+    final actionsEnabled = !_busy && !_loading && _error == null;
+    return AlertDialog(
+      icon: const Icon(Icons.tune_rounded),
+      title: const Text('Правила синхронизации'),
+      content: SizedBox(
+        width: width,
+        child: _buildBody(context, theme, scheme),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: actionsEnabled && hasAnyOverride
+              ? () => unawaited(_resetOverrides())
+              : null,
+          child: const Text('Сбросить переопределения'),
+        ),
+        FilledButton(
+          onPressed: actionsEnabled ? () => unawaited(_save()) : null,
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Сохранить'),
         ),
       ],
     );

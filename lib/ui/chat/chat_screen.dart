@@ -4,10 +4,12 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -283,6 +285,182 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       await ref.read(appServicesProvider).chat.deleteMessage(message.id);
     } catch (error) {
       _snack('Не удалось удалить сообщение: $error');
+    }
+  }
+
+  Future<void> _forwardMessage(ChatMessageRow message) async {
+    final services = ref.read(appServicesProvider);
+    var groups = _groups;
+    if (groups.isEmpty) {
+      groups = await services.chat.loadGroups();
+    }
+    if (!mounted) {
+      return;
+    }
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final maxWidth = (MediaQuery.sizeOf(dialogContext).width - 112)
+            .clamp(260.0, 420.0)
+            .toDouble();
+        return AlertDialog(
+          icon: const Icon(Icons.forward_rounded),
+          title: const Text('Переслать сообщение'),
+          content: SizedBox(
+            width: maxWidth,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.person_outline_rounded),
+                    title: const Text('Личный чат'),
+                    subtitle: const Text('Выбранному сопряжённому устройству'),
+                    onTap: () => Navigator.of(dialogContext).pop(''),
+                  ),
+                  for (final group in groups)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.group_outlined),
+                      title: Text(
+                        group.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text('Участников: ${group.memberIds.length}'),
+                      onTap: () => Navigator.of(dialogContext).pop(group.id),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Отмена'),
+            ),
+          ],
+        );
+      },
+    );
+    if (selected == null || !mounted) {
+      return;
+    }
+    final groupId = selected.isEmpty ? null : selected;
+    try {
+      await services.chat.forwardMessage(message, targetGroupId: groupId);
+      if (!mounted) {
+        return;
+      }
+      if (groupId == null) {
+        _snack('Сообщение переслано');
+      } else {
+        final group = groups.where((item) => item.id == groupId).firstOrNull;
+        final groupName = group?.name.trim() ?? '';
+        _snack(
+          groupName.isEmpty
+              ? 'Сообщение переслано'
+              : 'Сообщение переслано в группу «$groupName»',
+        );
+      }
+    } on ChatException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось переслать сообщение: $error');
+    }
+  }
+
+  Future<void> _saveAttachment(ChatMessageRow message) async {
+    final path = message.attachmentPath.trim();
+    if (path.isEmpty) {
+      _snack('Вложение ещё не получено');
+      return;
+    }
+    try {
+      final source = File(path);
+      if (!await source.exists()) {
+        _snack('Вложение ещё не получено');
+        return;
+      }
+      Directory? baseDir;
+      try {
+        baseDir = await getDownloadsDirectory();
+      } catch (_) {
+        baseDir = null;
+      }
+      if (baseDir == null) {
+        try {
+          baseDir = await getApplicationDocumentsDirectory();
+        } catch (_) {
+          baseDir = null;
+        }
+      }
+      if (baseDir == null) {
+        _snack('Не удалось определить папку для сохранения вложения');
+        return;
+      }
+      final folder = Directory(p.join(baseDir.path, 'LAN Sync Chat'));
+      await folder.create(recursive: true);
+      final rawName = message.attachmentName.trim().isNotEmpty
+          ? message.attachmentName.trim()
+          : path;
+      var fileName = p.basename(rawName.replaceAll('\\', '/'));
+      if (fileName.isEmpty || fileName == '.' || fileName == '..') {
+        fileName = 'attachment';
+      }
+      final baseName = p.basenameWithoutExtension(fileName);
+      final extension = p.extension(fileName);
+      var targetPath = p.join(folder.path, fileName);
+      var counter = 2;
+      while (await File(targetPath).exists()) {
+        targetPath = p.join(folder.path, '$baseName ($counter)$extension');
+        counter++;
+      }
+      await source.copy(targetPath);
+      _snack('Файл сохранён: $targetPath');
+    } catch (error) {
+      _snack('Не удалось сохранить вложение: $error');
+    }
+  }
+
+  Future<void> _openAttachment(ChatMessageRow message) async {
+    final path = message.attachmentPath.trim();
+    if (path.isEmpty) {
+      _snack('Вложение ещё не получено');
+      return;
+    }
+    try {
+      final exists = await File(path).exists();
+      if (!exists) {
+        _snack('Вложение ещё не получено');
+        return;
+      }
+      if (Platform.isWindows) {
+        await Process.start('explorer', <String>['/select,', path]);
+        return;
+      }
+      if (Platform.isLinux) {
+        try {
+          await Process.start('xdg-open', <String>[path]);
+          return;
+        } catch (_) {
+          // Дальше — сохранение копии в загрузки.
+        }
+      }
+      if (Platform.isMacOS) {
+        try {
+          await Process.start('open', <String>[path]);
+          return;
+        } catch (_) {
+          // Дальше — сохранение копии в загрузки.
+        }
+      }
+      // На Android (и при недоступности системного открытия) сохраняем копию
+      // вложения в загрузки, чтобы файл можно было открыть вручную.
+      await _saveAttachment(message);
+    } catch (error) {
+      _snack('Не удалось открыть вложение: $error');
     }
   }
 
@@ -1009,6 +1187,105 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  Future<void> _exportChat() async {
+    final services = ref.read(appServicesProvider);
+    final selectedGroupId = _selectedGroupId;
+    final cached = ref.read(chatMessagesProvider).asData?.value;
+    final allMessages = cached ?? await services.db.getChatMessages();
+    final groups = _groups.isNotEmpty
+        ? _groups
+        : await services.chat.loadGroups();
+    if (!mounted) {
+      return;
+    }
+    final conversationMessages = allMessages
+        .where(
+          (message) => selectedGroupId.isEmpty
+              ? message.groupId.isEmpty
+              : message.groupId == selectedGroupId,
+        )
+        .toList(growable: false);
+    final selectedGroup = selectedGroupId.isEmpty
+        ? null
+        : groups.where((group) => group.id == selectedGroupId).firstOrNull;
+    final title = selectedGroup == null
+        ? 'LAN Sync — LAN-чат'
+        : 'LAN Sync — группа «${selectedGroup.name}»';
+    final transcript = LanChatService.buildChatTranscript(
+      conversationMessages,
+      title: title,
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final maxWidth = (MediaQuery.sizeOf(dialogContext).width - 112)
+            .clamp(260.0, 560.0)
+            .toDouble();
+        return AlertDialog(
+          icon: const Icon(Icons.ios_share_rounded),
+          title: const Text('Экспорт переписки'),
+          content: SizedBox(
+            width: maxWidth,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: SingleChildScrollView(child: SelectableText(transcript)),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton.icon(
+              onPressed: () async {
+                try {
+                  await Clipboard.setData(ClipboardData(text: transcript));
+                  if (!mounted) {
+                    return;
+                  }
+                  _snack('Переписка скопирована в буфер обмена');
+                } catch (error) {
+                  if (mounted) {
+                    _snack('Не удалось скопировать переписку: $error');
+                  }
+                }
+              },
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              label: const Text('Копировать'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                try {
+                  final stamp = DateTime.now()
+                      .toIso8601String()
+                      .replaceAll(':', '-')
+                      .replaceAll('.', '-')
+                      .substring(0, 19);
+                  final uri = await FilePicker.saveFile(
+                    dialogTitle: dialogContext.tr('Сохранить переписку'),
+                    fileName: 'lan_sync_chat_$stamp.txt',
+                    bytes: Uint8List.fromList(utf8.encode(transcript)),
+                    mimeType: 'text/plain',
+                  );
+                  if (uri == null || !mounted) {
+                    return;
+                  }
+                  _snack('Переписка сохранена: $uri');
+                } catch (error) {
+                  if (mounted) {
+                    _snack('Не удалось сохранить переписку: $error');
+                  }
+                }
+              },
+              icon: const Icon(Icons.save_alt_rounded, size: 18),
+              label: const Text('Сохранить .txt'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   String _formatVoiceDuration(int millis) {
     final totalSeconds = (millis / 1000).round();
     final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
@@ -1155,6 +1432,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             icon: const Icon(
                               Icons.notifications_active_outlined,
                             ),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Экспорт переписки'),
+                            onPressed: _exportChat,
+                            icon: const Icon(Icons.ios_share_rounded),
                           ),
                           if (compactHeader)
                             IconButton(
@@ -1349,6 +1631,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       onDelete: () => unawaited(_confirmDelete(message)),
                       onReply: () => _startReply(message),
                       onReact: () => unawaited(_react(message)),
+                      onForward:
+                          message.body.trim().isNotEmpty ||
+                              message.attachmentName.isNotEmpty
+                          ? () => unawaited(_forwardMessage(message))
+                          : null,
+                      onSaveAttachment:
+                          message.attachmentName.isNotEmpty &&
+                              message.attachmentPath.isNotEmpty
+                          ? () => unawaited(_saveAttachment(message))
+                          : null,
+                      onOpenAttachment:
+                          message.attachmentName.isNotEmpty &&
+                              message.attachmentPath.isNotEmpty
+                          ? () => unawaited(_openAttachment(message))
+                          : null,
                       onEdit:
                           message.outgoing &&
                               message.kind == 'text' &&
@@ -1530,6 +1827,9 @@ class _ChatBubble extends StatefulWidget {
     this.onDelete,
     this.onReply,
     this.onReact,
+    this.onForward,
+    this.onSaveAttachment,
+    this.onOpenAttachment,
     this.onEdit,
     this.showSenderName = false,
   });
@@ -1539,6 +1839,9 @@ class _ChatBubble extends StatefulWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onReply;
   final VoidCallback? onReact;
+  final VoidCallback? onForward;
+  final VoidCallback? onSaveAttachment;
+  final VoidCallback? onOpenAttachment;
   final VoidCallback? onEdit;
   final bool showSenderName;
 
@@ -2036,6 +2339,51 @@ class _ChatBubbleState extends State<_ChatBubble> {
                           color: textColor.withValues(alpha: 0.6),
                         ),
                         onPressed: widget.onReact,
+                      ),
+                    if (widget.onForward != null)
+                      IconButton(
+                        tooltip: context.tr('Переслать'),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          Icons.forward_rounded,
+                          size: 18,
+                          color: textColor.withValues(alpha: 0.6),
+                        ),
+                        onPressed: widget.onForward,
+                      ),
+                    if (widget.onSaveAttachment != null)
+                      IconButton(
+                        tooltip: context.tr('Сохранить вложение'),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          Icons.save_alt_rounded,
+                          size: 18,
+                          color: textColor.withValues(alpha: 0.6),
+                        ),
+                        onPressed: widget.onSaveAttachment,
+                      ),
+                    if (widget.onOpenAttachment != null)
+                      IconButton(
+                        tooltip: context.tr('Открыть вложение'),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          Icons.open_in_new_rounded,
+                          size: 18,
+                          color: textColor.withValues(alpha: 0.6),
+                        ),
+                        onPressed: widget.onOpenAttachment,
                       ),
                     if (widget.onEdit != null)
                       IconButton(

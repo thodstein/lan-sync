@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/auth/auth_service.dart';
 import '../core/backup/backup_service.dart';
+import '../core/backup/backup_scheduler_service.dart';
 import '../core/crypto/crypto_service.dart';
 import '../core/crypto/secret_store.dart';
 import '../core/database/app_database.dart';
@@ -80,6 +81,7 @@ class AppServices {
     required this.vaultBridge,
     required this.securityAudit,
     required this.backup,
+    required this.backupScheduler,
     required this.selfHealing,
     required this.crashReporting,
     required this.dbEncryption,
@@ -122,6 +124,7 @@ class AppServices {
   final VaultBridgeService vaultBridge;
   final SecurityAuditService securityAudit;
   final BackupService backup;
+  final BackupSchedulerService backupScheduler;
   final SelfHealingService selfHealing;
   final CrashReportingService crashReporting;
   final DbEncryptionStatus dbEncryption;

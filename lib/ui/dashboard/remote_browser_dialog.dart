@@ -72,12 +72,21 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   String _keyOf(RemoteFileEntry entry) =>
       '${entry.category.name}|${entry.relativePath}|${entry.sha256}';
 
+  String? _normalizedPeerId() {
+    final raw = widget.peerId;
+    if (raw == null) {
+      return null;
+    }
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
   Future<void> _refreshQueueCount() async {
     try {
       final count = await ref
           .read(appServicesProvider)
           .engine
-          .pendingRemoteQueueCount();
+          .pendingRemoteQueueCount(peerId: _normalizedPeerId());
       if (mounted) {
         setState(() => _queueCount = count);
       }
@@ -435,16 +444,32 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
   }
 
   Future<void> _showQueue() async {
+    final peerId = _normalizedPeerId();
+    final peerName = widget.peerName?.trim();
+    var busy = false;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        Future<List<RemoteQueueEntry>> loader() async {
+          final db = ref.read(appServicesProvider).db;
+          final rows = await db.getRemoteQueueEntries(peerId: peerId);
+          if (peerId == null) {
+            return rows;
+          }
+          return rows
+              .where((row) => row.peerId == peerId)
+              .toList(growable: false);
+        }
+
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            Future<List<RemoteQueueEntry>> loader() async =>
-                ref.read(appServicesProvider).db.getRemoteQueueEntries();
             return AlertDialog(
               icon: const Icon(Icons.cloud_queue_rounded),
-              title: const Text('Офлайн-очередь удалённого проводника'),
+              title: Text(
+                peerName != null && peerName.isNotEmpty
+                    ? 'Офлайн-очередь · $peerName'
+                    : 'Офлайн-очередь удалённого проводника',
+              ),
               content: SizedBox(
                 width: (MediaQuery.sizeOf(context).width - 96).clamp(
                   260.0,
@@ -489,14 +514,18 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
                           trailing: IconButton(
                             tooltip: context.tr('Убрать из очереди'),
                             icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () async {
-                              await ref
-                                  .read(appServicesProvider)
-                                  .db
-                                  .deleteRemoteQueueEntry(row.id);
-                              await _refreshQueueCount();
-                              setDialogState(() {});
-                            },
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    await ref
+                                        .read(appServicesProvider)
+                                        .db
+                                        .deleteRemoteQueueEntry(row.id);
+                                    await _refreshQueueCount();
+                                    if (dialogContext.mounted) {
+                                      setDialogState(() {});
+                                    }
+                                  },
                           ),
                         );
                       },
@@ -506,36 +535,55 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () async {
-                    final cleared = await ref
-                        .read(appServicesProvider)
-                        .db
-                        .getRemoteQueueEntries();
-                    for (final row in cleared) {
-                      await ref
-                          .read(appServicesProvider)
-                          .db
-                          .deleteRemoteQueueEntry(row.id);
-                    }
-                    await _refreshQueueCount();
-                    setDialogState(() {});
-                  },
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          setDialogState(() => busy = true);
+                          try {
+                            await ref
+                                .read(appServicesProvider)
+                                .engine
+                                .clearRemoteQueue(peerId: peerId);
+                            await _refreshQueueCount();
+                          } catch (error) {
+                            _snack('Не удалось очистить очередь: $error');
+                          } finally {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => busy = false);
+                            }
+                          }
+                        },
                   child: const Text('Очистить очередь'),
                 ),
                 FilledButton.icon(
-                  onPressed: () async {
-                    await ref
-                        .read(appServicesProvider)
-                        .engine
-                        .processRemoteQueue(
-                          peerId: widget.peerId,
-                          includeFailed: true,
-                        );
-                    await _refreshQueueCount();
-                    if (dialogContext.mounted) {
-                      setDialogState(() {});
-                    }
-                  },
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          setDialogState(() => busy = true);
+                          try {
+                            final done = await ref
+                                .read(appServicesProvider)
+                                .engine
+                                .processRemoteQueue(
+                                  peerId: peerId,
+                                  includeFailed: true,
+                                );
+                            await _refreshQueueCount();
+                            if (done > 0) {
+                              _snack(
+                                'Очередь устройства обработана: выполнено $done',
+                              );
+                            } else {
+                              _snack('Очередь пуста или операции не выполнены');
+                            }
+                          } catch (error) {
+                            _snack('Не удалось выполнить очередь: $error');
+                          } finally {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => busy = false);
+                            }
+                          }
+                        },
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: const Text('Выполнить сейчас'),
                 ),

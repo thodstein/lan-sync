@@ -74,6 +74,84 @@ class BackupRestoreResult {
   final String deviceName;
 }
 
+/// Результат проверки (верификации) резервной копии без записи в базу.
+class BackupVerifyResult {
+  const BackupVerifyResult({
+    required this.valid,
+    required this.createdAt,
+    required this.deviceName,
+    required this.appVersion,
+    required this.tableCounts,
+    required this.totalRows,
+    required this.vaultSecretsCount,
+    required this.formatVersion,
+  });
+
+  final bool valid;
+  final DateTime? createdAt;
+  final String deviceName;
+  final String appVersion;
+  final Map<String, int> tableCounts;
+  final int totalRows;
+  final int vaultSecretsCount;
+  final int formatVersion;
+}
+
+/// Статус одного из хранилищ резервных копий (правило 3-2-1).
+class BackupDestinationStatus {
+  const BackupDestinationStatus({
+    required this.id,
+    required this.title,
+    required this.path,
+    required this.configured,
+    required this.exists,
+    required this.backupCount,
+    required this.latestFileName,
+    required this.latestAt,
+    required this.healthy,
+  });
+
+  /// Идентификатор: `primary`, `secondary` или `tertiary`.
+  final String id;
+  final String title;
+  final String path;
+  final bool configured;
+  final bool exists;
+  final int backupCount;
+  final String? latestFileName;
+  final DateTime? latestAt;
+  final bool healthy;
+}
+
+/// Сводный статус хранилищ резервных копий 3-2-1.
+class BackupStorageStatus {
+  const BackupStorageStatus({required this.destinations});
+
+  final List<BackupDestinationStatus> destinations;
+
+  /// Правило 3-2-1 выполнено: все три хранилища настроены и содержат копии.
+  bool get isComplete =>
+      destinations.length >= 3 &&
+      destinations.every((destination) => destination.healthy);
+
+  int get configuredCount =>
+      destinations.where((destination) => destination.configured).length;
+
+  int get healthyCount =>
+      destinations.where((destination) => destination.healthy).length;
+
+  DateTime? get latestAt {
+    DateTime? latest;
+    for (final destination in destinations) {
+      final at = destination.latestAt;
+      if (at != null && (latest == null || at.isAfter(latest))) {
+        latest = at;
+      }
+    }
+    return latest;
+  }
+}
+
 class BackupException implements Exception {
   const BackupException(this.message);
 
@@ -144,15 +222,20 @@ class BackupService {
   final Future<Directory> Function()? _primaryDirProvider;
   final DateTime Function() _clock;
 
-  Future<Directory> primaryDirectory() async {
+  Future<Directory> primaryDirectory() =>
+      _resolvePrimaryDirectory(create: true);
+
+  Future<Directory> _resolvePrimaryDirectory({required bool create}) async {
+    Directory dir;
     if (_primaryDirProvider != null) {
-      final dir = await _primaryDirProvider();
-      await dir.create(recursive: true);
-      return dir;
+      dir = await _primaryDirProvider();
+    } else {
+      final support = await getApplicationSupportDirectory();
+      dir = Directory(p.join(support.path, 'backups'));
     }
-    final support = await getApplicationSupportDirectory();
-    final dir = Directory(p.join(support.path, 'backups'));
-    await dir.create(recursive: true);
+    if (create) {
+      await dir.create(recursive: true);
+    }
     return dir;
   }
 
@@ -424,8 +507,9 @@ class BackupService {
     );
   }
 
-  /// Восстанавливает базу из файла `.lsyncbackup` (заменяет данные таблиц).
-  Future<BackupRestoreResult> restoreBackup({
+  /// Проверяет резервную копию: расшифровывает её и считает содержимое,
+  /// ничего не записывая в базу данных и не изменяя файл.
+  Future<BackupVerifyResult> verifyBackup({
     required String filePath,
     required String passphrase,
   }) async {
@@ -433,9 +517,193 @@ class BackupService {
     if (!await file.exists()) {
       throw const BackupException('Файл резервной копии не найден');
     }
+    String rawContent;
+    try {
+      rawContent = await file.readAsString();
+    } catch (_) {
+      throw const BackupException(
+        'Файл резервной копии повреждён или имеет неверный формат',
+      );
+    }
+    final decoded = await _decodeBackupEnvelope(rawContent, passphrase);
+    final envelope = decoded.envelope;
+    final payload = decoded.payload;
+    final rawTables = payload['tables'];
+    if (rawTables is! Map) {
+      throw const BackupException('В резервной копии нет таблиц данных');
+    }
+    final tableCounts = <String, int>{};
+    var totalRows = 0;
+    for (final table in backupTables) {
+      final rowsRaw = rawTables[table];
+      var count = 0;
+      if (rowsRaw is List) {
+        for (final rawRow in rowsRaw) {
+          if (rawRow is Map) {
+            count++;
+          }
+        }
+      }
+      tableCounts[table] = count;
+      totalRows += count;
+    }
+    var vaultSecretsCount = 0;
+    final rawVaultSecrets = payload['vaultSecrets'];
+    if (rawVaultSecrets is Map) {
+      for (final value in rawVaultSecrets.values) {
+        if (value is String && value.isNotEmpty) {
+          vaultSecretsCount++;
+        }
+      }
+    }
+    final createdRaw = payload['createdAt'] ?? envelope['createdAt'];
+    final createdAt = createdRaw is num
+        ? DateTime.fromMillisecondsSinceEpoch(createdRaw.toInt(), isUtc: true)
+        : null;
+    final versionRaw = payload['version'] ?? envelope['version'];
+    final formatVersionValue = versionRaw is num
+        ? versionRaw.toInt()
+        : int.tryParse('$versionRaw') ?? BackupService.formatVersion;
+    return BackupVerifyResult(
+      valid: true,
+      createdAt: createdAt,
+      deviceName: '${payload['deviceName'] ?? envelope['deviceName'] ?? ''}',
+      appVersion: '${payload['appVersion'] ?? envelope['appVersion'] ?? ''}',
+      tableCounts: tableCounts,
+      totalRows: totalRows,
+      vaultSecretsCount: vaultSecretsCount,
+      formatVersion: formatVersionValue,
+    );
+  }
+
+  /// Статус трёх хранилищ резервных копий (3-2-1) без создания директорий
+  /// и без изменения данных.
+  Future<BackupStorageStatus> storageStatus() async {
+    String primaryPath = '';
+    try {
+      primaryPath = (await _resolvePrimaryDirectory(create: false)).path;
+    } catch (_) {
+      primaryPath = '';
+    }
+    String secondaryPath = '';
+    try {
+      secondaryPath = (await secondaryDirectoryPath()).trim();
+    } catch (_) {
+      secondaryPath = '';
+    }
+    String tertiaryPath = '';
+    try {
+      tertiaryPath = (await tertiaryDirectoryPath()).trim();
+    } catch (_) {
+      tertiaryPath = '';
+    }
+    final destinations = <BackupDestinationStatus>[
+      await _scanDestination(
+        id: 'primary',
+        title: 'Основное хранилище',
+        path: primaryPath,
+        configured: primaryPath.trim().isNotEmpty,
+      ),
+      await _scanDestination(
+        id: 'secondary',
+        title: 'Второе хранилище',
+        path: secondaryPath,
+        configured: secondaryPath.isNotEmpty,
+      ),
+      await _scanDestination(
+        id: 'tertiary',
+        title: 'Внешнее хранилище',
+        path: tertiaryPath,
+        configured: tertiaryPath.isNotEmpty,
+      ),
+    ];
+    return BackupStorageStatus(
+      destinations: List<BackupDestinationStatus>.unmodifiable(destinations),
+    );
+  }
+
+  Future<BackupDestinationStatus> _scanDestination({
+    required String id,
+    required String title,
+    required String path,
+    required bool configured,
+  }) async {
+    if (!configured || path.trim().isEmpty) {
+      return BackupDestinationStatus(
+        id: id,
+        title: title,
+        path: path,
+        configured: false,
+        exists: false,
+        backupCount: 0,
+        latestFileName: null,
+        latestAt: null,
+        healthy: false,
+      );
+    }
+    var exists = false;
+    var backupCount = 0;
+    String? latestFileName;
+    DateTime? latestAt;
+    try {
+      final dir = Directory(path);
+      exists = await dir.exists();
+      if (exists) {
+        final files = <_ScannedBackupFile>[];
+        await for (final entity in dir.list(followLinks: false)) {
+          if (entity is! File ||
+              !entity.path.toLowerCase().endsWith('.lsyncbackup')) {
+            continue;
+          }
+          try {
+            final stat = await entity.stat();
+            files.add(
+              _ScannedBackupFile(
+                name: p.basename(entity.path),
+                modifiedAt: stat.modified.toUtc(),
+              ),
+            );
+          } catch (_) {
+            // Отдельный недоступный файл не ломает статус хранилища.
+          }
+        }
+        backupCount = files.length;
+        if (files.isNotEmpty) {
+          files.sort((a, b) {
+            final byTime = b.modifiedAt.compareTo(a.modifiedAt);
+            if (byTime != 0) {
+              return byTime;
+            }
+            return b.name.compareTo(a.name);
+          });
+          latestFileName = files.first.name;
+          latestAt = files.first.modifiedAt;
+        }
+      }
+    } catch (_) {
+      // Ошибки чтения/доступа отражаются как неисправное хранилище.
+    }
+    return BackupDestinationStatus(
+      id: id,
+      title: title,
+      path: path,
+      configured: true,
+      exists: exists,
+      backupCount: backupCount,
+      latestFileName: latestFileName,
+      latestAt: latestAt,
+      healthy: configured && exists && backupCount > 0,
+    );
+  }
+
+  /// Общая расшифровка и разбор конверта `.lsyncbackup`.
+  Future<_DecodedBackupEnvelope> _decodeBackupEnvelope(
+    String rawContent,
+    String passphrase,
+  ) async {
     Map<String, dynamic> envelope;
     try {
-      final decoded = jsonDecode(await file.readAsString());
+      final decoded = jsonDecode(rawContent);
       if (decoded is! Map) {
         throw const FormatException('Ожидался JSON-объект');
       }
@@ -484,6 +752,28 @@ class BackupService {
         'Не удалось расшифровать резервную копию: неверная парольная фраза или повреждённые данные',
       );
     }
+    return _DecodedBackupEnvelope(envelope: envelope, payload: payload);
+  }
+
+  /// Восстанавливает базу из файла `.lsyncbackup` (заменяет данные таблиц).
+  Future<BackupRestoreResult> restoreBackup({
+    required String filePath,
+    required String passphrase,
+  }) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw const BackupException('Файл резервной копии не найден');
+    }
+    String rawContent;
+    try {
+      rawContent = await file.readAsString();
+    } catch (_) {
+      throw const BackupException(
+        'Файл резервной копии повреждён или имеет неверный формат',
+      );
+    }
+    final decoded = await _decodeBackupEnvelope(rawContent, passphrase);
+    final payload = decoded.payload;
     final rawTables = payload['tables'];
     if (rawTables is! Map) {
       throw const BackupException('В резервной копии нет таблиц данных');
@@ -616,4 +906,18 @@ class BackupService {
       }
     } catch (_) {}
   }
+}
+
+class _DecodedBackupEnvelope {
+  const _DecodedBackupEnvelope({required this.envelope, required this.payload});
+
+  final Map<String, dynamic> envelope;
+  final Map<String, dynamic> payload;
+}
+
+class _ScannedBackupFile {
+  const _ScannedBackupFile({required this.name, required this.modifiedAt});
+
+  final String name;
+  final DateTime modifiedAt;
 }

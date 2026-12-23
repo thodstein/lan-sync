@@ -17,6 +17,7 @@ import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
+import '../../core/rules/device_sync_overrides.dart';
 import '../../core/rules/rules_engine.dart';
 import '../../core/utils/device_conditions.dart';
 import '../../core/utils/native_bridge.dart';
@@ -27,6 +28,7 @@ import '../../network/transport/peer_lookup.dart';
 import '../../network/transport/protocol.dart';
 import '../../network/transport/rate_limiter.dart';
 import '../../network/transport/secure_connection.dart';
+import '../../network/transport/transfer_tuning.dart';
 import '../../network/transport/transport_client.dart';
 import '../../network/transport/transport_server.dart';
 import '../../vault/contacts/contacts_sync_service.dart';
@@ -359,6 +361,7 @@ class SyncEngine {
           error: Value(record.error),
           sha256: Value(record.sha256),
           localPath: Value(record.localPath),
+          remoteRelativePath: Value(record.remoteRelativePath),
           startedAt: Value(record.startedAt),
           updatedAt: Value(record.updatedAt),
         ),
@@ -412,6 +415,7 @@ class SyncEngine {
           error: error,
           localPath: row.localPath,
           sha256: row.sha256,
+          remoteRelativePath: row.remoteRelativePath,
           paused: false,
         );
         _transfers.add(record);
@@ -458,6 +462,7 @@ class SyncEngine {
           error: row.error,
           localPath: row.localPath,
           sha256: row.sha256,
+          remoteRelativePath: row.remoteRelativePath,
           paused: false,
         );
       }
@@ -544,8 +549,10 @@ class SyncEngine {
     return false;
   }
 
-  /// Повторяет неудавшуюся или отменённую передачу (запускает синхронизацию
-  /// с тем же устройством).
+  /// Повторяет неудавшуюся или отменённую передачу. Если известен удалённый
+  /// путь и параметры файла — выполняет точечную передачу (скачивание или
+  /// загрузку) без полной синхронизации; иначе запускает синхронизацию с тем
+  /// же устройством.
   Future<bool> retryTransfer(String id) async {
     var record = _findTransfer(id);
     record ??= await _loadTransferFromDb(id);
@@ -559,8 +566,64 @@ class SyncEngine {
     if (record.peerId.isEmpty || _activeSync != null) {
       return false;
     }
-    unawaited(syncNow(peerId: record.peerId));
+    final peerId = record.peerId;
+    final remotePath = record.remoteRelativePath.trim();
+    if (remotePath.isNotEmpty) {
+      if (record.incoming && record.sha256.isNotEmpty) {
+        final entry = RemoteFileEntry(
+          relativePath: remotePath,
+          category: record.category,
+          size: record.totalBytes,
+          modifiedAt: record.updatedAt,
+          sha256: record.sha256,
+        );
+        unawaited(
+          _logRetryFailure(downloadRemoteFile(entry, peerId: peerId), record),
+        );
+        return true;
+      }
+      if (!record.incoming && record.localPath.isNotEmpty) {
+        var localExists = false;
+        try {
+          localExists = await File(record.localPath).exists();
+        } catch (_) {
+          localExists = false;
+        }
+        if (localExists) {
+          unawaited(
+            _logRetryFailure(
+              uploadFileToRemote(
+                localPath: record.localPath,
+                peerId: peerId,
+                category: record.category,
+              ),
+              record,
+            ),
+          );
+          return true;
+        }
+      }
+    }
+    unawaited(syncNow(peerId: peerId));
     return true;
+  }
+
+  /// Логирует ошибку фоновой точечной передачи при повторе, не пробрасывая её.
+  Future<void> _logRetryFailure(
+    Future<Object?> future,
+    TransferRecord record,
+  ) async {
+    try {
+      await future;
+    } catch (error) {
+      await _log(
+        category: record.category.name,
+        fileName: record.fileName,
+        direction: 'retry',
+        status: SyncLogStatus.error.name,
+        message: 'Ошибка повтора передачи «${record.fileName}»: $error',
+      );
+    }
   }
 
   /// Очищает завершённые/ошибочные/отменённые передачи в памяти и БД.
@@ -790,13 +853,29 @@ class SyncEngine {
     }
   }
 
+  /// Правила синхронизации с учётом per-device переопределений категорий.
+  /// При пустом [peerId] возвращаются глобальные правила.
+  Future<List<SyncRule>> _rulesForPeer(String? peerId) async {
+    final rules = await _db.getRules();
+    final deviceId = (peerId ?? '').trim();
+    if (deviceId.isEmpty) {
+      return rules;
+    }
+    final overrides = await DeviceSyncOverrides.load(_db);
+    if (overrides.isEmpty) {
+      return rules;
+    }
+    return DeviceSyncOverrides.applyToRules(rules, deviceId, overrides);
+  }
+
   void _attachConnection(SecureConnection connection) {
     if (!_attachedConnections.add(connection)) {
       return;
     }
+    final remotePeerId = connection.remoteDeviceId ?? connection.peer?.deviceId;
     connection.registerMethodHandler(
       'manifest_request',
-      _handleManifestRequest,
+      (params) => _handleManifestRequest(params, peerId: remotePeerId),
     );
     connection.registerMethodHandler(
       'file_pull',
@@ -807,7 +886,7 @@ class SyncEngine {
       if (vault == null) {
         return <String, dynamic>{'initialized': false};
       }
-      final rules = await _db.getRules();
+      final rules = await _rulesForPeer(remotePeerId);
       final canSend = rules.any(
         (rule) =>
             rule.enabled &&
@@ -825,7 +904,7 @@ class SyncEngine {
       if (vault == null) {
         return <String, dynamic>{'applied': false};
       }
-      final rules = await _db.getRules();
+      final rules = await _rulesForPeer(remotePeerId);
       final canReceive = rules.any(
         (rule) =>
             rule.enabled &&
@@ -846,7 +925,7 @@ class SyncEngine {
       if (contacts == null) {
         return <String, dynamic>{'records': <Map<String, dynamic>>[]};
       }
-      final rules = await _db.getRules();
+      final rules = await _rulesForPeer(remotePeerId);
       final canSend = rules.any(
         (rule) =>
             rule.enabled &&
@@ -867,7 +946,7 @@ class SyncEngine {
       if (contacts == null) {
         return <String, dynamic>{'applied': false};
       }
-      final rules = await _db.getRules();
+      final rules = await _rulesForPeer(remotePeerId);
       final canReceive = rules.any(
         (rule) =>
             rule.enabled &&
@@ -938,6 +1017,20 @@ class SyncEngine {
       _chatService?.handleIncomingTyping(connection, params);
       return <String, dynamic>{'ok': true};
     });
+    connection.registerMethodHandler('chat_group_update', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingGroupUpdate(connection, params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
+    connection.registerMethodHandler('chat_group_leave', (params) async {
+      final chat = _chatService;
+      if (chat != null) {
+        await chat.handleIncomingGroupLeave(connection, params);
+      }
+      return <String, dynamic>{'ok': true};
+    });
     connection.registerMethodHandler('device_status', (params) async {
       final service = _deviceControl;
       if (service == null) {
@@ -971,7 +1064,10 @@ class SyncEngine {
       );
       return <String, dynamic>{'ok': ok};
     });
-    connection.registerMethodHandler('remote_list', _handleRemoteList);
+    connection.registerMethodHandler(
+      'remote_list',
+      (params) => _handleRemoteList(params, peerId: remotePeerId),
+    );
     connection.registerMethodHandler('remote_mkdir', _handleRemoteMkdir);
     connection.registerMethodHandler('remote_rename', _handleRemoteRename);
     connection.registerMethodHandler('remote_delete', _handleRemoteDelete);
@@ -1793,7 +1889,9 @@ class SyncEngine {
       return outcome;
     }
     final peer = connection.peer!;
-    final rules = await _db.getRules();
+    final rules = await _rulesForPeer(
+      connection.remoteDeviceId ?? peer.deviceId,
+    );
     final settings = await _db.getSettings();
     final chunkCompression =
         (await _db.getKv(KvKeys.compressionEnabled, defaultValue: 'true')) !=
@@ -2095,6 +2193,7 @@ class SyncEngine {
               status: TransferRecordStatus.active,
               localPath: item.targetAbsolutePath,
               sha256: entry.sha256,
+              remoteRelativePath: entry.relativePath,
             ),
           );
           try {
@@ -2109,7 +2208,10 @@ class SyncEngine {
               targetAbsolutePath: ioPath,
               chunkSize: _crypto.chunkSize,
               allowDelta: true,
-              compress: chunkCompression,
+              compress: shouldCompressFile(
+                entry.relativePath,
+                chunkCompression,
+              ),
               beforeFinalize: () async {
                 if (_localIsPc) {
                   try {
@@ -2879,14 +2981,20 @@ class SyncEngine {
     }
     _processingRemoteQueue = true;
     var done = 0;
+    final filterPeer = (peerId ?? '').trim();
     try {
       if (includeFailed) {
-        await _db.resetFailedRemoteQueueEntries();
+        await _db.resetFailedRemoteQueueEntries(
+          peerId: filterPeer.isEmpty ? null : filterPeer,
+        );
       }
-      final rows = await _db.getRemoteQueueEntries(status: 'pending');
+      final rows = await _db.getRemoteQueueEntries(
+        status: 'pending',
+        peerId: filterPeer.isEmpty ? null : filterPeer,
+      );
       for (final row in rows) {
-        final targetPeer = (peerId != null && peerId.isNotEmpty)
-            ? peerId
+        final targetPeer = filterPeer.isNotEmpty
+            ? filterPeer
             : (row.peerId.isEmpty ? null : row.peerId);
         try {
           final payload = Map<String, dynamic>.from(
@@ -2957,9 +3065,34 @@ class SyncEngine {
     return null;
   }
 
-  Future<int> pendingRemoteQueueCount() async {
-    final rows = await _db.getRemoteQueueEntries(status: 'pending');
+  /// Количество ожидающих операций офлайн-очереди (при непустом [peerId] —
+  /// только для указанного устройства).
+  Future<int> pendingRemoteQueueCount({String? peerId}) async {
+    final rows = await _db.getRemoteQueueEntries(
+      status: 'pending',
+      peerId: (peerId ?? '').trim().isEmpty ? null : peerId!.trim(),
+    );
     return rows.length;
+  }
+
+  /// Очищает офлайн-очередь операций (при непустом [peerId] — только его).
+  Future<void> clearRemoteQueue({String? peerId}) async {
+    await _db.clearRemoteQueueEntries(
+      peerId: (peerId ?? '').trim().isEmpty ? null : peerId!.trim(),
+    );
+  }
+
+  /// Включено ли сжатие чанков в настройках (по умолчанию включено).
+  Future<bool> _chunkCompressionEnabled() async {
+    try {
+      return (await _db.getKv(
+            KvKeys.compressionEnabled,
+            defaultValue: 'true',
+          )) !=
+          'false';
+    } catch (_) {
+      return true;
+    }
   }
 
   FileCategory _inferCategoryFromPath(String path) {
@@ -3018,7 +3151,7 @@ class SyncEngine {
     final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
     try {
       final safeName = PathSanitizer.sanitizeFileName(fileNameRaw);
-      final rules = await _db.getRules();
+      final rules = await _rulesForPeer(connection.remoteDeviceId);
       SyncRule? rule;
       for (final candidate in rules) {
         if (candidate.category == category.name &&
@@ -3311,6 +3444,10 @@ class SyncEngine {
     final size = await file.length();
     final sha256 = await _crypto.sha256File(file.path);
     final fileName = p.basename(localPath);
+    final compressFile = shouldCompressFile(
+      fileName,
+      await _chunkCompressionEnabled(),
+    );
     final peerName = connection.peer?.name ?? 'peer';
     final transferId = 'chat-$messageId-${_crypto.randomHex(4)}';
     final startedAt = _clock();
@@ -3332,6 +3469,7 @@ class SyncEngine {
         status: TransferRecordStatus.active,
         localPath: localPath,
         sha256: sha256,
+        remoteRelativePath: fileName,
       ),
     );
     var began = false;
@@ -3363,6 +3501,7 @@ class SyncEngine {
         sha256: sha256,
         size: size,
         chunkSize: _crypto.chunkSize,
+        compress: compressFile,
         onProgress: (sentBytes, totalBytes, _) {
           if (control.isCancelled) {
             return;
@@ -3456,6 +3595,10 @@ class SyncEngine {
     final shortSha = sha256.length >= 8 ? sha256.substring(0, 8) : sha256;
     final transferId = 'upload-${_crypto.randomHex(6)}-$shortSha';
     final startedAt = _clock();
+    final compressFile = shouldCompressFile(
+      fileName,
+      await _chunkCompressionEnabled(),
+    );
     final control = TransferControl(transferId: transferId);
     _transferControls[transferId] = control;
     _upsertTransfer(
@@ -3474,6 +3617,7 @@ class SyncEngine {
         status: TransferRecordStatus.active,
         localPath: localPath,
         sha256: sha256,
+        remoteRelativePath: fileName,
       ),
     );
     var began = false;
@@ -3505,6 +3649,7 @@ class SyncEngine {
         sha256: sha256,
         size: size,
         chunkSize: _crypto.chunkSize,
+        compress: compressFile,
         onProgress: (sentBytes, totalBytes, _) {
           if (control.isCancelled) {
             return;
@@ -3545,6 +3690,7 @@ class SyncEngine {
           updatedAt: _clock(),
           error: null,
           paused: false,
+          remoteRelativePath: relativePath,
         ),
       );
       await _log(
@@ -3616,6 +3762,10 @@ class SyncEngine {
         : entry.sha256;
     final transferId = 'remote-${_crypto.randomHex(6)}-$shortSha';
     final startedAt = _clock();
+    final compressFile = shouldCompressFile(
+      entry.relativePath,
+      await _chunkCompressionEnabled(),
+    );
     final control = TransferControl(transferId: transferId);
     _transferControls[transferId] = control;
     _upsertTransfer(
@@ -3634,6 +3784,7 @@ class SyncEngine {
         status: TransferRecordStatus.active,
         localPath: targetPath,
         sha256: entry.sha256,
+        remoteRelativePath: entry.relativePath,
       ),
     );
     try {
@@ -3647,6 +3798,7 @@ class SyncEngine {
         expectedSize: entry.size,
         targetAbsolutePath: _ioPath(targetPath),
         chunkSize: _crypto.chunkSize,
+        compress: compressFile,
         onProgress: (receivedBytes, totalBytes, speed) {
           if (control.isCancelled) {
             return;
@@ -3741,6 +3893,10 @@ class SyncEngine {
     final targetPath = p.join(dir.path, '${prefix}_$safeName');
     final transferId = 'preview-${_crypto.randomHex(6)}-$prefix';
     final startedAt = _clock();
+    final compressFile = shouldCompressFile(
+      entry.relativePath,
+      await _chunkCompressionEnabled(),
+    );
     final control = TransferControl(transferId: transferId);
     _transferControls[transferId] = control;
     _upsertTransfer(
@@ -3759,6 +3915,7 @@ class SyncEngine {
         status: TransferRecordStatus.active,
         localPath: targetPath,
         sha256: entry.sha256,
+        remoteRelativePath: entry.relativePath,
       ),
     );
     try {
@@ -3772,6 +3929,7 @@ class SyncEngine {
         expectedSize: entry.size,
         targetAbsolutePath: _ioPath(targetPath),
         chunkSize: _crypto.chunkSize,
+        compress: compressFile,
         onProgress: (receivedBytes, totalBytes, speed) {
           if (control.isCancelled) {
             return;

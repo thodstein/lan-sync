@@ -939,6 +939,7 @@ class PasswordVaultService {
           : 'TOTP-запись обновлена в Vault.',
     );
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
     return TotpItem(
       id: entry.id,
       issuer: entry.issuer,
@@ -989,6 +990,7 @@ class PasswordVaultService {
     );
     await _touchVaultUpdatedAt(now);
     _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
   }
 
   /// Расшифровывает пароль записи (только для отображения/копирования после re-auth).
@@ -2299,47 +2301,185 @@ class PasswordVaultService {
     }
   }
 
-  /// Передаёт расшифрованные записи в Android AutofillService (только пока
-  /// приложение разблокировано и функция включена); при блокировке кэш чистится.
+  /// Возвращает список записей для Android AutofillService (только пока Vault
+  /// разблокирован); поле totp заполняется, если к записи подходит TOTP-запись.
+  Future<List<Map<String, String>>> buildAutofillPayload({
+    int maxEntries = 100,
+  }) async {
+    if (maxEntries <= 0 || !await isAutofillEnabled()) {
+      return const <Map<String, String>>[];
+    }
+    final key = await _readMasterKey();
+    if (key == null) {
+      return const <Map<String, String>>[];
+    }
+    var totpItems = const <TotpItem>[];
+    try {
+      totpItems = await listTotpItems();
+    } catch (_) {
+      totpItems = const <TotpItem>[];
+    }
+    final entries = await _db.getPasswordEntries();
+    final payload = <Map<String, String>>[];
+    for (final entry in entries) {
+      if (payload.length >= maxEntries) {
+        break;
+      }
+      try {
+        final password = await _decryptWithKey(
+          entry.encryptedPassword,
+          key,
+          entry.id,
+        );
+        if (password.isEmpty) {
+          continue;
+        }
+        final item = <String, String>{
+          'title': entry.title,
+          'username': entry.username,
+          'password': password,
+          'url': entry.url,
+        };
+        final totp = _matchTotpForAutofill(entry, totpItems);
+        if (totp != null) {
+          try {
+            final code = TotpGenerator.current(
+              totp.secret,
+              now: _clock(),
+              algorithm: totp.algorithm,
+              digits: totp.digits,
+              period: totp.period,
+            ).code;
+            if (code.isNotEmpty) {
+              item['totp'] = code;
+            }
+          } catch (_) {
+            // Ошибка генерации TOTP не должна ломать автозаполнение пароля.
+          }
+        }
+        payload.add(item);
+      } catch (_) {
+        // Повреждённая запись пропускается.
+      }
+    }
+    return payload;
+  }
+
+  String _normalizeAutofillToken(String value) =>
+      value.toLowerCase().replaceAll(RegExp(r'\s+'), '').trim();
+
+  String _autofillHostFromUrl(String url) {
+    final raw = url.trim();
+    if (raw.isEmpty) {
+      return '';
+    }
+    final withScheme = raw.contains('://') ? raw : 'https://$raw';
+    final uri = Uri.tryParse(withScheme);
+    var host = (uri?.host ?? '').toLowerCase().trim();
+    if (host.startsWith('www.')) {
+      host = host.substring(4);
+    }
+    return _normalizeAutofillToken(host);
+  }
+
+  String _autofillAccountLocal(String account) {
+    final normalized = _normalizeAutofillToken(account);
+    final at = normalized.indexOf('@');
+    return at > 0 ? normalized.substring(0, at) : normalized;
+  }
+
+  bool _autofillLabelMatchesHost(String label, String host) {
+    if (label.isEmpty || host.isEmpty) {
+      return false;
+    }
+    var normalizedLabel = label;
+    if (normalizedLabel.startsWith('www.')) {
+      normalizedLabel = normalizedLabel.substring(4);
+    }
+    if (normalizedLabel.isEmpty) {
+      return false;
+    }
+    if (normalizedLabel == host) {
+      return true;
+    }
+    if (normalizedLabel.contains('.')) {
+      return host.endsWith('.$normalizedLabel') ||
+          normalizedLabel.endsWith('.$host');
+    }
+    return host.split('.').contains(normalizedLabel);
+  }
+
+  TotpItem? _matchTotpForAutofill(
+    PasswordEntry entry,
+    List<TotpItem> totpItems,
+  ) {
+    if (totpItems.isEmpty) {
+      return null;
+    }
+    final entryTitle = _normalizeAutofillToken(entry.title);
+    final entryHost = _autofillHostFromUrl(entry.url);
+    final entryUsername = _normalizeAutofillToken(entry.username);
+    final entryAccountLocal = _autofillAccountLocal(entry.username);
+    TotpItem? best;
+    var bestRank = 99;
+    for (final item in totpItems) {
+      final issuer = _normalizeAutofillToken(item.issuer);
+      final title = _normalizeAutofillToken(item.title);
+      final labels = <String>{
+        if (issuer.isNotEmpty) issuer,
+        if (title.isNotEmpty) title,
+      };
+      final account = _normalizeAutofillToken(item.account);
+      final accountLocal = _autofillAccountLocal(item.account);
+      final labelMatchesTitle = labels.any(
+        (label) => entryTitle.isNotEmpty && label == entryTitle,
+      );
+      final labelEqualsHost = labels.any(
+        (label) => entryHost.isNotEmpty && label == entryHost,
+      );
+      final labelMatchesHost = labels.any(
+        (label) => _autofillLabelMatchesHost(label, entryHost),
+      );
+      final accountMatchesUsername =
+          entryUsername.isNotEmpty &&
+          (account == entryUsername ||
+              accountLocal == entryAccountLocal ||
+              accountLocal == entryUsername ||
+              account == entryAccountLocal);
+      final accountMatchesTitle =
+          entryTitle.isNotEmpty &&
+          (account == entryTitle || accountLocal == entryTitle);
+      int? rank;
+      if (labelMatchesTitle) {
+        rank = 0;
+      } else if (labelEqualsHost) {
+        rank = 1;
+      } else if (accountMatchesUsername && labelMatchesHost) {
+        rank = 2;
+      } else if (accountMatchesTitle && labelMatchesHost) {
+        rank = 3;
+      }
+      if (rank != null && rank < bestRank) {
+        best = item;
+        bestRank = rank;
+      }
+    }
+    return best;
+  }
+
+  /// Передаёт расшифрованные записи (включая актуальные коды TOTP) в Android
+  /// AutofillService, только пока приложение разблокировано и функция включена;
+  /// при блокировке/выключении кэш чистится.
   Future<void> refreshAutofillCache() async {
     if (!NativeBridge.isAndroid) {
       return;
     }
     try {
-      if (!await isAutofillEnabled()) {
+      if (!await isAutofillEnabled() || await _readMasterKey() == null) {
         await NativeBridge.clearAutofillEntries();
         return;
       }
-      final key = await _readMasterKey();
-      if (key == null) {
-        await NativeBridge.clearAutofillEntries();
-        return;
-      }
-      final entries = await _db.getPasswordEntries();
-      final payload = <Map<String, String>>[];
-      for (final entry in entries) {
-        if (payload.length >= 100) {
-          break;
-        }
-        try {
-          final password = await _decryptWithKey(
-            entry.encryptedPassword,
-            key,
-            entry.id,
-          );
-          if (password.isEmpty) {
-            continue;
-          }
-          payload.add(<String, String>{
-            'title': entry.title,
-            'username': entry.username,
-            'password': password,
-            'url': entry.url,
-          });
-        } catch (_) {
-          // Повреждённая запись пропускается.
-        }
-      }
+      final payload = await buildAutofillPayload();
       await NativeBridge.setAutofillEntries(payload);
     } catch (_) {
       // Автозаполнение не должно ломать работу Vault.

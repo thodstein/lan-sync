@@ -13,6 +13,14 @@ import 'device_control_service.dart';
 
 const Object _unset = Object();
 
+/// Внутренняя запись кэша статусов устройств из KV.
+class _CachedDeviceStatus {
+  const _CachedDeviceStatus({required this.status, required this.savedAt});
+
+  final DeviceStatus status;
+  final DateTime savedAt;
+}
+
 /// Представление сопряжённого устройства для UI-хаба «Мои устройства».
 class PairedDeviceView {
   const PairedDeviceView({
@@ -20,6 +28,8 @@ class PairedDeviceView {
     required this.deviceId,
     required this.online,
     this.remoteStatus,
+    this.cachedStatus,
+    this.cachedStatusAt,
   });
 
   /// Запись из таблицы `PairedDevices`.
@@ -34,6 +44,12 @@ class PairedDeviceView {
   /// Последний полученный удалённый статус (может быть `null`).
   final DeviceStatus? remoteStatus;
 
+  /// Последний сохранённый в KV статус устройства (кэш между запусками).
+  final DeviceStatus? cachedStatus;
+
+  /// Момент сохранения кэша статуса (UTC); `null`, если кэша нет.
+  final DateTime? cachedStatusAt;
+
   /// Можно ли выполнять сетевые действия с устройством.
   bool get hasValidId => deviceId.isNotEmpty;
 
@@ -42,6 +58,8 @@ class PairedDeviceView {
     String? deviceId,
     bool? online,
     Object? remoteStatus = _unset,
+    Object? cachedStatus = _unset,
+    Object? cachedStatusAt = _unset,
   }) {
     return PairedDeviceView(
       device: device ?? this.device,
@@ -50,6 +68,12 @@ class PairedDeviceView {
       remoteStatus: identical(remoteStatus, _unset)
           ? this.remoteStatus
           : remoteStatus as DeviceStatus?,
+      cachedStatus: identical(cachedStatus, _unset)
+          ? this.cachedStatus
+          : cachedStatus as DeviceStatus?,
+      cachedStatusAt: identical(cachedStatusAt, _unset)
+          ? this.cachedStatusAt
+          : cachedStatusAt as DateTime?,
     );
   }
 }
@@ -71,6 +95,9 @@ class PairedDevicesService {
 
   /// Максимально допустимая длина имени устройства.
   static const int maxNameLength = 80;
+
+  /// Максимальное число устройств в кэше статусов.
+  static const int maxCachedStatuses = 100;
 
   /// Контейнер локальной БД.
   final AppDatabase db;
@@ -134,18 +161,146 @@ class PairedDevicesService {
       }
     }
     final deviceIds = await Future.wait(rows.map(deviceIdFor));
+    final statusCache = await _readStatusCache();
     final views = <PairedDeviceView>[];
     for (var i = 0; i < rows.length; i++) {
       final deviceId = deviceIds[i];
+      final cached = deviceId.isEmpty ? null : statusCache[deviceId];
       views.add(
         PairedDeviceView(
           device: rows[i],
           deviceId: deviceId,
           online: deviceId.isNotEmpty && active.contains(deviceId),
+          cachedStatus: cached?.status,
+          cachedStatusAt: cached?.savedAt,
         ),
       );
     }
     return views;
+  }
+
+  /// Читает кэш статусов из KV.
+  ///
+  /// Битый JSON и повреждённые записи игнорируются без исключений.
+  Future<Map<String, _CachedDeviceStatus>> _readStatusCache() async {
+    try {
+      final raw = await db.getKv(KvKeys.deviceStatusCache);
+      if (raw == null || raw.trim().isEmpty) {
+        return const <String, _CachedDeviceStatus>{};
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return const <String, _CachedDeviceStatus>{};
+      }
+      final result = <String, _CachedDeviceStatus>{};
+      for (final entry in decoded.entries) {
+        final peerId = '${entry.key}'.trim();
+        if (peerId.isEmpty) {
+          continue;
+        }
+        final value = entry.value;
+        if (value is! Map) {
+          continue;
+        }
+        final rawStatus = value['status'];
+        if (rawStatus is! Map || rawStatus.isEmpty) {
+          continue;
+        }
+        final rawSavedAt = value['savedAt'];
+        int? savedAtMs;
+        if (rawSavedAt is num) {
+          savedAtMs = rawSavedAt.toInt();
+        } else if (rawSavedAt is String) {
+          savedAtMs = int.tryParse(rawSavedAt.trim());
+        }
+        if (savedAtMs == null) {
+          continue;
+        }
+        try {
+          final status = DeviceStatus.fromJson(
+            Map<String, dynamic>.from(rawStatus),
+          );
+          result[peerId] = _CachedDeviceStatus(
+            status: status,
+            savedAt: DateTime.fromMillisecondsSinceEpoch(
+              savedAtMs,
+              isUtc: true,
+            ),
+          );
+        } catch (_) {
+          // Повреждённая запись пропускается.
+        }
+      }
+      return result;
+    } catch (_) {
+      return const <String, _CachedDeviceStatus>{};
+    }
+  }
+
+  Map<String, dynamic> _encodeStatusCache(
+    Map<String, _CachedDeviceStatus> cache,
+  ) {
+    return <String, dynamic>{
+      for (final entry in cache.entries)
+        entry.key: <String, dynamic>{
+          'status': entry.value.status.toJson(),
+          'savedAt': entry.value.savedAt.toUtc().millisecondsSinceEpoch,
+        },
+    };
+  }
+
+  /// Сохраняет последний статус устройства в KV-кэш.
+  ///
+  /// Кэш мержится с существующими записями и ограничивается
+  /// [maxCachedStatuses] устройствами (самые старые удаляются). Ошибки
+  /// сохранения не пробрасываются.
+  Future<void> cacheStatus(String peerId, DeviceStatus status) async {
+    final id = peerId.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    try {
+      final cache = Map<String, _CachedDeviceStatus>.from(
+        await _readStatusCache(),
+      );
+      cache[id] = _CachedDeviceStatus(
+        status: status,
+        savedAt: _clock().toUtc(),
+      );
+      if (cache.length > maxCachedStatuses) {
+        final ordered = cache.entries.toList(growable: false)
+          ..sort((a, b) => a.value.savedAt.compareTo(b.value.savedAt));
+        final excess = cache.length - maxCachedStatuses;
+        for (var i = 0; i < excess; i++) {
+          cache.remove(ordered[i].key);
+        }
+      }
+      await db.setKv(
+        KvKeys.deviceStatusCache,
+        jsonEncode(_encodeStatusCache(cache)),
+      );
+    } catch (_) {
+      // Ошибка кэширования не должна ломать основной сценарий.
+    }
+  }
+
+  /// Возвращает последний сохранённый статус устройства из KV-кэша.
+  Future<DeviceStatus?> cachedStatusFor(String peerId) async {
+    final id = peerId.trim();
+    if (id.isEmpty) {
+      return null;
+    }
+    final cache = await _readStatusCache();
+    return cache[id]?.status;
+  }
+
+  /// Очищает кэш статусов устройств в KV.
+  Future<void> clearStatusCache() async {
+    try {
+      await db.removeKv(KvKeys.deviceStatusCache);
+    } catch (_) {
+      // Некритично: кэш будет перезаписан при следующем сохранении.
+    }
   }
 
   /// Переименовывает устройство.
@@ -213,8 +368,9 @@ class PairedDevicesService {
 
   /// Запрашивает удалённый статус устройства по E2EE-каналу.
   ///
-  /// Возвращает `null`, если контроллер не задан, идентификатор пуст или
-  /// запрос не удался; исключения не пробрасываются.
+  /// Успешный статус сохраняется в KV-кэш ([cacheStatus]). Возвращает `null`,
+  /// если контроллер не задан, идентификатор пуст или запрос не удался;
+  /// исключения не пробрасываются.
   Future<DeviceStatus?> fetchStatus(String peerId) async {
     final control = deviceControl;
     final id = peerId.trim();
@@ -222,7 +378,11 @@ class PairedDevicesService {
       return null;
     }
     try {
-      return await control.fetchRemoteStatus(peerId: id);
+      final status = await control.fetchRemoteStatus(peerId: id);
+      if (status != null) {
+        await cacheStatus(id, status);
+      }
+      return status;
     } catch (_) {
       return null;
     }

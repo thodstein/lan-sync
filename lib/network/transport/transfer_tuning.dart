@@ -7,15 +7,73 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 
+import '../../core/utils/background_tasks.dart';
+
 /// Размер блока дельта-синхронизации по умолчанию (256 КБ).
 const int defaultDeltaBlockSize = 256 * 1024;
 
-/// Профиль скорости передачи.
-enum TransportProfile {
-  economy,
-  balanced,
-  max,
+/// Расширения файлов, которые уже сжаты: повторное gzip-сжатие не даёт
+/// выигрыша, только тратит CPU и время передачи.
+const Set<String> _precompressedExtensions = <String>{
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'heic',
+  'heif',
+  'avif',
+  'mp4',
+  'mkv',
+  'mov',
+  'avi',
+  'webm',
+  'mp3',
+  'm4a',
+  'aac',
+  'ogg',
+  'opus',
+  'flac',
+  'zip',
+  'rar',
+  '7z',
+  'gz',
+  'xz',
+  'bz2',
+  'apk',
+  'jar',
+  'msix',
+  'docx',
+  'xlsx',
+  'pptx',
+  'pdf',
+};
+
+/// Является ли файл (путь или имя) уже сжатым форматом.
+/// Проверка регистронезависима и смотрит только на расширение имени файла.
+bool isPrecompressedFile(String pathOrName) {
+  final normalized = pathOrName.trim().toLowerCase().replaceAll('\\', '/');
+  if (normalized.isEmpty) {
+    return false;
+  }
+  final slash = normalized.lastIndexOf('/');
+  final name = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+  final dot = name.lastIndexOf('.');
+  if (dot < 0 || dot == name.length - 1) {
+    return false;
+  }
+  final extension = name.substring(dot + 1);
+  return _precompressedExtensions.contains(extension);
 }
+
+/// Нужно ли сжимать файл с учётом глобальной настройки и адаптивного
+/// правила для уже сжатых форматов.
+bool shouldCompressFile(String pathOrName, bool compressionEnabled) {
+  return compressionEnabled && !isPrecompressedFile(pathOrName);
+}
+
+/// Профиль скорости передачи.
+enum TransportProfile { economy, balanced, max }
 
 extension TransportProfileX on TransportProfile {
   String get label {
@@ -93,9 +151,22 @@ TransportProfileSettings settingsForProfile(TransportProfile profile) {
 }
 
 /// Вычисляет SHA-256 каждого блока файла (последний блок может быть короче).
+/// Для больших файлов расчёт выносится в фоновый изолят.
 Future<List<String>> computeBlockHashes(File file, int blockSize) async {
   if (blockSize <= 0) {
     throw ArgumentError.value(blockSize, 'blockSize', 'должен быть > 0');
+  }
+  try {
+    final size = await file.length();
+    if (size > backgroundBlockHashesThreshold) {
+      try {
+        return await computeBlockHashesInBackground(file.path, blockSize);
+      } catch (_) {
+        // Фоновый изолят недоступен — считаем локально.
+      }
+    }
+  } catch (_) {
+    // Не удалось определить размер файла — считаем локально.
   }
   final hashes = <String>[];
   final raf = await file.open(mode: FileMode.read);

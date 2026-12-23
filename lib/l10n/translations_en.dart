@@ -433,6 +433,61 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
   'Ошибка камеры: ': 'Camera error: ',
   'Сканер QR недоступен: ': 'QR scanner unavailable: ',
   'Не удалось распознать QR-код: ': 'Could not parse QR code: ',
+  // v2.3.1: per-peer очередь, чат, планировщик бэкапов, правила устройств.
+  'Участник покинул группу: ': 'Member left the group: ',
+  ' [голосовое, ': ' [voice message, ',
+  ' с]': ' s]',
+  ' [вложение: ': ' [attachment: ',
+  'Сообщение переслано в группу «': 'Message forwarded to group "',
+  'Не удалось переслать сообщение: ': 'Could not forward message: ',
+  'Файл сохранён: ': 'File saved: ',
+  'Не удалось сохранить вложение: ': 'Could not save attachment: ',
+  'Не удалось открыть вложение: ': 'Could not open attachment: ',
+  'LAN Sync — группа «': 'LAN Sync — group "',
+  'Не удалось скопировать переписку: ': 'Could not copy chat: ',
+  'Переписка сохранена: ': 'Chat saved: ',
+  'Не удалось сохранить переписку: ': 'Could not save chat: ',
+  'Резервная копия создана по расписанию: ': 'Scheduled backup created: ',
+  'Ошибка плановой резервной копии: ': 'Scheduled backup failed: ',
+  'Не удалось загрузить расписание резервного копирования: ':
+      'Could not load backup schedule: ',
+  'Не удалось получить статус хранилищ: ': 'Could not get storage status: ',
+  'Не удалось сохранить расписание: ': 'Could not save schedule: ',
+  'Не удалось выбрать файл: ': 'Could not pick a file: ',
+  'Настроено ': 'Configured ',
+  'Исправно ': 'Healthy ',
+  ' из 3': ' of 3',
+  'Копий: ': 'Backups: ',
+  'Не удалось проверить резервную копию: ': 'Could not verify backup: ',
+  'Файл: ': 'File: ',
+  'Офлайн-очередь · ': 'Offline queue · ',
+  'Не удалось очистить очередь: ': 'Could not clear queue: ',
+  'Очередь устройства обработана: выполнено ':
+      'Device queue processed: completed ',
+  'Не удалось выполнить очередь: ': 'Could not run the queue: ',
+  'Не удалось обработать очередь: ': 'Could not process the queue: ',
+  'Удалить все отложенные операции для устройства «':
+      'Delete all pending operations for device "',
+  'последние данные ': 'last known data ',
+  'операций в очереди ': 'operations in queue ',
+  'Последние данные: ': 'Last known data: ',
+  'Операций в очереди: ': 'Operations in queue: ',
+  'Не удалось сохранить правила: ': 'Could not save rules: ',
+  'Для устройства «': 'Device "',
+  '» снова будут действовать общие правила синхронизации.':
+      '" will use the general sync rules again.',
+  'Не удалось сбросить переопределения: ': 'Could not reset overrides: ',
+  'Общее правило: ': 'General rule: ',
+  'Не удалось загрузить правила синхронизации:': 'Could not load sync rules:',
+  'Утечки (HIBP): ': 'Breaches (HIBP): ',
+  'Ошибка повтора передачи «': 'Retry failed for "',
+  'Неожиданное смещение чанка: ': 'Unexpected chunk offset: ',
+  ', ожидалось ': ', expected ',
+  'Ошибка записи .part: ': 'Failed to write .part: ',
+  'Получено больше данных, чем ожидалось (':
+      'Received more data than expected (',
+  'Слишком много неверных попыток. Повторите через ':
+      'Too many failed attempts. Try again in ',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -1897,4 +1952,151 @@ const Map<String, String> translationsRuToEn = <String, String>{
       'Point the camera at an otpauth:// QR code',
   'TOTP-запись добавлена в Vault (секрет зашифрован AES-256-GCM).':
       'TOTP entry added to Vault (secret encrypted with AES-256-GCM).',
+  // v2.3.1: чат (пересылка, вложения, экспорт, синхронизация групп).
+  'Нечего пересылать': 'Nothing to forward',
+  'Вложение недоступно для пересылки':
+      'Attachment is unavailable for forwarding',
+  'LAN Sync — LAN-чат': 'LAN Sync — LAN chat',
+  'Сообщений нет.': 'No messages.',
+  'Собеседник': 'Peer',
+  'Переслать сообщение': 'Forward message',
+  'Выбранному сопряжённому устройству': 'Selected paired device',
+  'Сообщение переслано': 'Message forwarded',
+  'Вложение ещё не получено': 'Attachment has not been received yet',
+  'Не удалось определить папку для сохранения вложения':
+      'Could not determine a folder to save the attachment',
+  'Экспорт переписки': 'Export chat',
+  'Переписка скопирована в буфер обмена': 'Chat copied to clipboard',
+  'Сохранить переписку': 'Save chat',
+  'Сохранить .txt': 'Save .txt',
+  'Переслать': 'Forward',
+  'Сохранить вложение': 'Save attachment',
+  'Открыть вложение': 'Open attachment',
+  // v2.3.1: планировщик резервного копирования, проверка и 3-2-1.
+  'Не удалось удалить парольную фразу из защищённого хранилища':
+      'Could not delete the passphrase from secure storage',
+  'Парольная фраза резервной копии должна быть не короче 8 символов':
+      'Backup passphrase must be at least 8 characters long',
+  'Не удалось сохранить парольную фразу в защищённом хранилище':
+      'Could not save the passphrase to secure storage',
+  'LAN Sync: резервная копия': 'LAN Sync: backup',
+  'Запланированная резервная копия не создана: не сохранена парольная фраза.':
+      'Scheduled backup was not created: no passphrase is saved.',
+  'Резервная копия ещё не создавалась. Откройте раздел «Надёжность» и создайте копию 3-2-1.': 'No backup has been created yet. Open the "Reliability" section and create a 3-2-1 backup.',
+  'Давно не создавалась резервная копия. Откройте раздел «Надёжность» и создайте копию 3-2-1.': 'No backup has been created for a long time. Open the "Reliability" section and create a 3-2-1 backup.',
+  'Файл резервной копии повреждён или имеет неверный формат':
+      'Backup file is corrupted or has an invalid format',
+  'В резервной копии нет таблиц данных': 'The backup contains no data tables',
+  'Основное хранилище': 'Primary storage',
+  'Второе хранилище': 'Secondary storage',
+  'Внешнее хранилище': 'External storage',
+  'Файл резервной копии не найден': 'Backup file not found',
+  'Выберите хотя бы один день недели.': 'Choose at least one day of the week.',
+  'Парольная фраза должна быть не короче 8 символов.':
+      'Passphrase must be at least 8 characters long.',
+  'Парольная фраза сохранена в защищённом хранилище.':
+      'Passphrase saved to secure storage.',
+  'Не удалось сохранить парольную фразу в защищённом хранилище.':
+      'Could not save the passphrase to secure storage.',
+  'Удалить сохранённую парольную фразу?': 'Delete the saved passphrase?',
+  'Автоматические резервные копии по расписанию перестанут создаваться, пока вы не сохраните парольную фразу снова. ':
+      'Scheduled backups will stop until you save a passphrase again. ',
+  'Уже созданные резервные копии останутся в хранилищах.':
+      'Existing backups will stay in their storage locations.',
+  'Парольная фраза удалена из защищённого хранилища.':
+      'Passphrase deleted from secure storage.',
+  'Не удалось удалить парольную фразу из защищённого хранилища.':
+      'Could not delete the passphrase from secure storage.',
+  'Выберите файл резервной копии .lsyncbackup':
+      'Select a .lsyncbackup backup file',
+  'Расписание резервного копирования': 'Backup schedule',
+  'Автоматическое создание зашифрованной резервной копии 3-2-1 в выбранные дни недели и время. ': 'Create an encrypted 3-2-1 backup automatically on the selected days and time. ',
+  'Парольная фраза хранится в защищённом хранилище ОС (SecretStore), не отображается и не записывается в журналы.': 'The passphrase is stored in the OS secure storage (SecretStore), is not displayed and is never logged.',
+  'Автоматическое резервное копирование по расписанию':
+      'Scheduled automatic backup',
+  'Копия создаётся, когда приложение запущено и наступил выбранный день и час.': 'The backup is created when the app is running and the selected day and time arrive.',
+  'Время запуска': 'Run time',
+  'Парольная фраза для автоматических копий':
+      'Passphrase for automatic backups',
+  'Фраза сохранена в защищённом хранилище и используется для автоматического создания резервной копии.': 'The passphrase is saved to secure storage and used for automatic backups.',
+  'Фраза не задана — автоматический бэкап не сможет создать копию. Задайте фразу не короче 8 символов.': 'No passphrase is set — automatic backup cannot create a copy. Set a passphrase of at least 8 characters.',
+  'Удалить фразу': 'Delete passphrase',
+  'Парольная фраза (минимум 8 символов)': 'Passphrase (at least 8 characters)',
+  'Показать фразу': 'Show passphrase',
+  'Скрыть фразу': 'Hide passphrase',
+  'Сохранить фразу': 'Save passphrase',
+  'Напоминать, если резервной копии нет дольше 7 дней':
+      'Remind if there has been no backup for more than 7 days',
+  'Системное уведомление не чаще раза в день, если резервная копия не создавалась более недели.': 'A system notification at most once a day if no backup has been created for over a week.',
+  'Проверка и восстановление': 'Verification & restore',
+  'Проверка резервной копии расшифрует выбранный файл .lsyncbackup и покажет устройство, дату и состав данных, ': 'Verification decrypts the selected .lsyncbackup file and shows the device, date and contents, ',
+  'ничего не записывая в базу. Восстановление из копии доступно в диалоге «Резервные копии 3-2-1».': 'without writing anything to the database. Restore from backup is available in the "Backups 3-2-1" dialog.',
+  'Проверить резервную копию': 'Verify backup',
+  'Хранилища 3-2-1': '3-2-1 storage',
+  'Правило 3-2-1: три копии, два разных носителя, одна копия — вне основного устройства. ': '3-2-1 rule: three copies, two different media, one copy off the main device. ',
+  'Статус проверяет только чтение и не создаёт папки.':
+      'Status check is read-only and does not create folders.',
+  'Статус хранилищ пока недоступен.': 'Storage status is not available yet.',
+  'Правило 3-2-1 выполнено: все три хранилища настроены и содержат резервные копии.': '3-2-1 rule satisfied: all three storages are configured and contain backups.',
+  'Правило 3-2-1 выполнено не полностью: настройте второе и внешнее хранилища в диалоге «Резервные копии 3-2-1» и создайте копию.': '3-2-1 rule is not fully satisfied: configure the secondary and external storages in the "Backups 3-2-1" dialog and create a backup.',
+  'Исправно': 'Healthy',
+  'Не настроено': 'Not configured',
+  'Путь не задан': 'Path not set',
+  'Настроено': 'Configured',
+  'Папка доступна': 'Folder available',
+  'Папка не найдена': 'Folder not found',
+  'Введите парольную фразу от резервной копии.': 'Enter the backup passphrase.',
+  'Проверка резервной копии': 'Backup verification',
+  'Проверить': 'Verify',
+  'Введите парольную фразу, которой была зашифрована копия. Данные в базе и сам файл изменяться не будут.': 'Enter the passphrase used to encrypt the backup. The database and the file will not be modified.',
+  'Резервная копия корректна и успешно расшифрована':
+      'Backup is valid and decrypted successfully',
+  'Файл': 'File',
+  'Устройство': 'Device',
+  'Дата создания': 'Created',
+  'Версия формата': 'Format version',
+  'Таблиц / строк': 'Tables / rows',
+  'Проверка выполнена только для чтения: база данных и файл резервной копии не изменены.': 'Verification is read-only: the database and backup file were not modified.',
+  // v2.3.1: кэш статусов, per-device правила, per-peer очередь в UI.
+  'Очередь пуста или операции не выполнены':
+      'The queue is empty or no operations were completed',
+  'Правила для устройства сохранены': 'Device sync rules saved',
+  'Очистить очередь устройства?': 'Clear the device queue?',
+  'Очередь устройства очищена': 'Device queue cleared',
+  'Не удалось обновить статус устройства (устройство не в сети?) — показаны последние данные': 'Could not refresh device status (device offline?) — showing last known data',
+  'Правила синхронизации': 'Sync rules',
+  'Выполнить очередь': 'Run queue',
+  'Сбросить переопределения?': 'Reset overrides?',
+  'Сбросить': 'Reset',
+  'Переопределения для устройства сброшены': 'Device overrides reset',
+  'Переопределено': 'Overridden',
+  'Нет категорий синхронизации': 'No sync categories',
+  'Переопределения действуют только для этого устройства и имеют приоритет над общими правилами.': 'Overrides apply only to this device and take precedence over the general rules.',
+  'Сбросить переопределения': 'Reset overrides',
+  'включено': 'enabled',
+  'выключено': 'disabled',
+  // v2.3.1: HIBP в карточке здоровья Vault.
+  'Обнаружены пароли из утечек: смените их в первую очередь.':
+      'Breached passwords detected: change them first.',
+  ' Также замените короткие и повторяющиеся пароли с помощью генератора.':
+      ' Also replace short and reused passwords using the generator.',
+  ' Устаревшие записи (>365 дн.) тоже стоит обновить.':
+      ' Stale entries (>365 days) should also be updated.',
+  'Найден в утечках': 'Found in breaches',
+  // v2.3.1: адаптивное сжатие, изоляты, backpressure, точечный retry.
+  'Контрольная сумма ключа восстановления не совпадает':
+      'Recovery key checksum does not match',
+  'Поток хеширования не был завершён': 'Hashing task did not complete',
+  'должен быть > 0': 'must be > 0',
+  'Буфер паузы переполнен': 'Pause buffer is full',
+  'Буфер паузы переполнен — передача остановлена':
+      'Pause buffer is full — transfer stopped',
+  'Не удалось распаковать сжатый чанк':
+      'Could not decompress the compressed chunk',
+  'Приём файла прерван': 'File reception interrupted',
+  'Таймаут приёма загружаемого файла': 'Timeout receiving uploaded file',
+  'SHA-256 в заголовке чанка не совпадает с ожидаемым':
+      'SHA-256 in the chunk header does not match the expected value',
+  'Длина чанка не совпадает с заголовком':
+      'Chunk length does not match the header',
 };

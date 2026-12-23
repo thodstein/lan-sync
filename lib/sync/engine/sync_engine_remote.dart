@@ -14,13 +14,14 @@ extension SyncEngineRemotePart on SyncEngine {
   }
 
   Future<Map<String, dynamic>> _handleRemoteList(
-    Map<String, dynamic> params,
-  ) async {
+    Map<String, dynamic> params, {
+    String? peerId,
+  }) async {
     final query = _paramString(params, 'query').trim().toLowerCase();
     final categoryFilter = _paramString(params, 'category').trim();
     final hasFolder = params.containsKey('folder');
     final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
-    final rules = await _db.getRules();
+    final rules = await _rulesForPeer(peerId);
     final enabledCategories = <String>{
       for (final rule in rules)
         if (rule.enabled) rule.category,

@@ -19,6 +19,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
 import '../models/file_models.dart' show ByteUtils;
+import '../utils/background_tasks.dart';
 import 'secret_store.dart';
 
 /// Ключи и идентификатор устройства.
@@ -77,14 +78,14 @@ class PinHashRecord {
   final int hashLength;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'algorithm': algorithm,
-        'salt': saltBase64,
-        'hash': hashBase64,
-        'iterations': iterations,
-        'memoryKb': memoryKb,
-        'parallelism': parallelism,
-        'hashLength': hashLength,
-      };
+    'algorithm': algorithm,
+    'salt': saltBase64,
+    'hash': hashBase64,
+    'iterations': iterations,
+    'memoryKb': memoryKb,
+    'parallelism': parallelism,
+    'hashLength': hashLength,
+  };
 
   factory PinHashRecord.fromJson(Map<String, dynamic> json) {
     return PinHashRecord(
@@ -109,10 +110,7 @@ class PinHashRecord {
 
 /// Состояние счётчика неверных попыток PIN.
 class PinAttemptState {
-  const PinAttemptState({
-    this.failures = 0,
-    this.lockedUntil,
-  });
+  const PinAttemptState({this.failures = 0, this.lockedUntil});
 
   final int failures;
   final DateTime? lockedUntil;
@@ -129,10 +127,10 @@ class PinAttemptState {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'failures': failures,
-        if (lockedUntil != null)
-          'lockedUntil': lockedUntil!.toUtc().millisecondsSinceEpoch,
-      };
+    'failures': failures,
+    if (lockedUntil != null)
+      'lockedUntil': lockedUntil!.toUtc().millisecondsSinceEpoch,
+  };
 
   factory PinAttemptState.fromJson(Map<String, dynamic> json) {
     final lockedRaw = json['lockedUntil'];
@@ -269,9 +267,9 @@ class CryptoService {
     DateTime Function()? clock,
     this.lockoutPolicy = const PinLockoutPolicy(),
     this.chunkSize = defaultChunkSize,
-  })  : _store = secretStore,
-        _random = random ?? Random.secure(),
-        _clock = clock ?? DateTime.now;
+  }) : _store = secretStore,
+       _random = random ?? Random.secure(),
+       _clock = clock ?? DateTime.now;
 
   static const int defaultChunkSize = 2 * 1024 * 1024;
   static const int nonceLength = 12;
@@ -315,8 +313,17 @@ class CryptoService {
   }
 
   /// Потоковый SHA-256 файла: файл читается порциями по 64 КБ.
+  /// Для файлов от 512 КБ расчёт выносится в фоновый изолят.
   Future<String> sha256File(String path, {int bufferSize = 64 * 1024}) async {
     final file = File(path);
+    try {
+      final length = await file.length();
+      if (length >= backgroundShaFileThreshold) {
+        return await sha256FileInBackground(path);
+      }
+    } catch (_) {
+      // Не удалось определить размер/выполнить фоновый расчёт — считаем потоково.
+    }
     return sha256Stream(file.openRead());
   }
 
@@ -444,7 +451,10 @@ class CryptoService {
   }) async {
     final secret = await _x25519.sharedSecretKey(
       keyPair: localKeyPair,
-      remotePublicKey: SimplePublicKey(remotePublicKey, type: KeyPairType.x25519),
+      remotePublicKey: SimplePublicKey(
+        remotePublicKey,
+        type: KeyPairType.x25519,
+      ),
     );
     return Uint8List.fromList(await secret.extractBytes());
   }
@@ -469,7 +479,11 @@ class CryptoService {
     );
     final ikm = Uint8List(ephSecret.length + staticSecret.length)
       ..setRange(0, ephSecret.length, ephSecret)
-      ..setRange(ephSecret.length, ephSecret.length + staticSecret.length, staticSecret);
+      ..setRange(
+        ephSecret.length,
+        ephSecret.length + staticSecret.length,
+        staticSecret,
+      );
     final hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
     final derived = await hkdf.deriveKey(
       secretKey: SecretKey(ikm),
@@ -532,11 +546,7 @@ class CryptoService {
     List<int> key, {
     List<int> aad = const <int>[],
   }) async {
-    final encrypted = await encryptBytes(
-      utf8.encode(message),
-      key,
-      aad: aad,
-    );
+    final encrypted = await encryptBytes(utf8.encode(message), key, aad: aad);
     return base64Encode(encrypted);
   }
 
@@ -561,10 +571,7 @@ class CryptoService {
     required int chunkIndex,
     List<int> aad = const <int>[],
   }) {
-    final chunkAad = <int>[
-      ...aad,
-      ...utf8.encode('|chunk:$chunkIndex'),
-    ];
+    final chunkAad = <int>[...aad, ...utf8.encode('|chunk:$chunkIndex')];
     return encryptBytes(chunk, key, aad: chunkAad);
   }
 
@@ -575,10 +582,7 @@ class CryptoService {
     required int chunkIndex,
     List<int> aad = const <int>[],
   }) {
-    final chunkAad = <int>[
-      ...aad,
-      ...utf8.encode('|chunk:$chunkIndex'),
-    ];
+    final chunkAad = <int>[...aad, ...utf8.encode('|chunk:$chunkIndex')];
     return decryptBytes(envelope, key, aad: chunkAad);
   }
 
@@ -719,7 +723,8 @@ class CryptoService {
   }
 
   /// Сбрасывает счётчик неверных попыток (например, после успешного входа).
-  Future<void> resetPinAttempts() => _writePinAttemptState(const PinAttemptState());
+  Future<void> resetPinAttempts() =>
+      _writePinAttemptState(const PinAttemptState());
 
   /// Оставшееся время блокировки на текущий момент.
   Future<Duration> pinLockoutRemaining() async {
@@ -741,7 +746,8 @@ class CryptoService {
         locked: true,
         failedAttempts: state.failures,
         lockoutRemaining: remaining,
-        message: 'Слишком много неверных попыток. Повторите через ${remaining.inSeconds + 1} с.',
+        message:
+            'Слишком много неверных попыток. Повторите через ${remaining.inSeconds + 1} с.',
       );
     }
     // Если срок блокировки истёк — снимаем метку, сохраняя счётчик.
@@ -789,38 +795,262 @@ class CryptoService {
   // ---------------------------------------------------------------------------
 
   static const List<String> recoveryWords = <String>[
-    'apple', 'anchor', 'arrow', 'autumn', 'beach', 'bear', 'bench', 'berry',
-    'birch', 'blade', 'blaze', 'bloom', 'board', 'boat', 'bold', 'bolt',
-    'brook', 'brush', 'cabin', 'cable', 'camel', 'candle', 'candy', 'cargo',
-    'castle', 'cedar', 'chain', 'chalk', 'charm', 'cherry', 'chess', 'chief',
-    'cider', 'circle', 'cliff', 'cloud', 'clover', 'coast', 'cobra', 'cocoa',
-    'comet', 'coral', 'cotton', 'crane', 'crater', 'crown', 'crystal', 'dance',
-    'dawn', 'deer', 'delta', 'desert', 'diamond', 'dolphin', 'donor', 'dragon',
-    'dream', 'drift', 'eagle', 'earth', 'ember', 'engine', 'epoch', 'essay',
-    'falcon', 'feather', 'field', 'flame', 'flint', 'flower', 'flute', 'forest',
-    'fossil', 'fox', 'frost', 'galaxy', 'garden', 'glacier', 'globe', 'glory',
-    'grace', 'grain', 'grape', 'grass', 'gravel', 'grove', 'habit', 'harbor',
-    'harmony', 'hawk', 'hazel', 'heart', 'heron', 'hill', 'honey', 'horizon',
-    'horse', 'hotel', 'humble', 'iceberg', 'indigo', 'iris', 'island', 'ivory',
-    'jade', 'jaguar', 'jasmine', 'jelly', 'jewel', 'joker', 'journey', 'joy',
-    'jungle', 'keystone', 'kite', 'koala', 'lagoon', 'lake', 'lantern', 'lark',
-    'lava', 'leaf', 'lemon', 'lily', 'linen', 'lion', 'lizard', 'lobby',
-    'lotus', 'lunar', 'lynx', 'magnet', 'mango', 'maple', 'marble', 'meadow',
-    'melon', 'meteor', 'mint', 'mirror', 'mist', 'monarch', 'moon', 'moss',
-    'mountain', 'mouse', 'myth', 'nectar', 'needle', 'noble', 'north', 'novel',
-    'nutmeg', 'oak', 'oasis', 'ocean', 'olive', 'onyx', 'opal', 'orbit',
-    'orchid', 'otter', 'owl', 'oyster', 'panda', 'panther', 'paper', 'parcel',
-    'peach', 'pearl', 'pebble', 'pelican', 'pepper', 'petal', 'phoenix', 'pilot',
-    'pine', 'pixel', 'planet', 'plum', 'pocket', 'polar', 'pond', 'poppy',
-    'prism', 'pulse', 'pumpkin', 'quartz', 'quill', 'rabbit', 'radar', 'raft',
-    'rain', 'raven', 'reef', 'ribbon', 'ridge', 'river', 'robin', 'rocket',
-    'rose', 'ruby', 'sail', 'salmon', 'sand', 'sapphire', 'satin', 'scale',
-    'scarlet', 'shadow', 'shell', 'shore', 'silver', 'sky', 'slate', 'sleep',
-    'smoke', 'snow', 'solar', 'song', 'spark', 'spice', 'spring', 'spruce',
-    'square', 'star', 'steam', 'stone', 'storm', 'story', 'stream', 'sugar',
-    'summer', 'summit', 'sun', 'swan', 'sweet', 'swift', 'sword', 'symbol',
-    'tango', 'temple', 'thorn', 'thunder', 'tiger', 'timber', 'toast', 'topaz',
-    'torch', 'trail', 'train', 'tree', 'tribe', 'tulip', 'tundra', 'turtle',
+    'apple',
+    'anchor',
+    'arrow',
+    'autumn',
+    'beach',
+    'bear',
+    'bench',
+    'berry',
+    'birch',
+    'blade',
+    'blaze',
+    'bloom',
+    'board',
+    'boat',
+    'bold',
+    'bolt',
+    'brook',
+    'brush',
+    'cabin',
+    'cable',
+    'camel',
+    'candle',
+    'candy',
+    'cargo',
+    'castle',
+    'cedar',
+    'chain',
+    'chalk',
+    'charm',
+    'cherry',
+    'chess',
+    'chief',
+    'cider',
+    'circle',
+    'cliff',
+    'cloud',
+    'clover',
+    'coast',
+    'cobra',
+    'cocoa',
+    'comet',
+    'coral',
+    'cotton',
+    'crane',
+    'crater',
+    'crown',
+    'crystal',
+    'dance',
+    'dawn',
+    'deer',
+    'delta',
+    'desert',
+    'diamond',
+    'dolphin',
+    'donor',
+    'dragon',
+    'dream',
+    'drift',
+    'eagle',
+    'earth',
+    'ember',
+    'engine',
+    'epoch',
+    'essay',
+    'falcon',
+    'feather',
+    'field',
+    'flame',
+    'flint',
+    'flower',
+    'flute',
+    'forest',
+    'fossil',
+    'fox',
+    'frost',
+    'galaxy',
+    'garden',
+    'glacier',
+    'globe',
+    'glory',
+    'grace',
+    'grain',
+    'grape',
+    'grass',
+    'gravel',
+    'grove',
+    'habit',
+    'harbor',
+    'harmony',
+    'hawk',
+    'hazel',
+    'heart',
+    'heron',
+    'hill',
+    'honey',
+    'horizon',
+    'horse',
+    'hotel',
+    'humble',
+    'iceberg',
+    'indigo',
+    'iris',
+    'island',
+    'ivory',
+    'jade',
+    'jaguar',
+    'jasmine',
+    'jelly',
+    'jewel',
+    'joker',
+    'journey',
+    'joy',
+    'jungle',
+    'keystone',
+    'kite',
+    'koala',
+    'lagoon',
+    'lake',
+    'lantern',
+    'lark',
+    'lava',
+    'leaf',
+    'lemon',
+    'lily',
+    'linen',
+    'lion',
+    'lizard',
+    'lobby',
+    'lotus',
+    'lunar',
+    'lynx',
+    'magnet',
+    'mango',
+    'maple',
+    'marble',
+    'meadow',
+    'melon',
+    'meteor',
+    'mint',
+    'mirror',
+    'mist',
+    'monarch',
+    'moon',
+    'moss',
+    'mountain',
+    'mouse',
+    'myth',
+    'nectar',
+    'needle',
+    'noble',
+    'north',
+    'novel',
+    'nutmeg',
+    'oak',
+    'oasis',
+    'ocean',
+    'olive',
+    'onyx',
+    'opal',
+    'orbit',
+    'orchid',
+    'otter',
+    'owl',
+    'oyster',
+    'panda',
+    'panther',
+    'paper',
+    'parcel',
+    'peach',
+    'pearl',
+    'pebble',
+    'pelican',
+    'pepper',
+    'petal',
+    'phoenix',
+    'pilot',
+    'pine',
+    'pixel',
+    'planet',
+    'plum',
+    'pocket',
+    'polar',
+    'pond',
+    'poppy',
+    'prism',
+    'pulse',
+    'pumpkin',
+    'quartz',
+    'quill',
+    'rabbit',
+    'radar',
+    'raft',
+    'rain',
+    'raven',
+    'reef',
+    'ribbon',
+    'ridge',
+    'river',
+    'robin',
+    'rocket',
+    'rose',
+    'ruby',
+    'sail',
+    'salmon',
+    'sand',
+    'sapphire',
+    'satin',
+    'scale',
+    'scarlet',
+    'shadow',
+    'shell',
+    'shore',
+    'silver',
+    'sky',
+    'slate',
+    'sleep',
+    'smoke',
+    'snow',
+    'solar',
+    'song',
+    'spark',
+    'spice',
+    'spring',
+    'spruce',
+    'square',
+    'star',
+    'steam',
+    'stone',
+    'storm',
+    'story',
+    'stream',
+    'sugar',
+    'summer',
+    'summit',
+    'sun',
+    'swan',
+    'sweet',
+    'swift',
+    'sword',
+    'symbol',
+    'tango',
+    'temple',
+    'thorn',
+    'thunder',
+    'tiger',
+    'timber',
+    'toast',
+    'topaz',
+    'torch',
+    'trail',
+    'train',
+    'tree',
+    'tribe',
+    'tulip',
+    'tundra',
+    'turtle',
   ];
 
   static const int recoveryEntropyWords = 24;
@@ -882,9 +1112,14 @@ class CryptoService {
     }
     final expected = sha256Digest(entropy).first;
     if (checksumIndex != expected) {
-      throw const FormatException('Контрольная сумма ключа восстановления не совпадает');
+      throw const FormatException(
+        'Контрольная сумма ключа восстановления не совпадает',
+      );
     }
-    return RecoveryKey(words: List<String>.unmodifiable(normalized), entropy: entropy);
+    return RecoveryKey(
+      words: List<String>.unmodifiable(normalized),
+      entropy: entropy,
+    );
   }
 
   /// Проверяет корректность фразы и (опционально) её отпечаток.

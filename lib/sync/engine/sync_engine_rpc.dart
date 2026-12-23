@@ -7,8 +7,9 @@ extension SyncEngineRpcPart on SyncEngine {
   // ---------------------------------------------------------------------------
 
   Future<Map<String, dynamic>> _handleManifestRequest(
-    Map<String, dynamic> params,
-  ) async {
+    Map<String, dynamic> params, {
+    String? peerId,
+  }) async {
     final requested = <String>{};
     final rawCategories = params['categories'];
     if (rawCategories is List) {
@@ -16,7 +17,7 @@ extension SyncEngineRpcPart on SyncEngine {
         requested.add('$raw');
       }
     }
-    final rules = await _db.getRules();
+    final rules = await _rulesForPeer(peerId);
     final enabledCategories = <String>{
       for (final rule in rules)
         if (rule.enabled) rule.category,
@@ -84,7 +85,7 @@ extension SyncEngineRpcPart on SyncEngine {
     final category = fileCategoryFromWire(_paramString(params, 'category'));
     final relativePath = _paramString(params, 'relativePath');
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
-    final compress = params['compress'] != false;
+    final requestedCompress = params['compress'] != false;
     final delta = params['delta'] == true;
     final rawDeltaBlockSize = (params['deltaBlockSize'] as num?)?.toInt();
     final rawDeltaHashes = params['deltaHashes'];
@@ -139,6 +140,8 @@ extension SyncEngineRpcPart on SyncEngine {
             .toList(growable: false);
       }
     }
+    // Адаптивное сжатие: уже сжатые форматы не пережимаем gzip даже по запросу.
+    final compress = shouldCompressFile(row.relativePath, requestedCompress);
     final result = await FileTransferSender.sendFile(
       connection: connection,
       transferId: transferId,

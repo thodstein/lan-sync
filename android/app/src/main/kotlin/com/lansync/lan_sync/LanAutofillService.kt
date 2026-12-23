@@ -19,7 +19,8 @@ data class LanAutofillEntry(
     val title: String,
     val username: String,
     val password: String,
-    val url: String
+    val url: String,
+    val totp: String = "",
 )
 
 /**
@@ -45,8 +46,9 @@ object LanAutofillStore {
                     title = map["title"]?.toString().orEmpty(),
                     username = map["username"]?.toString().orEmpty(),
                     password = password,
-                    url = map["url"]?.toString().orEmpty()
-                )
+                    url = map["url"]?.toString().orEmpty(),
+                    totp = map["totp"]?.toString().orEmpty(),
+                ),
             )
             if (parsed.size >= 100) {
                 break
@@ -70,7 +72,7 @@ class LanAutofillService : AutofillService() {
     override fun onFillRequest(
         request: FillRequest,
         cancellationSignal: CancellationSignal,
-        callback: FillCallback
+        callback: FillCallback,
     ) {
         val entries = LanAutofillStore.snapshot()
         val structure = request.fillContexts.lastOrNull()?.structure
@@ -80,26 +82,38 @@ class LanAutofillService : AutofillService() {
         }
         val usernameIds = mutableListOf<AutofillId>()
         val passwordIds = mutableListOf<AutofillId>()
+        val otpIds = mutableListOf<AutofillId>()
         for (i in 0 until structure.windowNodeCount) {
-            collectNode(structure.getWindowNodeAt(i).rootViewNode, usernameIds, passwordIds)
+            collectNode(structure.getWindowNodeAt(i).rootViewNode, usernameIds, passwordIds, otpIds)
         }
-        if (usernameIds.isEmpty() && passwordIds.isEmpty()) {
+        if (usernameIds.isEmpty() && passwordIds.isEmpty() && otpIds.isEmpty()) {
             callback.onSuccess(null)
             return
         }
+        val otpOnly = usernameIds.isEmpty() && passwordIds.isEmpty()
         val response = FillResponse.Builder()
         val seen = mutableSetOf<String>()
         var count = 0
         for (entry in entries) {
-            val dedupeKey = "${entry.title}|${entry.username}|${entry.password}"
+            val hasOtp = entry.totp.isNotBlank() && otpIds.isNotEmpty()
+            if (otpOnly && !hasOtp) {
+                continue
+            }
+            val dedupeKey = "${entry.title}|${entry.username}|${entry.password}|${entry.totp}"
             if (!seen.add(dedupeKey)) {
                 continue
             }
             val title = entry.title.ifBlank { "LAN Sync" }
-            val label = if (entry.username.isBlank()) title else "$title · ${entry.username}"
-            val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
-                setTextViewText(android.R.id.text1, label)
-            }
+            val label =
+                when {
+                    otpOnly && entry.username.isBlank() -> "$title · код"
+                    entry.username.isBlank() -> title
+                    else -> "$title · ${entry.username}"
+                }
+            val presentation =
+                RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
+                    setTextViewText(android.R.id.text1, label)
+                }
             val dataset = Dataset.Builder(presentation)
             if (entry.username.isNotEmpty()) {
                 for (id in usernameIds) {
@@ -108,6 +122,11 @@ class LanAutofillService : AutofillService() {
             }
             for (id in passwordIds) {
                 dataset.setValue(id, AutofillValue.forText(entry.password))
+            }
+            if (hasOtp) {
+                for (id in otpIds) {
+                    dataset.setValue(id, AutofillValue.forText(entry.totp))
+                }
             }
             response.addDataset(dataset.build())
             count++
@@ -122,14 +141,18 @@ class LanAutofillService : AutofillService() {
         }
     }
 
-    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+    override fun onSaveRequest(
+        request: SaveRequest,
+        callback: SaveCallback,
+    ) {
         callback.onSuccess()
     }
 
     private fun collectNode(
         node: AssistStructure.ViewNode,
         usernames: MutableList<AutofillId>,
-        passwords: MutableList<AutofillId>
+        passwords: MutableList<AutofillId>,
+        otpIds: MutableList<AutofillId>,
     ) {
         val id = node.autofillId
         if (id != null) {
@@ -137,28 +160,44 @@ class LanAutofillService : AutofillService() {
             val inputType = node.inputType
             val variation = inputType and InputType.TYPE_MASK_VARIATION
             val inputClass = inputType and InputType.TYPE_MASK_CLASS
-            val isPassword = hints.any { it.contains("password") } ||
-                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            val isPassword =
+                hints.any { it.contains("password") } ||
+                    variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            val isOtp =
+                hints.any {
+                    it.contains("otp") ||
+                        it.contains("onetimecode") ||
+                        it.contains("one-time-code") ||
+                        it.contains("verification") ||
+                        it.contains("2fa") ||
+                        it.contains("totp")
+                }
             if (isPassword) {
                 if (!passwords.contains(id)) {
                     passwords.add(id)
                 }
+            } else if (isOtp) {
+                if (!otpIds.contains(id)) {
+                    otpIds.add(id)
+                }
             } else {
-                val isUsernameField = hints.any {
-                    it.contains("username") || it.contains("email") || it.contains("phone")
-                } || (
-                    inputClass == InputType.TYPE_CLASS_TEXT &&
-                        node.className?.contains("EditText") == true
-                    )
+                val isUsernameField =
+                    hints.any {
+                        it.contains("username") || it.contains("email") || it.contains("phone")
+                    } ||
+                        (
+                            inputClass == InputType.TYPE_CLASS_TEXT &&
+                                node.className?.contains("EditText") == true
+                        )
                 if (isUsernameField && !usernames.contains(id)) {
                     usernames.add(id)
                 }
             }
         }
         for (i in 0 until node.childCount) {
-            collectNode(node.getChildAt(i), usernames, passwords)
+            collectNode(node.getChildAt(i), usernames, passwords, otpIds)
         }
     }
 }

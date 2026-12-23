@@ -187,6 +187,7 @@ class TransferRecord {
     this.localPath = '',
     this.peerId = '',
     this.sha256 = '',
+    this.remoteRelativePath = '',
   });
 
   final String id;
@@ -214,6 +215,9 @@ class TransferRecord {
   /// SHA-256 передаваемого файла (для повтора и диагностики).
   final String sha256;
 
+  /// Относительный путь файла на удалённом устройстве (для точечного повтора).
+  final String remoteRelativePath;
+
   double get fraction {
     if (totalBytes <= 0) {
       return status == TransferRecordStatus.completed ? 1 : 0;
@@ -232,6 +236,7 @@ class TransferRecord {
     String? localPath,
     String? peerId,
     String? sha256,
+    String? remoteRelativePath,
   }) {
     return TransferRecord(
       id: id,
@@ -250,6 +255,7 @@ class TransferRecord {
       localPath: localPath ?? this.localPath,
       peerId: peerId ?? this.peerId,
       sha256: sha256 ?? this.sha256,
+      remoteRelativePath: remoteRelativePath ?? this.remoteRelativePath,
     );
   }
 

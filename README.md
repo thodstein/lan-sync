@@ -420,6 +420,70 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## Что нового в v2.3.1 (стабилизация и дожим)
+
+- **Офлайн-очередь удалённого проводника по устройствам** (`AppDatabase`, `SyncEngine`, `RemoteBrowserDialog`,
+  `DevicesHubDialog`): очередь операций (загрузка, скачивание, mkdir, rename, delete) хранит `peerId`;
+  добавлены `pendingRemoteQueueCount({peerId})`, `processRemoteQueue({peerId, includeFailed})`,
+  `clearRemoteQueue({peerId})` и `getRemoteQueueEntries({status, peerId})` /
+  `clearRemoteQueueEntries({peerId})` / `resetFailedRemoteQueueEntries({peerId})`. В проводнике и «Моих
+  устройствах» — счётчик операций конкретного устройства, «Выполнить очередь» и очистка только его записей
+  с подтверждением.
+- **Точечный повтор передачи** (`TransferHistory.remoteRelativePath`, schema v8, `SyncEngine.retryTransfer`):
+  для входящих передач с известным SHA-256 выполняется `downloadRemoteFile`, для исходящих с существующим
+  `localPath` — `uploadFileToRemote` без полной синхронизации пира; ошибки фонового повтора пишутся в журнал.
+  Миграция v8 добавляет колонку `remote_relative_path` (default `''`) с сохранением существующей истории.
+- **Backpressure при паузе приёмника** (`FileTransferReceiver`, `FilePushReceiver`): буфер кадров на паузе
+  ограничен 32 МБ (`maxPausedBufferBytes`/`maxPauseBufferBytes`), при переполнении приём останавливается
+  понятной ошибкой «Буфер паузы переполнен — передача остановлена» вместо бесконечного накопления кадров;
+  после `resume` буфер обрабатывается в исходном порядке, idle-таймер перезапускается.
+- **Адаптивное сжатие и фоновые изоляты** (`transfer_tuning.dart`, `background_tasks.dart`, `CryptoService`):
+  уже сжатые форматы (jpg/png/webp/heic, mp4/mkv/mov, mp3/opus/flac, zip/7z/apk/msix, docx/xlsx/pdf и др.)
+  не пережимаются gzip; SHA-256 файлов ≥512 КБ, хеши блоков и сжатие/распаковка крупных чанков (≥1 МБ)
+  выполняются в отдельных изолятах (`sha256FileInBackground`, `computeBlockHashesInBackground`,
+  `compressChunkInBackground`, `decompressChunkInBackground`), мелкие данные обрабатываются синхронно.
+- **Синхронизация групп чата** (`LanChatService`, RPC `chat_group_update`/`chat_group_leave` в `SyncEngine`):
+  переименование, изменение состава и выход из группы рассылаются всем участникам (прежним и новым),
+  входящие RPC валидируются (id, состав, лимит 50, отправитель гарантированно в группе) и создают системные
+  сообщения «Участник покинул группу: …», «Добавлен участник: …», «Участник удалён: …»; группа без участников
+  удаляется вместе с сообщениями.
+- **Чат 2.2: пересылка, вложения и экспорт** (`ChatScreen`, `LanChatService.forwardMessage`,
+  `buildChatTranscript`): кнопки «Переслать» (в личный чат или группу), «Сохранить вложение» (в «Загрузки»/
+  «Документы» с уникальным именем) и «Открыть вложение» (Windows — проводник, Android — сохранение),
+  экспорт переписки в диалог с копированием в буфер или сохранением `.txt` (UTF-8); пересылка вложений
+  использует зашифрованную загрузку и не переносит reply/reaction.
+- **Планировщик резервного копирования** (`BackupSchedulerService`, `BackupScheduleSection`): расписание
+  по дням недели и времени, парольная фраза в `SecretStore` (`backup.passphrase.v1`, не логируется,
+  переносится только расписание), напоминание о копии старше 7 дней (не чаще раза в день), фоновый `tick()`
+  в обслуживании приложения; ошибки пишутся в журнал без раскрытия фразы.
+- **Проверка восстановления и статус 3-2-1** (`BackupService.verifyBackup`, `storageStatus`,
+  `BackupVerifyResult`, `BackupStorageStatus`): мастер расшифровывает выбранный `.lsyncbackup` и показывает
+  устройство, дату, версию формата и счётчики таблиц/строк/Vault-секретов, ничего не записывая в БД;
+  карточка «Хранилища 3-2-1» показывает по каждому из трёх хранилищ путь, наличие копий, свежесть,
+  «Настроено X из 3» и «Исправно Y из 3» в режиме только чтения.
+- **Устройства и безопасность (v2.3.1)**:
+  - **кэш статусов устройств** (`KvKeys.deviceStatusCache`, `PairedDevicesService.cachedStatusFor`):
+    последние ответы `device_status` сохраняются (до 100 записей, с временем), показываются в «Моих
+    устройствах» как «Последние данные: …», а при недоступности устройства остаётся кэш с пометкой;
+  - **per-device переопределения правил** (`DeviceSyncOverrides`, `KvKeys.deviceSyncOverrides`, журнал
+    «Правила синхронизации» в карточке устройства): включение категории и направление синхронизации
+    настраиваются отдельно для каждого устройства поверх глобальных правил, применяются в движке
+    (`_rulesForPeer`) для синхронизации файлов, Vault/контактов, манифестов и удалённых операций;
+    `deviceSyncOverrides` входит в переносимые настройки;
+  - **Vault TOTP + HIBP**: `buildAutofillPayload` подбирает подходящий TOTP-код (по issuer/account/host)
+    и передаёт его в Android `LanAutofillService` для заполнения OTP-полей; карточка «Здоровье» показывает
+    находки HIBP (чип «Утечки (HIBP): N», бейдж «Найден в утечках», приоритетные подсказки).
+- **Рефакторинг без изменения поведения:** `devices_security_screen.dart` (3382 → 2023 строки) и
+  `passwords_contacts_screen.dart` (4082 → 117 строк) разбиты на part-файлы (`devices_security_*`,
+  `vault_passwords_tab.dart`, `vault_totp_tab.dart`, `vault_contacts_tab.dart`, `vault_edit_dialogs.dart`);
+  перед разбиением добавлены characterization-тесты.
+- **Тесты:** `remote_queue_retry_test.dart`, `compression_isolate_test.dart`, `device_overrides_test.dart`,
+  `chat_groups_sync_test.dart`, `chat_export_test.dart`, `backup_scheduler_test.dart`,
+  `devices_hub_v231_test.dart`, `vault_totp_autofill_test.dart`, `devices_security_characterization_test.dart`,
+  `vault_screen_characterization_test.dart`; `migrations_test.dart` обновлён под v8 (+ тест v7 → v8).
+- **Проверки v2.3.1:** `flutter analyze` без замечаний, все тесты и CI-сборки Android APK и Windows x64 —
+  зелёные; релиз v2.3.1 публикуется автоматически после зелёного CI.
+
 ## Что нового в v2.3.0
 
 - **«Мои устройства» 2.0** (`DevicesHubDialog`, `PairedDevicesService`, `PairedDevices.lastSyncAt`):

@@ -105,6 +105,7 @@ class PasswordHealthCard extends StatefulWidget {
 
 class _PasswordHealthCardState extends State<PasswordHealthCard> {
   PasswordHealthReport? _report;
+  List<BreachedPasswordInfo> _breached = const <BreachedPasswordInfo>[];
   bool _expanded = false;
 
   @override
@@ -124,11 +125,18 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
   Future<void> _load() async {
     final signature = widget.signature;
     final report = await widget.vault.analyzeHealth();
+    var breached = const <BreachedPasswordInfo>[];
+    try {
+      breached = await widget.vault.lastBreachFindings();
+    } catch (_) {
+      breached = const <BreachedPasswordInfo>[];
+    }
     if (!mounted || signature != widget.signature) {
       return;
     }
     setState(() {
       _report = report;
+      _breached = breached;
     });
   }
 
@@ -171,17 +179,63 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
         ),
       );
     }
-    final accent = !report.hasIssues
+    final breached = _breached;
+    final hasBreaches = breached.isNotEmpty;
+    final hasAnyIssues = report.hasIssues || hasBreaches;
+    final accent = !hasAnyIssues
         ? scheme.primary
-        : (report.weakEntries > 0 ? scheme.error : scheme.tertiary);
+        : ((report.weakEntries > 0 || hasBreaches)
+              ? scheme.error
+              : scheme.tertiary);
     final score = (report.healthScore * 100).round();
-    final issues = report.issues;
+    final breachedIds = <String>{
+      for (final item in breached)
+        if (item.entryId.isNotEmpty) item.entryId,
+    };
+    final reportIssueIds = <String>{
+      for (final issue in report.issues) issue.entryId,
+    };
+    final breachedOnlyIssues = <PasswordHealthIssue>[];
+    final seenBreachIds = <String>{};
+    for (final breach in breached) {
+      if (breach.entryId.isEmpty || !seenBreachIds.add(breach.entryId)) {
+        continue;
+      }
+      if (reportIssueIds.contains(breach.entryId)) {
+        continue;
+      }
+      breachedOnlyIssues.add(
+        PasswordHealthIssue(
+          entryId: breach.entryId,
+          title: breach.title,
+          username: breach.username,
+          reason: 'breached',
+        ),
+      );
+    }
+    final issues = <PasswordHealthIssue>[
+      ...breachedOnlyIssues,
+      ...report.issues,
+    ];
     final String tip;
     if (report.totalEntries == 0) {
       tip = 'Добавьте первую запись — генератор паролей поможет создать надёжный пароль.';
-    } else if (!report.hasIssues) {
+    } else if (!hasAnyIssues) {
       tip =
           'Все пароли уникальны и достаточной длины (${report.minimumLength}+ символов).';
+    } else if (hasBreaches) {
+      final buffer = StringBuffer(
+        'Обнаружены пароли из утечек: смените их в первую очередь.',
+      );
+      if (!report.isHealthy) {
+        buffer.write(
+          ' Также замените короткие и повторяющиеся пароли с помощью генератора.',
+        );
+      }
+      if (report.oldEntries > 0) {
+        buffer.write(' Устаревшие записи (>365 дн.) тоже стоит обновить.');
+      }
+      tip = buffer.toString();
     } else if (report.isHealthy) {
       tip = 'Пароли надёжны и уникальны, но есть устаревшие записи (>365 дн.). Откройте их и обновите пароль.';
     } else if (report.oldEntries > 0) {
@@ -199,7 +253,7 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
             Row(
               children: <Widget>[
                 Icon(
-                  report.hasIssues
+                  hasAnyIssues
                       ? Icons.health_and_safety_outlined
                       : Icons.verified_user_rounded,
                   color: accent,
@@ -275,6 +329,16 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
                       ? scheme.onTertiaryContainer
                       : scheme.onSurface,
                 ),
+                _HealthChip(
+                  icon: Icons.gpp_maybe_outlined,
+                  label: 'Утечки (HIBP): ${breached.length}',
+                  background: hasBreaches
+                      ? scheme.errorContainer
+                      : scheme.surfaceContainerHighest,
+                  foreground: hasBreaches
+                      ? scheme.onErrorContainer
+                      : scheme.onSurface,
+                ),
               ],
             ),
             if (issues.isNotEmpty) ...<Widget>[
@@ -309,6 +373,7 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
                       final callback = widget.onOpenEntry;
                       return _HealthIssueTile(
                         issue: issue,
+                        breached: breachedIds.contains(issue.entryId),
                         onOpen: callback == null
                             ? null
                             : () => callback(issue.entryId),
@@ -332,9 +397,16 @@ class _PasswordHealthCardState extends State<PasswordHealthCard> {
 }
 
 class _HealthIssueTile extends StatelessWidget {
-  const _HealthIssueTile({required this.issue, this.onOpen});
+  const _HealthIssueTile({
+    required this.issue,
+    this.breached = false,
+    this.onOpen,
+  });
 
   final PasswordHealthIssue issue;
+
+  /// Запись также найдена в утечках HIBP (показывается дополнительный бейдж).
+  final bool breached;
   final VoidCallback? onOpen;
 
   String _reasonLabel() {
@@ -347,6 +419,8 @@ class _HealthIssueTile extends StatelessWidget {
         return 'Повторяется';
       case 'old':
         return 'Устарел';
+      case 'breached':
+        return 'Найден в утечках';
       default:
         return 'Требует внимания';
     }
@@ -362,6 +436,8 @@ class _HealthIssueTile extends StatelessWidget {
         return Icons.copy_all_rounded;
       case 'old':
         return Icons.schedule_rounded;
+      case 'breached':
+        return Icons.gpp_maybe_outlined;
       default:
         return Icons.health_and_safety_outlined;
     }
@@ -371,14 +447,15 @@ class _HealthIssueTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final isBreachedReason = issue.reason == 'breached';
     final isWeak = issue.reason == 'weak' || issue.reason == 'empty';
     final isReused = issue.reason == 'reused';
-    final background = isWeak
+    final background = (isWeak || isBreachedReason)
         ? scheme.errorContainer
         : (isReused
               ? scheme.tertiaryContainer
               : scheme.surfaceContainerHighest);
-    final foreground = isWeak
+    final foreground = (isWeak || isBreachedReason)
         ? scheme.onErrorContainer
         : (isReused ? scheme.onTertiaryContainer : scheme.onSurface);
     final title = issue.title.trim().isEmpty
@@ -423,6 +500,13 @@ class _HealthIssueTile extends StatelessWidget {
                       background: background,
                       foreground: foreground,
                     ),
+                    if (breached && !isBreachedReason)
+                      _HealthChip(
+                        icon: Icons.gpp_maybe_outlined,
+                        label: 'Найден в утечках',
+                        background: scheme.errorContainer,
+                        foreground: scheme.onErrorContainer,
+                      ),
                     if (issue.updatedAt != null)
                       Text(
                         'Обновлено: ${formatDateTime(issue.updatedAt)}',

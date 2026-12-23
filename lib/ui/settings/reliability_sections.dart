@@ -19,6 +19,7 @@ import '../../network/transport/transfer_tuning.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import 'backup_schedule_section.dart';
 
 void _showSnack(BuildContext context, String message) {
   if (!context.mounted) {
@@ -137,7 +138,9 @@ class _RelayAccessSectionState extends ConsumerState<RelayAccessSection> {
               Expanded(
                 child: Text(
                   'Удалённый доступ вне LAN (relay / NAT traversal)',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -156,7 +159,9 @@ class _RelayAccessSectionState extends ConsumerState<RelayAccessSection> {
                         'по паре deviceId и прозрачно пересылает кадры. Поверх этого канала поднимается обычное E2EE-соединение '
                         'LAN Sync (X25519 + Ed25519 + AES-256-GCM) — relay не имеет ключей и не видит данные. '
                         'Собственный relay запускается командой: dart run tool/relay_server.dart --port 8787 (в интернете — за TLS, wss://).',
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -169,12 +174,16 @@ class _RelayAccessSectionState extends ConsumerState<RelayAccessSection> {
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Включить удалённый доступ через relay'),
+                        title: const Text(
+                          'Включить удалённый доступ через relay',
+                        ),
                         subtitle: const Text(
                           'Работает, когда устройства не видят друг друга напрямую (разные сети, мобильный интернет, CGNAT).',
                         ),
                         value: _enabled,
-                        onChanged: _busy ? null : (value) => unawaited(_apply(enabled: value)),
+                        onChanged: _busy
+                            ? null
+                            : (value) => unawaited(_apply(enabled: value)),
                       ),
                       Row(
                         children: <Widget>[
@@ -183,14 +192,16 @@ class _RelayAccessSectionState extends ConsumerState<RelayAccessSection> {
                                 ? Icons.check_circle_rounded
                                 : Icons.info_outline_rounded,
                             size: 18,
-                            color: status?.running == true ? scheme.primary : scheme.onSurfaceVariant,
+                            color: status?.running == true
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               status?.running == true
                                   ? 'Туннель запущен · активных соединений: ${status!.activePeers}'
-                                      '${status.lastError == null ? '' : ' · последняя ошибка: ${status.lastError}'}'
+                                        '${status.lastError == null ? '' : ' · последняя ошибка: ${status.lastError}'}'
                                   : 'Туннель выключен',
                               style: theme.textTheme.bodySmall,
                             ),
@@ -245,9 +256,13 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
       await services.db.getKv(KvKeys.transportProfile),
     );
     final crash = await services.crashReporting.isEnabled();
-    final lastAuditMs = int.tryParse(await services.db.getKv(KvKeys.securityAuditLastAt) ?? '');
+    final lastAuditMs = int.tryParse(
+      await services.db.getKv(KvKeys.securityAuditLastAt) ?? '',
+    );
     final healAt = await services.selfHealing.lastRunAt();
-    final backupMs = int.tryParse(await services.db.getKv(KvKeys.backupLastAt) ?? '');
+    final backupMs = int.tryParse(
+      await services.db.getKv(KvKeys.backupLastAt) ?? '',
+    );
     if (!mounted) {
       return;
     }
@@ -405,7 +420,10 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                     return ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(iconFor(item.severity), color: colorFor(item.severity)),
+                      leading: Icon(
+                        iconFor(item.severity),
+                        color: colorFor(item.severity),
+                      ),
                       title: Text(item.title),
                       subtitle: Text(
                         item.recommendation == null
@@ -446,7 +464,7 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
         report.isHealthy
             ? 'Самовосстановление: проверка целостности пройдена, проблем не найдено.'
             : 'Самовосстановление: проблем ${report.issues.length}, исправлено ${report.repaired}. '
-                '${report.issues.isEmpty ? '' : report.issues.first}',
+                  '${report.issues.isEmpty ? '' : report.issues.first}',
       );
       await _load();
     } catch (error) {
@@ -485,12 +503,18 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
           padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
           child: Row(
             children: <Widget>[
-              Icon(Icons.verified_user_rounded, size: 20, color: scheme.primary),
+              Icon(
+                Icons.verified_user_rounded,
+                size: 20,
+                color: scheme.primary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Надёжность и доверие (шифрование, аудит, бэкапы 3-2-1)',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -518,7 +542,9 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                           Expanded(
                             child: Text(
                               'База данных: ${services.dbEncryption.summary}',
-                              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
@@ -527,7 +553,9 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                       Text(
                         'Ключ SQLCipher хранится в защищённом хранилище ОС; при обновлении существующая база автоматически перешифровывается. '
                         'Аудит проверяет шифрование, блокировку, Vault, утечки, сеть, бэкапы и обновления.',
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Wrap(
@@ -557,7 +585,9 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                           ),
                         ],
                       ),
-                      if (_lastAuditAt != null || _lastSelfHealAt != null || _lastBackupAt != null)
+                      if (_lastAuditAt != null ||
+                          _lastSelfHealAt != null ||
+                          _lastBackupAt != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
@@ -569,13 +599,17 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                               if (_lastBackupAt != null)
                                 'Бэкап: ${formatDateTime(_lastBackupAt!.toLocal())}',
                             ].join(' · '),
-                            style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       const Divider(height: 26),
                       Text(
                         'Скорость передачи (дельта-блоки, gzip, параллельные потоки)',
-                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Row(
@@ -591,7 +625,9 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                                 for (final profile in TransportProfile.values)
                                   DropdownMenuItem<TransportProfile>(
                                     value: profile,
-                                    child: Text('${profile.label} — ${profile.description}'),
+                                    child: Text(
+                                      '${profile.label} — ${profile.description}',
+                                    ),
                                   ),
                               ],
                               onChanged: (value) {
@@ -628,6 +664,7 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                   ),
           ),
         ),
+        const BackupScheduleSection(),
       ],
     );
   }
@@ -686,7 +723,8 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
   Future<void> _pickDirectory(TextEditingController controller) async {
     try {
       final directory = await FilePicker.pickDirectory(
-        dialogTitle: 'Выберите папку для резервных копий (второе/внешнее хранилище)',
+        dialogTitle:
+            'Выберите папку для резервных копий (второе/внешнее хранилище)',
       );
       if (directory == null) {
         return;
@@ -708,7 +746,10 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
   }
 
   Future<void> _saveConfig() async {
-    await ref.read(appServicesProvider).backup.configure(
+    await ref
+        .read(appServicesProvider)
+        .backup
+        .configure(
           secondaryDir: _secondary.text.trim(),
           tertiaryDir: _tertiary.text.trim(),
           retentionCount: _retention,
@@ -718,7 +759,10 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
     }
   }
 
-  Future<String?> _askPassphrase({required String title, required String actionLabel}) async {
+  Future<String?> _askPassphrase({
+    required String title,
+    required String actionLabel,
+  }) async {
     final controller = TextEditingController();
     final result = await showDialog<String>(
       context: context,
@@ -777,9 +821,10 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
     }
     setState(() => _busy = true);
     try {
-      final result = await ref.read(appServicesProvider).backup.createBackup(
-            passphrase: passphrase,
-          );
+      final result = await ref
+          .read(appServicesProvider)
+          .backup
+          .createBackup(passphrase: passphrase);
       if (!mounted) {
         return;
       }
@@ -840,10 +885,10 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
     }
     setState(() => _busy = true);
     try {
-      final result = await ref.read(appServicesProvider).backup.restoreBackup(
-            filePath: info.path,
-            passphrase: passphrase,
-          );
+      final result = await ref
+          .read(appServicesProvider)
+          .backup
+          .restoreBackup(filePath: info.path, passphrase: passphrase);
       if (!mounted) {
         return;
       }
@@ -885,7 +930,9 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
                   Text(
                     'Правило 3-2-1: минимум 3 копии, в 2 разных хранилищах, 1 из них — вне основного устройства. '
                     'Основная копия создаётся в папке данных приложения; укажите вторую папку (другой диск) и внешнюю/облачную папку.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -894,7 +941,8 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
                         child: TextField(
                           controller: _secondary,
                           decoration: const InputDecoration(
-                            labelText: 'Второе хранилище (папка на другом диске/USB)',
+                            labelText:
+                                'Второе хранилище (папка на другом диске/USB)',
                             prefixIcon: Icon(Icons.storage_rounded),
                           ),
                         ),
@@ -938,18 +986,25 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
                           DropdownMenuItem<int>(value: 10, child: Text('10')),
                           DropdownMenuItem<int>(value: 20, child: Text('20')),
                         ],
-                        onChanged: (value) => setState(() => _retention = value ?? 5),
+                        onChanged: (value) =>
+                            setState(() => _retention = value ?? 5),
                       ),
                       const Spacer(),
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : () => unawaited(_saveConfig()),
+                        onPressed: _busy
+                            ? null
+                            : () => unawaited(_saveConfig()),
                         icon: const Icon(Icons.save_outlined, size: 18),
                         label: const Text('Сохранить настройки'),
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
                         onPressed: _busy ? null : _createBackup,
-                        icon: Icon(_busy ? Icons.hourglass_top_rounded : Icons.add_rounded),
+                        icon: Icon(
+                          _busy
+                              ? Icons.hourglass_top_rounded
+                              : Icons.add_rounded,
+                        ),
                         label: const Text('Создать копию'),
                       ),
                     ],
@@ -965,14 +1020,19 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
                           )
                         : ListView.separated(
                             itemCount: _backups.length,
-                            separatorBuilder: (_, _) => const Divider(height: 1),
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final info = _backups[index];
                               return ListTile(
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 leading: const Icon(Icons.archive_outlined),
-                                title: Text(info.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                title: Text(
+                                  info.fileName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                                 subtitle: Text(
                                   '${formatDateTime(info.createdAt.toLocal())} · ${formatBytes(info.sizeBytes)} · '
                                   'устройство: ${info.deviceName.isEmpty ? '—' : info.deviceName}',
@@ -983,7 +1043,9 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
                                   children: <Widget>[
                                     IconButton(
                                       tooltip: 'Восстановить',
-                                      onPressed: _busy ? null : () => unawaited(_restore(info)),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => unawaited(_restore(info)),
                                       icon: const Icon(Icons.restore_rounded),
                                     ),
                                     IconButton(
@@ -997,7 +1059,9 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
                                                   .deleteBackup(info.path);
                                               await _reload();
                                             },
-                                      icon: const Icon(Icons.delete_outline_rounded),
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1026,7 +1090,8 @@ class _CrashReportsDialog extends ConsumerStatefulWidget {
   const _CrashReportsDialog();
 
   @override
-  ConsumerState<_CrashReportsDialog> createState() => _CrashReportsDialogState();
+  ConsumerState<_CrashReportsDialog> createState() =>
+      _CrashReportsDialogState();
 }
 
 class _CrashReportsDialogState extends ConsumerState<_CrashReportsDialog> {
@@ -1039,7 +1104,10 @@ class _CrashReportsDialogState extends ConsumerState<_CrashReportsDialog> {
   }
 
   Future<void> _reload() async {
-    final reports = await ref.read(appServicesProvider).crashReporting.listReports();
+    final reports = await ref
+        .read(appServicesProvider)
+        .crashReporting
+        .listReports();
     if (!mounted) {
       return;
     }
@@ -1061,64 +1129,73 @@ class _CrashReportsDialogState extends ConsumerState<_CrashReportsDialog> {
         child: reports == null
             ? const Center(child: CircularProgressIndicator())
             : reports.isEmpty
-                ? Center(
-                    child: Text(
-                      'Отчётов пока нет. Они сохраняются только при включённом opt-in.',
-                      style: theme.textTheme.bodyMedium,
-                      textAlign: TextAlign.center,
+            ? Center(
+                child: Text(
+                  'Отчётов пока нет. Они сохраняются только при включённом opt-in.',
+                  style: theme.textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : ListView.separated(
+                itemCount: reports.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final item = reports[index];
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.error_outline_rounded,
+                      color: theme.colorScheme.error,
                     ),
-                  )
-                : ListView.separated(
-                    itemCount: reports.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final item = reports[index];
-                      return ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.error_outline_rounded, color: theme.colorScheme.error),
-                        title: Text(
-                          item.message.isEmpty ? item.fileName : item.message,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                    title: Text(
+                      item.message.isEmpty ? item.fileName : item.message,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${formatDateTime(item.timestamp.toLocal())} · ${formatBytes(item.sizeBytes)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        IconButton(
+                          tooltip: 'Копировать отчёт',
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          onPressed: () async {
+                            final text = await ref
+                                .read(appServicesProvider)
+                                .crashReporting
+                                .exportReportText(item.path);
+                            await Clipboard.setData(ClipboardData(text: text));
+                            if (context.mounted) {
+                              _showSnack(
+                                context,
+                                'Текст отчёта скопирован в буфер обмена.',
+                              );
+                            }
+                          },
                         ),
-                        subtitle: Text(
-                          '${formatDateTime(item.timestamp.toLocal())} · ${formatBytes(item.sizeBytes)}',
-                          style: theme.textTheme.bodySmall,
+                        IconButton(
+                          tooltip: context.tr('Удалить'),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                          ),
+                          onPressed: () async {
+                            await ref
+                                .read(appServicesProvider)
+                                .crashReporting
+                                .deleteReport(item.path);
+                            await _reload();
+                          },
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            IconButton(
-                              tooltip: 'Копировать отчёт',
-                              icon: const Icon(Icons.copy_rounded, size: 18),
-                              onPressed: () async {
-                                final text = await ref
-                                    .read(appServicesProvider)
-                                    .crashReporting
-                                    .exportReportText(item.path);
-                                await Clipboard.setData(ClipboardData(text: text));
-                                if (context.mounted) {
-                                  _showSnack(context, 'Текст отчёта скопирован в буфер обмена.');
-                                }
-                              },
-                            ),
-                            IconButton(
-                              tooltip: context.tr('Удалить'),
-                              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                              onPressed: () async {
-                                await ref
-                                    .read(appServicesProvider)
-                                    .crashReporting
-                                    .deleteReport(item.path);
-                                await _reload();
-                              },
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                      ],
+                    ),
+                  );
+                },
+              ),
       ),
       actions: <Widget>[
         if (reports != null && reports.isNotEmpty)

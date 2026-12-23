@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart' as crypto;
 
 import '../../core/crypto/crypto_service.dart';
 import '../../core/models/enums.dart';
+import '../../core/utils/background_tasks.dart';
 import '../../core/utils/path_sanitizer.dart';
 import 'protocol.dart';
 import 'secure_connection.dart';
@@ -151,6 +152,12 @@ class FileTransferSender {
     }
     final raf = await file.open(mode: FileMode.read);
     try {
+      // Адаптивное сжатие: уже сжатые форматы (фото/видео/архивы/PDF и т.п.)
+      // повторно не сжимаем, даже если сжатие включено в настройках.
+      final compressFile = shouldCompressFile(
+        remoteRelativePath.isNotEmpty ? remoteRelativePath : file.path,
+        compress,
+      );
       final ranges = <({int index, int offset, int length})>[];
       final safeBlockSize =
           deltaBlockSize >= 64 * 1024 && deltaBlockSize <= 4 * 1024 * 1024
@@ -247,11 +254,19 @@ class FileTransferSender {
           header['deltaTotalBytes'] = deltaTotalBytes;
         }
         var payload = bytes;
-        if (compress) {
-          final result = compressChunk(bytes);
-          if (result.compressed) {
-            payload = result.data;
-            header['encoding'] = 'gzip';
+        if (compressFile) {
+          if (bytes.length >= backgroundChunkIsolateThreshold) {
+            final result = await compressChunkInBackground(bytes);
+            if (result.compressed) {
+              payload = result.data;
+              header['encoding'] = 'gzip';
+            }
+          } else {
+            final result = compressChunk(bytes);
+            if (result.compressed) {
+              payload = result.data;
+              header['encoding'] = 'gzip';
+            }
           }
         }
         await connection.sendChunkFrame(header, payload);
@@ -283,6 +298,10 @@ class FileTransferSender {
 /// переименованием.
 class FileTransferReceiver {
   FileTransferReceiver._();
+
+  /// Максимальный объём кадров, буферизуемых в памяти во время паузы (32 МБ).
+  /// При превышении приём завершается ошибкой, чтобы не копить данные бесконечно.
+  static int maxPausedBufferBytes = 32 * 1024 * 1024;
 
   static Future<ReceivedFile> receive({
     required SecureConnection connection,
@@ -342,7 +361,8 @@ class FileTransferReceiver {
         );
       } on FileTransferException catch (error) {
         if (control?.isCancelled == true ||
-            error.message == _transferCancelledMessage) {
+            error.message == _transferCancelledMessage ||
+            error.message.contains('Буфер паузы переполнен')) {
           rethrow;
         }
         // Дельта не сошлась по контрольной сумме — .part удалён, повторяем
@@ -442,11 +462,12 @@ class FileTransferReceiver {
     final stopwatch = Stopwatch()..start();
     var lastProgressAt = 0;
     final pendingFrames = <ChunkFrame>[];
+    var pendingBytes = 0;
     final abortProcess = Completer<void>();
     var processingFrames = false;
     StreamSubscription<ChunkFrame>? subscription;
 
-    void handleFrame(ChunkFrame frame) {
+    Future<void> handleFrame(ChunkFrame frame) async {
       if (chunkError != null) {
         return;
       }
@@ -457,9 +478,19 @@ class FileTransferReceiver {
       var payload = frame.data;
       if (frame.header['encoding'] == 'gzip') {
         try {
-          payload = decompressChunk(frame.data);
+          final declared = (frame.header['length'] as num?)?.toInt();
+          if (frame.data.length >= backgroundChunkIsolateThreshold ||
+              (declared != null &&
+                  declared >= backgroundChunkIsolateThreshold)) {
+            payload = await decompressChunkInBackground(frame.data);
+          } else {
+            payload = decompressChunk(frame.data);
+          }
         } catch (_) {
-          chunkError = 'Не удалось распаковать сжатый чанк';
+          chunkError ??= 'Не удалось распаковать сжатый чанк';
+          return;
+        }
+        if (chunkError != null) {
           return;
         }
       }
@@ -541,6 +572,7 @@ class FileTransferReceiver {
         while (pendingFrames.isNotEmpty) {
           if (chunkError != null) {
             pendingFrames.clear();
+            pendingBytes = 0;
             break;
           }
           if (control != null) {
@@ -552,17 +584,23 @@ class FileTransferReceiver {
               ]);
               if (abortProcess.isCompleted) {
                 pendingFrames.clear();
+                pendingBytes = 0;
                 break;
               }
               control.throwIfCancelled();
             } on FileTransferException catch (error) {
               chunkError ??= error.message;
               pendingFrames.clear();
+              pendingBytes = 0;
               break;
             }
           }
           final frame = pendingFrames.removeAt(0);
-          handleFrame(frame);
+          pendingBytes -= frame.data.length;
+          if (pendingBytes < 0) {
+            pendingBytes = 0;
+          }
+          await handleFrame(frame);
         }
       } finally {
         processingFrames = false;
@@ -580,7 +618,21 @@ class FileTransferReceiver {
         if (chunkError != null) {
           return;
         }
+        final paused = control?.isPaused == true;
         pendingFrames.add(frame);
+        pendingBytes += frame.data.length;
+        if (paused && pendingBytes > maxPausedBufferBytes) {
+          // Буфер паузы переполнен: не копим кадры бесконечно, а завершаем
+          // приём ошибкой (абонент должен снять паузу/повторить передачу).
+          chunkError = 'Буфер паузы переполнен — передача остановлена';
+          pendingFrames.clear();
+          pendingBytes = 0;
+          if (!abortProcess.isCompleted) {
+            abortProcess.complete();
+          }
+          unawaited(subscription?.cancel());
+          return;
+        }
         if (!processingFrames) {
           unawaited(processFrames());
         }
@@ -631,11 +683,16 @@ class FileTransferReceiver {
       if (control == null) {
         result = await requestFuture;
       } else {
+        // Поздняя ошибка requestFuture после гонки не должна стать unhandled.
+        unawaited(requestFuture.then<void>((_) {}, onError: (Object _) {}));
         result = await Future.any<Map<String, dynamic>>(
           <Future<Map<String, dynamic>>>[
             requestFuture,
             control.whenCancelled.then<Map<String, dynamic>>((_) {
               throw const FileTransferException(_transferCancelledMessage);
+            }),
+            abortProcess.future.then<Map<String, dynamic>>((_) {
+              throw FileTransferException(chunkError ?? 'Приём файла прерван');
             }),
           ],
         );
@@ -643,6 +700,7 @@ class FileTransferReceiver {
     } catch (_) {
       // Обрыв соединения или отмена: оставляем .part для докачки при следующем запуске.
       pendingFrames.clear();
+      pendingBytes = 0;
       if (!abortProcess.isCompleted) {
         abortProcess.complete();
       }
@@ -659,7 +717,7 @@ class FileTransferReceiver {
       rethrow;
     }
 
-    if (control != null) {
+    if (control != null && chunkError == null) {
       if (control.isPaused) {
         try {
           await control.waitIfPaused();
@@ -768,6 +826,14 @@ class FileTransferReceiver {
 class FilePushReceiver {
   FilePushReceiver._();
 
+  /// Максимальный объём кадров, буферизуемых в памяти во время паузы (32 МБ).
+  /// При превышении приём завершается ошибкой, чтобы не копить данные бесконечно.
+  static int maxPauseBufferBytes = 32 * 1024 * 1024;
+
+  /// Псевдоним для единообразия с [FileTransferReceiver.maxPausedBufferBytes].
+  static int get maxPausedBufferBytes => maxPauseBufferBytes;
+  static set maxPausedBufferBytes(int value) => maxPauseBufferBytes = value;
+
   static Future<ReceivedFile> receive({
     required SecureConnection connection,
     required CryptoService crypto,
@@ -800,6 +866,11 @@ class FilePushReceiver {
     Timer? timer;
     var receivedBytes = 0;
     var controlPaused = false;
+    var pauseWaitInFlight = false;
+    final pausedFrames = <ChunkFrame>[];
+    var pausedBytes = 0;
+    final pendingFrames = <ChunkFrame>[];
+    var processingFrames = false;
     final stopwatch = Stopwatch()..start();
     var lastProgressAt = 0;
 
@@ -808,6 +879,9 @@ class FilePushReceiver {
         return;
       }
       timer?.cancel();
+      pausedFrames.clear();
+      pausedBytes = 0;
+      pendingFrames.clear();
       final sub = subscription;
       subscription = null;
       if (sub != null) {
@@ -829,6 +903,9 @@ class FilePushReceiver {
         return;
       }
       timer?.cancel();
+      pausedFrames.clear();
+      pausedBytes = 0;
+      pendingFrames.clear();
       final sub = subscription;
       subscription = null;
       if (sub != null) {
@@ -851,12 +928,124 @@ class FilePushReceiver {
     void resetIdleTimer() {
       timer?.cancel();
       timer = Timer(timeout, () {
-        fail(const FileTransferException('Таймаут приёма загружаемого файла'));
+        fail(FileTransferException('Таймаут приёма загружаемого файла'));
       });
     }
 
-    // Приостанавливает подписку на чанки и idle-таймер на время паузы
-    // (события потока буферизуются подпиской до возобновления).
+    Future<void> handleFrame(ChunkFrame frame) async {
+      if (completer.isCompleted) {
+        return;
+      }
+      if (!controlPaused) {
+        resetIdleTimer();
+      }
+      if (frame.sha256 != expectedSha256) {
+        fail(
+          const FileTransferException(
+            'SHA-256 в заголовке чанка не совпадает с ожидаемым',
+          ),
+        );
+        return;
+      }
+      if (frame.offset != receivedBytes) {
+        fail(
+          FileTransferException(
+            'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes',
+          ),
+        );
+        return;
+      }
+      var payload = frame.data;
+      if (frame.header['encoding'] == 'gzip') {
+        try {
+          final declared = (frame.header['length'] as num?)?.toInt();
+          if (frame.data.length >= backgroundChunkIsolateThreshold ||
+              (declared != null &&
+                  declared >= backgroundChunkIsolateThreshold)) {
+            payload = await decompressChunkInBackground(frame.data);
+          } else {
+            payload = decompressChunk(frame.data);
+          }
+        } catch (_) {
+          fail(
+            const FileTransferException('Не удалось распаковать сжатый чанк'),
+          );
+          return;
+        }
+        if (completer.isCompleted) {
+          return;
+        }
+      }
+      final declaredLength = (frame.header['length'] as num?)?.toInt();
+      if (declaredLength != null && declaredLength != payload.length) {
+        fail(
+          const FileTransferException('Длина чанка не совпадает с заголовком'),
+        );
+        return;
+      }
+      try {
+        raf.writeFromSync(payload);
+      } catch (error) {
+        fail(FileTransferException('Ошибка записи .part: $error'));
+        return;
+      }
+      receivedBytes += payload.length;
+      if (receivedBytes > expectedSize) {
+        fail(
+          FileTransferException(
+            'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',
+          ),
+        );
+        return;
+      }
+      final nowMicros = stopwatch.elapsedMicroseconds;
+      if (onProgress != null &&
+          (receivedBytes >= expectedSize ||
+              nowMicros - lastProgressAt >= 100000)) {
+        lastProgressAt = nowMicros;
+        final seconds = nowMicros / 1000000.0;
+        final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
+        onProgress(receivedBytes, expectedSize, speed);
+      }
+      if (receivedBytes >= expectedSize) {
+        finish();
+      }
+    }
+
+    Future<void> processFrames() async {
+      if (processingFrames) {
+        return;
+      }
+      processingFrames = true;
+      try {
+        while (!completer.isCompleted && !controlPaused) {
+          final ChunkFrame frame;
+          if (pausedFrames.isNotEmpty) {
+            frame = pausedFrames.removeAt(0);
+            pausedBytes -= frame.data.length;
+            if (pausedBytes < 0) {
+              pausedBytes = 0;
+            }
+          } else if (pendingFrames.isNotEmpty) {
+            frame = pendingFrames.removeAt(0);
+          } else {
+            break;
+          }
+          await handleFrame(frame);
+        }
+      } finally {
+        processingFrames = false;
+        if (!completer.isCompleted &&
+            !controlPaused &&
+            (pausedFrames.isNotEmpty || pendingFrames.isNotEmpty)) {
+          unawaited(processFrames());
+        }
+      }
+    }
+
+    // Переводит приём в режим паузы: подписка остаётся активной, но кадры
+    // складываются в локальную очередь pausedFrames (с ограничением объёма).
+    // При возобновлении очередь обрабатывается в исходном порядке.
     void enterPauseIfNeeded() {
       final ctrl = control;
       if (ctrl == null || controlPaused) {
@@ -871,31 +1060,56 @@ class FilePushReceiver {
       }
       controlPaused = true;
       timer?.cancel();
-      try {
-        subscription?.pause();
-      } catch (_) {}
+      if (pauseWaitInFlight) {
+        return;
+      }
+      pauseWaitInFlight = true;
       unawaited(
         ctrl.waitIfPaused().then(
           (_) {
-            controlPaused = false;
+            pauseWaitInFlight = false;
             if (completer.isCompleted) {
               return;
             }
-            try {
-              subscription?.resume();
-            } catch (_) {}
-            if (expectedSize == 0) {
+            controlPaused = false;
+            if (expectedSize == 0 &&
+                pausedFrames.isEmpty &&
+                pendingFrames.isEmpty) {
               finish();
-            } else {
-              resetIdleTimer();
+              return;
+            }
+            resetIdleTimer();
+            if (pausedFrames.isNotEmpty || pendingFrames.isNotEmpty) {
+              unawaited(processFrames());
             }
           },
           onError: (Object _) {
+            pauseWaitInFlight = false;
             controlPaused = false;
             fail(const FileTransferException(_transferCancelledMessage));
           },
         ),
       );
+    }
+
+    void enqueueFrame(ChunkFrame frame) {
+      final ctrl = control;
+      if (controlPaused || (ctrl != null && ctrl.isPaused)) {
+        pausedFrames.add(frame);
+        pausedBytes += frame.data.length;
+        if (pausedBytes > maxPauseBufferBytes) {
+          fail(
+            const FileTransferException(
+              'Буфер паузы переполнен — передача остановлена',
+            ),
+          );
+        }
+        return;
+      }
+      pendingFrames.add(frame);
+      if (!processingFrames) {
+        unawaited(processFrames());
+      }
     }
 
     resetIdleTimer();
@@ -908,72 +1122,7 @@ class FilePushReceiver {
         if (completer.isCompleted) {
           return;
         }
-        if (!controlPaused) {
-          resetIdleTimer();
-        }
-        if (frame.sha256 != expectedSha256) {
-          fail(
-            const FileTransferException(
-              'SHA-256 в заголовке чанка не совпадает с ожидаемым',
-            ),
-          );
-          return;
-        }
-        if (frame.offset != receivedBytes) {
-          fail(
-            FileTransferException(
-              'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes',
-            ),
-          );
-          return;
-        }
-        var payload = frame.data;
-        if (frame.header['encoding'] == 'gzip') {
-          try {
-            payload = decompressChunk(frame.data);
-          } catch (_) {
-            fail(
-              const FileTransferException('Не удалось распаковать сжатый чанк'),
-            );
-            return;
-          }
-        }
-        final declaredLength = (frame.header['length'] as num?)?.toInt();
-        if (declaredLength != null && declaredLength != payload.length) {
-          fail(
-            const FileTransferException(
-              'Длина чанка не совпадает с заголовком',
-            ),
-          );
-          return;
-        }
-        try {
-          raf.writeFromSync(payload);
-        } catch (error) {
-          fail(FileTransferException('Ошибка записи .part: $error'));
-          return;
-        }
-        receivedBytes += payload.length;
-        if (receivedBytes > expectedSize) {
-          fail(
-            FileTransferException(
-              'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',
-            ),
-          );
-          return;
-        }
-        final nowMicros = stopwatch.elapsedMicroseconds;
-        if (onProgress != null &&
-            (receivedBytes >= expectedSize ||
-                nowMicros - lastProgressAt >= 100000)) {
-          lastProgressAt = nowMicros;
-          final seconds = nowMicros / 1000000.0;
-          final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
-          onProgress(receivedBytes, expectedSize, speed);
-        }
-        if (receivedBytes >= expectedSize) {
-          finish();
-        }
+        enqueueFrame(frame);
       },
       onError: (Object error) {
         fail(FileTransferException('Ошибка потока чанков: $error'));
@@ -999,7 +1148,10 @@ class FilePushReceiver {
       );
       enterPauseIfNeeded();
     }
-    if (expectedSize == 0 && !controlPaused) {
+    if (expectedSize == 0 &&
+        !controlPaused &&
+        pausedFrames.isEmpty &&
+        pendingFrames.isEmpty) {
       finish();
     }
 

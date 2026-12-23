@@ -9575,6 +9575,18 @@ class $TransferHistoryTable extends TransferHistory
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _remoteRelativePathMeta =
+      const VerificationMeta('remoteRelativePath');
+  @override
+  late final GeneratedColumn<String> remoteRelativePath =
+      GeneratedColumn<String>(
+        'remote_relative_path',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
   static const VerificationMeta _startedAtMeta = const VerificationMeta(
     'startedAt',
   );
@@ -9611,6 +9623,7 @@ class $TransferHistoryTable extends TransferHistory
     error,
     sha256,
     localPath,
+    remoteRelativePath,
     startedAt,
     updatedAt,
   ];
@@ -9700,6 +9713,15 @@ class $TransferHistoryTable extends TransferHistory
         localPath.isAcceptableOrUnknown(data['local_path']!, _localPathMeta),
       );
     }
+    if (data.containsKey('remote_relative_path')) {
+      context.handle(
+        _remoteRelativePathMeta,
+        remoteRelativePath.isAcceptableOrUnknown(
+          data['remote_relative_path']!,
+          _remoteRelativePathMeta,
+        ),
+      );
+    }
     if (data.containsKey('started_at')) {
       context.handle(
         _startedAtMeta,
@@ -9773,6 +9795,10 @@ class $TransferHistoryTable extends TransferHistory
         DriftSqlType.string,
         data['${effectivePrefix}local_path'],
       )!,
+      remoteRelativePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}remote_relative_path'],
+      )!,
       startedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}started_at'],
@@ -9804,6 +9830,9 @@ class TransferHistoryRow extends DataClass
   final String? error;
   final String sha256;
   final String localPath;
+
+  /// Относительный путь файла на удалённом устройстве (для точечного повтора).
+  final String remoteRelativePath;
   final DateTime startedAt;
   final DateTime updatedAt;
   const TransferHistoryRow({
@@ -9819,6 +9848,7 @@ class TransferHistoryRow extends DataClass
     this.error,
     required this.sha256,
     required this.localPath,
+    required this.remoteRelativePath,
     required this.startedAt,
     required this.updatedAt,
   });
@@ -9839,6 +9869,7 @@ class TransferHistoryRow extends DataClass
     }
     map['sha256'] = Variable<String>(sha256);
     map['local_path'] = Variable<String>(localPath);
+    map['remote_relative_path'] = Variable<String>(remoteRelativePath);
     map['started_at'] = Variable<DateTime>(startedAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -9860,6 +9891,7 @@ class TransferHistoryRow extends DataClass
           : Value(error),
       sha256: Value(sha256),
       localPath: Value(localPath),
+      remoteRelativePath: Value(remoteRelativePath),
       startedAt: Value(startedAt),
       updatedAt: Value(updatedAt),
     );
@@ -9883,6 +9915,9 @@ class TransferHistoryRow extends DataClass
       error: serializer.fromJson<String?>(json['error']),
       sha256: serializer.fromJson<String>(json['sha256']),
       localPath: serializer.fromJson<String>(json['localPath']),
+      remoteRelativePath: serializer.fromJson<String>(
+        json['remoteRelativePath'],
+      ),
       startedAt: serializer.fromJson<DateTime>(json['startedAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -9903,6 +9938,7 @@ class TransferHistoryRow extends DataClass
       'error': serializer.toJson<String?>(error),
       'sha256': serializer.toJson<String>(sha256),
       'localPath': serializer.toJson<String>(localPath),
+      'remoteRelativePath': serializer.toJson<String>(remoteRelativePath),
       'startedAt': serializer.toJson<DateTime>(startedAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -9921,6 +9957,7 @@ class TransferHistoryRow extends DataClass
     Value<String?> error = const Value.absent(),
     String? sha256,
     String? localPath,
+    String? remoteRelativePath,
     DateTime? startedAt,
     DateTime? updatedAt,
   }) => TransferHistoryRow(
@@ -9936,6 +9973,7 @@ class TransferHistoryRow extends DataClass
     error: error.present ? error.value : this.error,
     sha256: sha256 ?? this.sha256,
     localPath: localPath ?? this.localPath,
+    remoteRelativePath: remoteRelativePath ?? this.remoteRelativePath,
     startedAt: startedAt ?? this.startedAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -9957,6 +9995,9 @@ class TransferHistoryRow extends DataClass
       error: data.error.present ? data.error.value : this.error,
       sha256: data.sha256.present ? data.sha256.value : this.sha256,
       localPath: data.localPath.present ? data.localPath.value : this.localPath,
+      remoteRelativePath: data.remoteRelativePath.present
+          ? data.remoteRelativePath.value
+          : this.remoteRelativePath,
       startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -9977,6 +10018,7 @@ class TransferHistoryRow extends DataClass
           ..write('error: $error, ')
           ..write('sha256: $sha256, ')
           ..write('localPath: $localPath, ')
+          ..write('remoteRelativePath: $remoteRelativePath, ')
           ..write('startedAt: $startedAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -9997,6 +10039,7 @@ class TransferHistoryRow extends DataClass
     error,
     sha256,
     localPath,
+    remoteRelativePath,
     startedAt,
     updatedAt,
   );
@@ -10016,6 +10059,7 @@ class TransferHistoryRow extends DataClass
           other.error == this.error &&
           other.sha256 == this.sha256 &&
           other.localPath == this.localPath &&
+          other.remoteRelativePath == this.remoteRelativePath &&
           other.startedAt == this.startedAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -10033,6 +10077,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
   final Value<String?> error;
   final Value<String> sha256;
   final Value<String> localPath;
+  final Value<String> remoteRelativePath;
   final Value<DateTime> startedAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -10049,6 +10094,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     this.error = const Value.absent(),
     this.sha256 = const Value.absent(),
     this.localPath = const Value.absent(),
+    this.remoteRelativePath = const Value.absent(),
     this.startedAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -10066,6 +10112,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     this.error = const Value.absent(),
     this.sha256 = const Value.absent(),
     this.localPath = const Value.absent(),
+    this.remoteRelativePath = const Value.absent(),
     required DateTime startedAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -10085,6 +10132,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     Expression<String>? error,
     Expression<String>? sha256,
     Expression<String>? localPath,
+    Expression<String>? remoteRelativePath,
     Expression<DateTime>? startedAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -10102,6 +10150,8 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
       if (error != null) 'error': error,
       if (sha256 != null) 'sha256': sha256,
       if (localPath != null) 'local_path': localPath,
+      if (remoteRelativePath != null)
+        'remote_relative_path': remoteRelativePath,
       if (startedAt != null) 'started_at': startedAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -10121,6 +10171,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     Value<String?>? error,
     Value<String>? sha256,
     Value<String>? localPath,
+    Value<String>? remoteRelativePath,
     Value<DateTime>? startedAt,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -10138,6 +10189,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
       error: error ?? this.error,
       sha256: sha256 ?? this.sha256,
       localPath: localPath ?? this.localPath,
+      remoteRelativePath: remoteRelativePath ?? this.remoteRelativePath,
       startedAt: startedAt ?? this.startedAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -10183,6 +10235,9 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     if (localPath.present) {
       map['local_path'] = Variable<String>(localPath.value);
     }
+    if (remoteRelativePath.present) {
+      map['remote_relative_path'] = Variable<String>(remoteRelativePath.value);
+    }
     if (startedAt.present) {
       map['started_at'] = Variable<DateTime>(startedAt.value);
     }
@@ -10210,6 +10265,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
           ..write('error: $error, ')
           ..write('sha256: $sha256, ')
           ..write('localPath: $localPath, ')
+          ..write('remoteRelativePath: $remoteRelativePath, ')
           ..write('startedAt: $startedAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -15275,6 +15331,7 @@ typedef $$TransferHistoryTableCreateCompanionBuilder =
       Value<String?> error,
       Value<String> sha256,
       Value<String> localPath,
+      Value<String> remoteRelativePath,
       required DateTime startedAt,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -15293,6 +15350,7 @@ typedef $$TransferHistoryTableUpdateCompanionBuilder =
       Value<String?> error,
       Value<String> sha256,
       Value<String> localPath,
+      Value<String> remoteRelativePath,
       Value<DateTime> startedAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -15364,6 +15422,11 @@ class $$TransferHistoryTableFilterComposer
 
   ColumnFilters<String> get localPath => $composableBuilder(
     column: $table.localPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get remoteRelativePath => $composableBuilder(
+    column: $table.remoteRelativePath,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -15447,6 +15510,11 @@ class $$TransferHistoryTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get remoteRelativePath => $composableBuilder(
+    column: $table.remoteRelativePath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get startedAt => $composableBuilder(
     column: $table.startedAt,
     builder: (column) => ColumnOrderings(column),
@@ -15507,6 +15575,11 @@ class $$TransferHistoryTableAnnotationComposer
   GeneratedColumn<String> get localPath =>
       $composableBuilder(column: $table.localPath, builder: (column) => column);
 
+  GeneratedColumn<String> get remoteRelativePath => $composableBuilder(
+    column: $table.remoteRelativePath,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get startedAt =>
       $composableBuilder(column: $table.startedAt, builder: (column) => column);
 
@@ -15563,6 +15636,7 @@ class $$TransferHistoryTableTableManager
                 Value<String?> error = const Value.absent(),
                 Value<String> sha256 = const Value.absent(),
                 Value<String> localPath = const Value.absent(),
+                Value<String> remoteRelativePath = const Value.absent(),
                 Value<DateTime> startedAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -15579,6 +15653,7 @@ class $$TransferHistoryTableTableManager
                 error: error,
                 sha256: sha256,
                 localPath: localPath,
+                remoteRelativePath: remoteRelativePath,
                 startedAt: startedAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -15597,6 +15672,7 @@ class $$TransferHistoryTableTableManager
                 Value<String?> error = const Value.absent(),
                 Value<String> sha256 = const Value.absent(),
                 Value<String> localPath = const Value.absent(),
+                Value<String> remoteRelativePath = const Value.absent(),
                 required DateTime startedAt,
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -15613,6 +15689,7 @@ class $$TransferHistoryTableTableManager
                 error: error,
                 sha256: sha256,
                 localPath: localPath,
+                remoteRelativePath: remoteRelativePath,
                 startedAt: startedAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
