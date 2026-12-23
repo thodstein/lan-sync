@@ -228,7 +228,6 @@ void main() {
       tester,
     ) async {
       final semanticsHandle = tester.ensureSemantics();
-      addTearDown(semanticsHandle.dispose);
       await tester.pumpWidget(
         const MaterialApp(
           locale: Locale('ru'),
@@ -242,6 +241,7 @@ void main() {
       expect(find.byType(SkeletonBox), findsWidgets);
       expect(find.byType(SkeletonCard), findsWidgets);
       expect(find.bySemanticsLabel('Загрузка…'), findsOneWidget);
+      semanticsHandle.dispose();
     });
 
     testWidgets('Text переводится на немецкий и испанский', (tester) async {

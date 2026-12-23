@@ -78,7 +78,7 @@ void main() {
 
     test('русская локаль и неизвестные коды возвращают исходные строки', () {
       for (final key in _screenStrings.keys) {
-        for (final code in <String>['ru', 'system', 'de']) {
+        for (final code in <String>['ru', 'system', 'fr']) {
           expect(
             translateRu(key, languageCode: code),
             key,

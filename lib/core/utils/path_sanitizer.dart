@@ -72,15 +72,19 @@ class PathSanitizer {
     if (name.isEmpty || name == '.' || name == '..') {
       return 'unnamed';
     }
+    // Windows считает зарезервированным устройство до первой точки:
+    // `AUX`, `AUX.txt` и `AUX.txt.extra` эквивалентны устройству AUX.
+    final firstDot = name.indexOf('.');
+    final deviceCandidate = firstDot > 0 ? name.substring(0, firstDot) : name;
+    if (_reservedNames.contains(deviceCandidate.toUpperCase())) {
+      name = '_$name';
+    }
     var extension = '';
     var stem = name;
     final lastDot = name.lastIndexOf('.');
     if (lastDot > 0 && lastDot < name.length - 1) {
       stem = name.substring(0, lastDot);
       extension = name.substring(lastDot);
-    }
-    if (_reservedNames.contains(stem.toUpperCase())) {
-      stem = '_$stem';
     }
     if (extension.length > 24) {
       extension = _trimTrailingDotsAndSpaces(extension.substring(0, 24));

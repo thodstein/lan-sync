@@ -245,10 +245,13 @@ QuickShareTarget parseQrPayload(String raw) {
     final sid = (q['sid'] ?? '').trim();
     final pin = (q['pin'] ?? '').trim();
     if (host.isEmpty ||
+        InternetAddress.tryParse(host) == null ||
         port == null ||
         port <= 0 ||
         port > 65535 ||
         sid.isEmpty ||
+        sid.length > 128 ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(sid) ||
         pin.isEmpty ||
         !RegExp(r'^\d{4,8}$').hasMatch(pin)) {
       throw const QuickShareException('В ссылке нет обязательных данных');
