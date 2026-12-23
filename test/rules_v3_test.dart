@@ -219,7 +219,8 @@ void main() {
       final work = CronExpression.parse('*/15 9-17 * * 1-5');
       expect(work.matches(DateTime(2026, 12, 24, 9, 0)), isTrue);
       expect(work.matches(DateTime(2026, 12, 24, 17, 45)), isTrue);
-      expect(work.matches(DateTime(2026, 12, 24, 17, 30)), isFalse);
+      expect(work.matches(DateTime(2026, 12, 24, 17, 30)), isTrue);
+      expect(work.matches(DateTime(2026, 12, 24, 17, 31)), isFalse);
       expect(work.matches(DateTime(2026, 12, 24, 8, 45)), isFalse);
       // 2026-12-27 — воскресенье.
       expect(work.matches(DateTime(2026, 12, 27, 10, 0)), isFalse);

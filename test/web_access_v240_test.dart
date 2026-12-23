@@ -185,6 +185,14 @@ List<Map<String, dynamic>> _flattenFolders(dynamic folders) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // TestWidgetsFlutterBinding подменяет HttpClient ответом 400; тесты
+  // обращаются к реальному локальному HttpServer/HttpClient, поэтому
+  // возвращаем стандартную реализацию на время набора.
+  final previousHttpOverrides = HttpOverrides.current;
+  HttpOverrides.global = null;
+  tearDownAll(() {
+    HttpOverrides.global = previousHttpOverrides;
+  });
 
   group('Веб-кабинет 2.0 + PWA', () {
     test('PWA-ресурсы, security-заголовки и CSP', () async {

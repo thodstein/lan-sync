@@ -355,14 +355,15 @@ void main() {
           h.voiceA.toggleMute();
           expect(h.voiceA.currentCall?.muted, isTrue);
 
-          // Некорректные входящие кадры игнорируются.
+          // Некорректные входящие кадры игнорируются: устаревший seq,
+          // чужой callId и кадр больше допустимого размера.
           final before = h.audioB.played.length;
           final callId = h.voiceB.currentCall!.callId;
           h.voiceB.handleIncomingCallEvent(h.link.serverConn, <String, dynamic>{
             'event': 'chat_call_audio',
             'data': <String, dynamic>{
               'callId': callId,
-              'seq': 100,
+              'seq': 1,
               'data': base64Encode(List<int>.filled(1280, 0x44)),
             },
           });
