@@ -17,6 +17,7 @@ import '../../network/web/web_access_service.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import '../widgets/skeleton.dart';
 
 class ShareLinksDialog extends ConsumerStatefulWidget {
   const ShareLinksDialog({super.key});
@@ -298,7 +299,11 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
 
   Widget _buildBody(ThemeData theme, ColorScheme scheme) {
     if (_loading && _links.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList(
+        itemCount: 3,
+        padding: EdgeInsets.zero,
+        lines: 2,
+      );
     }
     if (_error != null && _links.isEmpty) {
       return Center(
@@ -548,7 +553,11 @@ class _CreateShareLinkDialogState
 
   Widget _buildEntries(ThemeData theme, ColorScheme scheme) {
     if (_loadingEntries) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList(
+        itemCount: 4,
+        padding: EdgeInsets.zero,
+        lines: 2,
+      );
     }
     if (_entriesError != null) {
       return Center(

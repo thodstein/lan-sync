@@ -10306,6 +10306,34 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TransferHistoryTable transferHistory = $TransferHistoryTable(
     this,
   );
+  late final Index idxFileIndexRelCat = Index(
+    'idx_file_index_rel_cat',
+    'CREATE INDEX idx_file_index_rel_cat ON file_index (relative_path, category)',
+  );
+  late final Index idxFileIndexState = Index(
+    'idx_file_index_state',
+    'CREATE INDEX idx_file_index_state ON file_index (sync_state)',
+  );
+  late final Index idxSyncLogsTimestamp = Index(
+    'idx_sync_logs_timestamp',
+    'CREATE INDEX idx_sync_logs_timestamp ON sync_logs (timestamp)',
+  );
+  late final Index idxChatMessagesPeerSent = Index(
+    'idx_chat_messages_peer_sent',
+    'CREATE INDEX idx_chat_messages_peer_sent ON chat_messages (peer_id, sent_at)',
+  );
+  late final Index idxChatMessagesGroupSent = Index(
+    'idx_chat_messages_group_sent',
+    'CREATE INDEX idx_chat_messages_group_sent ON chat_messages (group_id, sent_at)',
+  );
+  late final Index idxTransferHistoryUpdated = Index(
+    'idx_transfer_history_updated',
+    'CREATE INDEX idx_transfer_history_updated ON transfer_history (updated_at)',
+  );
+  late final Index idxTransferHistoryStatus = Index(
+    'idx_transfer_history_status',
+    'CREATE INDEX idx_transfer_history_status ON transfer_history (status)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -10330,6 +10358,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     remoteQueueEntries,
     notificationEntries,
     transferHistory,
+    idxFileIndexRelCat,
+    idxFileIndexState,
+    idxSyncLogsTimestamp,
+    idxChatMessagesPeerSent,
+    idxChatMessagesGroupSent,
+    idxTransferHistoryUpdated,
+    idxTransferHistoryStatus,
   ];
 }
 

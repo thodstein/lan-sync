@@ -29,9 +29,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '2.4.0',
+    defaultValue: '3.0.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 19);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 20);
 
   static String get display => 'v$version (сборка $build)';
 }
@@ -251,6 +251,8 @@ class UpdateService {
     bool? isWindowsOverride,
     DateTime Function()? clock,
     void Function(int exitCode)? exitCallback,
+    Future<bool> Function(String path)? androidSignatureVerifier,
+    Future<SignatureState> Function(String path)? windowsSignatureVerifier,
   }) : assert(db != null || kvStore != null, 'Нужен db или kvStore'),
        _store = kvStore ?? _DbUpdateKvStore(db!),
        _crypto = crypto,
@@ -260,7 +262,11 @@ class UpdateService {
        _isAndroidOverride = isAndroidOverride,
        _isWindowsOverride = isWindowsOverride,
        _clock = clock ?? DateTime.now,
-       _exitCallback = exitCallback ?? exit;
+       _exitCallback = exitCallback ?? exit,
+       _androidSignatureVerifier =
+           androidSignatureVerifier ?? NativeBridge.verifyApkSignature,
+       _windowsSignatureVerifier =
+           windowsSignatureVerifier ?? NativeBridge.checkWindowsSignature;
 
   static const String updateManifestAssetName = 'lan-sync-update.json';
   static const String androidAssetName = 'lan-sync-android-universal.apk';
@@ -276,6 +282,8 @@ class UpdateService {
   final bool? _isWindowsOverride;
   final DateTime Function() _clock;
   final void Function(int exitCode) _exitCallback;
+  final Future<bool> Function(String path) _androidSignatureVerifier;
+  final Future<SignatureState> Function(String path) _windowsSignatureVerifier;
 
   final StreamController<UpdateState> _stateController =
       StreamController<UpdateState>.broadcast();
@@ -959,13 +967,53 @@ class UpdateService {
       _emit(next);
       return next;
     }
-    _emit(
-      _state.copyWith(
-        phase: UpdatePhase.installing,
-        message: 'Запуск установки обновления…',
-      ),
-    );
     try {
+      // Дополнительная проверка подлинности помимо SHA-256 из манифеста:
+      // APK должен быть подписан тем же сертификатом, что и установленное
+      // приложение; файл Windows не должен иметь недействительную подпись.
+      if (isAndroid) {
+        bool signatureOk = false;
+        try {
+          signatureOk = await _androidSignatureVerifier(path);
+        } catch (_) {
+          signatureOk = false;
+        }
+        if (!signatureOk) {
+          const message =
+              'Подпись APK не совпадает с установленным LAN Sync. Обновление отклонено.';
+          final next = _state.copyWith(
+            phase: UpdatePhase.error,
+            message: message,
+          );
+          _emit(next);
+          await _log(status: SyncLogStatus.error.name, message: message);
+          return next;
+        }
+      } else if (isWindows) {
+        SignatureState signature = SignatureState.unavailable;
+        try {
+          signature = await _windowsSignatureVerifier(path);
+        } catch (_) {
+          signature = SignatureState.unavailable;
+        }
+        if (signature == SignatureState.invalid) {
+          const message =
+              'Authenticode-подпись файла обновления недействительна. Обновление отклонено.';
+          final next = _state.copyWith(
+            phase: UpdatePhase.error,
+            message: message,
+          );
+          _emit(next);
+          await _log(status: SyncLogStatus.error.name, message: message);
+          return next;
+        }
+      }
+      _emit(
+        _state.copyWith(
+          phase: UpdatePhase.installing,
+          message: 'Запуск установки обновления…',
+        ),
+      );
       if (isAndroid) {
         final status = await NativeBridge.installApk(path);
         if (status == 'started') {

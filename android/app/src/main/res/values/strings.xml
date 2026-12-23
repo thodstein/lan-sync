@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_quick_share">Быстрая отправка</string>
+    <string name="shortcut_quick_share_long">Отправить файлы без сопряжения</string>
+    <string name="shortcut_photo_backup">Фото-бэкап</string>
+    <string name="shortcut_photo_backup_long">Фото-бэкап на ПК</string>
+    <string name="shortcut_sync">Синхронизировать</string>
+    <string name="shortcut_sync_long">Синхронизировать сейчас</string>
+    <string name="shortcut_chat">Чат</string>
+    <string name="shortcut_chat_long">Открыть LAN-чат</string>
+    <string name="tile_quick_share">LAN Sync Quick Share</string>
+    <string name="tile_photo_backup">LAN Sync Photo Backup</string>
+    <string name="tile_sync_now">LAN Sync Sync</string>
+</resources>

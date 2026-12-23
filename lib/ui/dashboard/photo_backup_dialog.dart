@@ -11,6 +11,7 @@ import '../../sync/backup/photo_backup_service.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import '../widgets/skeleton.dart';
 
 /// Диалог «Фото-бэкап Android → ПК».
 ///
@@ -242,8 +243,8 @@ class _PhotoBackupDialogState extends ConsumerState<PhotoBackupDialog> {
   ) {
     if (_loading) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 28),
-        child: Center(child: CircularProgressIndicator()),
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: SkeletonList(itemCount: 3, padding: EdgeInsets.zero, lines: 2),
       );
     }
     final loadError = _loadError;

@@ -1,11 +1,26 @@
 /// Мост к нативным MethodChannel-методам (Android / Windows).
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+/// Результат проверки подписи обновления (APK / Authenticode Windows).
+enum SignatureState { valid, invalid, notSigned, unavailable }
+
+/// Действие (кнопка) в системном уведомлении Windows.
+class NativeToastAction {
+  const NativeToastAction({required this.label, required this.arguments});
+
+  /// Надпись на кнопке.
+  final String label;
+
+  /// Аргументы действия: ссылка `lansync://...`.
+  final String arguments;
+}
 
 /// Обёртка над MethodChannel "lan_sync/native".
 ///
@@ -18,6 +33,49 @@ class NativeBridge {
 
   static bool get isAndroid => !kIsWeb && Platform.isAndroid;
   static bool get isWindows => !kIsWeb && Platform.isWindows;
+
+  /// Отложенное действие запуска (Windows-ссылка lansync:// при старте или
+  /// событие, пришедшее до готовности UI).
+  static String? _pendingLaunchAction;
+
+  /// Процесс PowerShell, воспроизводящий сигнал «Найти устройство» в Windows.
+  static Process? _windowsRingProcess;
+
+  static final StreamController<String> _launchActionController =
+      StreamController<String>.broadcast();
+
+  /// Поток внешних действий (второй экземпляр Windows, pending-очередь).
+  static Stream<String> get launchActions => _launchActionController.stream;
+
+  /// Запоминает действие запуска до первого вызова [consumeLaunchAction].
+  static void setInitialLaunchAction(String? action) {
+    final trimmed = action?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      _pendingLaunchAction = trimmed;
+    }
+  }
+
+  /// Доставляет действие в UI; если UI ещё не подписан — откладывает его.
+  static void pushLaunchAction(String action) {
+    final trimmed = action.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    if (_launchActionController.hasListener) {
+      _launchActionController.add(trimmed);
+    } else {
+      _pendingLaunchAction ??= trimmed;
+    }
+  }
+
+  /// Совместимость со старыми вызовами: алиас [pushLaunchAction].
+  static void enqueueLaunchAction(String action) => pushLaunchAction(action);
+
+  /// Сбрасывает отложенное действие (для тестов).
+  @visibleForTesting
+  static void resetLaunchActionsForTesting() {
+    _pendingLaunchAction = null;
+  }
 
   /// Захватывает WifiManager.MulticastLock (только Android).
   static Future<bool> acquireMulticastLock() async {
@@ -144,6 +202,7 @@ class NativeBridge {
     required String title,
     required String body,
     int id = 48721,
+    List<NativeToastAction>? actions,
   }) async {
     if (isAndroid) {
       try {
@@ -162,6 +221,15 @@ class NativeBridge {
       try {
         final titleB64 = base64Encode(utf8.encode(title));
         final bodyB64 = base64Encode(utf8.encode(body));
+        final effectiveActions =
+            actions ??
+            const <NativeToastAction>[
+              NativeToastAction(label: 'Открыть', arguments: 'lansync://open'),
+            ];
+        final actionsXml = effectiveActions.isEmpty
+            ? ''
+            : '<actions>${effectiveActions.map((action) => '<action content="${_xmlEscape(action.label)}" activationType="protocol" arguments="${_xmlEscape(action.arguments)}"/>').join()}</actions>';
+        final actionsB64 = base64Encode(utf8.encode(actionsXml));
         final script =
             r'''
 $ErrorActionPreference = 'SilentlyContinue'
@@ -169,15 +237,17 @@ $ErrorActionPreference = 'SilentlyContinue'
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
 $title = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__TITLE__'))
 $body = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__BODY__'))
+$actions = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__ACTIONS__'))
 function Esc([string]$s) { return [System.Security.SecurityElement]::Escape($s) }
-$xmlString = "<toast><visual><binding template='ToastGeneric'><text>" + (Esc $title) + "</text><text>" + (Esc $body) + "</text></binding></visual></toast>"
+$xmlString = "<toast activationType='protocol' launch='lansync://open'><visual><binding template='ToastGeneric'><text>" + (Esc $title) + "</text><text>" + (Esc $body) + "</text></binding></visual>" + $actions + "</toast>"
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
 $xml.LoadXml($xmlString)
 $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('LANSync.App').Show($toast)
 '''
                 .replaceAll('__TITLE__', titleB64)
-                .replaceAll('__BODY__', bodyB64);
+                .replaceAll('__BODY__', bodyB64)
+                .replaceAll('__ACTIONS__', actionsB64);
         final encoded = _encodePowerShellCommand(script);
         await Process.start('powershell.exe', <String>[
           '-NoProfile',
@@ -268,8 +338,14 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
   }
 
   /// Забирает отложенное действие запуска (например, плитка быстрых настроек
-  /// `clipboard`); возвращает null, если запуск обычный.
+  /// `clipboard` или ссылка `lansync://...`); возвращает null, если запуск
+  /// обычный.
   static Future<String?> consumeLaunchAction() async {
+    final pending = _pendingLaunchAction;
+    if (pending != null && pending.isNotEmpty) {
+      _pendingLaunchAction = null;
+      return pending;
+    }
     if (!isAndroid) {
       return null;
     }
@@ -404,7 +480,7 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
                 .replaceAll('__MESSAGE__', messageB64)
                 .replaceAll('__ITERATIONS__', '$iterations');
         final encoded = _encodePowerShellCommand(script);
-        await Process.start('powershell.exe', <String>[
+        final process = await Process.start('powershell.exe', <String>[
           '-NoProfile',
           '-NonInteractive',
           '-ExecutionPolicy',
@@ -414,6 +490,8 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
           '-EncodedCommand',
           encoded,
         ], mode: ProcessStartMode.detached);
+        _windowsRingProcess?.kill();
+        _windowsRingProcess = process;
         return true;
       } catch (_) {
         return false;
@@ -424,8 +502,8 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
 
   /// Останавливает локальный сигнал «Найти устройство».
   ///
-  /// Android — через MethodChannel `stopRing`; Windows — звук ограничен
-  /// длительностью сигнала и останавливается сам; другие платформы — `false`.
+  /// Android — через MethodChannel `stopRing`; Windows — завершение
+  /// PowerShell-процесса сигнала; другие платформы — `false`.
   static Future<bool> stopRing() async {
     if (isAndroid) {
       try {
@@ -440,7 +518,17 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
       }
     }
     if (isWindows) {
-      return true;
+      final process = _windowsRingProcess;
+      _windowsRingProcess = null;
+      if (process == null) {
+        return true;
+      }
+      try {
+        process.kill();
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
     return false;
   }
@@ -529,6 +617,86 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
       return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  static String _xmlEscape(String value) {
+    return value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&apos;');
+  }
+
+  /// Проверяет подпись APK тем же сертификатом, что и текущее приложение
+  /// (Android, `MainActivity.verifyApkSignature`).
+  static Future<bool> verifyApkSignature(String path) async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'verifyApkSignature',
+        <String, dynamic>{'path': path},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Проверяет Authenticode-подпись файла Windows (EXE/MSIX/ZIP).
+  ///
+  /// ZIP-архивы обновлений обычно не подписаны — для них возвращается
+  /// [SignatureState.notSigned]; проверка выполняется для PE-файлов.
+  static Future<SignatureState> checkWindowsSignature(String path) async {
+    if (!isWindows) {
+      return SignatureState.unavailable;
+    }
+    try {
+      final pathB64 = base64Encode(utf8.encode(path));
+      final script =
+          r'''
+$ErrorActionPreference = 'Stop'
+$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PATH__'))
+$sig = Get-AuthenticodeSignature -LiteralPath $p
+if ($null -eq $sig) { Write-Output 'unavailable'; exit 0 }
+switch ($sig.Status.ToString()) {
+  'Valid' { Write-Output 'valid' }
+  'NotSigned' { Write-Output 'not_signed' }
+  default { Write-Output ('invalid:' + $sig.Status.ToString()) }
+}
+'''
+              .replaceAll('__PATH__', pathB64);
+      final encoded = _encodePowerShellCommand(script);
+      final result = await Process.run('powershell.exe', <String>[
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-EncodedCommand',
+        encoded,
+      ]).timeout(const Duration(seconds: 20));
+      final output = '${result.stdout}'.trim();
+      if (output == 'valid') {
+        return SignatureState.valid;
+      }
+      if (output == 'not_signed') {
+        return SignatureState.notSigned;
+      }
+      if (output.startsWith('invalid')) {
+        return SignatureState.invalid;
+      }
+      return SignatureState.unavailable;
+    } catch (_) {
+      return SignatureState.unavailable;
     }
   }
 

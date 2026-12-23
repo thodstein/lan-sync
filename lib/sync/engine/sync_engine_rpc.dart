@@ -85,6 +85,13 @@ extension SyncEngineRpcPart on SyncEngine {
     final category = fileCategoryFromWire(_paramString(params, 'category'));
     final relativePath = _paramString(params, 'relativePath');
     final offset = (params['offset'] as num?)?.toInt() ?? 0;
+    final rawChunkSize = (params['chunkSize'] as num?)?.toInt();
+    final requestedChunkSize =
+        rawChunkSize != null &&
+            rawChunkSize >= minTransferChunkSize &&
+            rawChunkSize <= maxTransferChunkSize
+        ? rawChunkSize
+        : _crypto.chunkSize;
     final requestedCompress = params['compress'] != false;
     final delta = params['delta'] == true;
     final rawDeltaBlockSize = (params['deltaBlockSize'] as num?)?.toInt();
@@ -151,7 +158,7 @@ extension SyncEngineRpcPart on SyncEngine {
       sha256: sha256,
       size: row.size,
       startOffset: offset,
-      chunkSize: _crypto.chunkSize,
+      chunkSize: requestedChunkSize,
       compress: compress,
       deltaBlockHashes: deltaHashes,
       deltaBlockSize: deltaBlockSize,

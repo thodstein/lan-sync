@@ -39,6 +39,8 @@ class PairedDevices extends Table {
 
 /// История передач центра передач (Drift, schema v8).
 @DataClassName('TransferHistoryRow')
+@TableIndex(name: 'idx_transfer_history_updated', columns: {#updatedAt})
+@TableIndex(name: 'idx_transfer_history_status', columns: {#status})
 class TransferHistory extends Table {
   TextColumn get id => text()();
   TextColumn get peerId => text().withDefault(const Constant(''))();
@@ -78,6 +80,8 @@ class SyncRules extends Table {
 
 /// Индекс локальных файлов.
 @DataClassName('FileIndexEntry')
+@TableIndex(name: 'idx_file_index_rel_cat', columns: {#relativePath, #category})
+@TableIndex(name: 'idx_file_index_state', columns: {#syncState})
 class FileIndex extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get relativePath => text()();
@@ -95,6 +99,7 @@ class FileIndex extends Table {
 
 /// Журнал операций.
 @DataClassName('SyncLogEntry')
+@TableIndex(name: 'idx_sync_logs_timestamp', columns: {#timestamp})
 class SyncLogs extends Table {
   IntColumn get id => integer().autoIncrement()();
   DateTimeColumn get timestamp => dateTime()();
@@ -135,6 +140,8 @@ class PasswordHistories extends Table {
 
 /// Сообщения LAN-чата между сопряжёнными устройствами.
 @DataClassName('ChatMessageRow')
+@TableIndex(name: 'idx_chat_messages_peer_sent', columns: {#peerId, #sentAt})
+@TableIndex(name: 'idx_chat_messages_group_sent', columns: {#groupId, #sentAt})
 class ChatMessages extends Table {
   TextColumn get id => text()();
   TextColumn get peerId => text().withDefault(const Constant(''))();
@@ -443,6 +450,10 @@ class KvKeys {
   static const String webAccessTlsEnabled = 'web_access_tls_enabled';
   static const String webTlsCertPem = 'web_tls_cert_pem';
   static const String webTlsKeyPem = 'web_tls_key_pem';
+
+  /// Windows: протокол lansync:// и Jump List настроены (локально).
+  static const String windowsIntegrationConfigured =
+      'windows_integration_configured';
 }
 
 /// Список шаблонов по умолчанию.
@@ -540,7 +551,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration {
@@ -619,6 +630,57 @@ class AppDatabase extends _$AppDatabase {
               transferHistory.remoteRelativePath,
             );
           }
+        }
+        if (from < 9) {
+          // v9: индексы для ускорения частых запросов (поиск в индексе
+          // файлов, чат по беседе, журнал, история передач). На случай
+          // неполной старой схемы сначала гарантируем наличие таблиц.
+          Future<void> ensureTable(
+            String name,
+            TableInfo<Table, Object?> table,
+          ) async {
+            final rows = await customSelect(
+              "SELECT name FROM sqlite_master WHERE type = 'table' "
+              "AND name = ?",
+              variables: <Variable<Object>>[Variable.withString(name)],
+            ).get();
+            if (rows.isEmpty) {
+              await m.createTable(table);
+            }
+          }
+
+          await ensureTable('chat_messages', chatMessages);
+          await ensureTable('file_index', fileIndex);
+          await ensureTable('sync_logs', syncLogs);
+          await ensureTable('transfer_history', transferHistory);
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_file_index_rel_cat '
+            'ON file_index (relative_path, category)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_file_index_state '
+            'ON file_index (sync_state)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_peer_sent '
+            'ON chat_messages (peer_id, sent_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_group_sent '
+            'ON chat_messages (group_id, sent_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_sync_logs_timestamp '
+            'ON sync_logs (timestamp)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_transfer_history_updated '
+            'ON transfer_history (updated_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_transfer_history_status '
+            'ON transfer_history (status)',
+          );
         }
       },
       beforeOpen: (details) async {

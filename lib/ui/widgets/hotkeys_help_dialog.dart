@@ -70,6 +70,11 @@ class HotkeysHelpDialog extends StatelessWidget {
       description: 'Найти раздел настроек или инструмент и сразу открыть его.',
     ),
     _HotkeyEntry(
+      keys: 'Ctrl+1…6',
+      title: 'Переключение разделов',
+      description: 'Быстрый переход к дашборду, категориям, паролям, чату, устройствам и журналу.',
+    ),
+    _HotkeyEntry(
       keys: 'F1',
       title: 'Справка',
       description: 'Показать этот список горячих клавиш и подсказок.',

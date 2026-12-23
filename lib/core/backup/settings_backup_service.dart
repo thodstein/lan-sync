@@ -82,6 +82,7 @@ class SettingsBackupService {
     KvKeys.androidAutoStart,
     KvKeys.webTlsCertPem,
     KvKeys.webTlsKeyPem,
+    KvKeys.windowsIntegrationConfigured,
   };
 
   final AppDatabase _db;

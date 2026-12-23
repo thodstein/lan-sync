@@ -14,17 +14,24 @@ class LanSyncApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final language = ref.watch(appLanguageProvider).asData?.value ?? AppLanguage.system;
-    final themeModeRaw = ref.watch(appThemeModeProvider).asData?.value ?? 'system';
+    final language =
+        ref.watch(appLanguageProvider).asData?.value ?? AppLanguage.system;
+    final themeModeRaw =
+        ref.watch(appThemeModeProvider).asData?.value ?? 'system';
     final accent = ref.watch(appAccentProvider).asData?.value ?? 'teal';
 
     final Locale? locale;
-    if (language == AppLanguage.english) {
-      locale = const Locale('en');
-    } else if (language == AppLanguage.russian) {
-      locale = const Locale('ru');
-    } else {
-      locale = null;
+    switch (language) {
+      case AppLanguage.english:
+        locale = const Locale('en');
+      case AppLanguage.russian:
+        locale = const Locale('ru');
+      case AppLanguage.german:
+        locale = const Locale('de');
+      case AppLanguage.spanish:
+        locale = const Locale('es');
+      default:
+        locale = null;
     }
 
     final ThemeMode themeMode;
@@ -44,7 +51,12 @@ class LanSyncApp extends ConsumerWidget {
       darkTheme: buildLanSyncTheme(Brightness.dark, accent: accent),
       themeMode: themeMode,
       locale: locale,
-      supportedLocales: const <Locale>[Locale('ru'), Locale('en')],
+      supportedLocales: const <Locale>[
+        Locale('ru'),
+        Locale('en'),
+        Locale('de'),
+        Locale('es'),
+      ],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: const LanSyncRoot(),
     );

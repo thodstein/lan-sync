@@ -37,9 +37,28 @@ class PathSanitizer {
   static final RegExp _whitespace = RegExp(r'\s+');
 
   static const Set<String> _reservedNames = <String>{
-    'CON', 'PRN', 'AUX', 'NUL',
-    'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-    'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+    'CON',
+    'PRN',
+    'AUX',
+    'NUL',
+    'COM1',
+    'COM2',
+    'COM3',
+    'COM4',
+    'COM5',
+    'COM6',
+    'COM7',
+    'COM8',
+    'COM9',
+    'LPT1',
+    'LPT2',
+    'LPT3',
+    'LPT4',
+    'LPT5',
+    'LPT6',
+    'LPT7',
+    'LPT8',
+    'LPT9',
   };
 
   /// Санитайзит один сегмент имени файла или папки.
@@ -64,7 +83,10 @@ class PathSanitizer {
       stem = '_$stem';
     }
     if (extension.length > 24) {
-      extension = extension.substring(0, 24);
+      extension = _trimTrailingDotsAndSpaces(extension.substring(0, 24));
+      if (extension == '.') {
+        extension = '';
+      }
     }
     final maxStem = math.max(1, maxSegmentLength - extension.length);
     if (stem.length > maxStem) {
@@ -74,7 +96,8 @@ class PathSanitizer {
     if (stem.isEmpty) {
       stem = 'unnamed';
     }
-    return '$stem$extension';
+    final result = _trimTrailingDotsAndSpaces('$stem$extension');
+    return result.isEmpty ? 'unnamed' : result;
   }
 
   static String _trimTrailingDotsAndSpaces(String value) {
@@ -137,12 +160,18 @@ class PathSanitizer {
     List<String> sanitizedSegments,
     int maxLength,
   ) {
-    final hash = crypto.sha256.convert(utf8.encode(original)).toString().substring(0, 8);
+    final hash = crypto.sha256
+        .convert(utf8.encode(original))
+        .toString()
+        .substring(0, 8);
     final fileName = sanitizedSegments.last;
     final dot = fileName.lastIndexOf('.');
     final stem = dot > 0 ? fileName.substring(0, dot) : fileName;
     final extension = dot > 0 ? fileName.substring(dot) : '';
-    final directories = sanitizedSegments.sublist(0, sanitizedSegments.length - 1);
+    final directories = sanitizedSegments.sublist(
+      0,
+      sanitizedSegments.length - 1,
+    );
 
     String build(List<String> dirs, int stemLimit) {
       final limitedStem = stem.substring(0, math.min(stemLimit, stem.length));
@@ -216,7 +245,8 @@ class PathSanitizer {
     final safeDevice = sanitizeFileName(deviceName)
         .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     final two = (int value) => value.toString().padLeft(2, '0');
-    final stamp = '${timestamp.year}${two(timestamp.month)}${two(timestamp.day)}'
+    final stamp =
+        '${timestamp.year}${two(timestamp.month)}${two(timestamp.day)}'
         '_${two(timestamp.hour)}${two(timestamp.minute)}${two(timestamp.second)}';
     final baseName = sanitizeFileName(originalFileName);
     final dot = baseName.lastIndexOf('.');
@@ -245,7 +275,8 @@ class PathSanitizer {
   /// Проверяет, является ли путь потенциально опасным (выход за пределы корня).
   static bool isSafeRelativePath(String relativePath) {
     final normalized = relativePath.replaceAll('\\', '/');
-    if (normalized.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(normalized)) {
+    if (normalized.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(normalized)) {
       return false;
     }
     for (final segment in normalized.split('/')) {

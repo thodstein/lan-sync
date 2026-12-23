@@ -94,6 +94,22 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/lan-sync-android-armeabi-v7a.apk
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/lan-sync-android-x86_64.apk
 
+      - name: Verify APK signatures
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          for candidate in "$SDK_ROOT" /usr/local/lib/android/sdk "$HOME/Android/Sdk"; do
+            if [ -n "$candidate" ] && [ -d "$candidate/build-tools" ]; then
+              SDK_ROOT="$candidate"
+              break
+            fi
+          done
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$APKSIGNER"
+          for apk in dist/*.apk; do
+            echo "Verifying $apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
+
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:

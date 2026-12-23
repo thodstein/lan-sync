@@ -284,24 +284,82 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final transfers =
         ref.watch(transfersProvider).asData?.value ?? services.engine.transfers;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: <Widget>[
-        const UpdateBanner(),
-        _buildOverviewCard(context, theme, snapshot),
-        _buildStatusCard(context, theme, snapshot),
-        _buildTransfersCard(context, theme, transfers, snapshot),
-        _buildLimitsCard(context, theme, settings, snapshot),
-        _buildClipboardCard(context, theme, settings),
-        _buildRemoteBrowserCard(context, theme),
-        if (services.isAndroid)
-          _buildCleanerCard(context, theme)
-        else
-          _buildDesktopCleanerHint(context, theme),
-        _buildDuplicatesCard(context, theme),
-        if (history.isNotEmpty)
-          _buildClipboardHistoryCard(context, theme, history),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 1100;
+        if (!wide) {
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: <Widget>[
+              const UpdateBanner(),
+              _buildOverviewCard(context, theme, snapshot),
+              _buildStatusCard(context, theme, snapshot),
+              _buildTransfersCard(context, theme, transfers, snapshot),
+              _buildLimitsCard(context, theme, settings, snapshot),
+              _buildClipboardCard(context, theme, settings),
+              _buildRemoteBrowserCard(context, theme),
+              if (services.isAndroid)
+                _buildCleanerCard(context, theme)
+              else
+                _buildDesktopCleanerHint(context, theme),
+              _buildDuplicatesCard(context, theme),
+              if (history.isNotEmpty)
+                _buildClipboardHistoryCard(context, theme, history),
+            ],
+          );
+        }
+        // Двухпанельная раскладка для широких экранов: статус и передачи
+        // слева, лимиты/буфер/проводник справа.
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              const UpdateBanner(),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _buildOverviewCard(context, theme, snapshot),
+                        _buildStatusCard(context, theme, snapshot),
+                        _buildTransfersCard(
+                          context,
+                          theme,
+                          transfers,
+                          snapshot,
+                        ),
+                        _buildDuplicatesCard(context, theme),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _buildLimitsCard(context, theme, settings, snapshot),
+                        _buildClipboardCard(context, theme, settings),
+                        _buildRemoteBrowserCard(context, theme),
+                        if (services.isAndroid)
+                          _buildCleanerCard(context, theme)
+                        else
+                          _buildDesktopCleanerHint(context, theme),
+                        if (history.isNotEmpty)
+                          _buildClipboardHistoryCard(context, theme, history),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

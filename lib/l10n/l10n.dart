@@ -1,17 +1,28 @@
-/// Локализация интерфейса LAN Sync (русский / английский).
+/// Локализация интерфейса LAN Sync (русский, английский, немецкий, испанский).
 ///
 /// Перевод выполняется по исходной русской строке: статические строки
-/// переводятся через словарь [translationsRuToEn], динамические — через
-/// точечные замены частых фраз. При отсутствии перевода возвращается исходный
-/// русский текст (безопасный fallback).
+/// переводятся через словари, динамические — через точечные замены частых
+/// фраз. Для немецкого и испанского при отсутствии перевода используется
+/// английский словарь (а при отсутствии и там — исходная строка, безопасный
+/// fallback).
 library;
 
+import 'translations_de.dart';
 import 'translations_en.dart';
+import 'translations_es.dart';
 
-/// Фразы для динамических замен, отсортированные от длинных к коротким:
-/// так более точные шаблоны применяются раньше коротких подстрок.
+/// Фразы для динамических замен (английский), отсортированные от длинных к
+/// коротким: так более точные шаблоны применяются раньше коротких подстрок.
 final List<MapEntry<String, String>> _dynamicPatterns =
     dynamicTranslationsRuToEn.entries.toList()
+      ..sort((a, b) => b.key.length.compareTo(a.key.length));
+
+final List<MapEntry<String, String>> _deDynamicPatterns =
+    dynamicTranslationsRuToDe.entries.toList()
+      ..sort((a, b) => b.key.length.compareTo(a.key.length));
+
+final List<MapEntry<String, String>> _esDynamicPatterns =
+    dynamicTranslationsRuToEs.entries.toList()
       ..sort((a, b) => b.key.length.compareTo(a.key.length));
 
 /// Доступные языки интерфейса.
@@ -21,13 +32,25 @@ class AppLanguage {
   static const String system = 'system';
   static const String russian = 'ru';
   static const String english = 'en';
+  static const String german = 'de';
+  static const String spanish = 'es';
 
-  static const List<String> values = <String>[system, russian, english];
+  static const List<String> values = <String>[
+    system,
+    russian,
+    english,
+    german,
+    spanish,
+  ];
 
   static String label(String value) {
     switch (value) {
       case english:
         return 'English';
+      case german:
+        return 'Deutsch';
+      case spanish:
+        return 'Español';
       case russian:
         return 'Русский';
       default:
@@ -38,9 +61,52 @@ class AppLanguage {
 
 /// Возвращает перевод строки [source] для языка [languageCode].
 String translateRu(String source, {required String languageCode}) {
-  if (languageCode != 'en' || source.isEmpty) {
+  if (source.isEmpty) {
     return source;
   }
+  switch (languageCode.toLowerCase()) {
+    case 'en':
+      return _translateEnglish(source);
+    case 'de':
+      return _translateWithDictionary(
+        source,
+        translationsRuToDe,
+        _deDynamicPatterns,
+      );
+    case 'es':
+      return _translateWithDictionary(
+        source,
+        translationsRuToEs,
+        _esDynamicPatterns,
+      );
+    default:
+      return source;
+  }
+}
+
+String _translateWithDictionary(
+  String source,
+  Map<String, String> exact,
+  List<MapEntry<String, String>> dynamic,
+) {
+  final hit = exact[source];
+  if (hit != null) {
+    return hit;
+  }
+  var result = source;
+  for (final entry in dynamic) {
+    if (result.contains(entry.key)) {
+      result = result.replaceAll(entry.key, entry.value);
+    }
+  }
+  if (result != source) {
+    return result;
+  }
+  // Непереведённые строки берём из полного английского словаря.
+  return _translateEnglish(source);
+}
+
+String _translateEnglish(String source) {
   final exact = translationsRuToEn[source];
   if (exact != null) {
     return exact;

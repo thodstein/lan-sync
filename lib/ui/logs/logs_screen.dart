@@ -14,6 +14,7 @@ import '../../core/models/enums.dart';
 import '../../core/updates/update_service.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import '../widgets/skeleton.dart';
 
 class LogsScreen extends ConsumerStatefulWidget {
   const LogsScreen({super.key});
@@ -183,12 +184,235 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
     return fileCategoryFromWire(raw).label;
   }
 
+  Widget _buildSearchField(BuildContext context) {
+    return TextField(
+      controller: _searchController,
+      onChanged: (value) => setState(() => _query = value),
+      decoration: InputDecoration(
+        labelText: context.tr('Поиск по журналу'),
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                tooltip: context.tr('Очистить'),
+                icon: const Icon(Icons.clear_rounded),
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _query = '');
+                },
+              ),
+      ),
+    );
+  }
+
+  Widget _buildFilterControls(BuildContext context) {
+    return Wrap(
+      spacing: 14,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        DropdownButton<String?>(
+          value: _categoryFilter,
+          items: <DropdownMenuItem<String?>>[
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('Все категории'),
+            ),
+            const DropdownMenuItem<String?>(
+              value: 'system',
+              child: Text('Система'),
+            ),
+            for (final category in FileCategory.values)
+              DropdownMenuItem<String?>(
+                value: category.name,
+                child: Text(category.label),
+              ),
+          ],
+          onChanged: (value) {
+            setState(() {
+              _categoryFilter = value;
+            });
+          },
+        ),
+        DropdownButton<SyncLogStatus?>(
+          value: _statusFilter,
+          items: <DropdownMenuItem<SyncLogStatus?>>[
+            const DropdownMenuItem<SyncLogStatus?>(
+              value: null,
+              child: Text('Все статусы'),
+            ),
+            for (final status in SyncLogStatus.values)
+              DropdownMenuItem<SyncLogStatus?>(
+                value: status,
+                child: Text(status.label),
+              ),
+          ],
+          onChanged: (value) {
+            setState(() {
+              _statusFilter = value;
+            });
+          },
+        ),
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _exportDiagnostics,
+          icon: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.file_download_outlined),
+          label: const Text('Экспорт диагностики'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _busy || _logsEmpty ? null : _clearLogs,
+          icon: const Icon(Icons.delete_sweep_outlined),
+          label: const Text('Очистить журнал'),
+        ),
+      ],
+    );
+  }
+
+  // Кэш для кнопки очистки в панели фильтров (обновляется в build).
+  bool _logsEmpty = false;
+
+  Widget _buildStats(
+    ThemeData theme,
+    ColorScheme scheme,
+    int shown,
+    int total,
+  ) {
+    return Text(
+      'Показано записей: $shown из $total (Успешно / Ошибка / Конфликт)',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+  }
+
+  Widget _buildResults(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme scheme,
+    AsyncValue<List<SyncLogEntry>> logsAsync,
+    List<SyncLogEntry> logs,
+    List<SyncLogEntry> filtered,
+    String normalizedQuery,
+  ) {
+    if (logsAsync.hasError) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.error_outline_rounded, size: 44, color: scheme.error),
+              const SizedBox(height: 10),
+              Text(
+                'Не удалось загрузить журнал: ${logsAsync.error}',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: () => ref.invalidate(logsProvider),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Повторить'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (logsAsync.isLoading && !logsAsync.hasValue) {
+      return const SkeletonList(itemCount: 6);
+    }
+    if (filtered.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              logs.isEmpty && normalizedQuery.isEmpty
+                  ? Icons.receipt_long_outlined
+                  : Icons.search_off_rounded,
+              size: 48,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              logs.isEmpty && normalizedQuery.isEmpty
+                  ? 'Записей пока нет'
+                  : 'По запросу ничего не найдено',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              logs.isEmpty && normalizedQuery.isEmpty
+                  ? 'Выполните синхронизацию или измените фильтры.'
+                  : 'Измените поисковый запрос или сбросьте фильтры.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: filtered.length,
+      itemBuilder: (context, index) =>
+          _buildLogCard(theme, scheme, filtered[index]),
+    );
+  }
+
+  Widget _buildLogCard(
+    ThemeData theme,
+    ColorScheme scheme,
+    SyncLogEntry entry,
+  ) {
+    final status = SyncLogStatusX.parse(entry.status);
+    final statusColor = switch (status) {
+      SyncLogStatus.success => scheme.primary,
+      SyncLogStatus.error => scheme.error,
+      SyncLogStatus.conflict => scheme.tertiary,
+    };
+    final statusIcon = switch (status) {
+      SyncLogStatus.success => Icons.check_circle_rounded,
+      SyncLogStatus.error => Icons.error_rounded,
+      SyncLogStatus.conflict => Icons.warning_amber_rounded,
+    };
+    final fileName = entry.fileName.isEmpty ? '—' : entry.fileName;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: Icon(statusIcon, color: statusColor),
+        title: Text(
+          '$fileName · ${status.label}',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '${entry.message}\n'
+            '${_categoryLabel(entry.category)} · ${_directionLabel(entry.direction)} · ${formatDateTime(entry.timestamp)}',
+          ),
+        ),
+        isThreeLine: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final logsAsync = ref.watch(logsProvider);
     final logs = logsAsync.asData?.value ?? const <SyncLogEntry>[];
+    _logsEmpty = logs.isEmpty;
     final normalizedQuery = _query.trim().toLowerCase();
     final filtered = logs
         .where((entry) {
@@ -209,217 +433,98 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
           return true;
         })
         .toList(growable: false);
+    final results = _buildResults(
+      context,
+      theme,
+      scheme,
+      logsAsync,
+      logs,
+      filtered,
+      normalizedQuery,
+    );
 
-    return Column(
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: TextField(
-            controller: _searchController,
-            onChanged: (value) => setState(() => _query = value),
-            decoration: InputDecoration(
-              labelText: context.tr('Поиск по журналу'),
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: context.tr('Очистить'),
-                      icon: const Icon(Icons.clear_rounded),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: Wrap(
-            spacing: 14,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 1000) {
+          return Column(
             children: <Widget>[
-              DropdownButton<String?>(
-                value: _categoryFilter,
-                items: <DropdownMenuItem<String?>>[
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('Все категории'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: _buildSearchField(context),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                child: _buildFilterControls(context),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _buildStats(
+                    theme,
+                    scheme,
+                    filtered.length,
+                    logs.length,
                   ),
-                  const DropdownMenuItem<String?>(
-                    value: 'system',
-                    child: Text('Система'),
-                  ),
-                  for (final category in FileCategory.values)
-                    DropdownMenuItem<String?>(
-                      value: category.name,
-                      child: Text(category.label),
-                    ),
-                ],
-                onChanged: (value) {
-                  setState(() {
-                    _categoryFilter = value;
-                  });
-                },
+                ),
               ),
-              DropdownButton<SyncLogStatus?>(
-                value: _statusFilter,
-                items: <DropdownMenuItem<SyncLogStatus?>>[
-                  const DropdownMenuItem<SyncLogStatus?>(
-                    value: null,
-                    child: Text('Все статусы'),
-                  ),
-                  for (final status in SyncLogStatus.values)
-                    DropdownMenuItem<SyncLogStatus?>(
-                      value: status,
-                      child: Text(status.label),
-                    ),
-                ],
-                onChanged: (value) {
-                  setState(() {
-                    _statusFilter = value;
-                  });
-                },
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _exportDiagnostics,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.file_download_outlined),
-                label: const Text('Экспорт диагностики'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy || logs.isEmpty ? null : _clearLogs,
-                icon: const Icon(Icons.delete_sweep_outlined),
-                label: const Text('Очистить журнал'),
-              ),
+              const SizedBox(height: 4),
+              const Divider(height: 1),
+              Expanded(child: results),
             ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Показано записей: ${filtered.length} из ${logs.length} (Успешно / Ошибка / Конфликт)',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
+          );
+        }
+        // Двухпанельная раскладка для широких экранов: фильтры слева,
+        // результаты справа.
+        return Row(
+          children: <Widget>[
+            SizedBox(
+              width: 340,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: <Widget>[
+                  Text(
+                    'Фильтры журнала',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildSearchField(context),
+                  const SizedBox(height: 12),
+                  _buildFilterControls(context),
+                  const SizedBox(height: 12),
+                  _buildStats(theme, scheme, filtered.length, logs.length),
+                ],
               ),
             ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Divider(height: 1),
-        Expanded(
-          child: logsAsync.hasError
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: Column(
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                    child: Row(
                       children: <Widget>[
-                        Icon(
-                          Icons.error_outline_rounded,
-                          size: 44,
-                          color: scheme.error,
-                        ),
-                        const SizedBox(height: 10),
+                        Icon(Icons.receipt_long_rounded, color: scheme.primary),
+                        const SizedBox(width: 8),
                         Text(
-                          'Не удалось загрузить журнал: ${logsAsync.error}',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.tonalIcon(
-                          onPressed: () => ref.invalidate(logsProvider),
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('Повторить'),
+                          'Журнал операций',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                )
-              : logsAsync.isLoading && !logsAsync.hasValue
-              ? const Center(child: CircularProgressIndicator())
-              : filtered.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        logs.isEmpty && normalizedQuery.isEmpty
-                            ? Icons.receipt_long_outlined
-                            : Icons.search_off_rounded,
-                        size: 48,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        logs.isEmpty && normalizedQuery.isEmpty
-                            ? 'Записей пока нет'
-                            : 'По запросу ничего не найдено',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        logs.isEmpty && normalizedQuery.isEmpty
-                            ? 'Выполните синхронизацию или измените фильтры.'
-                            : 'Измените поисковый запрос или сбросьте фильтры.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final entry = filtered[index];
-                    final status = SyncLogStatusX.parse(entry.status);
-                    final statusColor = switch (status) {
-                      SyncLogStatus.success => scheme.primary,
-                      SyncLogStatus.error => scheme.error,
-                      SyncLogStatus.conflict => scheme.tertiary,
-                    };
-                    final statusIcon = switch (status) {
-                      SyncLogStatus.success => Icons.check_circle_rounded,
-                      SyncLogStatus.error => Icons.error_rounded,
-                      SyncLogStatus.conflict => Icons.warning_amber_rounded,
-                    };
-                    final fileName = entry.fileName.isEmpty
-                        ? '—'
-                        : entry.fileName;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: Icon(statusIcon, color: statusColor),
-                        title: Text(
-                          '$fileName · ${status.label}',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '${entry.message}\n'
-                            '${_categoryLabel(entry.category)} · ${_directionLabel(entry.direction)} · ${formatDateTime(entry.timestamp)}',
-                          ),
-                        ),
-                        isThreeLine: true,
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+                  const Divider(height: 1),
+                  Expanded(child: results),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

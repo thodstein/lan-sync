@@ -3,7 +3,7 @@
 ; поэтому встроенное автообновление (замена файлов в папке установки) работает
 ; без прав администратора. Версия передаётся параметром /DMyAppVersion=x.y.z.
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.0"
+  #define MyAppVersion "3.0.0"
 #endif
 
 #define MyAppName "LAN Sync"
@@ -57,3 +57,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Classes\*\shell\LANSync"; ValueType: string; ValueName: ""; ValueData: "Отправить в LAN Sync"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\*\shell\LANSync"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\*\shell\LANSync\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --send ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\lansync"; ValueType: string; ValueName: ""; ValueData: "URL:LANSync Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\lansync"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\lansync"; ValueType: string; ValueName: "FriendlyTypeName"; ValueData: "LAN Sync link"
+Root: HKCU; Subkey: "Software\Classes\lansync\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\lansync\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey

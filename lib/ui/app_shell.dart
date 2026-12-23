@@ -11,11 +11,14 @@ import 'l10n_ui.dart';
 
 import '../core/database/app_database.dart';
 import '../core/models/enums.dart';
+import '../core/utils/deep_link.dart';
 import '../core/utils/native_bridge.dart';
 import 'auth/lock_screen.dart';
 import 'chat/call_screen.dart';
 import 'chat/chat_screen.dart';
 import 'dashboard/dashboard_screen.dart';
+import 'dashboard/photo_backup_dialog.dart';
+import 'dashboard/quick_share_dialog.dart';
 import 'dashboard/share_links_dialog.dart';
 import 'devices/devices_hub_dialog.dart';
 import 'logs/logs_screen.dart';
@@ -207,10 +210,17 @@ class _AppShellState extends ConsumerState<AppShell>
   /// неиспользуемые разделы не создают фоновой нагрузки.
   final Set<int> _visitedTabs = <int>{0};
 
+  StreamSubscription<String>? _launchActionSubscription;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _launchActionSubscription = NativeBridge.launchActions.listen((raw) {
+      if (mounted) {
+        unawaited(_handleLaunchAction(raw));
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -227,17 +237,92 @@ class _AppShellState extends ConsumerState<AppShell>
     if (!mounted || action == null) {
       return;
     }
-    if (action == 'clipboard') {
-      ref.read(selectedTabProvider.notifier).select(0);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'LAN Sync Clipboard: карточка общего буфера находится на дашборде.',
-            ),
-          ),
+    await _handleLaunchAction(action);
+  }
+
+  void _launchSnack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Выполняет внешнее действие: lansync://, плитки Android, App Shortcuts,
+  /// Jump List и кнопки toast-уведомлений Windows.
+  Future<void> _handleLaunchAction(String raw) async {
+    if (!mounted) {
+      return;
+    }
+    final action = parseLaunchAction(raw);
+    if (!action.isKnown) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    switch (action.kind) {
+      case DeepLinkKind.openTab:
+        final tab = action.tab ?? 'dashboard';
+        final index = switch (tab) {
+          'categories' => 1,
+          'vault' => 2,
+          'chat' => 3,
+          'devices' => 4,
+          'logs' => 5,
+          _ => 0,
+        };
+        await _onSelect(index);
+      case DeepLinkKind.clipboard:
+        ref.read(selectedTabProvider.notifier).select(0);
+        _launchSnack(
+          'LAN Sync Clipboard: карточка общего буфера находится на дашборде.',
         );
+      case DeepLinkKind.quickShare:
+        if (!mounted) {
+          return;
+        }
+        await showDialog<void>(
+          context: context,
+          builder: (_) => QuickShareDialog(service: services.quickShare),
+        );
+      case DeepLinkKind.photoBackup:
+        if (!mounted) {
+          return;
+        }
+        await showDialog<void>(
+          context: context,
+          builder: (_) => PhotoBackupDialog(service: services.photoBackup),
+        );
+      case DeepLinkKind.syncNow:
+        unawaited(services.engine.syncNow());
+        _launchSnack('Запущена синхронизация со всеми устройствами.');
+      case DeepLinkKind.togglePause:
+        services.engine.togglePause();
+        if (services.isWindows) {
+          unawaited(services.trayService.setPaused(services.engine.isPaused));
+        }
+        _launchSnack(
+          services.engine.isPaused
+              ? 'Синхронизация приостановлена.'
+              : 'Синхронизация возобновлена.',
+        );
+      case DeepLinkKind.lock:
+        services.auth.lock();
+      case DeepLinkKind.sendText:
+        final text = action.text ?? '';
+        if (text.isEmpty) {
+          return;
+        }
+        try {
+          await services.clipboard.sendText(text);
+          _launchSnack('Текст отправлен по E2EE-каналу.');
+        } catch (error) {
+          _launchSnack('Не удалось отправить текст: $error');
+        }
+      case DeepLinkKind.search:
+        unawaited(showCommandPalette(context, ref));
+      case DeepLinkKind.unknown:
+        return;
     }
   }
 
@@ -259,6 +344,8 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void dispose() {
+    unawaited(_launchActionSubscription?.cancel());
+    _launchActionSubscription = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -504,156 +591,181 @@ class _AppShellState extends ConsumerState<AppShell>
       ],
     );
 
+    Widget withTabShortcuts(Widget child) {
+      const keys = <LogicalKeyboardKey>[
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit4,
+        LogicalKeyboardKey.digit5,
+        LogicalKeyboardKey.digit6,
+      ];
+      return CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          for (var i = 0; i < keys.length; i++)
+            SingleActivator(keys[i], control: true): () =>
+                unawaited(_onSelect(i)),
+        },
+        child: Focus(canRequestFocus: false, skipTraversal: true, child: child),
+      );
+    }
+
     if (isDesktop) {
-      return Scaffold(
-        body: SafeArea(
-          child: Row(
-            children: <Widget>[
-              NavigationRail(
-                selectedIndex: selectedIndex,
-                onDestinationSelected: _onSelect,
-                extended: extended,
-                minWidth: 76,
-                labelType: extended ? null : NavigationRailLabelType.all,
-                leading: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      CircleAvatar(
-                        backgroundColor: theme.colorScheme.primaryContainer,
-                        child: Icon(
-                          Icons.sync_lock_rounded,
-                          color: theme.colorScheme.onPrimaryContainer,
+      return withTabShortcuts(
+        Scaffold(
+          body: SafeArea(
+            child: Row(
+              children: <Widget>[
+                NavigationRail(
+                  selectedIndex: selectedIndex,
+                  onDestinationSelected: _onSelect,
+                  extended: extended,
+                  minWidth: 76,
+                  labelType: extended ? null : NavigationRailLabelType.all,
+                  leading: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        CircleAvatar(
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: Icon(
+                            Icons.sync_lock_rounded,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        IconButton(
+                          tooltip: context.tr('Поиск и действия (Ctrl+K)'),
+                          onPressed: () =>
+                              unawaited(showCommandPalette(context, ref)),
+                          icon: const Icon(Icons.search_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                  destinations: <NavigationRailDestination>[
+                    for (var i = 0; i < _destinations.length; i++)
+                      NavigationRailDestination(
+                        icon: Tooltip(
+                          message: context.tr(_destinations[i].label),
+                          child: navIcon(_destinations[i].icon, i),
+                        ),
+                        selectedIcon: navIcon(_destinations[i].selectedIcon, i),
+                        label: Text(_destinations[i].label),
+                      ),
+                  ],
+                  trailing: Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            IconButton(
+                              tooltip: context.tr(
+                                snapshot.paused ? 'Возобновить' : 'Пауза',
+                              ),
+                              onPressed: _togglePause,
+                              icon: Icon(
+                                snapshot.paused
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_rounded,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: context.tr('Заблокировать'),
+                              onPressed: _lockNow,
+                              icon: const Icon(Icons.lock_outline_rounded),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      IconButton(
-                        tooltip: context.tr('Поиск и действия (Ctrl+K)'),
-                        onPressed: () =>
-                            unawaited(showCommandPalette(context, ref)),
-                        icon: const Icon(Icons.search_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-                destinations: <NavigationRailDestination>[
-                  for (var i = 0; i < _destinations.length; i++)
-                    NavigationRailDestination(
-                      icon: Tooltip(
-                        message: context.tr(_destinations[i].label),
-                        child: navIcon(_destinations[i].icon, i),
-                      ),
-                      selectedIcon: navIcon(_destinations[i].selectedIcon, i),
-                      label: Text(_destinations[i].label),
-                    ),
-                ],
-                trailing: Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          IconButton(
-                            tooltip: context.tr(
-                              snapshot.paused ? 'Возобновить' : 'Пауза',
-                            ),
-                            onPressed: _togglePause,
-                            icon: Icon(
-                              snapshot.paused
-                                  ? Icons.play_arrow_rounded
-                                  : Icons.pause_rounded,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: context.tr('Заблокировать'),
-                            onPressed: _lockNow,
-                            icon: const Icon(Icons.lock_outline_rounded),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
                 ),
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1240),
-                    child: screen,
+                const VerticalDivider(width: 1),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1240),
+                      child: screen,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(context.tr(_destinations[selectedIndex].label)),
-            Text(
-              '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+    return withTabShortcuts(
+      Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(context.tr(_destinations[selectedIndex].label)),
+              Text(
+                '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
+            ],
+          ),
+          actions: <Widget>[
+            IconButton(
+              tooltip: context.tr('Поиск и действия'),
+              onPressed: () => unawaited(showCommandPalette(context, ref)),
+              icon: const Icon(Icons.search_rounded),
+            ),
+            IconButton(
+              tooltip: context.tr(snapshot.paused ? 'Возобновить' : 'Пауза'),
+              onPressed: _togglePause,
+              icon: Icon(
+                snapshot.paused
+                    ? Icons.play_arrow_rounded
+                    : Icons.pause_rounded,
+              ),
+            ),
+            IconButton(
+              tooltip: context.tr('Заблокировать'),
+              onPressed: _lockNow,
+              icon: const Icon(Icons.lock_outline_rounded),
             ),
           ],
         ),
-        actions: <Widget>[
-          IconButton(
-            tooltip: context.tr('Поиск и действия'),
-            onPressed: () => unawaited(showCommandPalette(context, ref)),
-            icon: const Icon(Icons.search_rounded),
-          ),
-          IconButton(
-            tooltip: context.tr(snapshot.paused ? 'Возобновить' : 'Пауза'),
-            onPressed: _togglePause,
-            icon: Icon(
-              snapshot.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-            ),
-          ),
-          IconButton(
-            tooltip: context.tr('Заблокировать'),
-            onPressed: _lockNow,
-            icon: const Icon(Icons.lock_outline_rounded),
-          ),
-        ],
-      ),
-      body: SafeArea(top: false, bottom: false, child: screen),
-      bottomNavigationBar: NavigationBar(
-        // 5 слотов: Дашборд, Категории, Пароли, Чат и «Ещё». Вкладки 4/5
-        // («Устройства», «Журнал») подсвечивают слот «Ещё».
-        selectedIndex: selectedIndex <= 3 ? selectedIndex : 4,
-        onDestinationSelected: (index) {
-          if (index == 4) {
-            unawaited(_showMoreSheet());
-          } else {
-            unawaited(_onSelect(index));
-          }
-        },
-        destinations: <NavigationDestination>[
-          for (var i = 0; i < 4; i++)
+        body: SafeArea(top: false, bottom: false, child: screen),
+        bottomNavigationBar: NavigationBar(
+          // 5 слотов: Дашборд, Категории, Пароли, Чат и «Ещё». Вкладки 4/5
+          // («Устройства», «Журнал») подсвечивают слот «Ещё».
+          selectedIndex: selectedIndex <= 3 ? selectedIndex : 4,
+          onDestinationSelected: (index) {
+            if (index == 4) {
+              unawaited(_showMoreSheet());
+            } else {
+              unawaited(_onSelect(index));
+            }
+          },
+          destinations: <NavigationDestination>[
+            for (var i = 0; i < 4; i++)
+              NavigationDestination(
+                icon: navIcon(_destinations[i].icon, i),
+                selectedIcon: navIcon(_destinations[i].selectedIcon, i),
+                label: context.tr(_destinations[i].shortLabel),
+                tooltip: context.tr(_destinations[i].label),
+              ),
             NavigationDestination(
-              icon: navIcon(_destinations[i].icon, i),
-              selectedIcon: navIcon(_destinations[i].selectedIcon, i),
-              label: context.tr(_destinations[i].shortLabel),
-              tooltip: context.tr(_destinations[i].label),
+              icon: const Icon(Icons.more_horiz_rounded),
+              selectedIcon: const Icon(Icons.more_horiz_rounded),
+              label: context.tr('Ещё'),
+              tooltip: context.tr('Ещё разделы и инструменты'),
             ),
-          NavigationDestination(
-            icon: const Icon(Icons.more_horiz_rounded),
-            selectedIcon: const Icon(Icons.more_horiz_rounded),
-            label: context.tr('Ещё'),
-            tooltip: context.tr('Ещё разделы и инструменты'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -83,9 +83,23 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(LanQuickTileService.EXTRA_OPEN_CLIPBOARD, false) == true) {
+        if (intent == null) {
+            return
+        }
+        if (intent.getBooleanExtra(LanQuickTileService.EXTRA_OPEN_CLIPBOARD, false)) {
             pendingLaunchAction = "clipboard"
             intent.removeExtra(LanQuickTileService.EXTRA_OPEN_CLIPBOARD)
+        }
+        val action = intent.getStringExtra(EXTRA_OPEN_ACTION)
+        if (!action.isNullOrBlank()) {
+            pendingLaunchAction = action
+            intent.removeExtra(EXTRA_OPEN_ACTION)
+        }
+        if (intent.action == Intent.ACTION_VIEW) {
+            val data = intent.dataString
+            if (!data.isNullOrBlank() && data.startsWith("lansync:", ignoreCase = true)) {
+                pendingLaunchAction = data
+            }
         }
     }
 
@@ -103,6 +117,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "isSecureFlagEnabled" -> result.success(isSecureFlagEnabled())
                 "getFreeSpace" -> getFreeSpace(call, result)
                 "installApk" -> installApk(call, result)
+                "verifyApkSignature" -> verifyApkSignature(call, result)
                 "pickDirectory" -> pickDirectory(result)
                 "ringDevice" -> ringDevice(call, result)
                 "stopRing" -> stopRing(result)
@@ -404,6 +419,96 @@ class MainActivity : FlutterFragmentActivity() {
                 "Не удалось запустить установку обновления: ${error.message}",
                 null,
             )
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Проверка подписи скачанного APK: обновление принимается только если
+    // сертификат подписи архива совпадает с сертификатом текущего приложения
+    // ---------------------------------------------------------------------
+
+    private fun certificateDigests(info: PackageInfo): Set<String> {
+        val digests = mutableSetOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo != null) {
+                val signatures =
+                    if (signingInfo.hasMultipleSigners()) {
+                        signingInfo.apkContentsSigners
+                    } else {
+                        signingInfo.signingCertificateHistory
+                    }
+                signatures?.forEach { signature ->
+                    digests.add(sha256Hex(signature.toByteArray()))
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures?.forEach { signature ->
+                digests.add(sha256Hex(signature.toByteArray()))
+            }
+        }
+        return digests
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest =
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(bytes)
+        return buildString(digest.size * 2) {
+            for (byte in digest) {
+                val value = byte.toInt() and 0xFF
+                append("0123456789abcdef"[value ushr 4])
+                append("0123456789abcdef"[value and 0x0F])
+            }
+        }
+    }
+
+    private fun verifyApkSignature(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val path = call.argument<String>("path")
+        if (path.isNullOrBlank()) {
+            result.success(false)
+            return
+        }
+        try {
+            val pm = packageManager
+            val flags =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                } else {
+                    @Suppress("DEPRECATION")
+                    PackageManager.GET_SIGNATURES
+                }
+            val current =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(packageName, flags)
+                }
+            val archive =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(path, flags)
+                }
+            if (archive == null) {
+                result.success(false)
+                return
+            }
+            val currentDigests = certificateDigests(current)
+            val archiveDigests = certificateDigests(archive)
+            val matches =
+                currentDigests.isNotEmpty() &&
+                    currentDigests.any { archiveDigests.contains(it) }
+            result.success(matches)
+        } catch (_: Exception) {
+            result.success(false)
         }
     }
 
@@ -1082,5 +1187,6 @@ class MainActivity : FlutterFragmentActivity() {
         private const val NOTIFICATION_ID = 48721
         private const val PCM_MAX_QUEUE = 50
         private const val PCM_MAX_CHUNK_BYTES = 64 * 1024
+        const val EXTRA_OPEN_ACTION = "open_action"
     }
 }

@@ -2,7 +2,7 @@ name: Build Android & Windows
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.50.3'
+  FLUTTER_VERSION: "3.50.3"
 
 jobs:
   analyze-and-test:
@@ -40,8 +40,26 @@ jobs:
       - name: Static analysis
         run: flutter analyze
 
-      - name: Unit tests
-        run: flutter test
+      - name: Dependency audit (lockfile policy)
+        run: dart tool/dependency_audit.dart
+
+      - name: Generate SBOM (CycloneDX 1.5)
+        run: dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
+
+      - name: Unit tests (with coverage)
+        run: flutter test --coverage
+
+      - name: Coverage summary
+        run: dart tool/coverage_summary.dart coverage/lcov.info
+
+      - name: Upload coverage and SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: lan-sync-quality-artifacts
+          path: |
+            coverage/lcov.info
+            build/lan-sync-sbom.cdx.json
+          if-no-files-found: error
 
   build-android:
     name: Android APK (release)
@@ -56,7 +74,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -88,6 +106,26 @@ jobs:
 
       - name: Build release APKs (split per ABI)
         run: flutter build apk --release --split-per-abi
+
+      - name: Verify APK signatures (when signing is configured)
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+            for candidate in "$SDK_ROOT" /usr/local/lib/android/sdk "$HOME/Android/Sdk"; do
+              if [ -n "$candidate" ] && [ -d "$candidate/build-tools" ]; then
+                SDK_ROOT="$candidate"
+                break
+              fi
+            done
+            APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -1)
+            test -n "$APKSIGNER"
+            for apk in build/app/outputs/flutter-apk/*.apk; do
+              echo "Verifying $apk"
+              "$APKSIGNER" verify --print-certs "$apk"
+            done
+          else
+            echo "ANDROID_KEYSTORE_BASE64 is not configured; skipping apksigner check"
+          fi
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4

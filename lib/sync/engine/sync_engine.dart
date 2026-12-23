@@ -258,6 +258,9 @@ class SyncEngine {
   static const int _maxTransferHistory = 150;
   bool _historyLoaded = false;
   bool _cancelRequested = false;
+
+  /// Сглаженная оценка скорости транспорта (байт/с) для адаптивного чанка.
+  double _measuredSpeedBytesPerSec = 0;
   SyncEngineSnapshot _snapshot = const SyncEngineSnapshot();
   final Set<SecureConnection> _attachedConnections = <SecureConnection>{};
   final Set<StreamSubscription<dynamic>> _subscriptions =
@@ -323,6 +326,14 @@ class SyncEngine {
       return;
     }
     final record = update(_transfers[index]);
+    if (record.status == TransferRecordStatus.active &&
+        record.speedBytesPerSecond > 0 &&
+        record.speedBytesPerSecond.isFinite) {
+      final speed = record.speedBytesPerSecond;
+      _measuredSpeedBytesPerSec = _measuredSpeedBytesPerSec <= 0
+          ? speed
+          : (_measuredSpeedBytesPerSec * 0.8 + speed * 0.2);
+    }
     _transfers[index] = record;
     _emitTransfers();
     if (persist) {
@@ -330,6 +341,20 @@ class SyncEngine {
           record.status != TransferRecordStatus.active || record.paused;
       _scheduleTransferPersist(record, force: force);
     }
+  }
+
+  /// Адаптивный размер чанка для приёма файла размера [fileSize]:
+  /// при известной скорости транспорта стремится к ~0,5 с на чанк,
+  /// ограничиваясь [minTransferChunkSize]..[maxTransferChunkSize].
+  int _adaptiveReceiveChunkSize(int fileSize) {
+    const fallbackSpeed = 4 * 1024 * 1024.0;
+    final speed = _measuredSpeedBytesPerSec > 0
+        ? _measuredSpeedBytesPerSec
+        : fallbackSpeed;
+    return adaptiveTransferChunkSize(
+      fileSize: fileSize,
+      speedBytesPerSec: speed,
+    );
   }
 
   /// Планирует сохранение записи передачи в историю БД (с троттлингом
@@ -2238,7 +2263,8 @@ class SyncEngine {
               expectedSha256: entry.sha256,
               expectedSize: entry.size,
               targetAbsolutePath: ioPath,
-              chunkSize: _crypto.chunkSize,
+              chunkSize: _adaptiveReceiveChunkSize(entry.size),
+              adaptiveChunk: true,
               allowDelta: true,
               compress: shouldCompressFile(
                 entry.relativePath,
@@ -3829,7 +3855,8 @@ class SyncEngine {
         expectedSha256: entry.sha256,
         expectedSize: entry.size,
         targetAbsolutePath: _ioPath(targetPath),
-        chunkSize: _crypto.chunkSize,
+        chunkSize: _adaptiveReceiveChunkSize(entry.size),
+        adaptiveChunk: true,
         compress: compressFile,
         onProgress: (receivedBytes, totalBytes, speed) {
           if (control.isCancelled) {
@@ -3960,7 +3987,8 @@ class SyncEngine {
         expectedSha256: entry.sha256,
         expectedSize: entry.size,
         targetAbsolutePath: _ioPath(targetPath),
-        chunkSize: _crypto.chunkSize,
+        chunkSize: _adaptiveReceiveChunkSize(entry.size),
+        adaptiveChunk: true,
         compress: compressFile,
         onProgress: (receivedBytes, totalBytes, speed) {
           if (control.isCancelled) {

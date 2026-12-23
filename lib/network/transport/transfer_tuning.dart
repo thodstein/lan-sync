@@ -195,6 +195,31 @@ int blockCountForSize(int size, int blockSize) {
   return (size + blockSize - 1) ~/ blockSize;
 }
 
+/// Минимальный размер чанка передачи (совместим с валидацией на отправителе).
+const int minTransferChunkSize = 64 * 1024;
+
+/// Максимальный размер чанка передачи (ограничивает память и буфер паузы).
+const int maxTransferChunkSize = 2 * 1024 * 1024;
+
+/// Адаптивный размер чанка для файла [fileSize] при скорости [speedBytesPerSec].
+///
+/// Используется на принимающей стороне: выбранный размер передаётся
+/// отправителю в параметре `chunkSize` запроса `file_pull`, поэтому обе
+/// стороны работают на одной сетке смещений. При возобновлении (§ `.part`)
+/// приёмник всегда возвращается к базовой сетке `crypto.chunkSize`.
+int adaptiveTransferChunkSize({
+  required int fileSize,
+  double speedBytesPerSec = 0,
+}) {
+  final raw = adaptiveChunkSize(
+    totalBytes: fileSize,
+    speedBytesPerSec: speedBytesPerSec,
+    minChunk: minTransferChunkSize,
+    maxChunk: maxTransferChunkSize,
+  );
+  return raw.clamp(minTransferChunkSize, maxTransferChunkSize);
+}
+
 /// Сжимает чанк gzip, только если это реально уменьшает размер.
 /// Возвращает `(payload, compressed)`.
 ({Uint8List data, bool compressed}) compressChunk(List<int> bytes) {

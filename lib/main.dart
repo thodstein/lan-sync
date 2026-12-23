@@ -27,6 +27,7 @@ import 'core/rules/rules_engine.dart';
 import 'core/security/security_audit_service.dart';
 import 'core/updates/update_service.dart';
 import 'core/utils/native_bridge.dart';
+import 'core/utils/windows_integration.dart';
 import 'network/diagnostics/network_diagnostics_service.dart';
 import 'network/discovery/discovery_service.dart';
 import 'network/discovery/wifi_direct_service.dart';
@@ -72,8 +73,29 @@ List<String> _extractSendPaths(List<String> args) {
   return paths;
 }
 
+/// Извлекает ссылку lansync:// или `--action=...` из аргументов запуска.
+String? _extractLaunchAction(List<String> args) {
+  for (final raw in args) {
+    final arg = raw.trim();
+    if (arg.isEmpty) {
+      continue;
+    }
+    if (arg.toLowerCase().startsWith('lansync:')) {
+      return arg;
+    }
+    if (arg.startsWith('--action=')) {
+      final value = arg.substring('--action='.length).trim();
+      if (value.isNotEmpty) {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  NativeBridge.setInitialLaunchAction(_extractLaunchAction(args));
   if (!kIsWeb && Platform.isAndroid) {
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -382,6 +404,9 @@ Future<AppServices> _bootstrapLanSync({
                   ? 'Вложение: ${message.attachmentName}'
                   : 'Новое сообщение'),
         id: 48750,
+        actions: const <NativeToastAction>[
+          NativeToastAction(label: 'Открыть чат', arguments: 'lansync://chat'),
+        ],
       ),
     );
     unawaited(() async {
@@ -410,6 +435,9 @@ Future<AppServices> _bootstrapLanSync({
   final backgroundService = AndroidBackgroundService(
     onWakeTick: () {
       unawaited(autoSync.tick());
+    },
+    onAction: (action) {
+      NativeBridge.pushLaunchAction(action);
     },
     onTimeout: () {
       // Android 15: dataSync-служба остановлена системой по лимиту 6 ч/24 ч.
@@ -560,6 +588,7 @@ Future<AppServices> _bootstrapLanSync({
 
   if (isWindows) {
     await trayService.initialize();
+    unawaited(WindowsIntegration.ensureConfigured(db: db));
     engine.stateStream.listen((snapshot) {
       final peer = snapshot.peerName == null ? '' : ' · ${snapshot.peerName}';
       final progress =
@@ -592,20 +621,36 @@ Future<AppServices> _bootstrapLanSync({
         final queueFile = File(
           p.join(localAppData, 'LAN Sync', 'pending_sends.txt'),
         );
-        if (!await queueFile.exists()) {
-          return;
+        if (await queueFile.exists()) {
+          final content = await queueFile.readAsString();
+          try {
+            await queueFile.delete();
+          } catch (_) {}
+          final queuedPaths = content
+              .split(RegExp(r'\r?\n'))
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty)
+              .toList(growable: false);
+          if (queuedPaths.isNotEmpty) {
+            await _processCliSend(engine: engine, db: db, paths: queuedPaths);
+          }
         }
-        final content = await queueFile.readAsString();
-        try {
-          await queueFile.delete();
-        } catch (_) {}
-        final queuedPaths = content
-            .split(RegExp(r'\r?\n'))
-            .map((line) => line.trim())
-            .where((line) => line.isNotEmpty)
-            .toList(growable: false);
-        if (queuedPaths.isNotEmpty) {
-          await _processCliSend(engine: engine, db: db, paths: queuedPaths);
+        // Ссылки lansync:// из второго экземпляра (протокол, Jump List,
+        // кнопки toast-уведомлений) складываются в pending_actions.txt.
+        final actionsFile = File(
+          p.join(localAppData, 'LAN Sync', 'pending_actions.txt'),
+        );
+        if (await actionsFile.exists()) {
+          final content = await actionsFile.readAsString();
+          try {
+            await actionsFile.delete();
+          } catch (_) {}
+          for (final line in content.split(RegExp(r'\r?\n'))) {
+            final action = line.trim();
+            if (action.isNotEmpty) {
+              NativeBridge.pushLaunchAction(action);
+            }
+          }
         }
       } catch (_) {
         // Очередь контекстного меню не должна влиять на работу приложения.

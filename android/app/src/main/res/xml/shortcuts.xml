@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="quick_share"
+        android:shortcutLongLabel="@string/shortcut_quick_share_long"
+        android:shortcutShortLabel="@string/shortcut_quick_share">
+        <intent
+            android:action="com.lansync.lan_sync.OPEN_ACTION"
+            android:targetClass="com.lansync.lan_sync.MainActivity"
+            android:targetPackage="com.lansync.lan_sync">
+            <extra
+                android:name="open_action"
+                android:value="quick_share" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="photo_backup"
+        android:shortcutLongLabel="@string/shortcut_photo_backup_long"
+        android:shortcutShortLabel="@string/shortcut_photo_backup">
+        <intent
+            android:action="com.lansync.lan_sync.OPEN_ACTION"
+            android:targetClass="com.lansync.lan_sync.MainActivity"
+            android:targetPackage="com.lansync.lan_sync">
+            <extra
+                android:name="open_action"
+                android:value="photo_backup" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="sync"
+        android:shortcutLongLabel="@string/shortcut_sync_long"
+        android:shortcutShortLabel="@string/shortcut_sync">
+        <intent
+            android:action="com.lansync.lan_sync.OPEN_ACTION"
+            android:targetClass="com.lansync.lan_sync.MainActivity"
+            android:targetPackage="com.lansync.lan_sync">
+            <extra
+                android:name="open_action"
+                android:value="sync" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="chat"
+        android:shortcutLongLabel="@string/shortcut_chat_long"
+        android:shortcutShortLabel="@string/shortcut_chat">
+        <intent
+            android:action="com.lansync.lan_sync.OPEN_ACTION"
+            android:targetClass="com.lansync.lan_sync.MainActivity"
+            android:targetPackage="com.lansync.lan_sync">
+            <extra
+                android:name="open_action"
+                android:value="chat" />
+        </intent>
+    </shortcut>
+</shortcuts>

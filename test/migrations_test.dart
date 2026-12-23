@@ -96,7 +96,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'миграция v1 → v8: все таблицы и колонки создаются, сиды на месте',
+    'миграция v1 → v9: все таблицы, колонки и индексы создаются, сиды на месте',
     () async {
       final db = _openLegacy(<String>[
         '''
@@ -142,7 +142,7 @@ CREATE TABLE contact_records (
       try {
         final settings = await db.getSettings();
         expect(settings.batteryThreshold, 20);
-        expect(await _userVersion(db), 8);
+        expect(await _userVersion(db), 9);
 
         final tables =
             (await db
@@ -241,7 +241,7 @@ CREATE TABLE contact_records (
   );
 
   test(
-    'миграция v5 → v8: edited_at, last_sync_at и transfer_history',
+    'миграция v5 → v9: edited_at, last_sync_at и transfer_history',
     () async {
       final db = _openLegacy(<String>[
         ..._baseLegacyTables,
@@ -269,7 +269,7 @@ CREATE TABLE chat_messages (
         'PRAGMA user_version = 5;',
       ]);
       try {
-        expect(await _userVersion(db), 8);
+        expect(await _userVersion(db), 9);
         expect(await _columns(db, 'chat_messages'), contains('edited_at'));
         expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
         final tables =
@@ -299,7 +299,7 @@ CREATE TABLE chat_messages (
   );
 
   test(
-    'миграция v6 → v8 сохраняет данные и добавляет историю передач',
+    'миграция v6 → v9 сохраняет данные и добавляет историю передач',
     () async {
       final db = _openLegacy(<String>[
         ..._baseLegacyTables,
@@ -308,7 +308,7 @@ CREATE TABLE chat_messages (
         'PRAGMA user_version = 6;',
       ]);
       try {
-        expect(await _userVersion(db), 8);
+        expect(await _userVersion(db), 9);
         expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
         final tables =
             (await db
@@ -349,46 +349,63 @@ CREATE TABLE chat_messages (
     },
   );
 
-  test(
-    'миграция v7 → v8 добавляет remote_relative_path и сохраняет историю',
-    () async {
-      final db = _openLegacy(<String>[
-        ..._baseLegacyTables,
-        _legacyPairedDevices,
-        _legacyTransferHistoryV7,
-        "INSERT INTO transfer_history (id, peer_name, file_name, status, started_at, updated_at) VALUES ('legacy-v7', 'Phone', 'report.pdf', 'failed', 1700000000, 1700000000)",
-        'PRAGMA user_version = 7;',
-      ]);
-      try {
-        expect(await _userVersion(db), 8);
-        expect(
-          await _columns(db, 'transfer_history'),
-          contains('remote_relative_path'),
-        );
+  test('миграция v7 → v9 добавляет remote_relative_path, индексы и сохраняет историю', () async {
+    final db = _openLegacy(<String>[
+      ..._baseLegacyTables,
+      _legacyPairedDevices,
+      _legacyTransferHistoryV7,
+      "INSERT INTO transfer_history (id, peer_name, file_name, status, started_at, updated_at) VALUES ('legacy-v7', 'Phone', 'report.pdf', 'failed', 1700000000, 1700000000)",
+      'PRAGMA user_version = 7;',
+    ]);
+    try {
+      expect(await _userVersion(db), 9);
+      expect(
+        await _columns(db, 'transfer_history'),
+        contains('remote_relative_path'),
+      );
+      final indexes =
+          (await db
+                  .customSelect(
+                    "SELECT name FROM sqlite_master WHERE type='index'",
+                  )
+                  .get())
+              .map((row) => '${row.data['name']}')
+              .toSet();
+      expect(
+        indexes,
+        containsAll(<String>[
+          'idx_file_index_rel_cat',
+          'idx_file_index_state',
+          'idx_chat_messages_peer_sent',
+          'idx_chat_messages_group_sent',
+          'idx_sync_logs_timestamp',
+          'idx_transfer_history_updated',
+          'idx_transfer_history_status',
+        ]),
+      );
 
-        final history = await db.getTransferHistory();
-        expect(history.single.id, 'legacy-v7');
-        expect(history.single.remoteRelativePath, '');
+      final history = await db.getTransferHistory();
+      expect(history.single.id, 'legacy-v7');
+      expect(history.single.remoteRelativePath, '');
 
-        // Точечный путь сохраняется и читается после миграции.
-        await db.upsertTransferHistory(
-          TransferHistoryCompanion.insert(
-            id: 'retry-v8',
-            peerName: const Value('Phone'),
-            fileName: const Value('report.pdf'),
-            status: const Value('failed'),
-            remoteRelativePath: const Value('documents/report.pdf'),
-            startedAt: DateTime.utc(2026, 12, 23),
-            updatedAt: DateTime.utc(2026, 12, 23),
-          ),
-        );
-        final saved = (await db.getTransferHistory()).firstWhere(
-          (row) => row.id == 'retry-v8',
-        );
-        expect(saved.remoteRelativePath, 'documents/report.pdf');
-      } finally {
-        await db.close();
-      }
-    },
-  );
+      // Точечный путь сохраняется и читается после миграции.
+      await db.upsertTransferHistory(
+        TransferHistoryCompanion.insert(
+          id: 'retry-v8',
+          peerName: const Value('Phone'),
+          fileName: const Value('report.pdf'),
+          status: const Value('failed'),
+          remoteRelativePath: const Value('documents/report.pdf'),
+          startedAt: DateTime.utc(2026, 12, 23),
+          updatedAt: DateTime.utc(2026, 12, 23),
+        ),
+      );
+      final saved = (await db.getTransferHistory()).firstWhere(
+        (row) => row.id == 'retry-v8',
+      );
+      expect(saved.remoteRelativePath, 'documents/report.pdf');
+    } finally {
+      await db.close();
+    }
+  });
 }

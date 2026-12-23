@@ -120,9 +120,16 @@ Future<Uint8List> decompressChunkIsolated(List<int> bytes) async {
   return Uint8List.fromList(gzip.decode(bytes));
 }
 
+/// Общий пул фоновых вычислений: ограничивает число одновременно работающих
+/// изолятов при параллельных передачах и массовом хешировании.
+final BackgroundWorkerPool sharedBackgroundPool = BackgroundWorkerPool(
+  concurrency: 4,
+  maxQueue: 256,
+);
+
 /// SHA-256 файла в фоновом изоляте.
 Future<String> sha256FileInBackground(String path) {
-  return Isolate.run(() => sha256FileIsolated(path));
+  return sharedBackgroundPool.run(() => sha256FileIsolated(path));
 }
 
 /// Хеши блоков файла в фоновом изоляте.
@@ -130,7 +137,9 @@ Future<List<String>> computeBlockHashesInBackground(
   String path,
   int blockSize,
 ) {
-  return Isolate.run(() => computeBlockHashesIsolated(path, blockSize));
+  return sharedBackgroundPool.run(
+    () => computeBlockHashesIsolated(path, blockSize),
+  );
 }
 
 /// Сжатие чанка в фоновом изоляте для крупных данных; мелкие данные
@@ -142,7 +151,7 @@ Future<({Uint8List data, bool compressed})> compressChunkInBackground(
     return compressChunkIsolated(bytes);
   }
   final payload = Uint8List.fromList(bytes);
-  return Isolate.run(() => compressChunkIsolated(payload));
+  return sharedBackgroundPool.run(() => compressChunkIsolated(payload));
 }
 
 /// Распаковка чанка в фоновом изоляте для крупных данных.
@@ -151,5 +160,99 @@ Future<Uint8List> decompressChunkInBackground(List<int> bytes) {
     return decompressChunkIsolated(bytes);
   }
   final payload = Uint8List.fromList(bytes);
-  return Isolate.run(() => decompressChunkIsolated(payload));
+  return sharedBackgroundPool.run(() => decompressChunkIsolated(payload));
+}
+
+/// Адаптивный размер чанка передачи.
+///
+/// Цель — около 0,5 с на один чанк при известной скорости, с ограничением
+/// [minChunk]..[maxChunk] и разумным минимумом для небольших файлов.
+/// При неизвестной/нулевой скорости возвращается 256 КБ (или размер файла,
+/// если он меньше).
+int adaptiveChunkSize({
+  required int totalBytes,
+  required double speedBytesPerSec,
+  int minChunk = 64 * 1024,
+  int maxChunk = 4 * 1024 * 1024,
+}) {
+  final lower = minChunk < 1024 ? 1024 : minChunk;
+  final upper = maxChunk < lower ? lower : maxChunk;
+  var target = 256 * 1024;
+  if (speedBytesPerSec.isFinite && speedBytesPerSec > 0) {
+    target = (speedBytesPerSec * 0.5).round();
+  }
+  var result = target.clamp(lower, upper);
+  if (totalBytes > 0 && totalBytes < result) {
+    result = totalBytes < lower ? totalBytes : totalBytes;
+  }
+  if (result <= 0) {
+    return lower;
+  }
+  return result;
+}
+
+/// Небольшой пул фоновых задач: ограничивает число одновременно работающих
+/// `Isolate.run` и очередь ожидания, чтобы не перегружать CPU/память при
+/// массовом хешировании и сжатии.
+class BackgroundWorkerPool {
+  BackgroundWorkerPool({int concurrency = 2, this.maxQueue = 64})
+    : assert(concurrency > 0),
+      _concurrency = concurrency;
+
+  final int _concurrency;
+  final int maxQueue;
+  int _active = 0;
+  bool _closed = false;
+  final List<Completer<void>> _waiters = <Completer<void>>[];
+
+  int get activeTasks => _active;
+  int get waitingTasks => _waiters.length;
+  bool get isClosed => _closed;
+
+  /// Запускает [task] в изоляте с учётом лимита параллелизма.
+  ///
+  /// Если очередь ожидания переполнена — бросает [StateError].
+  Future<T> run<T>(Future<T> Function() task) async {
+    if (_closed) {
+      throw StateError('Пул фоновых задач закрыт');
+    }
+    if (_active >= _concurrency) {
+      if (_waiters.length >= maxQueue) {
+        throw StateError('Очередь фоновых задач переполнена');
+      }
+      final completer = Completer<void>();
+      _waiters.add(completer);
+      await completer.future;
+      if (_closed) {
+        throw StateError('Пул фоновых задач закрыт');
+      }
+    }
+    _active++;
+    try {
+      return await Isolate.run(task);
+    } finally {
+      _active--;
+      if (_waiters.isNotEmpty) {
+        final next = _waiters.removeAt(0);
+        if (!next.isCompleted) {
+          next.complete();
+        }
+      }
+    }
+  }
+
+  /// Дожидается завершения активных задач и запрещает новые запуски.
+  Future<void> close() async {
+    _closed = true;
+    final pending = List<Completer<void>>.of(_waiters);
+    _waiters.clear();
+    for (final waiter in pending) {
+      if (!waiter.isCompleted) {
+        waiter.completeError(StateError('Пул фоновых задач закрыт'));
+      }
+    }
+    while (_active > 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
 }

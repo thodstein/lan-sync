@@ -231,28 +231,36 @@ String buildQrPayload({
 
 /// Разбирает QR-payload `lansync-share://v1?...`.
 QuickShareTarget parseQrPayload(String raw) {
-  final text = raw.trim();
-  final uri = Uri.tryParse(text);
-  if (uri == null ||
-      uri.scheme != 'lansync-share' ||
-      (uri.host != 'v1' && uri.path != 'v1')) {
+  try {
+    final text = raw.trim();
+    final uri = Uri.tryParse(text);
+    if (uri == null ||
+        uri.scheme != 'lansync-share' ||
+        (uri.host != 'v1' && uri.path != 'v1')) {
+      throw const QuickShareException('Некорректный QR-код или ссылка');
+    }
+    final q = uri.queryParameters;
+    final host = (q['host'] ?? '').trim();
+    final port = int.tryParse((q['port'] ?? '').trim());
+    final sid = (q['sid'] ?? '').trim();
+    final pin = (q['pin'] ?? '').trim();
+    if (host.isEmpty ||
+        port == null ||
+        port <= 0 ||
+        port > 65535 ||
+        sid.isEmpty ||
+        pin.isEmpty ||
+        !RegExp(r'^\d{4,8}$').hasMatch(pin)) {
+      throw const QuickShareException('В ссылке нет обязательных данных');
+    }
+    return QuickShareTarget(host: host, port: port, sessionId: sid, pin: pin);
+  } on QuickShareException {
+    rethrow;
+  } catch (_) {
+    // Любые ошибки декодирования query (битый percent-encoding и т.п.)
+    // не должны выходить наружу как FormatException.
     throw const QuickShareException('Некорректный QR-код или ссылка');
   }
-  final q = uri.queryParameters;
-  final host = (q['host'] ?? '').trim();
-  final port = int.tryParse((q['port'] ?? '').trim());
-  final sid = (q['sid'] ?? '').trim();
-  final pin = (q['pin'] ?? '').trim();
-  if (host.isEmpty ||
-      port == null ||
-      port <= 0 ||
-      port > 65535 ||
-      sid.isEmpty ||
-      pin.isEmpty ||
-      !RegExp(r'^\d{4,8}$').hasMatch(pin)) {
-    throw const QuickShareException('В ссылке нет обязательных данных');
-  }
-  return QuickShareTarget(host: host, port: port, sessionId: sid, pin: pin);
 }
 
 /// Разбирает поле «код или ссылка» из UI.

@@ -47,15 +47,22 @@ class LanSyncProtocol {
     if (plaintext.length < 2 || plaintext[0] != frameJson) {
       return null;
     }
-    final decoded = jsonDecode(utf8.decode(plaintext.sublist(1)));
-    if (decoded is Map) {
-      return Map<String, dynamic>.from(decoded);
+    try {
+      final decoded = jsonDecode(utf8.decode(plaintext.sublist(1)));
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      // Битый UTF-8/JSON от пира не должен приводить к исключению.
     }
     return null;
   }
 
   /// Кадр чанка: [0x01][4 байта длины заголовка][JSON-заголовок][данные].
-  static Uint8List encodeChunkFrame(Map<String, dynamic> header, List<int> data) {
+  static Uint8List encodeChunkFrame(
+    Map<String, dynamic> header,
+    List<int> data,
+  ) {
     final headerBytes = utf8.encode(jsonEncode(header));
     final result = Uint8List(
       1 + lengthPrefixBytes + headerBytes.length + data.length,
@@ -63,29 +70,49 @@ class LanSyncProtocol {
     result[0] = frameChunk;
     final view = ByteData.sublistView(result);
     view.setUint32(1, headerBytes.length, Endian.big);
-    result.setRange(1 + lengthPrefixBytes, 1 + lengthPrefixBytes + headerBytes.length, headerBytes);
-    result.setRange(1 + lengthPrefixBytes + headerBytes.length, result.length, data);
+    result.setRange(
+      1 + lengthPrefixBytes,
+      1 + lengthPrefixBytes + headerBytes.length,
+      headerBytes,
+    );
+    result.setRange(
+      1 + lengthPrefixBytes + headerBytes.length,
+      result.length,
+      data,
+    );
     return result;
   }
 
   static ChunkFrame? decodeChunkFrame(List<int> plaintext) {
-    if (plaintext.length < 1 + lengthPrefixBytes || plaintext[0] != frameChunk) {
+    if (plaintext.length < 1 + lengthPrefixBytes ||
+        plaintext[0] != frameChunk) {
       return null;
     }
-    final view = ByteData.sublistView(Uint8List.fromList(plaintext));
+    // Zero-copy разбор: не копируем весь буфер кадра и полезную нагрузку —
+    // используем представления (views) поверх исходного массива.
+    final bytes = plaintext is Uint8List
+        ? plaintext
+        : Uint8List.fromList(plaintext);
+    final view = ByteData.sublistView(bytes);
     final headerLength = view.getUint32(1, Endian.big);
     final headerStart = 1 + lengthPrefixBytes;
     final dataStart = headerStart + headerLength;
-    if (dataStart > plaintext.length) {
+    if (dataStart > bytes.length) {
       return null;
     }
-    final headerJson = jsonDecode(
-      utf8.decode(plaintext.sublist(headerStart, dataStart)),
-    );
+    dynamic headerJson;
+    try {
+      headerJson = jsonDecode(
+        utf8.decode(Uint8List.sublistView(bytes, headerStart, dataStart)),
+      );
+    } catch (_) {
+      // Битый заголовок кадра (UTF-8/JSON) — кадр отбрасывается.
+      return null;
+    }
     if (headerJson is! Map) {
       return null;
     }
-    final data = Uint8List.fromList(plaintext.sublist(dataStart));
+    final data = Uint8List.sublistView(bytes, dataStart);
     return ChunkFrame(
       header: Map<String, dynamic>.from(headerJson),
       data: data,

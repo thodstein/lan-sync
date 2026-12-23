@@ -52,11 +52,25 @@ class LanSyncTaskHandler extends TaskHandler {
       'payload': '$data',
     });
   }
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    final action = switch (id) {
+      'sync' => 'sync',
+      'chat' => 'chat',
+      'photo' => 'photo_backup',
+      _ => id,
+    };
+    FlutterForegroundTask.sendDataToMain(<String, dynamic>{
+      'event': 'action',
+      'action': action,
+    });
+  }
 }
 
 /// Управление постоянным уведомлением и фоновой службой dataSync на Android.
 class AndroidBackgroundService {
-  AndroidBackgroundService({this.onWakeTick, this.onTimeout});
+  AndroidBackgroundService({this.onWakeTick, this.onTimeout, this.onAction});
 
   /// Колбэк при тике фоновой задачи (вызывается в main-изоляте).
   final void Function()? onWakeTick;
@@ -64,8 +78,18 @@ class AndroidBackgroundService {
   /// Колбэк при остановке службы системой по лимиту Android 15 (6 ч/24 ч).
   final void Function()? onTimeout;
 
+  /// Колбэк при нажатии кнопки в постоянном уведомлении (sync/chat/photo).
+  final void Function(String action)? onAction;
+
   static const String channelId = 'lan_sync_sync_service';
   static const int serviceId = 48720;
+
+  static const List<NotificationButton> _notificationButtons =
+      <NotificationButton>[
+        NotificationButton(id: 'sync', text: 'Синхронизировать'),
+        NotificationButton(id: 'chat', text: 'Чат'),
+        NotificationButton(id: 'photo', text: 'Фото'),
+      ];
 
   bool _initialized = false;
   bool _running = false;
@@ -116,6 +140,11 @@ class AndroidBackgroundService {
       } else if (event == 'destroyed' && data['timeout'] == true) {
         _running = false;
         onTimeout?.call();
+      } else if (event == 'action') {
+        final action = '${data['action'] ?? ''}'.trim();
+        if (action.isNotEmpty) {
+          onAction?.call(action);
+        }
       }
     }
   }
@@ -140,6 +169,7 @@ class AndroidBackgroundService {
         ],
         notificationTitle: 'LAN Sync активен',
         notificationText: 'Ожидание доверенной Wi-Fi сети и сопряжённого ПК…',
+        notificationButtons: _notificationButtons,
         callback: lanSyncForegroundTaskCallback,
       );
       _running = result is ServiceRequestSuccess;
@@ -163,6 +193,7 @@ class AndroidBackgroundService {
         await FlutterForegroundTask.updateService(
           notificationTitle: title,
           notificationText: text,
+          notificationButtons: _notificationButtons,
         );
       }
     } catch (_) {
@@ -189,17 +220,19 @@ class AndroidBackgroundService {
   // Мастер разрешений Android
   // ---------------------------------------------------------------------------
 
-  static const Map<String, Permission> _wizardPermissions = <String, Permission>{
-    'Уведомления': Permission.notification,
-    'Местоположение (SSID Wi-Fi / Wi-Fi Direct)': Permission.location,
-    'Устройства рядом (Wi-Fi Direct)': Permission.nearbyWifiDevices,
-    'Контакты': Permission.contacts,
-    'Камера (QR-сканирование)': Permission.camera,
-    'Фото (READ_MEDIA_IMAGES)': Permission.photos,
-    'Видео (READ_MEDIA_VIDEO)': Permission.videos,
-    'Все файлы (MANAGE_EXTERNAL_STORAGE)': Permission.manageExternalStorage,
-    'Игнорирование оптимизации батареи': Permission.ignoreBatteryOptimizations,
-  };
+  static const Map<String, Permission> _wizardPermissions =
+      <String, Permission>{
+        'Уведомления': Permission.notification,
+        'Местоположение (SSID Wi-Fi / Wi-Fi Direct)': Permission.location,
+        'Устройства рядом (Wi-Fi Direct)': Permission.nearbyWifiDevices,
+        'Контакты': Permission.contacts,
+        'Камера (QR-сканирование)': Permission.camera,
+        'Фото (READ_MEDIA_IMAGES)': Permission.photos,
+        'Видео (READ_MEDIA_VIDEO)': Permission.videos,
+        'Все файлы (MANAGE_EXTERNAL_STORAGE)': Permission.manageExternalStorage,
+        'Игнорирование оптимизации батареи':
+            Permission.ignoreBatteryOptimizations,
+      };
 
   /// Текущие статусы разрешений для чек-листа мастера.
   Future<Map<String, bool>> checkEssentialPermissions() async {
@@ -297,35 +330,45 @@ class ShareIntentListener {
     for (final file in files) {
       switch (file.type) {
         case SharedMediaType.text:
-          payloads.add(SharedPayload(
-            kind: SharedPayloadKind.text,
-            value: file.path,
-            mimeType: file.mimeType,
-          ));
+          payloads.add(
+            SharedPayload(
+              kind: SharedPayloadKind.text,
+              value: file.path,
+              mimeType: file.mimeType,
+            ),
+          );
         case SharedMediaType.url:
-          payloads.add(SharedPayload(
-            kind: SharedPayloadKind.url,
-            value: file.path,
-            mimeType: file.mimeType,
-          ));
+          payloads.add(
+            SharedPayload(
+              kind: SharedPayloadKind.url,
+              value: file.path,
+              mimeType: file.mimeType,
+            ),
+          );
         case SharedMediaType.image:
-          payloads.add(SharedPayload(
-            kind: SharedPayloadKind.image,
-            value: file.path,
-            mimeType: file.mimeType,
-          ));
+          payloads.add(
+            SharedPayload(
+              kind: SharedPayloadKind.image,
+              value: file.path,
+              mimeType: file.mimeType,
+            ),
+          );
         case SharedMediaType.video:
-          payloads.add(SharedPayload(
-            kind: SharedPayloadKind.video,
-            value: file.path,
-            mimeType: file.mimeType,
-          ));
+          payloads.add(
+            SharedPayload(
+              kind: SharedPayloadKind.video,
+              value: file.path,
+              mimeType: file.mimeType,
+            ),
+          );
         case SharedMediaType.file:
-          payloads.add(SharedPayload(
-            kind: SharedPayloadKind.file,
-            value: file.path,
-            mimeType: file.mimeType,
-          ));
+          payloads.add(
+            SharedPayload(
+              kind: SharedPayloadKind.file,
+              value: file.path,
+              mimeType: file.mimeType,
+            ),
+          );
       }
     }
     if (payloads.isNotEmpty) {

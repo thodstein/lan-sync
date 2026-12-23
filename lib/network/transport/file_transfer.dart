@@ -317,6 +317,7 @@ class FileTransferReceiver {
     bool allowDelta = true,
     bool compress = true,
     int deltaBlockSize = defaultDeltaBlockSize,
+    bool adaptiveChunk = false,
     Future<void> Function()? beforeFinalize,
     void Function(
       int receivedBytes,
@@ -355,6 +356,7 @@ class FileTransferReceiver {
           compress: compress,
           deltaBlockSize: deltaBlockSize,
           useDelta: true,
+          adaptiveChunk: adaptiveChunk,
           beforeFinalize: beforeFinalize,
           onProgress: onProgress,
           control: control,
@@ -388,6 +390,7 @@ class FileTransferReceiver {
       compress: compress,
       deltaBlockSize: deltaBlockSize,
       useDelta: false,
+      adaptiveChunk: adaptiveChunk,
       beforeFinalize: beforeFinalize,
       onProgress: onProgress,
       control: control,
@@ -408,6 +411,7 @@ class FileTransferReceiver {
     required bool compress,
     required int deltaBlockSize,
     required bool useDelta,
+    required bool adaptiveChunk,
     Future<void> Function()? beforeFinalize,
     void Function(
       int receivedBytes,
@@ -427,6 +431,10 @@ class FileTransferReceiver {
 
     List<String>? deltaHashes;
     int alignedOffset;
+    var effectiveChunkSize = chunkSize > 0 ? chunkSize : crypto.chunkSize;
+    if (effectiveChunkSize <= 0) {
+      effectiveChunkSize = CryptoService.defaultChunkSize;
+    }
     if (useDelta) {
       await target.copy(partFile.path);
       deltaHashes = await computeBlockHashes(partFile, deltaBlockSize);
@@ -439,7 +447,17 @@ class FileTransferReceiver {
         // Повреждённый или чужой .part — начинаем заново.
         existingLength = 0;
       }
-      alignedOffset = (existingLength ~/ chunkSize) * chunkSize;
+      if (existingLength > 0 && adaptiveChunk) {
+        // Возобновление адаптивной передачи идёт по базовой сетке
+        // crypto.chunkSize: это совместимо со старыми версиями и исключает
+        // рассинхрон смещений, если предыдущая попытка использовала
+        // адаптивный чанк.
+        effectiveChunkSize = crypto.chunkSize > 0
+            ? crypto.chunkSize
+            : effectiveChunkSize;
+      }
+      alignedOffset =
+          (existingLength ~/ effectiveChunkSize) * effectiveChunkSize;
     }
 
     final raf = await partFile.open(mode: FileMode.append);
@@ -671,6 +689,7 @@ class FileTransferReceiver {
           'category': category.name,
           'relativePath': remoteRelativePath,
           'offset': alignedOffset,
+          'chunkSize': effectiveChunkSize,
           'compress': compress,
           if (useDelta && deltaHashes != null) ...<String, dynamic>{
             'delta': true,

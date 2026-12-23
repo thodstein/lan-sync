@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/l10n/l10n.dart';
+import 'package:lan_sync/l10n/translations_de.dart';
 import 'package:lan_sync/l10n/translations_en.dart';
+import 'package:lan_sync/l10n/translations_es.dart';
 
 void main() {
   group('translateRu: exact translations', () {
@@ -58,8 +60,8 @@ void main() {
       );
     });
 
-    test('русский язык всегда возвращает исходник', () {
-      for (final code in <String>['ru', 'system', 'de']) {
+    test('русский язык и неподдерживаемые коды возвращают исходник', () {
+      for (final code in <String>['ru', 'system', 'fr', 'xx']) {
         expect(translateRu('Дашборд', languageCode: code), 'Дашборд');
         expect(
           translateRu('Голосовое сообщение', languageCode: code),
@@ -188,6 +190,83 @@ void main() {
         translateRu('Folder · files: 3', languageCode: 'en'),
         'Folder · files: 3',
       );
+    });
+  });
+
+  group('Немецкий и испанский (v3.0)', () {
+    final cyrillic = RegExp(r'[\u0400-\u04FF]');
+
+    test('основные строки переводятся на de/es, остальное — на английский', () {
+      expect(translateRu('Дашборд', languageCode: 'de'), 'Dashboard');
+      expect(translateRu('Дашборд', languageCode: 'es'), 'Panel');
+      expect(translateRu('Настройки', languageCode: 'de'), 'Einstellungen');
+      expect(translateRu('Настройки', languageCode: 'es'), 'Ajustes');
+      expect(translateRu('Отмена', languageCode: 'de'), 'Abbrechen');
+      expect(translateRu('Отмена', languageCode: 'es'), 'Cancelar');
+      // Неточный перевод падает в полный английский словарь, не в русский.
+      expect(
+        translateRu('Аудит безопасности', languageCode: 'de'),
+        'Security audit',
+      );
+      expect(
+        translateRu('Аудит безопасности', languageCode: 'es'),
+        'Security audit',
+      );
+      expect(translateRu('', languageCode: 'de'), '');
+      expect(translateRu('Dashboard', languageCode: 'de'), 'Dashboard');
+      // Динамические строки.
+      expect(
+        translateRu('Проверено: 2026-12-24', languageCode: 'de'),
+        'Geprüft: 2026-12-24',
+      );
+      expect(
+        translateRu('Проверено: 2026-12-24', languageCode: 'es'),
+        'Comprobado: 2026-12-24',
+      );
+      // Неизвестная строка остаётся как есть.
+      expect(
+        translateRu('Совершенно новый текст 123', languageCode: 'de'),
+        'Совершенно новый текст 123',
+      );
+    });
+
+    test('словари de/es без кириллицы, пустых значений и дублей', () {
+      for (final entry in <String, Map<String, String>>{
+        'de': translationsRuToDe,
+        'es': translationsRuToEs,
+      }.entries) {
+        final seen = <String>{};
+        for (final pair in entry.value.entries) {
+          expect(pair.key.trim(), isNotEmpty);
+          expect(
+            pair.value.trim(),
+            isNotEmpty,
+            reason: '${entry.key}: пустой перевод для "${pair.key}"',
+          );
+          expect(
+            cyrillic.hasMatch(pair.value),
+            isFalse,
+            reason: '${entry.key}: кириллица в переводе "${pair.key}"',
+          );
+          expect(
+            seen.add(pair.key),
+            isTrue,
+            reason: '${entry.key}: дубликат ключа "${pair.key}"',
+          );
+          expect(
+            translateRu(pair.key, languageCode: entry.key),
+            pair.value,
+            reason: '${entry.key}: несовпадение перевода "${pair.key}"',
+          );
+        }
+        expect(entry.value.length, greaterThanOrEqualTo(150));
+      }
+    });
+
+    test('AppLanguage содержит de/es и подписи', () {
+      expect(AppLanguage.values, containsAll(<String>['ru', 'en', 'de', 'es']));
+      expect(AppLanguage.label(AppLanguage.german), 'Deutsch');
+      expect(AppLanguage.label(AppLanguage.spanish), 'Español');
     });
   });
 

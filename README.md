@@ -420,6 +420,57 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## Что нового в v3.0.0 (платформа, производительность, безопасность, качество, UX)
+
+- **Windows-интеграция**: протокол `lansync://` (Inno Setup и MSIX, плюс
+  автоматическая регистрация в HKCU при первом запуске portable-сборки),
+  Jump List с задачами «Синхронизировать», «Быстрая отправка», «Фото-бэкап»,
+  «Открыть чат»; действия в toast-уведомлениях (`lansync://open`, кнопка
+  «Открыть»); очередь `pending_actions.txt` для второго экземпляра процесса;
+  `stopRing` теперь реально останавливает PowerShell-сигнал «Найти устройство»;
+  разбор ссылок и действий — строгий белый список (`lib/core/utils/deep_link.dart`).
+- **Android**: плитки быстрых настроек «Quick Share», «Photo Backup»,
+  «Sync»; статические App Shortcuts (долгое нажатие на иконку); кнопки
+  «Синхронизировать», «Чат», «Фото» в постоянном foreground-уведомлении;
+  виджет главного экрана 2.0 (Открыть / Буфер / Синхр. / Отправить);
+  deep links `lansync://`; проверка сертификата подписи APK перед установкой
+  обновления (`MainActivity.verifyApkSignature`).
+- **Производительность**: адаптивный размер чанка (`adaptiveChunkSize` /
+  `adaptiveTransferChunkSize`, 64 КБ–2 МБ, ~0,5 с на чанк по измеренной
+  скорости, передаётся отправителю в `file_pull`, при возобновлении `.part`
+  используется базовая сетка `crypto.chunkSize`); общий пул фоновых изолятов
+  (`BackgroundWorkerPool`, до 4 задач, очередь 256) для хеширования,
+  блоковых хешей и gzip; zero-copy разбор кадров чанков
+  (`Uint8List.sublistView`); индексы Drift v9
+  (`idx_file_index_rel_cat`, `idx_file_index_state`,
+  `idx_chat_messages_peer_sent`, `idx_chat_messages_group_sent`,
+  `idx_sync_logs_timestamp`, `idx_transfer_history_updated`,
+  `idx_transfer_history_status`); санити-бенчмарки в `test/benchmarks_v3_test.dart`.
+- **Безопасность**: fuzz-тесты `test/fuzz_security_test.dart` (PathSanitizer,
+  `lansync://`, Pairing QR, Quick Share QR/URI); дополнительная проверка
+  подписи обновлений (APK — тот же сертификат, Windows — Authenticode,
+  недействительная подпись отклоняется); `apksigner verify` в CI/релизе;
+  SBOM CycloneDX 1.5 (`tool/generate_sbom.dart`) и аудит lockfile
+  (`tool/dependency_audit.dart`: только pub.dev/sdk, SHA-256, без
+  git/path/overrides); документация `docs/THREAT_MODEL.md` и `docs/TLS.md`,
+  обновлён навык `lan-sync-security`.
+- **Качество**: более 330 тестов (unit, loopback, миграции, fuzz, golden-smoke,
+  бенчмарки), `flutter test --coverage` + сводка покрытия
+  (`tool/coverage_summary.dart`) и артефакт `lcov.info` в CI; новые тесты
+  `v3_platform_test.dart`, `fuzz_security_test.dart`,
+  `benchmarks_v3_test.dart`; миграционная матрица v1/v5/v6/v7 → v9 с
+  проверкой индексов.
+- **UX**: скелетоны загрузки (`SkeletonBox`/`SkeletonList`) в журнале,
+  фото-бэкапе и ссылках; двухпанельные раскладки для широких экранов
+  (журнал: фильтры слева/результаты справа; дашборд: статус/передачи слева,
+  лимиты/буфер/проводник справа); горячие клавиши `Ctrl+1…6` для переключения
+  разделов (обновлена справка F1); немецкая и испанская локализация
+  (`AppLanguage.de/es`, `translations_de.dart`/`translations_es.dart` с
+  fallback на английский словарь и выбором языка в настройках).
+- **Проверки v3.0.0:** `flutter analyze --no-pub` — 0 issues; CI: analyze,
+  dependency audit, SBOM, `flutter test --coverage`, Android APK (+ apksigner)
+  и Windows x64; релиз v3.0.0 публикуется автоматически после зелёного CI.
+
 ## Что нового в v2.4.0 (топ-фичи)
 
 - **Фото-бэкап Android → ПК** (`PhotoBackupService`, `PhotoBackupDialog`): автоматическая выгрузка фото,
