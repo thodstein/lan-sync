@@ -238,6 +238,24 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
   }
 
+  Future<void> _openRecoveryKeyWizard() async {
+    if (_busy) {
+      return;
+    }
+    final ok = await _reauth('Подтвердите личность для проверки Recovery Key');
+    if (!ok || !mounted) {
+      return;
+    }
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) =>
+          _RecoveryKeyWizardDialog(recoveryConfirmed: _recoveryConfirmed),
+    );
+    if (changed == true && mounted) {
+      await _refreshStatus();
+    }
+  }
+
   Future<void> _exportCsv() async {
     if (!_initialized) {
       _snack('Сначала создайте хранилище паролей.');
@@ -843,6 +861,30 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                     'Код зашифрован AES-256-GCM (ключ из парольной фразы, PBKDF2-HMAC-SHA256).',
                   ),
                   const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: QrImageView(
+                        data: payload,
+                        version: QrVersions.auto,
+                        size: 200,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                  if (payload.length > 2300)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'QR-код плотный — при необходимости используйте копирование кода.',
+                        style: Theme.of(dialogContext).textTheme.bodySmall,
+                      ),
+                    ),
+                  const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
@@ -938,6 +980,22 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   prefixIcon: const Icon(Icons.qr_code_2_rounded),
                 ),
               ),
+              if (Platform.isAndroid || Platform.isIOS) ...<Widget>[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final raw = await showDialog<String>(
+                      context: context,
+                      builder: (_) => const _VaultShareQrScanDialog(),
+                    );
+                    if (raw != null && raw.trim().isNotEmpty) {
+                      payloadController.text = raw.trim();
+                    }
+                  },
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  label: const Text('Сканировать QR'),
+                ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 controller: phraseController,
@@ -1175,6 +1233,19 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                 },
               );
             },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _hasRecoveryKey && !_busy
+                  ? () => unawaited(_openRecoveryKeyWizard())
+                  : null,
+              icon: const Icon(Icons.fact_check_outlined, size: 18),
+              label: const Text('Проверить Recovery Key'),
+            ),
           ),
         ),
         Padding(

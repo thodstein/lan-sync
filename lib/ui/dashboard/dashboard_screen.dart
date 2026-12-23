@@ -20,6 +20,8 @@ import '../ui_formatters.dart';
 import 'cleanup_candidates_dialog.dart';
 import 'device_control_dialog.dart';
 import 'duplicates_dialog.dart';
+import 'photo_backup_dialog.dart';
+import 'quick_share_dialog.dart';
 import 'remote_browser_dialog.dart';
 import 'share_links_dialog.dart';
 import 'transfer_center_dialog.dart';
@@ -518,6 +520,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       icon: const Icon(Icons.devices_rounded),
                       label: const Text('Мои устройства'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => PhotoBackupDialog(
+                          service: ref.read(appServicesProvider).photoBackup,
+                        ),
+                      ),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('Фото-бэкап'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => QuickShareDialog(
+                          service: ref.read(appServicesProvider).quickShare,
+                        ),
+                      ),
+                      icon: const Icon(Icons.send_rounded),
+                      label: const Text('Быстрая отправка'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => showDialog<void>(

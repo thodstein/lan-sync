@@ -11,6 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
@@ -19,6 +22,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.StatFs
 import android.os.VibrationEffect
@@ -56,6 +60,17 @@ class MainActivity : FlutterFragmentActivity() {
     private var ringRunnable: Runnable? = null
     private var ringVibrator: Vibrator? = null
 
+    // PCM-плеер голосового звонка (AudioTrack в отдельном потоке).
+    private val pcmLock = Any()
+    private val pcmWriteLock = Any()
+    private var pcmThread: HandlerThread? = null
+    private var pcmHandler: Handler? = null
+    private var pcmTrack: AudioTrack? = null
+    private var pcmQueue: ArrayDeque<ByteArray>? = null
+    private var pcmDrainScheduled: Boolean = false
+    private var pcmGeneration: Int = 0
+    private val pcmDrainRunnable = Runnable { drainPcmQueue() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleLaunchIntent(intent)
@@ -91,6 +106,17 @@ class MainActivity : FlutterFragmentActivity() {
                 "pickDirectory" -> pickDirectory(result)
                 "ringDevice" -> ringDevice(call, result)
                 "stopRing" -> stopRing(result)
+                "pcmPlayStart" -> pcmPlayStart(call, result)
+                "pcmPlayChunk" -> pcmPlayChunk(call, result)
+                "pcmPlayStop" -> {
+                    try {
+                        pcmPlayStopInternal()
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "callSetSpeaker" -> callSetSpeaker(call, result)
                 "showNotification" -> showNotification(call, result)
                 "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
                 "openNotificationListenerSettings" -> openNotificationListenerSettings(result)
@@ -163,6 +189,12 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         stopRingInternal()
+        try {
+            pcmPlayStopInternal()
+            releasePcmThread()
+        } catch (_: Exception) {
+            // Не роняем завершение Activity из-за аудио-ресурсов.
+        }
         wifiDirectManager?.dispose()
         wifiDirectManager = null
         super.onDestroy()
@@ -770,6 +802,275 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Голосовой звонок 2.2: потоковый PCM16-плеер (AudioTrack) и маршрут
+    // звука (громкая связь). Очередь ограничена, чтобы не копить задержку.
+    // ---------------------------------------------------------------------
+
+    private fun pcmPlayStart(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val requestedRate = call.argument<Int>("sampleRate") ?: 16000
+        val sampleRate = if (requestedRate in 8000..48000) requestedRate else 16000
+        val channels = if ((call.argument<Int>("channels") ?: 1) == 2) 2 else 1
+        var createdTrack: AudioTrack? = null
+        try {
+            pcmPlayStopInternal()
+            val channelMask =
+                if (channels == 2) {
+                    AudioFormat.CHANNEL_OUT_STEREO
+                } else {
+                    AudioFormat.CHANNEL_OUT_MONO
+                }
+            val minBuffer =
+                AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    channelMask,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
+            if (minBuffer <= 0) {
+                result.success(false)
+                return
+            }
+            val bufferSize = maxOf(minBuffer * 4, 4096)
+            val attributes =
+                AudioAttributes
+                    .Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            val format =
+                AudioFormat
+                    .Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(channelMask)
+                    .build()
+            val track =
+                AudioTrack
+                    .Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(bufferSize)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            createdTrack = track
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                try {
+                    track.release()
+                } catch (_: Exception) {
+                }
+                createdTrack = null
+                result.success(false)
+                return
+            }
+            track.play()
+            synchronized(pcmLock) {
+                pcmGeneration++
+                pcmTrack = track
+                pcmQueue = ArrayDeque()
+                pcmDrainScheduled = false
+                ensurePcmHandlerLocked()
+            }
+            createdTrack = null
+            result.success(true)
+        } catch (_: Exception) {
+            val track = createdTrack
+            if (track != null) {
+                try {
+                    track.release()
+                } catch (_: Exception) {
+                }
+            }
+            result.success(false)
+        }
+    }
+
+    private fun pcmPlayChunk(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val bytes = call.argument<ByteArray>("bytes")
+        if (bytes == null || bytes.isEmpty() || bytes.size > PCM_MAX_CHUNK_BYTES) {
+            result.success(false)
+            return
+        }
+        try {
+            var accepted = false
+            synchronized(pcmLock) {
+                if (pcmTrack != null) {
+                    val queue = pcmQueue ?: ArrayDeque<ByteArray>().also { pcmQueue = it }
+                    while (queue.size >= PCM_MAX_QUEUE) {
+                        queue.removeFirst()
+                    }
+                    queue.addLast(bytes)
+                    if (!pcmDrainScheduled) {
+                        pcmDrainScheduled = true
+                        val handler = ensurePcmHandlerLocked()
+                        val posted = handler?.post(pcmDrainRunnable) ?: false
+                        if (!posted) {
+                            pcmDrainScheduled = false
+                        }
+                        accepted = posted
+                    } else {
+                        accepted = true
+                    }
+                }
+            }
+            result.success(accepted)
+        } catch (_: Exception) {
+            result.success(false)
+        }
+    }
+
+    private fun ensurePcmHandlerLocked(): Handler? {
+        val existing = pcmHandler
+        if (existing != null) {
+            return existing
+        }
+        return try {
+            val thread = HandlerThread("LanSyncPcmAudio").also { it.start() }
+            val handler = Handler(thread.looper)
+            pcmThread = thread
+            pcmHandler = handler
+            handler
+        } catch (_: Exception) {
+            pcmThread = null
+            pcmHandler = null
+            null
+        }
+    }
+
+    private fun releasePcmThread() {
+        val thread: HandlerThread?
+        synchronized(pcmLock) {
+            pcmHandler?.removeCallbacks(pcmDrainRunnable)
+            pcmHandler = null
+            thread = pcmThread
+            pcmThread = null
+        }
+        try {
+            thread?.quitSafely()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun drainPcmQueue() {
+        while (true) {
+            val track: AudioTrack
+            val chunk: ByteArray
+            val generation: Int
+            synchronized(pcmLock) {
+                val queue = pcmQueue
+                val currentTrack = pcmTrack
+                if (queue == null || queue.isEmpty() || currentTrack == null) {
+                    pcmDrainScheduled = false
+                    return
+                }
+                chunk = queue.removeFirst()
+                track = currentTrack
+                generation = pcmGeneration
+            }
+            synchronized(pcmWriteLock) {
+                val stillCurrent =
+                    synchronized(pcmLock) {
+                        generation == pcmGeneration && pcmTrack === track
+                    }
+                if (stillCurrent) {
+                    try {
+                        track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
+                    } catch (_: Exception) {
+                        // Трек остановлен или ошибка устройства — пропускаем чанк.
+                    }
+                }
+            }
+            synchronized(pcmLock) {
+                if (generation != pcmGeneration) {
+                    return
+                }
+            }
+        }
+    }
+
+    private fun pcmPlayStopInternal() {
+        var track: AudioTrack? = null
+        val handler: Handler?
+        synchronized(pcmLock) {
+            pcmGeneration++
+            track = pcmTrack
+            pcmTrack = null
+            pcmQueue?.clear()
+            pcmQueue = null
+            pcmDrainScheduled = false
+            handler = pcmHandler
+            handler?.removeCallbacks(pcmDrainRunnable)
+        }
+        val oldTrack = track
+        if (oldTrack != null) {
+            synchronized(pcmWriteLock) {
+                try {
+                    if (oldTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        oldTrack.pause()
+                    }
+                    oldTrack.flush()
+                    oldTrack.stop()
+                } catch (_: Exception) {
+                    // Игнорируем ошибки остановки трека.
+                }
+                try {
+                    oldTrack.release()
+                } catch (_: Exception) {
+                    // Игнорируем ошибки освобождения трека.
+                }
+            }
+        }
+        resetCallAudioRoute()
+    }
+
+    private fun callSetSpeaker(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val enabled = call.argument<Boolean>("enabled") ?: false
+        try {
+            val audioManager =
+                getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (audioManager == null) {
+                result.success(false)
+                return
+            }
+            // Включение громкой связи переводит аудио в режим звонка
+            // (MODE_IN_COMMUNICATION). При выключении динамика в активном
+            // звонке режим сохраняется (звук идёт в разговорный динамик),
+            // а pcmPlayStop возвращает MODE_NORMAL.
+            if (enabled) {
+                @Suppress("DEPRECATION")
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            }
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = enabled
+            result.success(true)
+        } catch (_: Exception) {
+            result.success(false)
+        }
+    }
+
+    private fun resetCallAudioRoute() {
+        try {
+            val audioManager =
+                getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+            if (audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                @Suppress("DEPRECATION")
+                audioManager.mode = AudioManager.MODE_NORMAL
+            }
+        } catch (_: Exception) {
+            // Маршрут звука не критичен при завершении звонка.
+        }
+    }
+
     companion object {
         private const val CHANNEL_NAME = "lan_sync/native"
         private const val NOTIFICATIONS_CHANNEL = "lan_sync/notifications"
@@ -779,5 +1080,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val REQUEST_WIFI_DIRECT_PERMISSIONS = 4102
         private const val NOTIFICATION_CHANNEL_ID = "lan_sync_alerts"
         private const val NOTIFICATION_ID = 48721
+        private const val PCM_MAX_QUEUE = 50
+        private const val PCM_MAX_CHUNK_BYTES = 64 * 1024
     }
 }

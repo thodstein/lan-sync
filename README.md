@@ -420,6 +420,51 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## Что нового в v2.4.0 (топ-фичи)
+
+- **Фото-бэкап Android → ПК** (`PhotoBackupService`, `PhotoBackupDialog`): автоматическая выгрузка фото,
+  скриншотов и видео в сопряжённый ПК по E2EE-каналу; условия «только при зарядке»/«только по Wi-Fi»,
+  выбор целевого ПК, дедупликация по `relativePath|size|modifiedAtMs`, прогресс, сводка последнего запуска,
+  журнал и ручной запуск/остановка. Конфигурация переносится (`photoBackupConfig`), состояние — локальное.
+- **Быстрая отправка без сопряжения** (`QuickShareService`, `QuickShareDialog`): режим «Открыт для приёма»
+  на 5 минут с PIN из 6 цифр, QR-кодом и mDNS-маячком `_lansync-share._tcp`; E2EE-сессия на одноразовом
+  ключе PBKDF2-HMAC-SHA256 (120 000 итераций) + AES-256-GCM, HMAC-рукопожатие, rate-limit (5 ошибок с IP
+  за 60 с, 10 на сессию), передача файлов (чанки 64 КБ, SHA-256, уникальные имена, `.part`) и текста
+  с прогрессом; PIN и ключи обнуляются/уничтожаются после закрытия, авто-таймаут сессии.
+- **Веб-кабинет 2.0 + PWA + TLS** (`WebAccessService`, `WebCertificate`, `web_cabinet_assets.dart`):
+  дерево папок, превью изображений/текста, drag&drop нескольких файлов с прогрессом, загрузка в выбранную
+  папку с защитой от path traversal, управление share-ссылками через `/api/share-links`, QR-вход
+  (`/qr/<одноразовый токен>` → HttpOnly-cookie), manifest/service worker/app.js/app.css/icon.svg,
+  строгий CSP и security-заголовки (nosniff, DENY, no-referrer, Permissions-Policy, HSTS при TLS),
+  HTTPS с самоподписанным сертификатом EC P-256 (SAN localhost/127.0.0.1/LAN IP, переиспользование до
+  300 дней, откат на HTTP при ошибке). В настройках — переключатель TLS и диалог QR-кода для входа.
+- **Rules Engine 3.0** (`RulesEngine`, `RuleAutomationService`, `automation_rules_section.dart`):
+  триггеры `deviceConnected`, `networkChanged`, `syncCompleted`, `cron` (5 полей: `*`, списки, диапазоны,
+  шаги, воскресенье 0/7), `chatEvent` (любое/текст/вложение/голос/группа); действия `notify`, `findDevice`,
+  `syncNow`, `sendChat`, `sendClipboard`, `cleanup`, `runScript` (только Windows, строго после явного
+  разрешения пути в `automationApprovedScripts`, без shell-интерполяции, таймаут 60 с); cooldown,
+  шаблоны v3, история до 100 записей (`automationHistory`) в редакторе, валидация cron и управление
+  разрешениями скриптов. Старые правила/действия и семантика автосинхронизации сохранены.
+- **Vault Pro**: шаринг одной записи по QR/коду (показ QR при экспорте, сканирование QR при импорте);
+  шифрованный экспорт/импорт passkeys (`exportPasskeysEncrypted`/`importPasskeysEncrypted`: PBKDF2
+  ≥100 000 + AES-256-GCM с AAD, проверка ECDSA P-256 пары и дедупликация по `credentialId`, интерфейс
+  в PasskeysTab); генератор парольных фраз (256 слов, 4–16 слов, разделители, заглавные, число, энтропия)
+  и сохраняемые профили генератора (`vaultGeneratorProfiles`); мастер проверки Recovery Key
+  (`checkRecoveryPhrase`, шаги, подтверждение сохранения).
+- **Чат 2.2: голосовой звонок по LAN поверх E2EE** (`VoiceCallService`, `CallOverlay`,
+  `CallHistoryDialog`, нативный PCM-мост): сигналинг RPC `chat_call_invite/accept/reject/end`, PCM16
+  16 кГц mono кадрами 40 мс через зашифрованные notifications, mute, громкая связь (Android), рингтон,
+  таймер, таймаут 30 с, busy, журнал звонков (`callHistory`, до 100 записей), экран вызова
+  принять/отклонить/завершить. Воспроизведение — нативный потоковый AudioTrack (Android) и WinMM
+  `waveOut` (Windows) без блокировки UI; в ChatScreen — кнопки «Позвонить» и «Журнал звонков».
+- **Интеграция:** `AppServices`/`main.dart` (создание, запуск, остановка сервисов), кнопки дашборда
+  и команды палитры, `CallOverlay` в `LanSyncRoot`, регистрация call-RPC в `SyncEngine`, EN-словарь
+  для новых строк, `basic_utils` для генерации TLS-сертификатов.
+- **Проверки v2.4.0:** `flutter analyze` без замечаний, новые наборы тестов
+  (`photo_backup_test.dart`, `quick_share_test.dart`, `web_access_v240_test.dart`, `rules_v3_test.dart`,
+  `vault_pro_test.dart`, `voice_call_test.dart`) и CI-сборки Android APK / Windows x64 — зелёные;
+  релиз v2.4.0 публикуется автоматически после зелёного CI.
+
 ## Что нового в v2.3.1 (стабилизация и дожим)
 
 - **Офлайн-очередь удалённого проводника по устройствам** (`AppDatabase`, `SyncEngine`, `RemoteBrowserDialog`,

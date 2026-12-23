@@ -423,6 +423,26 @@ class KvKeys {
   /// Активные ссылки для безопасного скачивания файлов (JSON-список).
   /// Не является переносимым параметром (содержит одноразовые токены).
   static const String shareLinks = 'share_links';
+
+  /// Фото-бэкап Android → ПК: переносимый JSON-конфиг и локальное состояние.
+  static const String photoBackupConfig = 'photo_backup_config';
+  static const String photoBackupState = 'photo_backup_state';
+
+  /// Rules Engine 3.0: история срабатываний и явно разрешённые
+  /// пути внешних скриптов (не переносятся между устройствами).
+  static const String automationHistory = 'automation_history';
+  static const String automationApprovedScripts = 'automation_approved_scripts';
+
+  /// Сохранённые профили генератора паролей/парольных фраз Vault.
+  static const String vaultGeneratorProfiles = 'vault_generator_profiles';
+
+  /// Журнал голосовых звонков LAN-чата (JSON-список).
+  static const String callHistory = 'call_history';
+
+  /// HTTPS (TLS) для веб-кабинета: флаг, сертификат и закрытый ключ.
+  static const String webAccessTlsEnabled = 'web_access_tls_enabled';
+  static const String webTlsCertPem = 'web_tls_cert_pem';
+  static const String webTlsKeyPem = 'web_tls_key_pem';
 }
 
 /// Список шаблонов по умолчанию.

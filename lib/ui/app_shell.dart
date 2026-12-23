@@ -13,6 +13,7 @@ import '../core/database/app_database.dart';
 import '../core/models/enums.dart';
 import '../core/utils/native_bridge.dart';
 import 'auth/lock_screen.dart';
+import 'chat/call_screen.dart';
 import 'chat/chat_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/share_links_dialog.dart';
@@ -174,11 +175,14 @@ class LanSyncRoot extends ConsumerWidget {
               }
             }());
           },
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            child: state.isLocked
-                ? const LockScreen(key: ValueKey<String>('lock-screen'))
-                : const AppShell(key: ValueKey<String>('app-shell')),
+          child: CallOverlay(
+            service: ref.read(appServicesProvider).voiceCall,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: state.isLocked
+                  ? const LockScreen(key: ValueKey<String>('lock-screen'))
+                  : const AppShell(key: ValueKey<String>('app-shell')),
+            ),
           ),
         ),
       ),

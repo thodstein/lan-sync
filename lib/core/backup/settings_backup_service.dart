@@ -70,6 +70,9 @@ class SettingsBackupService {
     KvKeys.chatGroups,
     KvKeys.relayUrl,
     KvKeys.relayEnabled,
+    KvKeys.photoBackupConfig,
+    KvKeys.vaultGeneratorProfiles,
+    KvKeys.webAccessTlsEnabled,
   ];
 
   /// Ключи, привязанные к конкретному устройству: при импорте настроек их не
@@ -77,6 +80,8 @@ class SettingsBackupService {
   static const Set<String> deviceSpecificKvKeys = <String>{
     KvKeys.rootFolderPath,
     KvKeys.androidAutoStart,
+    KvKeys.webTlsCertPem,
+    KvKeys.webTlsKeyPem,
   };
 
   final AppDatabase _db;

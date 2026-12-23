@@ -20,6 +20,7 @@ import '../core/health/health_check_service.dart';
 import '../core/health/self_healing_service.dart';
 import '../core/models/enums.dart';
 import '../core/models/file_models.dart';
+import '../core/rules/rule_automation_service.dart';
 import '../core/rules/rules_engine.dart';
 import '../core/security/security_audit_service.dart';
 import '../core/updates/update_service.dart';
@@ -27,6 +28,7 @@ import '../network/diagnostics/network_diagnostics_service.dart';
 import '../network/discovery/discovery_service.dart';
 import '../network/discovery/wifi_direct_service.dart';
 import '../network/pairing/pairing_service.dart';
+import '../network/quickshare/quick_share_service.dart';
 import '../network/relay/relay_tunnel_service.dart';
 import '../network/transport/transport_client.dart';
 import '../network/web/web_access_service.dart';
@@ -34,7 +36,9 @@ import '../network/transport/transport_server.dart';
 import '../sync/background/android_background_service.dart';
 import '../sync/background/auto_sync_coordinator.dart';
 import '../sync/background/windows_tray_service.dart';
+import '../sync/backup/photo_backup_service.dart';
 import '../sync/chat/lan_chat_service.dart';
+import '../sync/chat/voice_call_service.dart';
 import '../sync/cleaner/duplicate_finder_service.dart';
 import '../sync/cleaner/storage_cleaner_service.dart';
 import '../sync/clipboard/lan_clipboard_service.dart';
@@ -77,6 +81,10 @@ class AppServices {
     required this.webAccess,
     required this.deviceControl,
     required this.rules,
+    required this.ruleAutomation,
+    required this.photoBackup,
+    required this.quickShare,
+    required this.voiceCall,
     required this.relay,
     required this.vaultBridge,
     required this.securityAudit,
@@ -120,6 +128,10 @@ class AppServices {
   final WebAccessService webAccess;
   final DeviceControlService deviceControl;
   final RulesEngine rules;
+  final RuleAutomationService ruleAutomation;
+  final PhotoBackupService photoBackup;
+  final QuickShareService quickShare;
+  final VoiceCallService voiceCall;
   final RelayTunnelService relay;
   final VaultBridgeService vaultBridge;
   final SecurityAuditService securityAudit;

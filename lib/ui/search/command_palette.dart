@@ -12,6 +12,8 @@ import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/search/global_search_service.dart';
 import '../dashboard/device_control_dialog.dart';
+import '../dashboard/photo_backup_dialog.dart';
+import '../dashboard/quick_share_dialog.dart';
 import '../dashboard/remote_browser_dialog.dart';
 import '../dashboard/share_links_dialog.dart';
 import '../devices/devices_hub_dialog.dart';
@@ -377,6 +379,39 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
             showDialog<void>(
               context: widget.hostContext,
               builder: (_) => const DevicesHubDialog(),
+            ),
+          );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.photo_library_outlined,
+        title: 'Фото-бэкап Android → ПК',
+        subtitle: 'Автоматическая выгрузка фото, скриншотов и видео на сопряжённый ПК',
+        searchTerms:
+            'photo backup фото бэкап android галерея камера скриншоты видео',
+        onSelect: () {
+          _close();
+          unawaited(
+            showDialog<void>(
+              context: widget.hostContext,
+              builder: (_) => PhotoBackupDialog(service: services.photoBackup),
+            ),
+          );
+        },
+      ),
+      _PaletteEntry(
+        group: 'Инструменты',
+        icon: Icons.send_rounded,
+        title: 'Быстрая отправка без сопряжения',
+        subtitle: 'PIN/QR, открыт для приёма 5 минут, файлы и текст рядом',
+        searchTerms: 'quick share быстрая отправка quickshare localsend рядом без сопряжения qr pin',
+        onSelect: () {
+          _close();
+          unawaited(
+            showDialog<void>(
+              context: widget.hostContext,
+              builder: (_) => QuickShareDialog(service: services.quickShare),
             ),
           );
         },

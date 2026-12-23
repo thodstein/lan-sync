@@ -22,6 +22,7 @@ import 'core/health/health_check_service.dart';
 import 'core/health/self_healing_service.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart';
+import 'core/rules/rule_automation_service.dart';
 import 'core/rules/rules_engine.dart';
 import 'core/security/security_audit_service.dart';
 import 'core/updates/update_service.dart';
@@ -30,6 +31,7 @@ import 'network/diagnostics/network_diagnostics_service.dart';
 import 'network/discovery/discovery_service.dart';
 import 'network/discovery/wifi_direct_service.dart';
 import 'network/pairing/pairing_service.dart';
+import 'network/quickshare/quick_share_service.dart';
 import 'network/relay/relay_tunnel_service.dart';
 import 'network/transport/peer_lookup.dart';
 import 'network/transport/protocol.dart';
@@ -40,7 +42,9 @@ import 'network/web/web_access_service.dart';
 import 'sync/background/android_background_service.dart';
 import 'sync/background/auto_sync_coordinator.dart';
 import 'sync/background/windows_tray_service.dart';
+import 'sync/backup/photo_backup_service.dart';
 import 'sync/chat/lan_chat_service.dart';
+import 'sync/chat/voice_call_service.dart';
 import 'sync/cleaner/duplicate_finder_service.dart';
 import 'sync/cleaner/storage_cleaner_service.dart';
 import 'sync/clipboard/lan_clipboard_service.dart';
@@ -233,6 +237,120 @@ Future<AppServices> _bootstrapLanSync({
     encryption: dbEncryption,
     vault: vault,
   );
+
+  Future<PairedPeer?> resolveRulePeer({String? peerId, String? pattern}) async {
+    final peers = await listPairedPeers(db);
+    final id = (peerId ?? '').trim();
+    if (id.isNotEmpty) {
+      for (final peer in peers) {
+        if (peer.deviceId == id) {
+          return peer;
+        }
+      }
+      return null;
+    }
+    final glob = (pattern ?? '').trim();
+    if (glob.isNotEmpty) {
+      for (final peer in peers) {
+        if (ruleGlobMatch(glob, peer.name) ||
+            ruleGlobMatch(glob, peer.deviceId)) {
+          return peer;
+        }
+      }
+      return null;
+    }
+    return peers.isEmpty ? null : peers.first;
+  }
+
+  final voiceCall = VoiceCallService(
+    db: db,
+    localName: deviceName,
+    connectionResolver: (peerId) async {
+      try {
+        return await engine.ensureConnection(peerId: peerId);
+      } catch (_) {
+        return null;
+      }
+    },
+    activeConnectionProvider: () async => engine.activeConnection,
+  );
+  final photoBackup = PhotoBackupService(
+    db: db,
+    engine: engine,
+    scanner: scanner,
+  );
+  final quickShare = QuickShareService(
+    deviceName: deviceName,
+    platform: localPlatform,
+  );
+  final ruleAutomation = RuleAutomationService(
+    db: db,
+    notify: ({required String title, required String body, int id = 48721}) =>
+        NativeBridge.showSystemNotification(title: title, body: body, id: id),
+    findDevice:
+        ({String? peerId, String? peerName, String? devicePattern}) async {
+          final target = await resolveRulePeer(
+            peerId: peerId,
+            pattern: devicePattern ?? peerName,
+          );
+          if (target == null) {
+            return false;
+          }
+          final result = await deviceControl.ringRemote(
+            peerId: target.deviceId,
+          );
+          return result.ok;
+        },
+    syncNow: () async {
+      await engine.syncAllPeers();
+    },
+    sendChat: (String text, {String? peerId, String? devicePattern}) async {
+      final target = await resolveRulePeer(
+        peerId: peerId,
+        pattern: devicePattern,
+      );
+      if (target != null) {
+        try {
+          await engine.ensureConnection(peerId: target.deviceId);
+        } catch (_) {
+          // Отправка уйдёт в очередь чата при следующем подключении.
+        }
+      }
+      await chat.sendMessage(text);
+    },
+    sendClipboard: (String text) async {
+      await clipboard.sendText(text);
+    },
+    cleanup: () async {
+      final removed = await engine.clearFinishedTransfers();
+      final heal = await selfHealing.run();
+      final issues = heal.issues.isEmpty
+          ? ''
+          : ', замечаний: ${heal.issues.length}';
+      return 'Очищено передач: $removed; исправлено проблем: ${heal.repaired}$issues';
+    },
+    connectionIdsProvider: () async {
+      final ids = <String>{};
+      for (final connection in engine.activeConnections) {
+        final id = (connection.remoteDeviceId ?? '').trim();
+        if (id.isNotEmpty) {
+          ids.add(id);
+        }
+      }
+      return ids;
+    },
+    ssidProvider: () async {
+      try {
+        final status = await discovery.getTrustedNetworkStatus();
+        return status.ssid;
+      } catch (_) {
+        return null;
+      }
+    },
+    chatEvents: chat.events,
+    engineStates: engine.stateStream,
+  );
+
   engine.attachServices(
     passwordVault: vault,
     contactsSync: contacts,
@@ -240,6 +358,7 @@ Future<AppServices> _bootstrapLanSync({
     chatService: chat,
     notificationMirror: notificationMirror,
     deviceControl: deviceControl,
+    voiceCallService: voiceCall,
   );
   // Автозаполнение Android: кэш расшифрованных записей живёт только пока
   // приложение разблокировано; при блокировке немедленно очищается.
@@ -357,6 +476,10 @@ Future<AppServices> _bootstrapLanSync({
 
   Future<void> shutdown() async {
     autoSync.stop();
+    await ruleAutomation.dispose();
+    await voiceCall.dispose();
+    await photoBackup.dispose();
+    await quickShare.dispose();
     maintenanceTimer?.cancel();
     maintenanceTimer = null;
     pendingSendTimer?.cancel();
@@ -411,6 +534,8 @@ Future<AppServices> _bootstrapLanSync({
     // Ошибки mDNS отображаются в диагностике сети.
   }
   autoSync.start();
+  photoBackup.start();
+  ruleAutomation.start();
   try {
     await webAccess.initialize();
   } catch (_) {
@@ -567,6 +692,10 @@ Future<AppServices> _bootstrapLanSync({
     webAccess: webAccess,
     deviceControl: deviceControl,
     rules: rules,
+    ruleAutomation: ruleAutomation,
+    photoBackup: photoBackup,
+    quickShare: quickShare,
+    voiceCall: voiceCall,
     relay: relay,
     vaultBridge: vaultBridge,
     securityAudit: securityAudit,

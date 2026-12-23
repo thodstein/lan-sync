@@ -1,4 +1,4 @@
-/// Экран LAN-чата 2.0: личные и групповые чаты, ответы, реакции, голосовые
+﻿/// Экран LAN-чата 2.0: личные и групповые чаты, ответы, реакции, голосовые
 /// сообщения, статусы присутствия, поиск, вложения и история уведомлений
 /// с ответом на телефон.
 library;
@@ -18,7 +18,9 @@ import 'package:record/record.dart';
 import '../../core/database/app_database.dart';
 import '../../network/transport/peer_lookup.dart';
 import '../../sync/chat/lan_chat_service.dart';
+import '../../sync/chat/voice_call_service.dart';
 import '../l10n_ui.dart';
+import 'call_screen.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 
@@ -114,6 +116,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         );
       });
     });
+  }
+
+  Future<void> _startVoiceCall() async {
+    final services = ref.read(appServicesProvider);
+    final connection = services.engine.activeConnection;
+    final peerId = connection?.remoteDeviceId ?? '';
+    if (peerId.isEmpty) {
+      _snack('Нет активного соединения с устройством для звонка');
+      return;
+    }
+    if (services.voiceCall.hasActiveCall) {
+      _snack('Уже идёт звонок');
+      return;
+    }
+    try {
+      await services.voiceCall.startCall(
+        peerId: peerId,
+        peerName: connection?.peer?.name ?? 'Собеседник',
+      );
+    } on CallException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось позвонить: $error');
+    }
+  }
+
+  void _showCallHistory() {
+    showDialog<void>(
+      context: context,
+      builder: (_) =>
+          CallHistoryDialog(service: ref.read(appServicesProvider).voiceCall),
+    );
   }
 
   Future<void> _loadMeta() async {
@@ -1425,6 +1459,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 ],
                               ],
                             ),
+                          ),
+                          if (selectedGroup == null)
+                            IconButton(
+                              tooltip: context.tr('Позвонить'),
+                              onPressed: _startVoiceCall,
+                              icon: const Icon(Icons.call_rounded),
+                            ),
+                          IconButton(
+                            tooltip: context.tr('Журнал звонков'),
+                            onPressed: _showCallHistory,
+                            icon: const Icon(Icons.phone_in_talk_outlined),
                           ),
                           IconButton(
                             tooltip: context.tr('История уведомлений'),

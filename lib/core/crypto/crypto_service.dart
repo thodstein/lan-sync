@@ -1137,6 +1137,23 @@ class CryptoService {
     }
   }
 
+  /// Выводит 32-байтный ключ из парольной фразы (PBKDF2-HMAC-SHA256).
+  ///
+  /// Используется для шифрованных экспортов/импортов (например, passkeys);
+  /// сама фраза не сохраняется и не логируется.
+  Future<Uint8List> derivePassphraseKey(
+    String passphrase, {
+    required List<int> salt,
+    int iterations = 150000,
+  }) {
+    return _derivePbkdf2(
+      utf8.encode(passphrase),
+      salt,
+      iterations: iterations,
+      length: 32,
+    );
+  }
+
   /// KEK для обёртки мастер-ключа Vault, выведенный из фразы восстановления.
   Future<Uint8List> deriveRecoveryKek(
     RecoveryKey key, {

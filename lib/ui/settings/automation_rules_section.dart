@@ -1,8 +1,11 @@
-/// Секция настроек «Правила автоматизации» (Rules Engine 2.0):
-/// расписания, сетевые условия, ограничения по устройствам и фильтры файлов.
+/// Секция настроек «Правила автоматизации» (Rules Engine 3.0):
+/// расписания, сетевые условия, ограничения по устройствам, фильтры файлов,
+/// а также событийные триггеры (подключение устройства, смена сети,
+/// завершение синхронизации, cron, событие чата), действия и история.
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +13,73 @@ import '../../core/models/enums.dart';
 import '../../core/rules/rules_engine.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
+import '../ui_formatters.dart';
+
+bool _isEventType(AutomationRuleType type) =>
+    type == AutomationRuleType.deviceConnected ||
+    type == AutomationRuleType.networkChanged ||
+    type == AutomationRuleType.syncCompleted ||
+    type == AutomationRuleType.cron ||
+    type == AutomationRuleType.chatEvent;
+
+bool _isLegacyAction(AutomationRuleAction action) =>
+    action == AutomationRuleAction.pause ||
+    action == AutomationRuleAction.allow ||
+    action == AutomationRuleAction.skip;
+
+IconData _ruleTypeIcon(AutomationRuleType type) {
+  switch (type) {
+    case AutomationRuleType.schedule:
+      return Icons.schedule_rounded;
+    case AutomationRuleType.network:
+      return Icons.wifi_rounded;
+    case AutomationRuleType.device:
+      return Icons.devices_rounded;
+    case AutomationRuleType.filter:
+      return Icons.filter_alt_rounded;
+    case AutomationRuleType.deviceConnected:
+      return Icons.devices_other_rounded;
+    case AutomationRuleType.networkChanged:
+      return Icons.wifi_tethering_rounded;
+    case AutomationRuleType.syncCompleted:
+      return Icons.sync_rounded;
+    case AutomationRuleType.cron:
+      return Icons.alarm_rounded;
+    case AutomationRuleType.chatEvent:
+      return Icons.chat_bubble_outline_rounded;
+  }
+}
+
+String _historyTriggerLabel(String raw) {
+  for (final type in AutomationRuleType.values) {
+    if (type.name == raw) {
+      return type.label;
+    }
+  }
+  return raw.isEmpty ? 'вручную' : raw;
+}
+
+String _historyActionLabel(String raw) {
+  for (final action in AutomationRuleAction.values) {
+    if (action.name == raw) {
+      return action.label;
+    }
+  }
+  return raw;
+}
+
+String _historyStatusLabel(String status) {
+  switch (status) {
+    case 'ok':
+      return 'успешно';
+    case 'error':
+      return 'ошибка';
+    case 'skipped':
+      return 'пропущено';
+    default:
+      return status;
+  }
+}
 
 class AutomationRulesSection extends ConsumerStatefulWidget {
   const AutomationRulesSection({super.key});
@@ -19,14 +89,15 @@ class AutomationRulesSection extends ConsumerStatefulWidget {
       _AutomationRulesSectionState();
 }
 
-class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection> {
+class _AutomationRulesSectionState
+    extends ConsumerState<AutomationRulesSection> {
   List<AutomationRule> _rules = const <AutomationRule>[];
+  List<RuleHistoryEntry> _history = const <RuleHistoryEntry>[];
   bool _loaded = false;
+  bool _historyLoaded = false;
   bool _busy = false;
 
-  RulesEngine get _engine => RulesEngine(
-        db: ref.read(appServicesProvider).db,
-      );
+  RulesEngine get _engine => RulesEngine(db: ref.read(appServicesProvider).db);
 
   @override
   void initState() {
@@ -35,14 +106,76 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
   }
 
   Future<void> _reload() async {
-    final rules = await _engine.loadRules();
-    if (!mounted) {
+    try {
+      final rules = await _engine.loadRules();
+      final history = await _engine.loadHistory();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _rules = rules;
+        _history = history;
+        _loaded = true;
+        _historyLoaded = true;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loaded = true;
+        _historyLoaded = true;
+      });
+      _snack('Не удалось загрузить правила автоматизации: $error');
+    }
+  }
+
+  Future<void> _refreshHistory() async {
+    try {
+      final history = await _engine.loadHistory();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _history = history;
+        _historyLoaded = true;
+      });
+    } catch (error) {
+      _snack('Не удалось загрузить историю срабатываний: $error');
+    }
+  }
+
+  Future<void> _clearHistory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.delete_sweep_rounded),
+        title: const Text('Очистить историю срабатываний?'),
+        content: const Text(
+          'Все записи о срабатываниях правил автоматизации будут удалены.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Очистить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
       return;
     }
-    setState(() {
-      _rules = rules;
-      _loaded = true;
-    });
+    try {
+      await _engine.clearHistory();
+      await _refreshHistory();
+      _snack('История срабатываний очищена.');
+    } catch (error) {
+      _snack('Не удалось очистить историю: $error');
+    }
   }
 
   void _snack(String message) {
@@ -55,32 +188,44 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
   }
 
   Future<void> _toggle(AutomationRule rule, bool enabled) async {
-    final rules = await _engine.setRuleEnabled(rule.id, enabled);
-    if (!mounted) {
-      return;
+    try {
+      final rules = await _engine.setRuleEnabled(rule.id, enabled);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _rules = rules);
+    } catch (error) {
+      _snack('Не удалось изменить правило: $error');
     }
-    setState(() => _rules = rules);
   }
 
   Future<void> _remove(AutomationRule rule) async {
-    final rules = await _engine.removeRule(rule.id);
-    if (!mounted) {
-      return;
+    try {
+      final rules = await _engine.removeRule(rule.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _rules = rules);
+      _snack('Правило «${rule.name}» удалено.');
+    } catch (error) {
+      _snack('Не удалось удалить правило: $error');
     }
-    setState(() => _rules = rules);
-    _snack('Правило «${rule.name}» удалено.');
   }
 
   Future<void> _addTemplate(AutomationRule template) async {
-    final rules = List<AutomationRule>.of(await _engine.loadRules());
-    rules.removeWhere((rule) => rule.id == template.id);
-    rules.add(template);
-    await _engine.saveRules(rules);
-    if (!mounted) {
-      return;
+    try {
+      final rules = List<AutomationRule>.of(await _engine.loadRules());
+      rules.removeWhere((rule) => rule.id == template.id);
+      rules.add(template);
+      await _engine.saveRules(rules);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _rules = rules);
+      _snack('Шаблон «${template.name}» добавлен.');
+    } catch (error) {
+      _snack('Не удалось добавить шаблон: $error');
     }
-    setState(() => _rules = rules);
-    _snack('Шаблон «${template.name}» добавлен.');
   }
 
   Future<void> _openEditor() async {
@@ -89,7 +234,7 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
     }
     final draft = await showDialog<AutomationRule>(
       context: context,
-      builder: (_) => const _RuleEditorDialog(),
+      builder: (_) => _RuleEditorDialog(engine: _engine),
     );
     if (draft == null) {
       return;
@@ -103,9 +248,63 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
       }
       setState(() => _rules = rules);
       _snack('Правило «${saved.name}» создано.');
+    } catch (error) {
+      _snack('Не удалось сохранить правило: $error');
     } finally {
       _busy = false;
     }
+  }
+
+  String _historySubtitle(RuleHistoryEntry entry) {
+    final time = formatDateTime(entry.atLocal);
+    final trigger = _historyTriggerLabel(entry.trigger);
+    final action = _historyActionLabel(entry.action);
+    final status = _historyStatusLabel(entry.status);
+    final base = '$time · $trigger · $action · $status';
+    if (entry.message.trim().isEmpty) {
+      return base;
+    }
+    return '$base\n${entry.message}';
+  }
+
+  Widget _historyTile(ThemeData theme, RuleHistoryEntry entry) {
+    final scheme = theme.colorScheme;
+    final IconData icon;
+    final Color color;
+    if (entry.isOk) {
+      icon = Icons.check_circle_rounded;
+      color = scheme.primary;
+    } else if (entry.isError) {
+      icon = Icons.error_rounded;
+      color = scheme.error;
+    } else if (entry.isSkipped) {
+      icon = Icons.pause_circle_outline_rounded;
+      color = scheme.outline;
+    } else {
+      icon = Icons.info_outline_rounded;
+      color = scheme.outline;
+    }
+    final title =
+        '${entry.ruleName.trim().isEmpty ? entry.ruleId : entry.ruleName} · '
+        '${_historyActionLabel(entry.action)}';
+    return Semantics(
+      container: true,
+      label: '$title, ${_historyStatusLabel(entry.status)}',
+      child: ExcludeSemantics(
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          leading: Icon(icon, color: color, size: 20),
+          title: Text(title, style: theme.textTheme.bodyMedium),
+          subtitle: Text(
+            _historySubtitle(entry),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -123,7 +322,7 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Правила автоматизации (Rules Engine 2.0)',
+                'Правила автоматизации (Rules Engine 3.0)',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -145,7 +344,8 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
               children: <Widget>[
                 Text(
                   'Правила расписания и сети откладывают только автосинхронизацию (ручная синхронизация работает всегда). '
-                  'Правила-фильтры и ограничения по устройствам применяются при приёме манифеста и пропускают подходящие файлы.',
+                  'Правила-фильтры и ограничения по устройствам применяются при приёме манифеста и пропускают подходящие файлы. '
+                  'Событийные правила выполняют действия при подключении устройства, смене сети, завершении синхронизации, по cron или событию чата.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -179,12 +379,7 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       leading: Icon(
-                        switch (rule.type) {
-                          AutomationRuleType.schedule => Icons.schedule_rounded,
-                          AutomationRuleType.network => Icons.wifi_rounded,
-                          AutomationRuleType.device => Icons.devices_rounded,
-                          AutomationRuleType.filter => Icons.filter_alt_rounded,
-                        },
+                        _ruleTypeIcon(rule.type),
                         color: rule.enabled ? scheme.primary : scheme.outline,
                       ),
                       title: Text(rule.name),
@@ -195,10 +390,13 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Switch(
-                            value: rule.enabled,
-                            onChanged: (value) =>
-                                unawaited(_toggle(rule, value)),
+                          Semantics(
+                            label: 'Правило ${rule.name}',
+                            child: Switch(
+                              value: rule.enabled,
+                              onChanged: (value) =>
+                                  unawaited(_toggle(rule, value)),
+                            ),
                           ),
                           IconButton(
                             tooltip: context.tr('Удалить'),
@@ -233,13 +431,105 @@ class _AutomationRulesSectionState extends ConsumerState<AutomationRulesSection>
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.history_rounded,
+                      size: 20,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'История срабатываний (${_history.length})',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Обновить'),
+                      onPressed: () => unawaited(_refreshHistory()),
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                    TextButton.icon(
+                      onPressed: _history.isEmpty
+                          ? null
+                          : () => unawaited(_clearHistory()),
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                      label: Text(context.tr('Очистить историю')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Журнал последних срабатываний правил (хранится до 100 записей, показаны последние 20).',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (!_historyLoaded)
+                  const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_history.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          Icons.history_toggle_off_rounded,
+                          size: 20,
+                          color: scheme.outline,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Срабатываний пока не было.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...<Widget>[
+                  for (final entry in _history.take(20))
+                    _historyTile(theme, entry),
+                  if (_history.length > 20)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Показаны последние 20 из ${_history.length} записей.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
 }
 
 class _RuleEditorDialog extends StatefulWidget {
-  const _RuleEditorDialog();
+  const _RuleEditorDialog({required this.engine});
+
+  final RulesEngine engine;
 
   @override
   State<_RuleEditorDialog> createState() => _RuleEditorDialogState();
@@ -254,13 +544,31 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
   final TextEditingController _pattern = TextEditingController();
   final TextEditingController _minSize = TextEditingController();
   final TextEditingController _maxSize = TextEditingController();
+  final TextEditingController _cron = TextEditingController();
+  final TextEditingController _message = TextEditingController();
+  final TextEditingController _scriptPath = TextEditingController();
+  final TextEditingController _scriptArgs = TextEditingController();
+  final TextEditingController _cooldown = TextEditingController(text: '0');
+
   AutomationRuleType _type = AutomationRuleType.schedule;
   AutomationRuleAction _action = AutomationRuleAction.pause;
   int _daysMask = 127;
   bool _requireTrusted = false;
   String _platform = '';
   String _category = '';
+  String _chatEventKind = '';
+  bool _scriptApproved = false;
+  bool _approvalBusy = false;
   String? _error;
+  String? _cronError;
+
+  bool get _isWindows => Platform.isWindows;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshApproval());
+  }
 
   @override
   void dispose() {
@@ -272,7 +580,102 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     _pattern.dispose();
     _minSize.dispose();
     _maxSize.dispose();
+    _cron.dispose();
+    _message.dispose();
+    _scriptPath.dispose();
+    _scriptArgs.dispose();
+    _cooldown.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshApproval() async {
+    final path = _scriptPath.text.trim();
+    var approved = false;
+    if (path.isNotEmpty) {
+      try {
+        approved = await widget.engine.isScriptApproved(path);
+      } catch (_) {
+        approved = false;
+      }
+    }
+    if (!mounted || approved == _scriptApproved) {
+      return;
+    }
+    setState(() => _scriptApproved = approved);
+  }
+
+  Future<void> _toggleScriptApproval() async {
+    if (_approvalBusy) {
+      return;
+    }
+    final path = _scriptPath.text.trim();
+    if (path.isEmpty) {
+      setState(() => _error = 'Укажите путь к скрипту');
+      return;
+    }
+    final approvedNow = _scriptApproved;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: Icon(
+          approvedNow ? Icons.gpp_bad_rounded : Icons.verified_user_rounded,
+        ),
+        title: Text(
+          approvedNow
+              ? 'Отозвать разрешение на скрипт?'
+              : 'Разрешить выполнение скрипта?',
+        ),
+        content: Text(
+          approvedNow
+              ? 'Скрипт больше не сможет запускаться правилами автоматизации.'
+              : 'LAN Sync сможет запускать этот файл как внешний процесс без оболочки. '
+                    'Разрешайте только скрипты, которым доверяете.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(approvedNow ? 'Отозвать' : 'Разрешить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    setState(() => _approvalBusy = true);
+    try {
+      if (approvedNow) {
+        await widget.engine.revokeScript(path);
+      } else {
+        await widget.engine.approveScript(path);
+      }
+      await _refreshApproval();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = null);
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              approvedNow ? 'Разрешение отозвано.' : 'Скрипт разрешён.',
+            ),
+          ),
+        );
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = 'Не удалось изменить разрешение: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _approvalBusy = false);
+      }
+    }
   }
 
   int? _parseTime(String raw) {
@@ -318,8 +721,10 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     if (_type == AutomationRuleType.network &&
         !_requireTrusted &&
         _ssid.text.trim().isEmpty) {
-      setState(() => _error =
-          'Укажите маску SSID или включите «Только доверенные сети»');
+      setState(
+        () =>
+            _error = 'Укажите маску SSID или включите «Только доверенные сети»',
+      );
       return;
     }
     if (_type == AutomationRuleType.device &&
@@ -340,6 +745,59 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
       setState(() => _error = 'Минимальный размер больше максимального');
       return;
     }
+
+    var cronExpression = '';
+    if (_type == AutomationRuleType.cron) {
+      final rawCron = _cron.text.trim();
+      final cronError = CronExpression.validate(rawCron);
+      if (cronError != null) {
+        setState(() {
+          _cronError = cronError;
+          _error = null;
+        });
+        return;
+      }
+      cronExpression = rawCron;
+    }
+
+    var cooldownSeconds = 0;
+    var message = '';
+    var chatEventKind = '';
+    final isEvent = _isEventType(_type);
+    if (isEvent) {
+      final rawCooldown = _cooldown.text.trim();
+      if (rawCooldown.isNotEmpty) {
+        final parsed = int.tryParse(rawCooldown);
+        if (parsed == null || parsed < 0 || parsed > 3600) {
+          setState(
+            () => _error = 'Пауза между срабатываниями должна быть числом от 0 до 3600 секунд',
+          );
+          return;
+        }
+        cooldownSeconds = parsed;
+      }
+      message = _message.text.trim();
+      if (_type == AutomationRuleType.chatEvent) {
+        chatEventKind = _chatEventKind;
+      }
+    }
+
+    var scriptPath = '';
+    var scriptArgs = '';
+    if (action == AutomationRuleAction.runScript) {
+      scriptPath = _scriptPath.text.trim();
+      if (scriptPath.isEmpty) {
+        setState(() => _error = 'Укажите путь к скрипту');
+        return;
+      }
+      scriptArgs = _scriptArgs.text.trim();
+    }
+    if (action == AutomationRuleAction.sendClipboard &&
+        _message.text.trim().isEmpty) {
+      setState(() => _error = 'Укажите текст для буфера обмена');
+      return;
+    }
+
     final rule = AutomationRule(
       id: '',
       name: name,
@@ -356,14 +814,448 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
       pattern: _pattern.text.trim(),
       minSizeMb: minSize,
       maxSizeMb: maxSize,
+      cronExpression: cronExpression,
+      message: message,
+      scriptPath: scriptPath,
+      scriptArgs: scriptArgs,
+      cooldownSeconds: cooldownSeconds,
+      chatEventKind: chatEventKind,
     );
     Navigator.of(context).pop(rule);
+  }
+
+  Widget _buildPlatformField() {
+    return DropdownButtonFormField<String>(
+      initialValue: _platform,
+      decoration: const InputDecoration(labelText: 'Платформа'),
+      items: const <DropdownMenuItem<String>>[
+        DropdownMenuItem<String>(value: '', child: Text('Любая')),
+        DropdownMenuItem<String>(value: 'android', child: Text('Android')),
+        DropdownMenuItem<String>(value: 'windows', child: Text('Windows')),
+      ],
+      onChanged: (value) => setState(() => _platform = value ?? ''),
+    );
+  }
+
+  Widget _buildDeviceField({required String label}) {
+    return TextField(
+      controller: _device,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: const Icon(Icons.devices_rounded),
+      ),
+    );
+  }
+
+  Widget _buildMessageField(String label, String hint) {
+    return TextField(
+      controller: _message,
+      minLines: 1,
+      maxLines: 3,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: const Icon(Icons.notes_rounded),
+      ),
+    );
+  }
+
+  List<Widget> _buildTypeFields(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    switch (_type) {
+      case AutomationRuleType.schedule:
+        const weekdays = <String>['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+        return <Widget>[
+          Text('Дни недели', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: <Widget>[
+              for (var day = 0; day < 7; day++)
+                FilterChip(
+                  label: Text(weekdays[day]),
+                  selected: (_daysMask & (1 << day)) != 0,
+                  onSelected: (_) =>
+                      setState(() => _daysMask = _daysMask ^ (1 << day)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _start,
+                  decoration: const InputDecoration(
+                    labelText: 'Начало окна (ЧЧ:ММ)',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _end,
+                  decoration: const InputDecoration(
+                    labelText: 'Конец окна (ЧЧ:ММ)',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Оставьте время пустым, чтобы правило действовало весь день.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ];
+      case AutomationRuleType.network:
+        return <Widget>[
+          TextField(
+            controller: _ssid,
+            decoration: const InputDecoration(
+              labelText: 'Маска SSID (пусто — любая сеть)',
+              prefixIcon: Icon(Icons.wifi_rounded),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Только доверенные сети'),
+            value: _requireTrusted,
+            onChanged: (value) => setState(() => _requireTrusted = value),
+          ),
+        ];
+      case AutomationRuleType.networkChanged:
+        return <Widget>[
+          TextField(
+            controller: _ssid,
+            decoration: const InputDecoration(
+              labelText: 'Маска SSID новой сети (пусто — любая сеть)',
+              prefixIcon: Icon(Icons.wifi_tethering_rounded),
+              hintText: 'Office*',
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Правило срабатывает при переходе на сеть, подходящую под маску (или на любую другую, если маска пуста).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ];
+      case AutomationRuleType.device:
+        return <Widget>[
+          _buildDeviceField(label: 'Маска имени устройства (пусто — любое)'),
+          const SizedBox(height: 10),
+          _buildPlatformField(),
+        ];
+      case AutomationRuleType.deviceConnected:
+        return <Widget>[
+          _buildDeviceField(
+            label: 'Маска имени или ID устройства (пусто — любое)',
+          ),
+          const SizedBox(height: 10),
+          _buildPlatformField(),
+          const SizedBox(height: 4),
+          Text(
+            'Для действия поиска/сообщения эта же маска используется как цель, если устройство не передано событием.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ];
+      case AutomationRuleType.syncCompleted:
+        return <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.sync_rounded, size: 18, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Правило срабатывает при переходе синхронизации из активного состояния в ожидание.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ];
+      case AutomationRuleType.cron:
+        return <Widget>[
+          TextField(
+            controller: _cron,
+            decoration: InputDecoration(
+              labelText: 'Cron-выражение (5 полей)',
+              hintText: '*/15 9-17 * * 1-5',
+              prefixIcon: const Icon(Icons.alarm_rounded),
+              errorText: _cronError,
+            ),
+            onChanged: (value) {
+              if (_cronError == null) {
+                return;
+              }
+              setState(() => _cronError = CronExpression.validate(value));
+            },
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Минута (0–59), час (0–23), день месяца (1–31), месяц (1–12), день недели (0–7, 0 и 7 — воскресенье). Поддерживаются *, списки, диапазоны и шаги.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ];
+      case AutomationRuleType.chatEvent:
+        return <Widget>[
+          DropdownButtonFormField<String>(
+            initialValue: _chatEventKind,
+            decoration: const InputDecoration(labelText: 'Событие чата'),
+            items: const <DropdownMenuItem<String>>[
+              DropdownMenuItem<String>(
+                value: '',
+                child: Text('Любое входящее сообщение'),
+              ),
+              DropdownMenuItem<String>(
+                value: 'text',
+                child: Text('Текстовое сообщение'),
+              ),
+              DropdownMenuItem<String>(
+                value: 'attachment',
+                child: Text('Вложение'),
+              ),
+              DropdownMenuItem<String>(
+                value: 'voice',
+                child: Text('Голосовое сообщение'),
+              ),
+              DropdownMenuItem<String>(
+                value: 'group',
+                child: Text('Сообщение в группе'),
+              ),
+            ],
+            onChanged: (value) => setState(() => _chatEventKind = value ?? ''),
+          ),
+          const SizedBox(height: 10),
+          _buildDeviceField(
+            label: 'Маска отправителя (имя или ID, пусто — любой)',
+          ),
+        ];
+      case AutomationRuleType.filter:
+        return <Widget>[
+          DropdownButtonFormField<String>(
+            initialValue: _category,
+            decoration: const InputDecoration(labelText: 'Категория'),
+            items: <DropdownMenuItem<String>>[
+              const DropdownMenuItem<String>(value: '', child: Text('Любая')),
+              for (final category in FileCategory.values)
+                if (category.isFileCategory)
+                  DropdownMenuItem<String>(
+                    value: category.name,
+                    child: Text(category.label),
+                  ),
+            ],
+            onChanged: (value) => setState(() => _category = value ?? ''),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pattern,
+            decoration: const InputDecoration(
+              labelText: 'Маска имени или пути (*.tmp, videos/*)',
+              prefixIcon: Icon(Icons.filter_alt_outlined),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _minSize,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Размер от, МБ'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _maxSize,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Размер до, МБ'),
+                ),
+              ),
+            ],
+          ),
+        ];
+    }
+  }
+
+  Widget? _buildActionFields(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    switch (_action) {
+      case AutomationRuleAction.pause:
+      case AutomationRuleAction.allow:
+      case AutomationRuleAction.skip:
+        return null;
+      case AutomationRuleAction.notify:
+        return _buildMessageField(
+          'Текст уведомления (пусто — автоматический)',
+          'Например: Синхронизация завершена',
+        );
+      case AutomationRuleAction.sendClipboard:
+        return _buildMessageField(
+          'Текст для буфера обмена',
+          'Текст, который получат устройства',
+        );
+      case AutomationRuleAction.sendChat:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _buildMessageField(
+              'Текст сообщения в чат',
+              'Пусто — ответить текстом входящего сообщения (для события чата)',
+            ),
+            if (_type != AutomationRuleType.deviceConnected &&
+                _type != AutomationRuleType.chatEvent) ...<Widget>[
+              const SizedBox(height: 10),
+              _buildDeviceField(
+                label: 'Маска устройства-получателя (пусто — активное/первое)',
+              ),
+            ],
+          ],
+        );
+      case AutomationRuleAction.findDevice:
+        if (_type == AutomationRuleType.deviceConnected ||
+            _type == AutomationRuleType.chatEvent) {
+          return null;
+        }
+        return _buildDeviceField(
+          label: 'Маска устройства-цели (пусто — активное/первое)',
+        );
+      case AutomationRuleAction.syncNow:
+      case AutomationRuleAction.cleanup:
+        return null;
+      case AutomationRuleAction.runScript:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TextField(
+              controller: _scriptPath,
+              decoration: const InputDecoration(
+                labelText: 'Путь к скрипту (.ps1, .exe, .bat, .cmd)',
+                hintText: r'C:\scripts\backup.ps1',
+                prefixIcon: Icon(Icons.terminal_rounded),
+              ),
+              onChanged: (_) => unawaited(_refreshApproval()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _scriptArgs,
+              decoration: const InputDecoration(
+                labelText: 'Аргументы (через пробел, без оболочки)',
+                hintText: '--profile home "my folder"',
+                prefixIcon: Icon(Icons.code_rounded),
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (!_isWindows)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 18,
+                      color: scheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Скрипты выполняются только на Windows.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (!_isWindows) const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: _scriptApproved
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    _scriptApproved
+                        ? Icons.verified_user_rounded
+                        : Icons.gpp_maybe_rounded,
+                    size: 20,
+                    color: _scriptApproved
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _scriptApproved
+                          ? 'Скрипт разрешён'
+                          : 'Скрипт не разрешён',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: _scriptApproved
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _approvalBusy
+                        ? null
+                        : () => unawaited(_toggleScriptApproval()),
+                    icon: Icon(
+                      _scriptApproved
+                          ? Icons.lock_outline_rounded
+                          : Icons.lock_open_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      _scriptApproved
+                          ? 'Отозвать разрешение'
+                          : 'Разрешить скрипт',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Скрипт запускается без оболочки только после явного разрешения; аргументы не подставляются в shell.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const weekdays = <String>['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+    final action = _isFilter && _action == AutomationRuleAction.pause
+        ? AutomationRuleAction.skip
+        : _action;
+    final actionFields = _buildActionFields(theme);
+    final isEvent = _isEventType(_type);
     return AlertDialog(
       icon: const Icon(Icons.auto_awesome_rounded),
       title: const Text('Новое правило автоматизации'),
@@ -387,6 +1279,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                   Expanded(
                     child: DropdownButtonFormField<AutomationRuleType>(
                       initialValue: _type,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Тип'),
                       items: <DropdownMenuItem<AutomationRuleType>>[
                         for (final type in AutomationRuleType.values)
@@ -401,9 +1294,23 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                         }
                         setState(() {
                           _type = value;
-                          _action = value == AutomationRuleType.filter
-                              ? AutomationRuleAction.skip
-                              : AutomationRuleAction.pause;
+                          _error = null;
+                          _cronError = null;
+                          if (value == AutomationRuleType.filter) {
+                            if (_action == AutomationRuleAction.pause) {
+                              _action = AutomationRuleAction.skip;
+                            }
+                          } else if (_isEventType(value)) {
+                            if (_isLegacyAction(_action)) {
+                              _action = AutomationRuleAction.notify;
+                            }
+                          } else if (!_isLegacyAction(_action)) {
+                            _action = AutomationRuleAction.pause;
+                          }
+                          if (_isEventType(value) &&
+                              value != AutomationRuleType.deviceConnected) {
+                            _platform = '';
+                          }
                         });
                       },
                     ),
@@ -411,23 +1318,27 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<AutomationRuleAction>(
-                      initialValue: _isFilter
-                          ? (_action == AutomationRuleAction.allow
-                              ? AutomationRuleAction.allow
-                              : AutomationRuleAction.skip)
-                          : _action,
+                      initialValue: action,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Действие'),
                       items: <DropdownMenuItem<AutomationRuleAction>>[
-                        for (final action in AutomationRuleAction.values)
-                          if (!_isFilter || action != AutomationRuleAction.pause)
+                        for (final candidate in AutomationRuleAction.values)
+                          if (!_isFilter ||
+                              candidate != AutomationRuleAction.pause)
                             DropdownMenuItem<AutomationRuleAction>(
-                              value: action,
-                              child: Text(action.label),
+                              value: candidate,
+                              child: Text(candidate.label),
                             ),
                       ],
                       onChanged: (value) {
                         if (value != null) {
-                          setState(() => _action = value);
+                          setState(() {
+                            _action = value;
+                            _error = null;
+                          });
+                          if (value == AutomationRuleAction.runScript) {
+                            unawaited(_refreshApproval());
+                          }
                         }
                       },
                     ),
@@ -435,144 +1346,21 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              if (_type == AutomationRuleType.schedule) ...<Widget>[
-                Text('Дни недели', style: theme.textTheme.bodySmall),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: <Widget>[
-                    for (var day = 0; day < 7; day++)
-                      FilterChip(
-                        label: Text(weekdays[day]),
-                        selected: (_daysMask & (1 << day)) != 0,
-                        onSelected: (_) => setState(
-                          () => _daysMask = _daysMask ^ (1 << day),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: _start,
-                        decoration: const InputDecoration(
-                          labelText: 'Начало окна (ЧЧ:ММ)',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _end,
-                        decoration: const InputDecoration(
-                          labelText: 'Конец окна (ЧЧ:ММ)',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Оставьте время пустым, чтобы правило действовало весь день.',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-              if (_type == AutomationRuleType.network) ...<Widget>[
-                TextField(
-                  controller: _ssid,
-                  decoration: const InputDecoration(
-                    labelText: 'Маска SSID (пусто — любая сеть)',
-                    prefixIcon: Icon(Icons.wifi_rounded),
-                  ),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Только доверенные сети'),
-                  value: _requireTrusted,
-                  onChanged: (value) => setState(() => _requireTrusted = value),
-                ),
-              ],
-              if (_type == AutomationRuleType.device) ...<Widget>[
-                TextField(
-                  controller: _device,
-                  decoration: const InputDecoration(
-                    labelText: 'Маска имени устройства (пусто — любое)',
-                    prefixIcon: Icon(Icons.devices_rounded),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: _platform,
-                  decoration: const InputDecoration(labelText: 'Платформа'),
-                  items: const <DropdownMenuItem<String>>[
-                    DropdownMenuItem<String>(value: '', child: Text('Любая')),
-                    DropdownMenuItem<String>(
-                      value: 'android',
-                      child: Text('Android'),
-                    ),
-                    DropdownMenuItem<String>(
-                      value: 'windows',
-                      child: Text('Windows'),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _platform = value ?? ''),
-                ),
-              ],
-              if (_type == AutomationRuleType.filter) ...<Widget>[
-                DropdownButtonFormField<String>(
-                  initialValue: _category,
-                  decoration: const InputDecoration(labelText: 'Категория'),
-                  items: <DropdownMenuItem<String>>[
-                    const DropdownMenuItem<String>(
-                      value: '',
-                      child: Text('Любая'),
-                    ),
-                    for (final category in FileCategory.values)
-                      if (category.isFileCategory)
-                        DropdownMenuItem<String>(
-                          value: category.name,
-                          child: Text(category.label),
-                        ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _category = value ?? ''),
-                ),
+              ..._buildTypeFields(theme),
+              if (isEvent) ...<Widget>[
                 const SizedBox(height: 10),
                 TextField(
-                  controller: _pattern,
+                  controller: _cooldown,
+                  keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Маска имени или пути (*.tmp, videos/*)',
-                    prefixIcon: Icon(Icons.filter_alt_outlined),
+                    labelText: 'Пауза между срабатываниями, сек (0–3600)',
+                    prefixIcon: Icon(Icons.hourglass_bottom_rounded),
                   ),
                 ),
+              ],
+              if (actionFields != null) ...<Widget>[
                 const SizedBox(height: 10),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: _minSize,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Размер от, МБ',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _maxSize,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Размер до, МБ',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                actionFields,
               ],
               if (_error != null) ...<Widget>[
                 const SizedBox(height: 10),

@@ -318,6 +318,34 @@ int hibpCountForSuffix(String suffix, String rangeResponse) {
   return 0;
 }
 
+/// Результат импорта passkeys из шифрованного конверта.
+class PasskeyImportResult {
+  const PasskeyImportResult({
+    required this.imported,
+    required this.skipped,
+    required this.total,
+  });
+
+  final int imported;
+  final int skipped;
+  final int total;
+}
+
+/// Результат проверки фразы Recovery Key (без раскрытия секрета).
+class RecoveryPhraseCheckResult {
+  const RecoveryPhraseCheckResult({
+    required this.valid,
+    required this.wordCount,
+    required this.checksumValid,
+    this.message,
+  });
+
+  final bool valid;
+  final int wordCount;
+  final bool checksumValid;
+  final String? message;
+}
+
 /// Сервис Vault: мастер-ключ, Recovery Key, CRUD, CSV, .lsyncvault и синхронизация.
 class PasswordVaultService {
   PasswordVaultService({
@@ -502,6 +530,53 @@ class PasswordVaultService {
       return false;
     }
     return _crypto.verifyRecoveryKey(phrase, expectedVerifier: verifier);
+  }
+
+  /// Подробная проверка фразы Recovery Key для мастера в UI.
+  ///
+  /// Не изменяет Vault и не логирует фразу.
+  Future<RecoveryPhraseCheckResult> checkRecoveryPhrase(String phrase) async {
+    final normalized = phrase
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z\s]'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList(growable: false);
+    final wordCount = normalized.length;
+    final verifier = await _store.read(_recoveryVerifierKey);
+    if (verifier == null || verifier.isEmpty) {
+      return RecoveryPhraseCheckResult(
+        valid: false,
+        wordCount: wordCount,
+        checksumValid: false,
+        message: 'Ключ восстановления для этого устройства не настроен. Создайте Vault или восстановите .lsyncvault.',
+      );
+    }
+    try {
+      _crypto.parseRecoveryKey(phrase);
+    } on FormatException catch (error) {
+      return RecoveryPhraseCheckResult(
+        valid: false,
+        wordCount: wordCount,
+        checksumValid: false,
+        message: error.message,
+      );
+    }
+    final ok = _crypto.verifyRecoveryKey(phrase, expectedVerifier: verifier);
+    if (!ok) {
+      return RecoveryPhraseCheckResult(
+        valid: false,
+        wordCount: wordCount,
+        checksumValid: true,
+        message: 'Фраза Recovery Key не подходит к этому хранилищу',
+      );
+    }
+    return RecoveryPhraseCheckResult(
+      valid: true,
+      wordCount: wordCount,
+      checksumValid: true,
+    );
   }
 
   /// Восстанавливает доступ к локальному хранилищу по фразе Recovery Key.
@@ -2766,6 +2841,405 @@ class PasswordVaultService {
       'publicKey': entry.publicKey,
       'signCount': entry.signCount,
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vault Pro: шифрованный экспорт/импорт passkeys
+  // ---------------------------------------------------------------------------
+
+  static const String _passkeysExportFormat = 'lsync-passkeys';
+  static const String _passkeysExportAad = 'lansync-passkeys-v1';
+  static const int _passkeysExportIterations = 150000;
+  static const int _passkeysExportMinIterations = 100000;
+  static const int _passkeysExportMaxIterations = 2000000;
+  static const int _passkeysExportMaxCount = 500;
+
+  /// Экспортирует все passkeys в зашифрованный JSON-конверт.
+  ///
+  /// Приватные ключи расшифровываются мастер-ключом Vault и заново
+  /// шифруются ключом из [passphrase] (PBKDF2-HMAC-SHA256 ≥ 100 000 итераций
+  /// + AES-256-GCM с AAD). Парольная фраза не сохраняется и не логируется.
+  Future<String> exportPasskeysEncrypted({
+    required String passphrase,
+    String? deviceName,
+  }) async {
+    final phrase = passphrase.trim();
+    if (phrase.length < 8) {
+      throw const VaultException(
+        'Парольная фраза должна быть не короче 8 символов',
+      );
+    }
+    final master = await _requireMasterKey();
+    final entries = await listPasskeys();
+    final exported = <Map<String, dynamic>>[];
+    for (final entry in entries) {
+      Map<String, dynamic> payload;
+      try {
+        final clear = await _crypto.decryptBytes(
+          base64Decode(entry.encryptedPrivateKey),
+          master,
+          aad: utf8.encode('$_passkeyAadPrefix${entry.id}'),
+        );
+        final decoded = jsonDecode(utf8.decode(clear));
+        if (decoded is! Map) {
+          throw const FormatException('bad passkey payload');
+        }
+        payload = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        throw const VaultException(
+          'Не удалось расшифровать приватный ключ passkey',
+        );
+      }
+      payload['credentialId'] = entry.credentialId;
+      exported.add(<String, dynamic>{
+        'id': entry.id,
+        'rpId': entry.rpId,
+        'rpName': entry.rpName,
+        'username': entry.username,
+        'userId': entry.userId,
+        'credentialId': entry.credentialId,
+        'publicKey': entry.publicKey,
+        'algorithm': entry.algorithm,
+        'signCount': entry.signCount,
+        'createdAtMs': entry.createdAt.toUtc().millisecondsSinceEpoch,
+        'updatedAtMs': entry.updatedAt.toUtc().millisecondsSinceEpoch,
+        'privatePayload': payload,
+      });
+    }
+    final plaintext = utf8.encode(
+      jsonEncode(<String, dynamic>{'version': 1, 'passkeys': exported}),
+    );
+    final salt = _crypto.randomBytes(16);
+    final key = await _crypto.derivePassphraseKey(
+      phrase,
+      salt: salt,
+      iterations: _passkeysExportIterations,
+    );
+    try {
+      final envelope = await _crypto.encryptBytes(
+        plaintext,
+        key,
+        aad: utf8.encode(_passkeysExportAad),
+      );
+      const nonceLength = 12;
+      const macLength = 16;
+      if (envelope.length < nonceLength + macLength) {
+        throw const VaultException('Не удалось зашифровать passkeys');
+      }
+      final nonce = envelope.sublist(0, nonceLength);
+      final mac = envelope.sublist(envelope.length - macLength);
+      final ciphertext = envelope.sublist(
+        nonceLength,
+        envelope.length - macLength,
+      );
+      return jsonEncode(<String, dynamic>{
+        'format': _passkeysExportFormat,
+        'version': 1,
+        'exportedAt': _clock().toUtc().toIso8601String(),
+        if (deviceName != null && deviceName.trim().isNotEmpty)
+          'deviceName': deviceName.trim(),
+        'kdf': <String, dynamic>{
+          'algorithm': 'PBKDF2-HMAC-SHA256',
+          'iterations': _passkeysExportIterations,
+          'salt': base64Encode(salt),
+        },
+        'cipher': <String, dynamic>{
+          'algorithm': 'AES-256-GCM',
+          'nonce': base64Encode(nonce),
+          'ciphertext': base64Encode(ciphertext),
+          'mac': base64Encode(mac),
+        },
+        'aad': _passkeysExportAad,
+      });
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
+  }
+
+  /// Импортирует passkeys из шифрованного конверта [exportPasskeysEncrypted].
+  ///
+  /// Возвращает количество импортированных и пропущенных записей. Дубликаты
+  /// по `credentialId` и повреждённые записи пропускаются.
+  Future<PasskeyImportResult> importPasskeysEncrypted(
+    String payload, {
+    required String passphrase,
+  }) async {
+    final phrase = passphrase.trim();
+    if (phrase.length < 8) {
+      throw const VaultException(
+        'Парольная фраза должна быть не короче 8 символов',
+      );
+    }
+    final master = await _requireMasterKey();
+    var rawText = payload.trim();
+    if (rawText.isEmpty) {
+      throw const VaultException('Пустой конверт passkeys');
+    }
+    Map<String, dynamic> envelope;
+    try {
+      if (!rawText.startsWith('{')) {
+        rawText = utf8.decode(base64Decode(rawText));
+      }
+      final decoded = jsonDecode(rawText);
+      if (decoded is! Map) {
+        throw const FormatException('not a map');
+      }
+      envelope = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const VaultException('Повреждённый формат конверта passkeys');
+    }
+    if (envelope['format'] != _passkeysExportFormat ||
+        envelope['version'] != 1 ||
+        envelope['aad'] != _passkeysExportAad) {
+      throw const VaultException('Неподдерживаемый формат конверта passkeys');
+    }
+    final kdfRaw = envelope['kdf'];
+    final cipherRaw = envelope['cipher'];
+    if (kdfRaw is! Map || cipherRaw is! Map) {
+      throw const VaultException('Повреждённый конверт passkeys');
+    }
+    final kdf = Map<String, dynamic>.from(kdfRaw);
+    final cipher = Map<String, dynamic>.from(cipherRaw);
+    final iterations = (kdf['iterations'] as num?)?.toInt() ?? 0;
+    if (kdf['algorithm'] != 'PBKDF2-HMAC-SHA256' ||
+        iterations < _passkeysExportMinIterations ||
+        iterations > _passkeysExportMaxIterations) {
+      throw const VaultException('Недопустимые параметры шифрования');
+    }
+    if (cipher['algorithm'] != 'AES-256-GCM') {
+      throw const VaultException('Неподдерживаемый алгоритм шифрования');
+    }
+    final List<int> salt;
+    final List<int> nonce;
+    final List<int> ciphertext;
+    final List<int> mac;
+    try {
+      salt = base64Decode('${kdf['salt'] ?? ''}');
+      nonce = base64Decode('${cipher['nonce'] ?? ''}');
+      ciphertext = base64Decode('${cipher['ciphertext'] ?? ''}');
+      mac = base64Decode('${cipher['mac'] ?? ''}');
+    } catch (_) {
+      throw const VaultException('Повреждённый конверт passkeys');
+    }
+    if (salt.length < 8 ||
+        nonce.length != 12 ||
+        mac.length != 16 ||
+        ciphertext.isEmpty) {
+      throw const VaultException('Повреждённый конверт passkeys');
+    }
+    final key = await _crypto.derivePassphraseKey(
+      phrase,
+      salt: salt,
+      iterations: iterations,
+    );
+    List<int> clear;
+    try {
+      final combined = <int>[...nonce, ...ciphertext, ...mac];
+      clear = await _crypto.decryptBytes(
+        combined,
+        key,
+        aad: utf8.encode(_passkeysExportAad),
+      );
+    } catch (_) {
+      throw const VaultException(
+        'Неверная парольная фраза или повреждённый файл passkeys',
+      );
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
+    Map<String, dynamic> plain;
+    try {
+      final decoded = jsonDecode(utf8.decode(clear));
+      if (decoded is! Map || decoded['version'] != 1) {
+        throw const FormatException('bad plaintext');
+      }
+      plain = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const VaultException('Повреждённый конверт passkeys');
+    }
+    final rawList = plain['passkeys'];
+    if (rawList is! List) {
+      throw const VaultException('Повреждённый конверт passkeys');
+    }
+    if (rawList.length > _passkeysExportMaxCount) {
+      throw const VaultException('Слишком много passkeys в конверте');
+    }
+    final existingAll = await _db.getPasskeyEntries(includeDeleted: true);
+    final existingCredentials = <String>{
+      for (final entry in existingAll)
+        if (!entry.isDeleted) entry.credentialId,
+    };
+    final usedIds = <String>{for (final entry in existingAll) entry.id};
+    final now = _clock().toUtc();
+    var imported = 0;
+    var skipped = 0;
+    for (final item in rawList) {
+      if (item is! Map) {
+        skipped++;
+        continue;
+      }
+      final raw = Map<String, dynamic>.from(item);
+      final rpId = '${raw['rpId'] ?? ''}'.trim().toLowerCase();
+      final credentialId = '${raw['credentialId'] ?? ''}'.trim();
+      final username = '${raw['username'] ?? ''}'.trim();
+      final algorithm = '${raw['algorithm'] ?? 'ES256'}'.trim();
+      if (rpId.isEmpty ||
+          rpId.length > 255 ||
+          credentialId.isEmpty ||
+          credentialId.length > 512 ||
+          !algorithm.startsWith('ES256') ||
+          existingCredentials.contains(credentialId)) {
+        skipped++;
+        continue;
+      }
+      final privatePayload = _decodeAndValidatePasskeyPayload(
+        raw['privatePayload'],
+        credentialId,
+      );
+      if (privatePayload == null) {
+        skipped++;
+        continue;
+      }
+      final publicBytes = <int>[
+        0x04,
+        ..._bigIntToFixedBytes(privatePayload.$1, 32),
+        ..._bigIntToFixedBytes(privatePayload.$2, 32),
+      ];
+      final rawPublic = '${raw['publicKey'] ?? ''}'.trim();
+      if (rawPublic.isNotEmpty) {
+        try {
+          final decodedPublic = base64Url.decode(
+            base64Url.normalize(rawPublic),
+          );
+          if (!ByteUtilsHex.constantTimeEquals(decodedPublic, publicBytes)) {
+            skipped++;
+            continue;
+          }
+        } catch (_) {
+          skipped++;
+          continue;
+        }
+      }
+      var id = '${raw['id'] ?? ''}'.trim();
+      if (id.isEmpty || usedIds.contains(id)) {
+        do {
+          id = _newUuid();
+        } while (usedIds.contains(id));
+      }
+      usedIds.add(id);
+      final payloadMap = Map<String, dynamic>.from(
+        (raw['privatePayload'] is Map)
+            ? raw['privatePayload'] as Map
+            : jsonDecode('${raw['privatePayload']}') as Map,
+      );
+      payloadMap['credentialId'] = credentialId;
+      final encryptedPrivate = base64Encode(
+        await _crypto.encryptBytes(
+          utf8.encode(jsonEncode(payloadMap)),
+          master,
+          aad: utf8.encode('$_passkeyAadPrefix$id'),
+        ),
+      );
+      final createdAtMs = (raw['createdAtMs'] as num?)?.toInt();
+      final updatedAtMs = (raw['updatedAtMs'] as num?)?.toInt();
+      final createdAt = createdAtMs != null && createdAtMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(createdAtMs, isUtc: true)
+          : now;
+      final updatedAt = updatedAtMs != null && updatedAtMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true)
+          : now;
+      final signCount = (raw['signCount'] as num?)?.toInt() ?? 0;
+      await _db.upsertPasskeyEntry(
+        PasskeyEntriesCompanion.insert(
+          id: id,
+          rpId: rpId,
+          rpName: Value('${raw['rpName'] ?? ''}'.trim()),
+          username: Value(username),
+          userId: Value(
+            '${raw['userId'] ?? ''}'.trim().isEmpty
+                ? username
+                : '${raw['userId']}'.trim(),
+          ),
+          credentialId: credentialId,
+          publicKey: base64UrlEncode(publicBytes),
+          encryptedPrivateKey: encryptedPrivate,
+          algorithm: const Value('ES256'),
+          signCount: Value(signCount < 0 ? 0 : signCount),
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+        ),
+      );
+      existingCredentials.add(credentialId);
+      imported++;
+    }
+    if (imported > 0) {
+      await _touchVaultUpdatedAt(now);
+      await _log(
+        fileName: 'Passkeys',
+        message: 'Импортировано passkeys: $imported (пропущено: $skipped).',
+      );
+    }
+    return PasskeyImportResult(
+      imported: imported,
+      skipped: skipped,
+      total: rawList.length,
+    );
+  }
+
+  /// Проверяет приватный payload passkey и возвращает координаты (x, y).
+  (BigInt, BigInt)? _decodeAndValidatePasskeyPayload(
+    Object? raw,
+    String expectedCredentialId,
+  ) {
+    Map<String, dynamic>? map;
+    try {
+      if (raw is Map) {
+        map = Map<String, dynamic>.from(raw);
+      } else if (raw is String && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          map = Map<String, dynamic>.from(decoded);
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    if (map == null) {
+      return null;
+    }
+    final payloadCredential = '${map['credentialId'] ?? ''}'.trim();
+    if (payloadCredential.isNotEmpty &&
+        payloadCredential != expectedCredentialId) {
+      return null;
+    }
+    try {
+      final dBytes = base64Url.decode(base64Url.normalize('${map['d'] ?? ''}'));
+      final xBytes = base64Url.decode(base64Url.normalize('${map['x'] ?? ''}'));
+      final yBytes = base64Url.decode(base64Url.normalize('${map['y'] ?? ''}'));
+      if (dBytes.length != 32 || xBytes.length != 32 || yBytes.length != 32) {
+        return null;
+      }
+      final d = _bigIntFromBytes(dBytes);
+      final curve = pc.ECCurve_prime256v1();
+      if (d <= BigInt.zero || d >= curve.n) {
+        return null;
+      }
+      final point = curve.G * d;
+      final px = point?.x?.toBigInteger();
+      final py = point?.y?.toBigInteger();
+      if (px == null || py == null) {
+        return null;
+      }
+      final derivedX = _bigIntToFixedBytes(px, 32);
+      final derivedY = _bigIntToFixedBytes(py, 32);
+      if (!ByteUtilsHex.constantTimeEquals(derivedX, xBytes) ||
+          !ByteUtilsHex.constantTimeEquals(derivedY, yBytes)) {
+        return null;
+      }
+      return (px, py);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<VaultNote> saveNote({

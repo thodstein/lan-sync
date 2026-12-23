@@ -423,9 +423,10 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'Встроенный веб-кабинет открывается в браузере любого устройства в локальной сети (или через VPN/проброс порта '
-                  '${WebAccessService.defaultPort}/TCP): список проиндексированных файлов, скачивание и загрузка в корневую папку синхронизации. '
-                  'Доступ защищён случайным токеном в ссылке.',
+                  'Встроенный веб-кабинет 2.0 (PWA) открывается в браузере любого устройства в локальной сети '
+                  '(или через VPN/проброс порта ${WebAccessService.defaultPort}/TCP): дерево папок, превью изображений и текста, '
+                  'drag&drop нескольких файлов с прогрессом, управление share-ссылками, вход по QR-коду и HTTPS (TLS). '
+                  'Доступ защищён случайным токеном и HttpOnly-cookie после QR-входа.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -552,6 +553,8 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        _WebAccessProCard(onChanged: () => _refreshWebAccess()),
       ],
     );
   }
@@ -832,6 +835,392 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
               ],
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WebAccessProCard extends ConsumerStatefulWidget {
+  const _WebAccessProCard({required this.onChanged});
+
+  final Future<void> Function() onChanged;
+
+  @override
+  ConsumerState<_WebAccessProCard> createState() => _WebAccessProCardState();
+}
+
+class _WebAccessProCardState extends ConsumerState<_WebAccessProCard> {
+  bool _tls = false;
+  bool _busy = false;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final service = ref.read(appServicesProvider).webAccess;
+      final tls = await service.isTlsEnabled();
+      if (mounted) {
+        setState(() {
+          _tls = tls;
+          _error = service.lastTlsError;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _toggleTls(bool enabled) async {
+    if (_busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final service = ref.read(appServicesProvider).webAccess;
+      final ok = await service.setTlsEnabled(enabled);
+      if (ok) {
+        await widget.onChanged();
+      }
+      final effectiveTls = ok ? enabled : await service.isTlsEnabled();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _tls = effectiveTls;
+        _error = ok
+            ? null
+            : (service.lastTlsError ?? 'Не удалось применить HTTPS');
+      });
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                ok
+                    ? (enabled
+                          ? 'HTTPS (TLS) включён: используется самоподписанный сертификат.'
+                          : 'HTTPS выключен, веб-кабинет работает по HTTP.')
+                    : 'Не удалось включить HTTPS: ${service.lastTlsError ?? 'ошибка'}',
+              ),
+            ),
+          );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _openQrLogin() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _WebQrLoginDialog(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Безопасность и быстрый вход',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'HTTPS использует самоподписанный сертификат (EC P-256) для локальной сети: браузер покажет предупреждение '
+              'при первом открытии. QR-вход создаёт одноразовую ссылку на 2 минуты и после входа устанавливает HttpOnly-cookie.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_loading)
+              const LinearProgressIndicator()
+            else ...<Widget>[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(
+                  _tls ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  color: _tls ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                title: const Text('HTTPS (TLS, самоподписанный сертификат)'),
+                subtitle: Text(
+                  _tls
+                      ? 'Веб-кабинет работает по HTTPS; ссылки используют https://'
+                      : 'Веб-кабинет работает по HTTP; включите для шифрования трафика браузера',
+                ),
+                value: _tls,
+                onChanged: _busy
+                    ? null
+                    : (value) => unawaited(_toggleTls(value)),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    _error!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
+                  ),
+                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: <Widget>[
+                  FilledButton.tonalIcon(
+                    onPressed: _busy ? null : _openQrLogin,
+                    icon: const Icon(Icons.qr_code_2_rounded),
+                    label: const Text('QR-код для входа с телефона'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : () => unawaited(_load()),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Проверить статус TLS'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WebQrLoginDialog extends ConsumerStatefulWidget {
+  const _WebQrLoginDialog();
+
+  @override
+  ConsumerState<_WebQrLoginDialog> createState() => _WebQrLoginDialogState();
+}
+
+class _WebQrLoginDialogState extends ConsumerState<_WebQrLoginDialog> {
+  WebQrLogin? _login;
+  bool _busy = true;
+  String? _error;
+  Duration _remaining = Duration.zero;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_generate());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _generate() async {
+    _timer?.cancel();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final service = ref.read(appServicesProvider).webAccess;
+      final login = await service.createQrLogin();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _login = login;
+        _remaining = login.expiresAt.difference(DateTime.now().toUtc());
+        if (_remaining.isNegative) {
+          _remaining = Duration.zero;
+        }
+        _busy = false;
+      });
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) {
+          return;
+        }
+        final left = _login == null
+            ? Duration.zero
+            : _login!.expiresAt.difference(DateTime.now().toUtc());
+        setState(() => _remaining = left.isNegative ? Duration.zero : left);
+        if (left.isNegative) {
+          _timer?.cancel();
+        }
+      });
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = error.message.toString();
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$error';
+        });
+      }
+    }
+  }
+
+  String _countdown(Duration d) {
+    final total = d.inSeconds;
+    final m = (total ~/ 60).toString().padLeft(2, '0');
+    final s = (total % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final login = _login;
+    final expired = _remaining <= Duration.zero;
+    return AlertDialog(
+      icon: const Icon(Icons.qr_code_2_rounded),
+      title: const Text('QR-код для входа в веб-кабинет'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              const Text(
+                'Отсканируйте QR-код камерой телефона — откроется веб-кабинет LAN Sync. '
+                'Ссылка одноразовая и действует 2 минуты; после входа браузер получит HttpOnly-cookie.',
+              ),
+              const SizedBox(height: 12),
+              if (_busy)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              else if (_error != null)
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.error,
+                  ),
+                )
+              else if (login != null &&
+                  login.primaryUrl.isNotEmpty &&
+                  !expired) ...<Widget>[
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: QrImageView(
+                      data: login.primaryUrl,
+                      version: QrVersions.auto,
+                      size: 220,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SelectableText(
+                  login.primaryUrl,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Действует ещё ${_countdown(_remaining)}',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ] else if (login != null) ...<Widget>[
+                Icon(Icons.timer_off_outlined, size: 40, color: scheme.error),
+                const SizedBox(height: 8),
+                Text(
+                  'Срок действия QR-кода истёк. Сгенерируйте новый.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: <Widget>[
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _generate,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Сгенерировать новый'),
+                  ),
+                  if (login != null && login.primaryUrl.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: login.primaryUrl),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.maybeOf(context)
+                            ?..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text('Ссылка QR-входа скопирована'),
+                              ),
+                            );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('Копировать ссылку'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Закрыть'),
         ),
       ],
     );

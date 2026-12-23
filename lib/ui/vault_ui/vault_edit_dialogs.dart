@@ -26,17 +26,18 @@ class _PasswordFormData {
   final bool isFavorite;
 }
 
-class _PasswordEditDialog extends StatefulWidget {
+class _PasswordEditDialog extends ConsumerStatefulWidget {
   const _PasswordEditDialog({this.entry, required this.initialPassword});
 
   final PasswordEntry? entry;
   final String initialPassword;
 
   @override
-  State<_PasswordEditDialog> createState() => _PasswordEditDialogState();
+  ConsumerState<_PasswordEditDialog> createState() =>
+      _PasswordEditDialogState();
 }
 
-class _PasswordEditDialogState extends State<_PasswordEditDialog> {
+class _PasswordEditDialogState extends ConsumerState<_PasswordEditDialog> {
   late final TextEditingController _titleController;
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
@@ -45,7 +46,13 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
   late final TextEditingController _categoryController;
   late final TextEditingController _tagsController;
   late final PasswordGenerator _generator;
+  final PassphraseGenerator _passphraseGenerator = PassphraseGenerator();
   PasswordGeneratorOptions _generatorOptions = const PasswordGeneratorOptions();
+  PassphraseOptions _passphraseOptions = const PassphraseOptions();
+  bool _passphraseMode = false;
+  late final GeneratorProfilesStore _profilesStore;
+  List<GeneratorProfile> _profiles = const <GeneratorProfile>[];
+  String? _selectedProfileId;
   bool _showGenerator = false;
   bool _obscure = true;
   bool _favorite = false;
@@ -56,6 +63,10 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
     super.initState();
     final entry = widget.entry;
     _generator = PasswordGenerator();
+    _profilesStore = GeneratorProfilesStore(
+      db: ref.read(appServicesProvider).db,
+    );
+    unawaited(_loadProfiles());
     _titleController = TextEditingController(text: entry?.title ?? '');
     _usernameController = TextEditingController(text: entry?.username ?? '');
     _passwordController = TextEditingController(text: widget.initialPassword);
@@ -86,13 +97,48 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
     }
   }
 
-  void _generatePassword() {
-    final password = _generator.generate(_generatorOptions);
+  Future<void> _loadProfiles({String? selectId}) async {
+    try {
+      final profiles = await _profilesStore.load();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _profiles = profiles;
+        if (selectId != null && profiles.any((p) => p.id == selectId)) {
+          _selectedProfileId = selectId;
+        } else if (_selectedProfileId != null &&
+            !profiles.any((p) => p.id == _selectedProfileId)) {
+          _selectedProfileId = null;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _profiles = const <GeneratorProfile>[]);
+      }
+    }
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _generateCurrent() {
+    final value = _passphraseMode
+        ? _passphraseGenerator.generate(_passphraseOptions)
+        : _generator.generate(_generatorOptions);
     setState(() {
-      _passwordController.text = password;
+      _passwordController.text = value;
       _obscure = false;
     });
   }
+
+  void _generatePassword() => _generateCurrent();
 
   void _updateGeneratorOptions(PasswordGeneratorOptions next) {
     var normalized = next;
@@ -105,14 +151,204 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
     }
     setState(() {
       _generatorOptions = normalized;
-      _passwordController.text = _generator.generate(normalized);
-      _obscure = false;
+      if (!_passphraseMode) {
+        _passwordController.text = _generator.generate(normalized);
+        _obscure = false;
+      }
     });
+  }
+
+  void _updatePassphraseOptions(PassphraseOptions next) {
+    setState(() {
+      _passphraseOptions = next;
+      if (_passphraseMode) {
+        _passwordController.text = _passphraseGenerator.generate(next);
+        _obscure = false;
+      }
+    });
+  }
+
+  void _applySelectedProfile() {
+    final selected = _profiles.where((p) => p.id == _selectedProfileId);
+    if (selected.isEmpty) {
+      return;
+    }
+    final profile = selected.first;
+    if (profile.kind == GeneratorProfileKind.passphrase) {
+      final options = profile.passphraseOptions ?? const PassphraseOptions();
+      setState(() {
+        _passphraseMode = true;
+        _passphraseOptions = options;
+        _passwordController.text = _passphraseGenerator.generate(options);
+        _obscure = false;
+      });
+    } else {
+      final options =
+          profile.passwordOptions ?? const PasswordGeneratorOptions();
+      setState(() {
+        _passphraseMode = false;
+        _generatorOptions = options;
+        _passwordController.text = _generator.generate(options);
+        _obscure = false;
+      });
+    }
+  }
+
+  Future<void> _saveProfile() async {
+    final controller = TextEditingController(
+      text: _selectedProfileId == null ? '' : 'Профиль',
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.bookmark_add_outlined),
+        title: const Text('Сохранить профиль генератора'),
+        content: SizedBox(
+          width: 380,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: context.tr('Название профиля'),
+              prefixIcon: const Icon(Icons.label_outline_rounded),
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || !mounted) {
+      return;
+    }
+    try {
+      final profile = await _profilesStore.add(
+        name: name,
+        kind: _passphraseMode
+            ? GeneratorProfileKind.passphrase
+            : GeneratorProfileKind.password,
+        passwordOptions: _passphraseMode ? null : _generatorOptions,
+        passphraseOptions: _passphraseMode ? _passphraseOptions : null,
+      );
+      await _loadProfiles(selectId: profile.id);
+      _showSnack('Профиль «${profile.name}» сохранён.');
+    } catch (error) {
+      _showSnack('Не удалось сохранить профиль: $error');
+    }
+  }
+
+  Future<void> _deleteSelectedProfile() async {
+    final id = _selectedProfileId;
+    if (id == null) {
+      return;
+    }
+    final profile = _profiles.where((p) => p.id == id).firstOrNull;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Удалить профиль генератора?'),
+        content: Text(
+          'Профиль «${profile?.name ?? id}» будет удалён с этого устройства.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    try {
+      await _profilesStore.remove(id);
+      setState(() => _selectedProfileId = null);
+      await _loadProfiles();
+      _showSnack('Профиль удалён.');
+    } catch (error) {
+      _showSnack('Не удалось удалить профиль: $error');
+    }
+  }
+
+  Widget _buildProfileRow(ThemeData theme, ColorScheme scheme) {
+    final selectedValid = _profiles.any((p) => p.id == _selectedProfileId)
+        ? _selectedProfileId
+        : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'Профили генератора',
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              DropdownButton<String>(
+                value: selectedValid,
+                isDense: true,
+                hint: const Text('Профиль…'),
+                items: <DropdownMenuItem<String>>[
+                  for (final profile in _profiles)
+                    DropdownMenuItem<String>(
+                      value: profile.id,
+                      child: Text(
+                        '${profile.name} '
+                        '(${profile.kind == GeneratorProfileKind.passphrase ? 'фраза' : 'пароль'})',
+                      ),
+                    ),
+                ],
+                onChanged: (value) =>
+                    setState(() => _selectedProfileId = value),
+              ),
+              FilledButton.tonal(
+                onPressed: selectedValid == null ? null : _applySelectedProfile,
+                child: const Text('Применить'),
+              ),
+              OutlinedButton(
+                onPressed: _saveProfile,
+                child: const Text('Сохранить профиль'),
+              ),
+              TextButton(
+                onPressed: selectedValid == null
+                    ? null
+                    : _deleteSelectedProfile,
+                child: const Text('Удалить профиль'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildGeneratorPanel(ThemeData theme) {
     final scheme = theme.colorScheme;
-    final entropy = PasswordGenerator.entropyBits(_generatorOptions).round();
+    final entropy = _passphraseMode
+        ? PassphraseGenerator.entropyBits(_passphraseOptions).round()
+        : PasswordGenerator.entropyBits(_generatorOptions).round();
     return Container(
       margin: const EdgeInsets.only(top: 6),
       padding: const EdgeInsets.all(12),
@@ -123,75 +359,177 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  'Длина пароля: ${_generatorOptions.length}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+          SegmentedButton<bool>(
+            segments: const <ButtonSegment<bool>>[
+              ButtonSegment<bool>(
+                value: false,
+                label: Text('Пароль'),
+                icon: Icon(Icons.password_rounded),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                label: Text('Парольная фраза'),
+                icon: Icon(Icons.notes_rounded),
+              ),
+            ],
+            selected: <bool>{_passphraseMode},
+            onSelectionChanged: (selection) {
+              if (selection.isEmpty) {
+                return;
+              }
+              final next = selection.first;
+              setState(() {
+                _passphraseMode = next;
+                _passwordController.text = next
+                    ? _passphraseGenerator.generate(_passphraseOptions)
+                    : _generator.generate(_generatorOptions);
+                _obscure = false;
+              });
+            },
+          ),
+          const SizedBox(height: 8),
+          if (_passphraseMode) ...<Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Слов: ${_passphraseOptions.normalizedWordCount}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                'Энтропия: $entropy бит',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+                Text(
+                  'Энтропия: $entropy бит',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          Slider(
-            value: _generatorOptions.length.toDouble(),
-            min: 12,
-            max: 64,
-            divisions: 52,
-            label: '${_generatorOptions.length}',
-            onChanged: (value) => _updateGeneratorOptions(
-              _generatorOptions.copyWith(length: value.round()),
+              ],
             ),
-          ),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: <Widget>[
-              FilterChip(
-                label: const Text('A-Z'),
-                selected: _generatorOptions.includeUppercase,
-                onSelected: (value) => _updateGeneratorOptions(
-                  _generatorOptions.copyWith(includeUppercase: value),
-                ),
+            Slider(
+              value: _passphraseOptions.normalizedWordCount.toDouble(),
+              min: PassphraseOptions.minWordCount.toDouble(),
+              max: PassphraseOptions.maxWordCount.toDouble(),
+              divisions:
+                  PassphraseOptions.maxWordCount -
+                  PassphraseOptions.minWordCount,
+              label: '${_passphraseOptions.normalizedWordCount}',
+              onChanged: (value) => _updatePassphraseOptions(
+                _passphraseOptions.copyWith(wordCount: value.round()),
               ),
-              FilterChip(
-                label: const Text('a-z'),
-                selected: _generatorOptions.includeLowercase,
-                onSelected: (value) => _updateGeneratorOptions(
-                  _generatorOptions.copyWith(includeLowercase: value),
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('Заглавные'),
+                  selected: _passphraseOptions.capitalize,
+                  onSelected: (value) => _updatePassphraseOptions(
+                    _passphraseOptions.copyWith(capitalize: value),
+                  ),
                 ),
-              ),
-              FilterChip(
-                label: const Text('0-9'),
-                selected: _generatorOptions.includeDigits,
-                onSelected: (value) => _updateGeneratorOptions(
-                  _generatorOptions.copyWith(includeDigits: value),
+                FilterChip(
+                  label: const Text('Добавить число'),
+                  selected: _passphraseOptions.includeNumber,
+                  onSelected: (value) => _updatePassphraseOptions(
+                    _passphraseOptions.copyWith(includeNumber: value),
+                  ),
                 ),
-              ),
-              FilterChip(
-                label: const Text('Символы !@#…'),
-                selected: _generatorOptions.includeSymbols,
-                onSelected: (value) => _updateGeneratorOptions(
-                  _generatorOptions.copyWith(includeSymbols: value),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: <Widget>[
+                for (final separator in PassphraseOptions.allowedSeparators)
+                  ChoiceChip(
+                    label: Text(
+                      separator == ' '
+                          ? 'пробел'
+                          : (separator == '-' ? 'дефис' : separator),
+                    ),
+                    selected:
+                        _passphraseOptions.normalizedSeparator == separator,
+                    onSelected: (_) => _updatePassphraseOptions(
+                      _passphraseOptions.copyWith(separator: separator),
+                    ),
+                  ),
+              ],
+            ),
+          ] else ...<Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Длина пароля: ${_generatorOptions.length}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-              ),
-              FilterChip(
-                label: const Text('Без похожих (i l 1 L o 0 O)'),
-                selected: _generatorOptions.excludeAmbiguous,
-                onSelected: (value) => _updateGeneratorOptions(
-                  _generatorOptions.copyWith(excludeAmbiguous: value),
+                Text(
+                  'Энтропия: $entropy бит',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
+              ],
+            ),
+            Slider(
+              value: _generatorOptions.length.toDouble(),
+              min: 12,
+              max: 64,
+              divisions: 52,
+              label: '${_generatorOptions.length}',
+              onChanged: (value) => _updateGeneratorOptions(
+                _generatorOptions.copyWith(length: value.round()),
               ),
-            ],
-          ),
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('A-Z'),
+                  selected: _generatorOptions.includeUppercase,
+                  onSelected: (value) => _updateGeneratorOptions(
+                    _generatorOptions.copyWith(includeUppercase: value),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('a-z'),
+                  selected: _generatorOptions.includeLowercase,
+                  onSelected: (value) => _updateGeneratorOptions(
+                    _generatorOptions.copyWith(includeLowercase: value),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('0-9'),
+                  selected: _generatorOptions.includeDigits,
+                  onSelected: (value) => _updateGeneratorOptions(
+                    _generatorOptions.copyWith(includeDigits: value),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('Символы !@#…'),
+                  selected: _generatorOptions.includeSymbols,
+                  onSelected: (value) => _updateGeneratorOptions(
+                    _generatorOptions.copyWith(includeSymbols: value),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('Без похожих (i l 1 L o 0 O)'),
+                  selected: _generatorOptions.excludeAmbiguous,
+                  onSelected: (value) => _updateGeneratorOptions(
+                    _generatorOptions.copyWith(excludeAmbiguous: value),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           Wrap(
             spacing: 10,
@@ -204,13 +542,16 @@ class _PasswordEditDialogState extends State<_PasswordEditDialog> {
                 label: const Text('Сгенерировать ещё'),
               ),
               Text(
-                'Random.secure, гарантированный символ из каждого набора',
+                _passphraseMode
+                    ? 'Слова выбираются без повторов; Random.secure'
+                    : 'Random.secure, гарантированный символ из каждого набора',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
             ],
           ),
+          _buildProfileRow(theme, scheme),
         ],
       ),
     );

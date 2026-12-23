@@ -19,6 +19,8 @@ import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/contact_models.dart';
 import '../../vault/contacts/contacts_sync_service.dart';
+import '../../vault/passwords/generator_profiles.dart';
+import '../../vault/passwords/passphrase_generator.dart';
 import '../../vault/passwords/password_generator.dart';
 import '../../vault/passwords/password_vault_service.dart';
 import '../../vault/passwords/totp.dart';
@@ -32,6 +34,7 @@ import 'vault_extras_tabs.dart';
 part 'vault_contacts_tab.dart';
 part 'vault_edit_dialogs.dart';
 part 'vault_passwords_tab.dart';
+part 'vault_pro_dialogs.dart';
 part 'vault_totp_tab.dart';
 
 class PasswordsContactsScreen extends ConsumerStatefulWidget {

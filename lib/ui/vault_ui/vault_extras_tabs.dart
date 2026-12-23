@@ -3,7 +3,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -189,6 +191,349 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
     await _reload();
   }
 
+  Future<String?> _askPasskeysPassphrase({
+    required String title,
+    required String hint,
+  }) async {
+    final controller = TextEditingController();
+    var obscure = true;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          icon: const Icon(Icons.lock_outline_rounded),
+          title: Text(title),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(hint),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  obscureText: obscure,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: context.tr(
+                      'Парольная фраза (минимум 8 символов)',
+                    ),
+                    prefixIcon: const Icon(Icons.key_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: obscure
+                          ? context.tr('Показать фразу')
+                          : context.tr('Скрыть фразу'),
+                      onPressed: () => setDialogState(() => obscure = !obscure),
+                      icon: Icon(
+                        obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+              child: const Text('Продолжить'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<void> _exportPasskeys() async {
+    if (_busy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    if (!await services.vault.isInitialized()) {
+      if (mounted) {
+        _snack(context, 'Сначала создайте хранилище паролей.');
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final passphrase = await _askPasskeysPassphrase(
+      title: 'Экспорт passkeys',
+      hint:
+          'Все passkeys будут зашифрованы парольной фразой (PBKDF2-HMAC-SHA256 + AES-256-GCM). '
+          'Храните файл и фразу отдельно друг от друга.',
+    );
+    if (passphrase == null || passphrase.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final payload = await services.vault.exportPasskeysEncrypted(
+        passphrase: passphrase,
+        deviceName: services.deviceName,
+      );
+      if (!mounted) {
+        return;
+      }
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.lock_rounded),
+          title: const Text('Зашифрованный экспорт passkeys'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text(
+                    'Передайте файл получателю, а парольную фразу — отдельным '
+                    'защищённым каналом. Без фразы файл бесполезен.',
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(dialogContext)
+                          .colorScheme
+                          .surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SelectableText(
+                      payload,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: payload));
+                          if (mounted) {
+                            _snack(context, 'Конверт passkeys скопирован');
+                          }
+                        },
+                        icon: const Icon(Icons.copy_rounded),
+                        label: const Text('Копировать'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          try {
+                            final stamp = DateTime.now()
+                                .toIso8601String()
+                                .replaceAll(RegExp(r'[^0-9]'), '')
+                                .substring(0, 12);
+                            final uri = await FilePicker.saveFile(
+                              dialogTitle:
+                                  'Сохранить зашифрованный файл passkeys',
+                              fileName:
+                                  'lan_sync_passkeys_$stamp.lsyncpasskeys',
+                              bytes: Uint8List.fromList(utf8.encode(payload)),
+                              mimeType: 'application/json',
+                            );
+                            if (uri != null && mounted) {
+                              _snack(context, 'Файл сохранён: $uri');
+                            }
+                          } catch (error) {
+                            if (mounted) {
+                              _snack(
+                                context,
+                                'Не удалось сохранить файл: $error',
+                              );
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.save_alt_rounded),
+                        label: const Text('Сохранить в файл'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Готово'),
+            ),
+          ],
+        ),
+      );
+      if (saved == true && mounted) {
+        _snack(context, 'Passkeys экспортированы в зашифрованный конверт.');
+      }
+    } on VaultException catch (error) {
+      if (mounted) {
+        _snack(context, error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        _snack(context, 'Не удалось экспортировать passkeys: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _importPasskeys() async {
+    if (_busy) {
+      return;
+    }
+    final services = ref.read(appServicesProvider);
+    if (!await services.vault.isInitialized()) {
+      if (mounted) {
+        _snack(context, 'Сначала создайте хранилище паролей.');
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final payloadController = TextEditingController();
+    final phraseController = TextEditingController();
+    final data = await showDialog<List<String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.input_rounded),
+        title: const Text('Импорт passkeys'),
+        content: SizedBox(
+          width: 500,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                TextField(
+                  controller: payloadController,
+                  minLines: 3,
+                  maxLines: 5,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Зашифрованный конверт passkeys'),
+                    prefixIcon: const Icon(Icons.description_outlined),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final file = await FilePicker.pickFile(
+                          dialogTitle: 'Выберите файл .lsyncpasskeys',
+                          type: FileType.custom,
+                          allowedExtensions: const <String>[
+                            'lsyncpasskeys',
+                            'json',
+                            'txt',
+                          ],
+                        );
+                        if (file == null) {
+                          return;
+                        }
+                        final bytes = await file.readAsBytes();
+                        if (!dialogContext.mounted) {
+                          return;
+                        }
+                        payloadController.text = utf8.decode(
+                          bytes,
+                          allowMalformed: true,
+                        );
+                      } catch (error) {
+                        if (mounted) {
+                          _snack(context, 'Не удалось прочитать файл: $error');
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.folder_open_rounded),
+                    label: const Text('Выбрать файл'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phraseController,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Парольная фраза'),
+                    prefixIcon: const Icon(Icons.key_rounded),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext)
+                .pop(<String>[payloadController.text, phraseController.text]),
+            child: const Text('Импортировать'),
+          ),
+        ],
+      ),
+    );
+    payloadController.dispose();
+    phraseController.dispose();
+    if (data == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await services.vault.importPasskeysEncrypted(
+        data[0],
+        passphrase: data[1],
+      );
+      await _reload();
+      if (mounted) {
+        _snack(
+          context,
+          'Импортировано passkeys: ${result.imported}, '
+          'пропущено: ${result.skipped} из ${result.total}.',
+        );
+      }
+    } on VaultException catch (error) {
+      if (mounted) {
+        _snack(context, error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        _snack(context, 'Не удалось импортировать passkeys: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _exportDescriptor(PasskeyEntry entry) async {
     try {
       final json = await ref
@@ -218,22 +563,37 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Expanded(
-                child: Text(
-                  'Passkeys хранятся локально в зашифрованном виде (ECDSA P-256, AES-256-GCM). '
-                  'Публичный дескриптор можно скопировать для использования в WebAuthn-сценариях.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              Text(
+                'Passkeys хранятся локально в зашифрованном виде (ECDSA P-256, AES-256-GCM). '
+                'Публичный дескриптор можно скопировать, а все passkeys — экспортировать в зашифрованный файл.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: _busy ? null : _create,
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Создать passkey'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: <Widget>[
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _create,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Создать passkey'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _exportPasskeys,
+                    icon: const Icon(Icons.lock_rounded, size: 18),
+                    label: const Text('Экспорт passkeys'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _importPasskeys,
+                    icon: const Icon(Icons.file_download_outlined, size: 18),
+                    label: const Text('Импорт passkeys'),
+                  ),
+                ],
               ),
             ],
           ),

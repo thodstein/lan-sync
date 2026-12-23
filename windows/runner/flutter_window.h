@@ -10,21 +10,23 @@
 
 #include "win32_window.h"
 
+class PcmPlayer;
+
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
- public:
+public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject &project);
   virtual ~FlutterWindow();
 
- protected:
+protected:
   // Win32Window:
   bool OnCreate() override;
   void OnDestroy() override;
   LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
                          LPARAM const lparam) noexcept override;
 
- private:
+private:
   // The project to run.
   flutter::DartProject project_;
 
@@ -34,6 +36,9 @@ class FlutterWindow : public Win32Window {
   // MethodChannel "lan_sync/native": free disk space (GetDiskFreeSpaceExW).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       native_channel_;
+
+  // Потоковый PCM16-плеер голосового звонка (WinMM waveOut).
+  std::unique_ptr<PcmPlayer> pcm_player_;
 };
 
-#endif  // RUNNER_FLUTTER_WINDOW_H_
+#endif // RUNNER_FLUTTER_WINDOW_H_

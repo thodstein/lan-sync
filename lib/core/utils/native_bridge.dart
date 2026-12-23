@@ -445,6 +445,93 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
     return false;
   }
 
+  // ---------------------------------------------------------------------------
+  // Голосовой звонок: PCM-плеер и маршрут звука (Android AudioTrack / Windows WinMM)
+  // ---------------------------------------------------------------------------
+
+  /// Запускает нативный потоковый PCM16-плеер (16 бит, моно/стерео).
+  ///
+  /// Android — AudioTrack, Windows — waveOut. На других платформах,
+  /// при отсутствии плагина или ошибке платформы возвращает `false`.
+  static Future<bool> pcmPlayStart({
+    int sampleRate = 16000,
+    int channels = 1,
+  }) async {
+    if (!isAndroid && !isWindows) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'pcmPlayStart',
+        <String, dynamic>{'sampleRate': sampleRate, 'channels': channels},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Ставит PCM16-чанк в очередь нативного плеера.
+  static Future<bool> pcmPlayChunk(Uint8List bytes) async {
+    if (bytes.isEmpty || (!isAndroid && !isWindows)) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'pcmPlayChunk',
+        <String, dynamic>{'bytes': bytes},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Останавливает нативный PCM-плеер и очищает очередь.
+  static Future<bool> pcmPlayStop() async {
+    if (!isAndroid && !isWindows) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>('pcmPlayStop');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Переключает громкую связь звонка (Android — AudioManager, Windows — no-op).
+  static Future<bool> callSetSpeaker(bool enabled) async {
+    if (!isAndroid && !isWindows) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'callSetSpeaker',
+        <String, dynamic>{'enabled': enabled},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static String _encodePowerShellCommand(String script) {
     final bytes = <int>[];
     for (final unit in script.codeUnits) {

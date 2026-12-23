@@ -11,11 +11,27 @@
 library;
 
 import 'dart:convert';
+import 'dart:io' show Platform;
+
+import 'package:path/path.dart' as p;
 
 import '../../core/database/app_database.dart';
 
 /// Тип правила автоматизации.
-enum AutomationRuleType { schedule, network, device, filter }
+enum AutomationRuleType {
+  schedule,
+  network,
+  device,
+  filter,
+
+  /// Rules Engine 3.0: событийные триггеры (обрабатываются
+  /// [RuleAutomationService], а не автосинхронизацией).
+  deviceConnected,
+  networkChanged,
+  syncCompleted,
+  cron,
+  chatEvent,
+}
 
 /// Действие правила.
 enum AutomationRuleAction {
@@ -28,6 +44,27 @@ enum AutomationRuleAction {
 
   /// Пропустить файл/устройство.
   skip,
+
+  /// Rules Engine 3.0: показать системное уведомление.
+  notify,
+
+  /// Найти/подсветить устройство (ring).
+  findDevice,
+
+  /// Запустить синхронизацию со всеми устройствами.
+  syncNow,
+
+  /// Отправить сообщение в LAN-чат.
+  sendChat,
+
+  /// Отправить текст в LAN-буфер обмена.
+  sendClipboard,
+
+  /// Очистить завершённые передачи и временные файлы.
+  cleanup,
+
+  /// Запустить внешний скрипт (только Windows, после явного разрешения).
+  runScript,
 }
 
 extension AutomationRuleTypeX on AutomationRuleType {
@@ -41,6 +78,16 @@ extension AutomationRuleTypeX on AutomationRuleType {
         return 'Устройство';
       case AutomationRuleType.filter:
         return 'Фильтр файлов';
+      case AutomationRuleType.deviceConnected:
+        return 'Подключение устройства';
+      case AutomationRuleType.networkChanged:
+        return 'Смена сети';
+      case AutomationRuleType.syncCompleted:
+        return 'Завершение синхронизации';
+      case AutomationRuleType.cron:
+        return 'Cron-расписание';
+      case AutomationRuleType.chatEvent:
+        return 'Событие LAN-чата';
     }
   }
 }
@@ -54,6 +101,20 @@ extension AutomationRuleActionX on AutomationRuleAction {
         return 'Разрешить';
       case AutomationRuleAction.skip:
         return 'Пропускать';
+      case AutomationRuleAction.notify:
+        return 'Уведомление';
+      case AutomationRuleAction.findDevice:
+        return 'Найти устройство';
+      case AutomationRuleAction.syncNow:
+        return 'Синхронизировать сейчас';
+      case AutomationRuleAction.sendChat:
+        return 'Отправить в чат';
+      case AutomationRuleAction.sendClipboard:
+        return 'Отправить в буфер обмена';
+      case AutomationRuleAction.cleanup:
+        return 'Очистить временные файлы';
+      case AutomationRuleAction.runScript:
+        return 'Запустить скрипт';
     }
   }
 }
@@ -77,6 +138,12 @@ class AutomationRule {
     this.pattern = '',
     this.minSizeMb = 0,
     this.maxSizeMb = 0,
+    this.cronExpression = '',
+    this.message = '',
+    this.scriptPath = '',
+    this.scriptArgs = '',
+    this.cooldownSeconds = 0,
+    this.chatEventKind = '',
   });
 
   final String id;
@@ -96,7 +163,7 @@ class AutomationRule {
   final String ssidPattern;
   final bool requireTrusted;
 
-  /// Устройство: glob-маска имени устройства и/или платформа (android/windows).
+  /// Устройство: glob-маска имени устройства/ID и/или платформа (android/windows).
   final String devicePattern;
   final String platform;
 
@@ -107,14 +174,41 @@ class AutomationRule {
   final int minSizeMb;
   final int maxSizeMb;
 
+  /// Rules Engine 3.0: cron-выражение из 5 полей для триггера `cron`.
+  final String cronExpression;
+
+  /// Текст уведомления / сообщения в чат / буфера обмена (пусто — дефолт).
+  final String message;
+
+  /// Скрипт для действия `runScript`: путь и строка аргументов (без оболочки).
+  final String scriptPath;
+  final String scriptArgs;
+
+  /// Минимальная пауза между срабатываниями правила, секунды (0 — без паузы).
+  final int cooldownSeconds;
+
+  /// Тип события чата для триггера `chatEvent`:
+  /// '' — любое, 'text', 'attachment', 'voice', 'group'.
+  final String chatEventKind;
+
   bool get isSchedule => type == AutomationRuleType.schedule;
   bool get isNetwork => type == AutomationRuleType.network;
   bool get isDevice => type == AutomationRuleType.device;
   bool get isFilter => type == AutomationRuleType.filter;
 
+  /// Событийный триггер Rules Engine 3.0 (не участвует в автосинхронизации).
+  bool get isEventTrigger =>
+      type == AutomationRuleType.deviceConnected ||
+      type == AutomationRuleType.networkChanged ||
+      type == AutomationRuleType.syncCompleted ||
+      type == AutomationRuleType.cron ||
+      type == AutomationRuleType.chatEvent;
+
   AutomationRule copyWith({
     String? id,
     String? name,
+    AutomationRuleType? type,
+    AutomationRuleAction? action,
     bool? enabled,
     int? daysMask,
     int? startMinute,
@@ -127,12 +221,18 @@ class AutomationRule {
     String? pattern,
     int? minSizeMb,
     int? maxSizeMb,
+    String? cronExpression,
+    String? message,
+    String? scriptPath,
+    String? scriptArgs,
+    int? cooldownSeconds,
+    String? chatEventKind,
   }) {
     return AutomationRule(
       id: id ?? this.id,
       name: name ?? this.name,
-      type: type,
-      action: action,
+      type: type ?? this.type,
+      action: action ?? this.action,
       enabled: enabled ?? this.enabled,
       daysMask: daysMask ?? this.daysMask,
       startMinute: startMinute ?? this.startMinute,
@@ -145,6 +245,12 @@ class AutomationRule {
       pattern: pattern ?? this.pattern,
       minSizeMb: minSizeMb ?? this.minSizeMb,
       maxSizeMb: maxSizeMb ?? this.maxSizeMb,
+      cronExpression: cronExpression ?? this.cronExpression,
+      message: message ?? this.message,
+      scriptPath: scriptPath ?? this.scriptPath,
+      scriptArgs: scriptArgs ?? this.scriptArgs,
+      cooldownSeconds: cooldownSeconds ?? this.cooldownSeconds,
+      chatEventKind: chatEventKind ?? this.chatEventKind,
     );
   }
 
@@ -166,6 +272,12 @@ class AutomationRule {
       'pattern': pattern,
       'minSizeMb': minSizeMb,
       'maxSizeMb': maxSizeMb,
+      'cronExpression': cronExpression,
+      'message': message,
+      'scriptPath': scriptPath,
+      'scriptArgs': scriptArgs,
+      'cooldownSeconds': cooldownSeconds,
+      'chatEventKind': chatEventKind,
     };
   }
 
@@ -199,6 +311,12 @@ class AutomationRule {
       pattern: '${json['pattern'] ?? ''}',
       minSizeMb: (json['minSizeMb'] as num?)?.toInt() ?? 0,
       maxSizeMb: (json['maxSizeMb'] as num?)?.toInt() ?? 0,
+      cronExpression: '${json['cronExpression'] ?? ''}',
+      message: '${json['message'] ?? ''}',
+      scriptPath: '${json['scriptPath'] ?? ''}',
+      scriptArgs: '${json['scriptArgs'] ?? ''}',
+      cooldownSeconds: (json['cooldownSeconds'] as num?)?.toInt() ?? 0,
+      chatEventKind: '${json['chatEventKind'] ?? ''}',
     );
   }
 
@@ -228,6 +346,7 @@ class AutomationRule {
         }
         return parts.isEmpty ? 'любая сеть' : parts.join(' · ');
       case AutomationRuleType.device:
+      case AutomationRuleType.deviceConnected:
         final parts = <String>[];
         if (devicePattern.trim().isNotEmpty) {
           parts.add('устройство: ${devicePattern.trim()}');
@@ -236,6 +355,33 @@ class AutomationRule {
           parts.add('платформа: ${platform.trim()}');
         }
         return parts.isEmpty ? 'любое устройство' : parts.join(' · ');
+      case AutomationRuleType.networkChanged:
+        final pattern = ssidPattern.trim();
+        return pattern.isEmpty ? 'любая сеть' : 'SSID: $pattern';
+      case AutomationRuleType.syncCompleted:
+        return 'после завершения синхронизации';
+      case AutomationRuleType.cron:
+        final expression = cronExpression.trim();
+        return expression.isEmpty ? 'cron не задан' : 'cron: $expression';
+      case AutomationRuleType.chatEvent:
+        final parts = <String>[];
+        final kind = chatEventKind.trim().toLowerCase();
+        final kindLabel = switch (kind) {
+          '' => 'любое сообщение',
+          'text' => 'текстовые сообщения',
+          'attachment' => 'вложения',
+          'voice' => 'голосовые сообщения',
+          'group' => 'групповые сообщения',
+          _ => 'тип «$kind»',
+        };
+        parts.add(kindLabel);
+        if (devicePattern.trim().isNotEmpty) {
+          parts.add('от: ${devicePattern.trim()}');
+        }
+        if (platform.trim().isNotEmpty) {
+          parts.add('платформа: ${platform.trim()}');
+        }
+        return parts.join(' · ');
       case AutomationRuleType.filter:
         final parts = <String>[];
         if (category.trim().isNotEmpty) {
@@ -260,6 +406,295 @@ String formatMinuteOfDay(int minute) {
   final hours = (normalized ~/ 60).toString().padLeft(2, '0');
   final minutes = (normalized % 60).toString().padLeft(2, '0');
   return '$hours:$minutes';
+}
+
+/// Cron-выражение из 5 полей: минута, час, день месяца, месяц, день недели.
+///
+/// Поддерживаются: `*`, списки `,`, диапазоны `a-b`, шаги `*/n`, `a-b/n`,
+/// `a/n` (от `a` до максимума поля с шагом `n`). День недели: 0 и 7 —
+/// воскресенье, 1 — понедельник. Имена месяцев/дней не поддерживаются.
+///
+/// Семантика дня месяца и дня недели (как в классическом cron): если оба
+/// поля ограничены (не покрывают все допустимые значения), день совпадает
+/// при выполнении ЛЮБОГО из условий (ИЛИ); если одно из полей не ограничено
+/// (`*`), проверяется только второе; если оба `*` — подходит любой день.
+class CronExpression {
+  CronExpression._({
+    required this.expression,
+    required Set<int> minutes,
+    required Set<int> hours,
+    required Set<int> daysOfMonth,
+    required Set<int> months,
+    required Set<int> daysOfWeek,
+    required bool domRestricted,
+    required bool dowRestricted,
+  }) : minutes = Set<int>.unmodifiable(minutes),
+       hours = Set<int>.unmodifiable(hours),
+       daysOfMonth = Set<int>.unmodifiable(daysOfMonth),
+       months = Set<int>.unmodifiable(months),
+       daysOfWeek = Set<int>.unmodifiable(daysOfWeek),
+       _domRestricted = domRestricted,
+       _dowRestricted = dowRestricted;
+
+  /// Нормализованное (обрезанное по краям) исходное выражение.
+  final String expression;
+  final Set<int> minutes;
+  final Set<int> hours;
+  final Set<int> daysOfMonth;
+  final Set<int> months;
+  final Set<int> daysOfWeek;
+  final bool _domRestricted;
+  final bool _dowRestricted;
+
+  static final RegExp _whitespace = RegExp(r'\s+');
+
+  /// Разбирает выражение; при невалидном выражении бросает [FormatException].
+  factory CronExpression.parse(String expression) {
+    final trimmed = expression.trim();
+    if (trimmed.isEmpty) {
+      throw const FormatException('Cron-выражение пустое');
+    }
+    final fields = trimmed.split(_whitespace);
+    if (fields.length != 5) {
+      throw FormatException(
+        'Ожидается 5 полей cron (минута час день месяц день недели), '
+        'получено ${fields.length}',
+      );
+    }
+    final parsedMinutes = _parseField(fields[0], 0, 59, 'минуты');
+    final parsedHours = _parseField(fields[1], 0, 23, 'часы');
+    final parsedDom = _parseField(fields[2], 1, 31, 'день месяца');
+    final parsedMonths = _parseField(fields[3], 1, 12, 'месяц');
+    final parsedDowRaw = _parseField(fields[4], 0, 7, 'день недели');
+    final parsedDow = parsedDowRaw.map((day) => day == 7 ? 0 : day).toSet();
+    return CronExpression._(
+      expression: trimmed,
+      minutes: parsedMinutes,
+      hours: parsedHours,
+      daysOfMonth: parsedDom,
+      months: parsedMonths,
+      daysOfWeek: parsedDow,
+      domRestricted: parsedDom.length != 31,
+      dowRestricted: parsedDow.length != 7,
+    );
+  }
+
+  /// Возвращает текст ошибки или `null`, если выражение корректно.
+  static String? validate(String expression) {
+    try {
+      CronExpression.parse(expression);
+      return null;
+    } on FormatException catch (error) {
+      return error.message;
+    }
+  }
+
+  /// Совпадает ли локальная дата и время [local] с выражением.
+  bool matches(DateTime local) {
+    if (!minutes.contains(local.minute)) {
+      return false;
+    }
+    if (!hours.contains(local.hour)) {
+      return false;
+    }
+    if (!months.contains(local.month)) {
+      return false;
+    }
+    final domMatch = daysOfMonth.contains(local.day);
+    // DateTime.weekday: 1 — понедельник ... 7 — воскресенье; в cron 0 — вс.
+    final dow = local.weekday % 7;
+    final dowMatch = daysOfWeek.contains(dow);
+    if (_domRestricted && _dowRestricted) {
+      return domMatch || dowMatch;
+    }
+    return domMatch && dowMatch;
+  }
+
+  static Set<int> _parseField(String raw, int min, int max, String name) {
+    if (raw.isEmpty) {
+      throw FormatException('Пустое поле «$name»');
+    }
+    final result = <int>{};
+    for (final item in raw.split(',')) {
+      if (item.isEmpty) {
+        throw FormatException('Пустой элемент списка в поле «$name»');
+      }
+      _parseItem(item, min, max, name, result);
+    }
+    if (result.isEmpty) {
+      throw FormatException('Поле «$name» не содержит значений');
+    }
+    return result;
+  }
+
+  static void _parseItem(
+    String item,
+    int min,
+    int max,
+    String name,
+    Set<int> out,
+  ) {
+    var base = item;
+    int? step;
+    final slashIndex = item.indexOf('/');
+    if (slashIndex >= 0) {
+      if (item.indexOf('/', slashIndex + 1) >= 0) {
+        throw FormatException('Некорректный шаг в поле «$name»: $item');
+      }
+      base = item.substring(0, slashIndex);
+      final stepRaw = item.substring(slashIndex + 1);
+      final parsedStep = _parseNumber(stepRaw);
+      if (parsedStep == null || parsedStep <= 0) {
+        throw FormatException(
+          'Шаг должен быть положительным числом в поле «$name»: $item',
+        );
+      }
+      step = parsedStep;
+    }
+    final int start;
+    final int end;
+    if (base == '*') {
+      start = min;
+      end = max;
+    } else if (base.contains('-')) {
+      final bounds = base.split('-');
+      if (bounds.length != 2) {
+        throw FormatException('Некорректный диапазон в поле «$name»: $item');
+      }
+      final a = _parseNumber(bounds[0]);
+      final b = _parseNumber(bounds[1]);
+      if (a == null || b == null) {
+        throw FormatException('Некорректный диапазон в поле «$name»: $item');
+      }
+      if (a < min || a > max || b < min || b > max) {
+        throw FormatException(
+          'Значение вне диапазона $min–$max в поле «$name»: $item',
+        );
+      }
+      if (a > b) {
+        throw FormatException(
+          'Диапазон начинается с большего значения в поле «$name»: $item',
+        );
+      }
+      start = a;
+      end = b;
+    } else {
+      final value = _parseNumber(base);
+      if (value == null) {
+        throw FormatException('Некорректное значение в поле «$name»: $item');
+      }
+      if (value < min || value > max) {
+        throw FormatException(
+          'Значение вне диапазона $min–$max в поле «$name»: $item',
+        );
+      }
+      if (step != null) {
+        start = value;
+        end = max;
+      } else {
+        start = value;
+        end = value;
+      }
+    }
+    final increment = step ?? 1;
+    for (var value = start; value <= end; value += increment) {
+      out.add(value);
+    }
+  }
+
+  static int? _parseNumber(String raw) {
+    if (raw.isEmpty) {
+      return null;
+    }
+    for (var i = 0; i < raw.length; i++) {
+      final code = raw.codeUnitAt(i);
+      if (code < 48 || code > 57) {
+        return null;
+      }
+    }
+    return int.tryParse(raw);
+  }
+}
+
+/// Запись истории срабатываний правил (Rules Engine 3.0).
+///
+/// Хранится в KeyValueStore (`automation_history`) как JSON-массив,
+/// новые записи первыми, не более [RulesEngine.maxHistoryEntries] штук.
+class RuleHistoryEntry {
+  const RuleHistoryEntry({
+    required this.id,
+    required this.ruleId,
+    required this.ruleName,
+    required this.trigger,
+    required this.action,
+    required this.status,
+    required this.message,
+    required this.at,
+  });
+
+  final String id;
+  final String ruleId;
+  final String ruleName;
+
+  /// Тип триггера (`AutomationRuleType.name`).
+  final String trigger;
+
+  /// Действие (`AutomationRuleAction.name`).
+  final String action;
+
+  /// Статус: `ok`, `error` или `skipped`.
+  final String status;
+
+  /// Краткое описание результата (без секретов и аргументов скриптов).
+  final String message;
+
+  /// Время срабатывания, миллисекунды UTC.
+  final int at;
+
+  DateTime get atLocal =>
+      DateTime.fromMillisecondsSinceEpoch(at, isUtc: true).toLocal();
+
+  bool get isOk => status == 'ok';
+  bool get isError => status == 'error';
+  bool get isSkipped => status == 'skipped';
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'ruleId': ruleId,
+      'ruleName': ruleName,
+      'trigger': trigger,
+      'action': action,
+      'status': status,
+      'message': message,
+      'at': at,
+    };
+  }
+
+  factory RuleHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final rawAt = json['at'];
+    var at = 0;
+    if (rawAt is num) {
+      at = rawAt.toInt();
+    } else if (rawAt is String) {
+      at = int.tryParse(rawAt) ?? 0;
+    }
+    final rawStatus = '${json['status'] ?? 'ok'}';
+    final status =
+        rawStatus == 'ok' || rawStatus == 'error' || rawStatus == 'skipped'
+        ? rawStatus
+        : 'ok';
+    return RuleHistoryEntry(
+      id: '${json['id'] ?? ''}',
+      ruleId: '${json['ruleId'] ?? ''}',
+      ruleName: '${json['ruleName'] ?? ''}',
+      trigger: '${json['trigger'] ?? ''}',
+      action: '${json['action'] ?? ''}',
+      status: status,
+      message: '${json['message'] ?? ''}',
+      at: at,
+    );
+  }
 }
 
 /// Контекст для проверки правил автосинхронизации.
@@ -355,6 +790,15 @@ class RulesEngine {
   final AppDatabase _db;
   final DateTime Function() _clock;
 
+  /// Максимум записей истории срабатываний.
+  static const int maxHistoryEntries = 100;
+
+  /// Максимальная длина сообщения в записи истории.
+  static const int maxHistoryMessageLength = 200;
+
+  /// Очередь записи истории, чтобы параллельные события не теряли записи.
+  Future<void> _historyChain = Future<void>.value();
+
   /// Загружает правила из KeyValueStore.
   Future<List<AutomationRule>> loadRules() async {
     final raw = await _db.getKv(KvKeys.automationRules);
@@ -421,6 +865,147 @@ class RulesEngine {
   String newRuleId(AutomationRuleType type) =>
       'rule-${type.name}-${_clock().microsecondsSinceEpoch}';
 
+  // ---------------------------------------------------------------------------
+  // Rules Engine 3.0: история срабатываний
+  // ---------------------------------------------------------------------------
+
+  /// Загружает историю срабатываний (новые записи первыми).
+  Future<List<RuleHistoryEntry>> loadHistory() async {
+    final raw = await _db.getKv(KvKeys.automationHistory);
+    if (raw == null || raw.trim().isEmpty) {
+      return const <RuleHistoryEntry>[];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return const <RuleHistoryEntry>[];
+      }
+      final entries = <RuleHistoryEntry>[];
+      for (final item in decoded) {
+        if (item is Map) {
+          final entry = RuleHistoryEntry.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (entry.id.isNotEmpty) {
+            entries.add(entry);
+          }
+        }
+      }
+      if (entries.length > maxHistoryEntries) {
+        entries.removeRange(maxHistoryEntries, entries.length);
+      }
+      return entries;
+    } catch (_) {
+      return const <RuleHistoryEntry>[];
+    }
+  }
+
+  /// Добавляет запись в начало истории (максимум [maxHistoryEntries]).
+  Future<void> recordHistory(RuleHistoryEntry entry) {
+    final task = _historyChain.then((_) => _recordHistoryNow(entry));
+    _historyChain = task.catchError((Object _) {});
+    return task;
+  }
+
+  Future<void> _recordHistoryNow(RuleHistoryEntry entry) async {
+    final existing = await loadHistory();
+    final next = <RuleHistoryEntry>[entry, ...existing];
+    if (next.length > maxHistoryEntries) {
+      next.removeRange(maxHistoryEntries, next.length);
+    }
+    await _db.setKv(
+      KvKeys.automationHistory,
+      jsonEncode(next.map((item) => item.toJson()).toList(growable: false)),
+    );
+  }
+
+  /// Очищает историю срабатываний.
+  Future<void> clearHistory() async {
+    await _historyChain.catchError((Object _) {});
+    await _db.removeKv(KvKeys.automationHistory);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rules Engine 3.0: разрешённые скрипты (только явное подтверждение)
+  // ---------------------------------------------------------------------------
+
+  /// Нормализует путь скрипта: абсолютный, без `..`; на Windows — нижний регистр.
+  static String normalizeScriptPath(String path) {
+    var normalized = p.normalize(p.absolute(path.trim()));
+    if (Platform.isWindows) {
+      normalized = normalized.toLowerCase();
+    }
+    return normalized;
+  }
+
+  /// Загружает список разрешённых путей скриптов. Битый JSON → пустой список.
+  Future<List<String>> loadApprovedScripts() async {
+    final raw = await _db.getKv(KvKeys.automationApprovedScripts);
+    if (raw == null || raw.trim().isEmpty) {
+      return <String>[];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return <String>[];
+      }
+      final result = <String>[];
+      for (final item in decoded) {
+        if (item is! String || item.trim().isEmpty) {
+          continue;
+        }
+        final normalized = normalizeScriptPath(item);
+        if (normalized.isNotEmpty && !result.contains(normalized)) {
+          result.add(normalized);
+        }
+      }
+      return result;
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
+  Future<void> _saveApprovedScripts(List<String> scripts) async {
+    await _db.setKv(KvKeys.automationApprovedScripts, jsonEncode(scripts));
+  }
+
+  /// Явно разрешает запуск скрипта по пути (никакого автоодобрения из правил).
+  Future<void> approveScript(String path) async {
+    if (path.trim().isEmpty) {
+      return;
+    }
+    final normalized = normalizeScriptPath(path);
+    final scripts = await loadApprovedScripts();
+    if (!scripts.contains(normalized)) {
+      scripts.add(normalized);
+      await _saveApprovedScripts(scripts);
+    }
+  }
+
+  /// Отзывает разрешение на запуск скрипта.
+  Future<void> revokeScript(String path) async {
+    if (path.trim().isEmpty) {
+      return;
+    }
+    final normalized = normalizeScriptPath(path);
+    final scripts = await loadApprovedScripts();
+    final before = scripts.length;
+    scripts.removeWhere((item) => item == normalized);
+    if (scripts.length != before) {
+      await _saveApprovedScripts(scripts);
+    }
+  }
+
+  /// Разрешён ли запуск скрипта по пути.
+  Future<bool> isScriptApproved(String path) async {
+    if (path.trim().isEmpty) {
+      return false;
+    }
+    final normalized = normalizeScriptPath(path);
+    final scripts = await loadApprovedScripts();
+    return scripts.contains(normalized);
+  }
+
   /// Готовые шаблоны правил (добавляются кнопкой в настройках).
   List<AutomationRule> templates() {
     return <AutomationRule>[
@@ -469,6 +1054,70 @@ class RulesEngine {
         action: AutomationRuleAction.skip,
         pattern: '*.exe, *.msi, *.apk',
       ),
+      // Rules Engine 3.0: событийные шаблоны.
+      AutomationRule(
+        id: 'tpl-v3-notify-device',
+        name: 'Уведомить о подключении устройства',
+        type: AutomationRuleType.deviceConnected,
+        action: AutomationRuleAction.notify,
+        message: 'К LAN Sync подключилось новое устройство',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-sync-device',
+        name: 'Синхронизировать при подключении устройства',
+        type: AutomationRuleType.deviceConnected,
+        action: AutomationRuleAction.syncNow,
+      ),
+      AutomationRule(
+        id: 'tpl-v3-notify-network',
+        name: 'Уведомить о смене сети',
+        type: AutomationRuleType.networkChanged,
+        action: AutomationRuleAction.notify,
+        message: 'Сеть Wi-Fi изменилась',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-notify-sync-done',
+        name: 'Уведомить о завершении синхронизации',
+        type: AutomationRuleType.syncCompleted,
+        action: AutomationRuleAction.notify,
+        message: 'Синхронизация завершена',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-cron-notify',
+        name: 'Cron: утреннее уведомление',
+        type: AutomationRuleType.cron,
+        action: AutomationRuleAction.notify,
+        cronExpression: '0 9 * * *',
+        message: 'Плановая проверка LAN Sync',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-cron-morning-chat',
+        name: 'Cron: утреннее сообщение в чат',
+        type: AutomationRuleType.cron,
+        action: AutomationRuleAction.sendChat,
+        cronExpression: '0 9 * * 1-5',
+        message: 'Доброе утро!',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-cron-cleanup',
+        name: 'Cron: ночная очистка временных файлов',
+        type: AutomationRuleType.cron,
+        action: AutomationRuleAction.cleanup,
+        cronExpression: '0 3 * * *',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-chat-notify',
+        name: 'Событие чата: уведомление',
+        type: AutomationRuleType.chatEvent,
+        action: AutomationRuleAction.notify,
+        message: 'Новое сообщение в LAN-чате',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-find-device',
+        name: 'Найти устройство при подключении',
+        type: AutomationRuleType.deviceConnected,
+        action: AutomationRuleAction.findDevice,
+      ),
     ];
   }
 
@@ -506,6 +1155,12 @@ class RulesEngine {
         AutomationRuleType.network => _matchesNetwork(rule, ctx),
         AutomationRuleType.filter => false,
         AutomationRuleType.device => false,
+        // Событийные триггеры Rules Engine 3.0 не влияют на автосинхронизацию.
+        AutomationRuleType.deviceConnected => false,
+        AutomationRuleType.networkChanged => false,
+        AutomationRuleType.syncCompleted => false,
+        AutomationRuleType.cron => false,
+        AutomationRuleType.chatEvent => false,
       };
       if (!matches) {
         continue;
