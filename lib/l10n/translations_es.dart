@@ -357,6 +357,66 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'Недопустимое число итераций PBKDF2 в коде шаринга':
       'Número de iteraciones PBKDF2 no válido en el código de envío',
   'Недопустимое число итераций Recovery Key в файле .lsyncvault': 'Número de iteraciones de Recovery Key no válido en el archivo .lsyncvault',
+  'Введите текст для шаблона': 'Introduce texto para la plantilla',
+  'Текст шаблона длиннее 2000 символов':
+      'El texto de la plantilla supera los 2000 caracteres',
+  'Выберите файлы для отправки': 'Elige archivos para enviar',
+  'Шаблон сохранён — он доступен для быстрой отправки.':
+      'Plantilla guardada: lista para el envío rápido.',
+  'Такой шаблон уже сохранён.': 'Esta plantilla ya está guardada.',
+  'Шаблон удалён.': 'Plantilla eliminada.',
+  'Шаблон уже удалён.': 'La plantilla ya estaba eliminada.',
+  'Отправить файлы': 'Enviar archivos',
+  'Быстрые действия': 'Acciones rápidas',
+  'Главные инструменты в один тап': 'Herramientas clave con un toque',
+  'Приём и отправка без сопряжения': 'Enviar y recibir sin emparejar',
+  'Фото и видео на ПК': 'Fotos y vídeos al PC',
+  'Файлы устройства по требованию': 'Archivos del dispositivo a demanda',
+  'Статус и управление': 'Estado y control',
+  'Сигнал на устройстве': 'Hacer sonar el dispositivo',
+  'Текст, файлы и звонки': 'Texto, archivos y llamadas',
+  'Все инструменты': 'Todas las herramientas',
+  'Ссылки, история и диагностика': 'Enlaces, historial y diagnóstico',
+  'Тема, язык и правила': 'Tema, idioma y reglas',
+  'Корзина .lansync_trash и восстановление файлов':
+      'Papelera .lansync_trash y recuperación de archivos',
+  'Временные ссылки для браузера': 'Enlaces temporales para el navegador',
+  'Сеть, разрешения и отчёты': 'Red, permisos e informes',
+  'Ctrl+K — команды и переходы': 'Ctrl+K — comandos y navegación',
+  'Ctrl+/ — разделы настроек': 'Ctrl+/ — secciones de ajustes',
+  'F1 — справка по сочетаниям': 'F1 — ayuda de atajos de teclado',
+  'Оформление и тема': 'Apariencia y tema',
+  'Тема, язык и акцентный цвет': 'Tema, idioma y color de acento',
+  'Пока никого нет': 'Aún no hay dispositivos',
+  'Добавьте ПК или смартфон по QR-коду в «Мои устройства» — статус, батарея и свободное место появятся здесь.': 'Añade un PC o smartphone mediante código QR en "Mis dispositivos": aquí aparecerán el estado, la batería y el espacio libre.',
+  'Открыть мои устройства': 'Abrir mis dispositivos',
+  'Готово к синхронизации': 'Listo para sincronizar',
+  'Ещё не синхронизировалось': 'Aún no sincronizado',
+  'Последние события': 'Actividad reciente',
+  'Журнал синхронизации и действий': 'Registro de sincronización y acciones',
+  'Открыть журнал': 'Abrir registro',
+  'Событий пока нет — журнал заполнится после первых действий.':
+      'Aún no hay eventos: el registro se llenará tras las primeras acciones.',
+  'Сохранённые шаблоны': 'Plantillas guardadas',
+  'Подставить текст шаблона': 'Insertar texto de la plantilla',
+  'Предпросмотр оформления': 'Vista previa del diseño',
+  'Так выглядит интерфейс с выбранным акцентом':
+      'Así se ve la interfaz con el acento seleccionado',
+  'Прогресс': 'Progreso',
+  'Файлов добавлено': 'Archivos añadidos',
+  'Запущена отправка на сопряжённое устройство.':
+      'Se inició el envío al dispositivo emparejado.',
+  'Не удалось добавить файлы: проверьте путь и права доступа.':
+      'No se pudieron añadir archivos: comprueba la ruta y los permisos.',
+  'Ошибка выбора файлов': 'Error al seleccionar archivos',
+  'Не удалось сохранить шаблон': 'No se pudo guardar la plantilla',
+  'Не удалось удалить шаблон': 'No se pudo eliminar la plantilla',
+  'В сети': 'En línea',
+  'Не в сети': 'Sin conexión',
+  'зарядка': 'cargando',
+  'Батарея': 'Batería',
+  'Свободно': 'Libre',
+  'Поиск по настройкам': 'Búsqueda de ajustes',
 };
 
 /// Динамические замены для испанского интерфейса (до fallback на английский).
@@ -376,4 +436,5 @@ const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
   'Последняя: ': 'Última: ',
   'Текущий файл: ': 'Archivo actual: ',
   'Старше ': 'Más antiguo que ',
+  'До завершения: ': 'Hasta finalizar: ',
 };

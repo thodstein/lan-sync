@@ -41,8 +41,10 @@ import '../sync/chat/lan_chat_service.dart';
 import '../sync/chat/voice_call_service.dart';
 import '../sync/cleaner/duplicate_finder_service.dart';
 import '../sync/cleaner/storage_cleaner_service.dart';
+import '../sync/clipboard/clipboard_snippet_store.dart';
 import '../sync/clipboard/lan_clipboard_service.dart';
 import '../sync/device/device_control_service.dart';
+import '../sync/device/paired_devices_service.dart';
 import '../sync/engine/sync_engine.dart';
 import '../sync/notifications/notification_mirror_service.dart';
 import '../sync/scanner/file_scanner.dart';
@@ -211,6 +213,25 @@ final transfersProvider = StreamProvider<List<TransferRecord>>((ref) async* {
 final clipboardEventsProvider = StreamProvider<ClipboardEvent>((ref) {
   return ref.watch(appServicesProvider).clipboard.events;
 });
+
+/// Сохранённые шаблоны LAN Clipboard (JSON в KV, локально).
+final clipboardSnippetsProvider = StreamProvider<List<ClipboardSnippet>>((ref) {
+  return ref
+      .watch(appServicesProvider)
+      .db
+      .watchKv(KvKeys.clipboardSnippets)
+      .map(ClipboardSnippetStore.decode);
+});
+
+/// Кэш последних статусов сопряжённых устройств (батарея, диск, версия).
+final deviceStatusCacheProvider =
+    StreamProvider<Map<String, DeviceStatusCacheEntry>>((ref) {
+      return ref
+          .watch(appServicesProvider)
+          .db
+          .watchKv(KvKeys.deviceStatusCache)
+          .map(PairedDevicesService.parseStatusCache);
+    });
 
 /// История LAN-чата из Drift (новые сообщения в конце).
 final chatMessagesProvider = StreamProvider<List<ChatMessageRow>>((ref) {

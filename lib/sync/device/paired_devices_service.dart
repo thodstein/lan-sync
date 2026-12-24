@@ -21,6 +21,14 @@ class _CachedDeviceStatus {
   final DateTime savedAt;
 }
 
+/// Публичная запись кэша статусов устройств (для дашборда и других экранов).
+class DeviceStatusCacheEntry {
+  const DeviceStatusCacheEntry({required this.status, required this.savedAt});
+
+  final DeviceStatus status;
+  final DateTime savedAt;
+}
+
 /// Представление сопряжённого устройства для UI-хаба «Мои устройства».
 class PairedDeviceView {
   const PairedDeviceView({
@@ -179,20 +187,20 @@ class PairedDevicesService {
     return views;
   }
 
-  /// Читает кэш статусов из KV.
+  /// Безопасно разбирает JSON-кэш статусов устройств из KV.
   ///
-  /// Битый JSON и повреждённые записи игнорируются без исключений.
-  Future<Map<String, _CachedDeviceStatus>> _readStatusCache() async {
+  /// Битый JSON, неверные типы и повреждённые записи игнорируются без
+  /// исключений. Формат: `{peerId: {"status": {...}, "savedAt": ms | "ms"}}`.
+  static Map<String, DeviceStatusCacheEntry> parseStatusCache(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return const <String, DeviceStatusCacheEntry>{};
+    }
     try {
-      final raw = await db.getKv(KvKeys.deviceStatusCache);
-      if (raw == null || raw.trim().isEmpty) {
-        return const <String, _CachedDeviceStatus>{};
-      }
       final decoded = jsonDecode(raw);
       if (decoded is! Map) {
-        return const <String, _CachedDeviceStatus>{};
+        return const <String, DeviceStatusCacheEntry>{};
       }
-      final result = <String, _CachedDeviceStatus>{};
+      final result = <String, DeviceStatusCacheEntry>{};
       for (final entry in decoded.entries) {
         final peerId = '${entry.key}'.trim();
         if (peerId.isEmpty) {
@@ -220,7 +228,7 @@ class PairedDevicesService {
           final status = DeviceStatus.fromJson(
             Map<String, dynamic>.from(rawStatus),
           );
-          result[peerId] = _CachedDeviceStatus(
+          result[peerId] = DeviceStatusCacheEntry(
             status: status,
             savedAt: DateTime.fromMillisecondsSinceEpoch(
               savedAtMs,
@@ -232,6 +240,25 @@ class PairedDevicesService {
         }
       }
       return result;
+    } catch (_) {
+      return const <String, DeviceStatusCacheEntry>{};
+    }
+  }
+
+  /// Читает кэш статусов из KV.
+  ///
+  /// Битый JSON и повреждённые записи игнорируются без исключений.
+  Future<Map<String, _CachedDeviceStatus>> _readStatusCache() async {
+    try {
+      final raw = await db.getKv(KvKeys.deviceStatusCache);
+      final parsed = parseStatusCache(raw);
+      return <String, _CachedDeviceStatus>{
+        for (final entry in parsed.entries)
+          entry.key: _CachedDeviceStatus(
+            status: entry.value.status,
+            savedAt: entry.value.savedAt,
+          ),
+      };
     } catch (_) {
       return const <String, _CachedDeviceStatus>{};
     }

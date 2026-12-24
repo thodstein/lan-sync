@@ -3,9 +3,11 @@ library;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../l10n_ui.dart';
 
 import '../providers.dart';
+import '../widgets/expressive.dart';
 
 class LockScreen extends ConsumerStatefulWidget {
   const LockScreen({super.key});
@@ -147,29 +149,44 @@ class _LockScreenState extends ConsumerState<LockScreen> {
     final lockSeconds = state.lockoutRemaining.inSeconds;
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Card(
-                child: Padding(
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              Color.alphaBlend(
+                scheme.primary.withValues(alpha: 0.10),
+                scheme.surface,
+              ),
+              scheme.surface,
+              Color.alphaBlend(
+                scheme.tertiary.withValues(alpha: 0.09),
+                scheme.surface,
+              ),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: ExpressiveSurface(
                   padding: const EdgeInsets.all(28),
+                  radius: 28,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       Align(
                         alignment: Alignment.center,
-                        child: CircleAvatar(
-                          radius: 38,
-                          backgroundColor: scheme.primaryContainer,
-                          child: Icon(
-                            state.pinSet ? Icons.lock_outline_rounded : Icons.shield_outlined,
-                            size: 38,
-                            color: scheme.onPrimaryContainer,
-                          ),
+                        child: LanSyncBrandMark(
+                          size: 76,
+                          icon: state.pinSet
+                              ? Icons.lock_outline_rounded
+                              : Icons.shield_outlined,
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -177,7 +194,8 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                         'LAN Sync',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -209,8 +227,13 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                             counterText: '',
                             suffixIcon: IconButton(
                               tooltip: _obscure ? 'Показать' : 'Скрыть',
-                              icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                              onPressed: () => setState(() => _obscure = !_obscure),
+                              icon: Icon(
+                                _obscure
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _obscure = !_obscure),
                             ),
                           ),
                         ),
@@ -241,7 +264,9 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                         FilledButton.icon(
                           onPressed: _busy ? null : _createPinAndEnter,
                           icon: const Icon(Icons.check_rounded),
-                          label: Text(_busy ? 'Сохранение…' : 'Создать PIN и войти'),
+                          label: Text(
+                            _busy ? 'Сохранение…' : 'Создать PIN и войти',
+                          ),
                         ),
                       ] else ...<Widget>[
                         TextField(
@@ -260,17 +285,19 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                             counterText: '',
                             suffixIcon: IconButton(
                               tooltip: _obscure ? 'Показать' : 'Скрыть',
-                              icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                              onPressed: () => setState(() => _obscure = !_obscure),
+                              icon: Icon(
+                                _obscure
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _obscure = !_obscure),
                             ),
                           ),
                         ),
                         if (message != null) ...<Widget>[
                           const SizedBox(height: 10),
-                          Text(
-                            message,
-                            style: TextStyle(color: scheme.error),
-                          ),
+                          Text(message, style: TextStyle(color: scheme.error)),
                         ],
                         if (lockSeconds > 0) ...<Widget>[
                           const SizedBox(height: 6),
@@ -287,7 +314,8 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                           icon: const Icon(Icons.login_rounded),
                           label: Text(_busy ? 'Проверка…' : 'Войти'),
                         ),
-                        if (state.biometricAvailable && state.biometricEnabled) ...<Widget>[
+                        if (state.biometricAvailable &&
+                            state.biometricEnabled) ...<Widget>[
                           const SizedBox(height: 10),
                           OutlinedButton.icon(
                             onPressed: (_busy || state.authenticating)

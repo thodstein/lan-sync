@@ -358,6 +358,10 @@ class KvKeys {
   static const String lockTimeoutMinutes = 'lock_timeout_minutes';
   static const String biometricsEnabled = 'biometrics_enabled';
   static const String clipboardAutoReceive = 'clipboard_auto_receive';
+
+  /// Сохранённые шаблоны LAN Clipboard (JSON-список). Локальный ключ:
+  /// содержимое не переносится с резервной копией настроек и не логируется.
+  static const String clipboardSnippets = 'clipboard_snippets';
   static const String vaultUpdatedAt = 'vault_updated_at';
   static const String vaultRecoveryConfirmed = 'vault_recovery_confirmed';
   static const String androidAutoStart = 'android_auto_start';

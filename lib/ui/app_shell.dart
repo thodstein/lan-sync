@@ -29,6 +29,7 @@ import 'settings/devices_security_screen.dart';
 import 'settings/diagnostics_dialog.dart';
 import 'settings/settings_search_dialog.dart';
 import 'vault_ui/passwords_contacts_screen.dart';
+import 'widgets/expressive.dart';
 import 'widgets/hotkeys_help_dialog.dart';
 import 'widgets/onboarding_dialog.dart';
 import 'widgets/reauth_dialog.dart';
@@ -627,13 +628,7 @@ class _AppShellState extends ConsumerState<AppShell>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        CircleAvatar(
-                          backgroundColor: theme.colorScheme.primaryContainer,
-                          child: Icon(
-                            Icons.sync_lock_rounded,
-                            color: theme.colorScheme.onPrimaryContainer,
-                          ),
-                        ),
+                        const LanSyncBrandMark(size: 40),
                         const SizedBox(height: 8),
                         IconButton(
                           tooltip: context.tr('Поиск и действия (Ctrl+K)'),

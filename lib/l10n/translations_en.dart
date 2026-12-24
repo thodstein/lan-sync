@@ -488,6 +488,7 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
       'Received more data than expected (',
   'Слишком много неверных попыток. Повторите через ':
       'Too many failed attempts. Try again in ',
+  'До завершения: ': 'ETA: ',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -2451,4 +2452,56 @@ const Map<String, String> translationsRuToEn = <String, String>{
       'Invalid PBKDF2 iteration count in the share code',
   'Недопустимое число итераций Recovery Key в файле .lsyncvault':
       'Invalid Recovery Key iteration count in the .lsyncvault file',
+  'Введите текст для шаблона': 'Enter text for the snippet',
+  'Текст шаблона длиннее 2000 символов':
+      'Snippet text is longer than 2000 characters',
+  'Выберите файлы для отправки': 'Choose files to send',
+  'Шаблон сохранён — он доступен для быстрой отправки.':
+      'Snippet saved — ready for quick sending.',
+  'Такой шаблон уже сохранён.': 'This snippet is already saved.',
+  'Шаблон удалён.': 'Snippet deleted.',
+  'Шаблон уже удалён.': 'Snippet was already deleted.',
+  'Отправить файлы': 'Send files',
+  'Быстрые действия': 'Quick actions',
+  'Главные инструменты в один тап': 'Key tools in one tap',
+  'Приём и отправка без сопряжения': 'Send and receive without pairing',
+  'Фото и видео на ПК': 'Photos and videos to PC',
+  'Файлы устройства по требованию': 'Device files on demand',
+  'Статус и управление': 'Status and controls',
+  'Сигнал на устройстве': 'Ring the device',
+  'Текст, файлы и звонки': 'Text, files and calls',
+  'Все инструменты': 'All tools',
+  'Ссылки, история и диагностика': 'Links, history and diagnostics',
+  'Тема, язык и правила': 'Theme, language and rules',
+  'Корзина .lansync_trash и восстановление файлов':
+      '.lansync_trash bin and file recovery',
+  'Временные ссылки для браузера': 'Temporary browser links',
+  'Сеть, разрешения и отчёты': 'Network, permissions and reports',
+  'Ctrl+K — команды и переходы': 'Ctrl+K — commands and navigation',
+  'Ctrl+/ — разделы настроек': 'Ctrl+/ — settings sections',
+  'F1 — справка по сочетаниям': 'F1 — keyboard shortcut help',
+  'Оформление и тема': 'Appearance and theme',
+  'Тема, язык и акцентный цвет': 'Theme, language and accent color',
+  'Пока никого нет': 'No devices yet',
+  'Добавьте ПК или смартфон по QR-коду в «Мои устройства» — статус, батарея и свободное место появятся здесь.': 'Add a PC or smartphone via QR code in "My devices" — status, battery and free space will appear here.',
+  'Открыть мои устройства': 'Open my devices',
+  'Готово к синхронизации': 'Ready to sync',
+  'Ещё не синхронизировалось': 'Not synced yet',
+  'Последние события': 'Recent activity',
+  'Журнал синхронизации и действий': 'Sync and activity log',
+  'Открыть журнал': 'Open log',
+  'Событий пока нет — журнал заполнится после первых действий.':
+      'No events yet — the log will fill after the first actions.',
+  'Сохранённые шаблоны': 'Saved snippets',
+  'Подставить текст шаблона': 'Insert snippet text',
+  'Предпросмотр оформления': 'Appearance preview',
+  'Так выглядит интерфейс с выбранным акцентом':
+      'How the UI looks with the selected accent',
+  'Прогресс': 'Progress',
+  'Файлов добавлено': 'Files added',
+  'Запущена отправка на сопряжённое устройство.':
+      'Sending to the paired device started.',
+  'Ошибка выбора файлов': 'File picker error',
+  'Не удалось сохранить шаблон': 'Failed to save the snippet',
+  'Не удалось удалить шаблон': 'Failed to delete the snippet',
 };

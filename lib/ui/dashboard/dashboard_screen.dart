@@ -2,21 +2,29 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n_ui.dart';
 
+import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
+import '../../sync/clipboard/clipboard_snippet_store.dart';
 import '../../sync/clipboard/lan_clipboard_service.dart';
+import '../../sync/device/paired_devices_service.dart';
 import '../providers.dart';
 import '../search/command_palette.dart';
 import '../settings/diagnostics_dialog.dart';
+import '../settings/settings_search_dialog.dart';
 import '../settings/trash_dialog.dart';
 import '../settings/update_section.dart';
 import '../ui_formatters.dart';
+import '../widgets/expressive.dart';
+import '../widgets/hotkeys_help_dialog.dart';
 import 'cleanup_candidates_dialog.dart';
 import 'device_control_dialog.dart';
 import 'duplicates_dialog.dart';
@@ -43,6 +51,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   DuplicateReport? _duplicateReport;
   bool _duplicatesBusy = false;
   int _cleanupDays = 30;
+  bool _sendingFiles = false;
 
   @override
   void initState() {
@@ -137,6 +146,112 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       });
     } catch (error) {
       _snack('Не удалось прочитать буфер обмена: $error');
+    }
+  }
+
+  Future<void> _sendFiles() async {
+    if (_sendingFiles) {
+      return;
+    }
+    setState(() {
+      _sendingFiles = true;
+    });
+    try {
+      final result = await FilePicker.pickFiles(
+        dialogTitle: context.tr('Выберите файлы для отправки'),
+      );
+      final paths = result
+          .map((file) => file.path)
+          .whereType<String>()
+          .where((path) => path.trim().isNotEmpty)
+          .toList(growable: false);
+      if (paths.isEmpty || !mounted) {
+        return;
+      }
+      final added = await ref
+          .read(appServicesProvider)
+          .engine
+          .handleSharedFiles(paths, senderHint: 'Дашборд');
+      if (!mounted) {
+        return;
+      }
+      if (added > 0) {
+        _snack(
+          '${context.tr('Файлов добавлено')}: $added. '
+          '${context.tr('Запущена отправка на сопряжённое устройство.')}',
+        );
+      } else {
+        _snack(
+          context.tr(
+            'Не удалось добавить файлы: проверьте путь и права доступа.',
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _snack('${context.tr('Ошибка выбора файлов')}: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sendingFiles = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _openDevicesHub() {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => const DevicesHubDialog(),
+    );
+  }
+
+  void _openChatTab() {
+    // Открытие чата сбрасывает счётчик непрочитанных сообщений.
+    unawaited(ref.read(appServicesProvider).db.setKv(KvKeys.chatUnread, '0'));
+    ref.read(selectedTabProvider.notifier).select(3);
+  }
+
+  Future<void> _saveSnippet() async {
+    try {
+      final added = await ClipboardSnippetStore(
+        db: ref.read(appServicesProvider).db,
+      ).saveText(_clipboardController.text);
+      if (!mounted) {
+        return;
+      }
+      _snack(
+        context.tr(
+          added
+              ? 'Шаблон сохранён — он доступен для быстрой отправки.'
+              : 'Такой шаблон уже сохранён.',
+        ),
+      );
+    } on ClipboardSnippetException catch (error) {
+      if (mounted) {
+        _snack(context.tr(error.message));
+      }
+    } catch (error) {
+      if (mounted) {
+        _snack('${context.tr('Не удалось сохранить шаблон')}: $error');
+      }
+    }
+  }
+
+  Future<void> _removeSnippet(String id) async {
+    try {
+      final removed = await ClipboardSnippetStore(
+        db: ref.read(appServicesProvider).db,
+      ).remove(id);
+      if (!mounted) {
+        return;
+      }
+      _snack(context.tr(removed ? 'Шаблон удалён.' : 'Шаблон уже удалён.'));
+    } catch (error) {
+      if (mounted) {
+        _snack('${context.tr('Не удалось удалить шаблон')}: $error');
+      }
     }
   }
 
@@ -283,6 +398,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final history = services.clipboard.history;
     final transfers =
         ref.watch(transfersProvider).asData?.value ?? services.engine.transfers;
+    final snippets =
+        ref.watch(clipboardSnippetsProvider).asData?.value ??
+        const <ClipboardSnippet>[];
+    final logs =
+        ref.watch(logsProvider).asData?.value ?? const <SyncLogEntry>[];
+    final pairedDevices =
+        ref.watch(pairedDevicesProvider).asData?.value ??
+        const <PairedDevice>[];
+    final statusCache =
+        ref.watch(deviceStatusCacheProvider).asData?.value ??
+        const <String, DeviceStatusCacheEntry>{};
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -292,11 +418,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             padding: const EdgeInsets.all(16),
             children: <Widget>[
               const UpdateBanner(),
-              _buildOverviewCard(context, theme, snapshot),
+              _buildHeroCard(context, theme, snapshot),
+              _buildQuickActionsCard(context, theme),
               _buildStatusCard(context, theme, snapshot),
               _buildTransfersCard(context, theme, transfers, snapshot),
+              _buildDevicesCard(context, theme, pairedDevices, statusCache),
+              _buildRecentActivityCard(context, theme, logs),
               _buildLimitsCard(context, theme, settings, snapshot),
-              _buildClipboardCard(context, theme, settings),
+              _buildClipboardCard(context, theme, settings, snippets),
               _buildRemoteBrowserCard(context, theme),
               if (services.isAndroid)
                 _buildCleanerCard(context, theme)
@@ -308,14 +437,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ],
           );
         }
-        // Двухпанельная раскладка для широких экранов: статус и передачи
-        // слева, лимиты/буфер/проводник справа.
+        // Двухпанельная раскладка для широких экранов: hero и быстрые
+        // действия во всю ширину, ниже — статус/передачи слева и
+        // лимиты/буфер/проводник справа.
         return SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               const UpdateBanner(),
+              _buildHeroCard(context, theme, snapshot),
+              _buildQuickActionsCard(context, theme),
+              const SizedBox(height: 4),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -324,7 +457,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        _buildOverviewCard(context, theme, snapshot),
                         _buildStatusCard(context, theme, snapshot),
                         _buildTransfersCard(
                           context,
@@ -332,6 +464,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           transfers,
                           snapshot,
                         ),
+                        _buildDevicesCard(
+                          context,
+                          theme,
+                          pairedDevices,
+                          statusCache,
+                        ),
+                        _buildRecentActivityCard(context, theme, logs),
                         _buildDuplicatesCard(context, theme),
                       ],
                     ),
@@ -343,7 +482,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         _buildLimitsCard(context, theme, settings, snapshot),
-                        _buildClipboardCard(context, theme, settings),
+                        _buildClipboardCard(context, theme, settings, snippets),
                         _buildRemoteBrowserCard(context, theme),
                         if (services.isAndroid)
                           _buildCleanerCard(context, theme)
@@ -363,7 +502,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildOverviewCard(
+  Widget _buildHeroCard(
     BuildContext context,
     ThemeData theme,
     SyncEngineSnapshot snapshot,
@@ -400,244 +539,440 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           'Обзор LAN Sync: файлов ${activeFiles.length}, устройств $pairedCount, '
           'записей Vault $vaultCount, резервная копия $backupText',
       child: ExcludeSemantics(
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: <Color>[
-                            scheme.primary,
-                            Color.lerp(scheme.primary, scheme.tertiary, 0.55) ??
-                                scheme.tertiary,
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        Icons.sync_lock_rounded,
-                        color: scheme.onPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'LAN Sync',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          Text(
-                            '${services.deviceName} · локальная сеть, E2EE, без облака',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (snapshot.isBusy)
-                      Chip(
-                        avatar: const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        label: const Text('Синхронизация'),
-                      )
-                    else if (snapshot.paused)
-                      Chip(
-                        avatar: const Icon(
-                          Icons.pause_circle_outline_rounded,
-                          size: 16,
-                        ),
-                        label: const Text('Пауза'),
-                      )
-                    else
-                      Chip(
-                        avatar: Icon(
-                          Icons.shield_outlined,
-                          size: 16,
-                          color: scheme.primary,
-                        ),
-                        label: const Text('Защищено'),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 620 ? 4 : 2;
-                    final width =
-                        (constraints.maxWidth - (columns - 1) * 10) / columns;
-                    return Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
+        child: ExpressiveSurface(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  const LanSyncBrandMark(size: 48),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        SizedBox(
-                          width: width,
-                          child: _OverviewMetric(
-                            icon: Icons.folder_copy_outlined,
-                            label: 'Файлов в индексе',
-                            value: '${activeFiles.length}',
-                            hint: formatBytes(indexedBytes),
+                        Text(
+                          'LAN Sync',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                        SizedBox(
-                          width: width,
-                          child: _OverviewMetric(
-                            icon: Icons.devices_other_rounded,
-                            label: 'Устройств',
-                            value: '$pairedCount',
-                            hint: pairedCount == 0
-                                ? 'ожидают сопряжения'
-                                : 'доверенные',
-                          ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: _OverviewMetric(
-                            icon: Icons.key_rounded,
-                            label: 'Записей Vault',
-                            value: '$vaultCount',
-                            hint: vaultCount == 0
-                                ? 'хранилище пусто'
-                                : 'зашифровано',
-                          ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: _OverviewMetric(
-                            icon: Icons.backup_outlined,
-                            label: 'Резервная копия',
-                            value: backupText,
-                            hint: backupOk
-                                ? '3-2-1 актуальна'
-                                : 'нужен свежий бэкап',
-                            emphasize: !backupOk && lastBackup != null,
+                        Text(
+                          '${services.deviceName} · локальная сеть, E2EE, без облака',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
                           ),
                         ),
                       ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.tonalIcon(
-                      onPressed: () =>
-                          unawaited(showCommandPalette(context, ref)),
-                      icon: const Icon(Icons.search_rounded),
-                      label: const Text('Поиск и действия · Ctrl+K'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const RemoteBrowserDialog(),
-                      ),
-                      icon: const Icon(Icons.folder_shared_outlined),
-                      label: const Text('Удалённый проводник'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const TrashDialog(),
-                      ),
-                      icon: const Icon(Icons.history_rounded),
-                      label: const Text('Машина времени'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const ShareLinksDialog(),
-                      ),
-                      icon: const Icon(Icons.link_rounded),
-                      label: const Text('Ссылки для скачивания'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const DevicesHubDialog(),
-                      ),
-                      icon: const Icon(Icons.devices_rounded),
-                      label: const Text('Мои устройства'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => PhotoBackupDialog(
-                          service: ref.read(appServicesProvider).photoBackup,
-                        ),
-                      ),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Фото-бэкап'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => QuickShareDialog(
-                          service: ref.read(appServicesProvider).quickShare,
-                        ),
-                      ),
-                      icon: const Icon(Icons.send_rounded),
-                      label: const Text('Быстрая отправка'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const DeviceControlDialog(),
-                      ),
-                      icon: const Icon(Icons.phonelink_ring_rounded),
-                      label: const Text('Найти устройство'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const DiagnosticsDialog(),
-                      ),
-                      icon: const Icon(Icons.health_and_safety_outlined),
-                      label: const Text('Диагностика'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          ref.read(selectedTabProvider.notifier).select(4),
-                      icon: const Icon(Icons.tune_rounded),
-                      label: const Text('Настройки'),
-                    ),
-                  ],
-                ),
-                if (services.isWindows) ...<Widget>[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Горячие клавиши: Ctrl+K — поиск · Ctrl+R — синхронизация · '
-                    'Ctrl+P — пауза · Ctrl+L — блокировка',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  _buildStatusPill(theme, snapshot),
                 ],
+              ),
+              const SizedBox(height: 18),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 620 ? 4 : 2;
+                  final width =
+                      (constraints.maxWidth - (columns - 1) * 10) / columns;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: <Widget>[
+                      SizedBox(
+                        width: width,
+                        child: _OverviewMetric(
+                          icon: Icons.folder_copy_outlined,
+                          label: 'Файлов в индексе',
+                          value: '${activeFiles.length}',
+                          hint: formatBytes(indexedBytes),
+                        ),
+                      ),
+                      SizedBox(
+                        width: width,
+                        child: _OverviewMetric(
+                          icon: Icons.devices_other_rounded,
+                          label: 'Устройств',
+                          value: '$pairedCount',
+                          hint: pairedCount == 0
+                              ? 'ожидают сопряжения'
+                              : 'доверенные',
+                          accentIndex: 1,
+                        ),
+                      ),
+                      SizedBox(
+                        width: width,
+                        child: _OverviewMetric(
+                          icon: Icons.key_rounded,
+                          label: 'Записей Vault',
+                          value: '$vaultCount',
+                          hint: vaultCount == 0
+                              ? 'хранилище пусто'
+                              : 'зашифровано',
+                          accentIndex: 2,
+                        ),
+                      ),
+                      SizedBox(
+                        width: width,
+                        child: _OverviewMetric(
+                          icon: Icons.backup_outlined,
+                          label: 'Резервная копия',
+                          value: backupText,
+                          hint: backupOk
+                              ? '3-2-1 актуальна'
+                              : 'нужен свежий бэкап',
+                          emphasize: !backupOk && lastBackup != null,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  FilledButton.icon(
+                    onPressed: snapshot.isBusy ? null : _syncNow,
+                    icon: Icon(
+                      snapshot.isBusy
+                          ? Icons.hourglass_top_rounded
+                          : Icons.sync_rounded,
+                    ),
+                    label: Text(
+                      snapshot.isBusy
+                          ? 'Синхронизация…'
+                          : 'Синхронизировать сейчас',
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _sendingFiles ? null : _sendFiles,
+                    icon: Icon(
+                      _sendingFiles
+                          ? Icons.hourglass_top_rounded
+                          : Icons.upload_file_rounded,
+                    ),
+                    label: const Text('Отправить файлы'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        unawaited(showCommandPalette(context, ref)),
+                    icon: const Icon(Icons.search_rounded),
+                    label: const Text('Поиск и действия · Ctrl+K'),
+                  ),
+                ],
+              ),
+              if (services.isWindows) ...<Widget>[
+                const SizedBox(height: 10),
+                Text(
+                  'Горячие клавиши: Ctrl+K — поиск · Ctrl+R — синхронизация · '
+                  'Ctrl+P — пауза · Ctrl+L — блокировка',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildStatusPill(ThemeData theme, SyncEngineSnapshot snapshot) {
+    final scheme = theme.colorScheme;
+    final Color background;
+    final Color foreground;
+    final Widget leading;
+    final String label;
+    if (snapshot.isBusy) {
+      background = scheme.primaryContainer;
+      foreground = scheme.onPrimaryContainer;
+      leading = SizedBox(
+        width: 12,
+        height: 12,
+        child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
+      );
+      label = 'Синхронизация';
+    } else if (snapshot.paused) {
+      background = scheme.tertiaryContainer;
+      foreground = scheme.onTertiaryContainer;
+      leading = Icon(Icons.pause_rounded, size: 14, color: foreground);
+      label = 'Пауза';
+    } else if (snapshot.phase == EnginePhase.error) {
+      background = scheme.errorContainer;
+      foreground = scheme.onErrorContainer;
+      leading = Icon(Icons.error_outline_rounded, size: 14, color: foreground);
+      label = 'Ошибка';
+    } else {
+      background = scheme.primaryContainer;
+      foreground = scheme.onPrimaryContainer;
+      leading = Icon(Icons.verified_user_rounded, size: 14, color: foreground);
+      label = 'Защищено';
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          leading,
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickActionsCard(BuildContext context, ThemeData theme) {
+    final services = ref.read(appServicesProvider);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const ExpressiveSectionTitle(
+              icon: Icons.bolt_rounded,
+              title: 'Быстрые действия',
+              subtitle: 'Главные инструменты в один тап',
+            ),
+            const SizedBox(height: 14),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 900
+                    ? 4
+                    : constraints.maxWidth >= 540
+                    ? 3
+                    : 2;
+                final width =
+                    (constraints.maxWidth - (columns - 1) * 10) / columns;
+                final tiles = <Widget>[
+                  QuickActionTile(
+                    icon: Icons.send_rounded,
+                    label: 'Быстрая отправка',
+                    subtitle: 'Приём и отправка без сопряжения',
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) =>
+                          QuickShareDialog(service: services.quickShare),
+                    ),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.photo_library_outlined,
+                    label: 'Фото-бэкап',
+                    subtitle: 'Фото и видео на ПК',
+                    accentIndex: 1,
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) =>
+                          PhotoBackupDialog(service: services.photoBackup),
+                    ),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.folder_shared_outlined,
+                    label: 'Удалённый проводник',
+                    subtitle: 'Файлы устройства по требованию',
+                    accentIndex: 2,
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const RemoteBrowserDialog(),
+                    ),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.devices_rounded,
+                    label: 'Мои устройства',
+                    subtitle: 'Статус и управление',
+                    accentIndex: 1,
+                    onTap: _openDevicesHub,
+                  ),
+                  QuickActionTile(
+                    icon: Icons.phonelink_ring_rounded,
+                    label: 'Найти устройство',
+                    subtitle: 'Сигнал на устройстве',
+                    accentIndex: 2,
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const DeviceControlDialog(),
+                    ),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.forum_outlined,
+                    label: 'Чат',
+                    subtitle: 'Текст, файлы и звонки',
+                    onTap: _openChatTab,
+                  ),
+                  QuickActionTile(
+                    icon: Icons.widgets_rounded,
+                    label: 'Все инструменты',
+                    subtitle: 'Ссылки, история и диагностика',
+                    accentIndex: 1,
+                    onTap: () => unawaited(_showAllToolsSheet(context)),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.palette_outlined,
+                    label: 'Настройки',
+                    subtitle: 'Тема, язык и правила',
+                    accentIndex: 2,
+                    onTap: () =>
+                        ref.read(selectedTabProvider.notifier).select(4),
+                  ),
+                ];
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[
+                    for (final tile in tiles)
+                      SizedBox(width: width, child: tile),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAllToolsSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final scheme = theme.colorScheme;
+
+        void closeAndRun(VoidCallback action) {
+          Navigator.of(sheetContext).pop();
+          if (!mounted) {
+            return;
+          }
+          action();
+        }
+
+        Widget tile({
+          required IconData icon,
+          required String title,
+          required String subtitle,
+          required VoidCallback onTap,
+        }) {
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
+            ),
+            title: Text(
+              title,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(subtitle),
+            onTap: () => closeAndRun(onTap),
+          );
+        }
+
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8),
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Все инструменты',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.history_rounded,
+                title: 'Машина времени',
+                subtitle: 'Корзина .lansync_trash и восстановление файлов',
+                onTap: () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const TrashDialog(),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.link_rounded,
+                title: 'Ссылки для скачивания',
+                subtitle: 'Временные ссылки для браузера',
+                onTap: () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const ShareLinksDialog(),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.health_and_safety_outlined,
+                title: 'Диагностика',
+                subtitle: 'Сеть, разрешения и отчёты',
+                onTap: () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const DiagnosticsDialog(),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.search_rounded,
+                title: 'Поиск и действия',
+                subtitle: 'Ctrl+K — команды и переходы',
+                onTap: () => unawaited(showCommandPalette(context, ref)),
+              ),
+              tile(
+                icon: Icons.manage_search_rounded,
+                title: 'Поиск по настройкам',
+                subtitle: 'Ctrl+/ — разделы настроек',
+                onTap: () => unawaited(showSettingsSearchDialog(context)),
+              ),
+              tile(
+                icon: Icons.keyboard_alt_outlined,
+                title: 'Горячие клавиши',
+                subtitle: 'F1 — справка по сочетаниям',
+                onTap: () => unawaited(showHotkeysHelpDialog(context)),
+              ),
+              tile(
+                icon: Icons.palette_outlined,
+                title: 'Оформление и тема',
+                subtitle: 'Тема, язык и акцентный цвет',
+                onTap: () {
+                  ref.read(selectedTabProvider.notifier).select(4);
+                  ref.read(settingsFocusProvider.notifier).focus('appearance');
+                },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -653,71 +988,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final fraction = snapshot.totalBytes > 0
         ? snapshot.fraction
         : (snapshot.filesTotal > 0 ? snapshot.fraction : null);
+    final eta = _estimateEta(snapshot);
+    final statusColor = snapshot.phase == EnginePhase.error
+        ? scheme.error
+        : snapshot.paused
+        ? scheme.tertiary
+        : scheme.primary;
+    final gaugeIcon = snapshot.isBusy
+        ? Icons.sync_rounded
+        : snapshot.phase == EnginePhase.error
+        ? Icons.error_outline_rounded
+        : snapshot.paused
+        ? Icons.pause_rounded
+        : Icons.verified_rounded;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: scheme.primaryContainer,
-                  child: Icon(
-                    snapshot.isBusy
-                        ? Icons.sync_rounded
-                        : snapshot.phase == EnginePhase.error
-                        ? Icons.error_outline_rounded
-                        : snapshot.paused
-                        ? Icons.pause_circle_outline_rounded
-                        : Icons.check_circle_outline_rounded,
-                    color: scheme.onPrimaryContainer,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'Состояние синхронизации',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        snapshot.phase.label,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (snapshot.lastSyncAt != null)
-                  Text(
-                    'Последняя: ${formatDateTime(snapshot.lastSyncAt)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: <Widget>[
-                Icon(
-                  Icons.devices_rounded,
-                  size: 18,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(peerText, style: theme.textTheme.bodyMedium),
-                ),
-              ],
+            ExpressiveSectionTitle(
+              icon: Icons.sync_rounded,
+              title: 'Состояние синхронизации',
+              subtitle: snapshot.phase.label,
+              accentIndex: 1,
             ),
             if (snapshot.lastError != null) ...<Widget>[
               const SizedBox(height: 12),
@@ -772,52 +1066,106 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ],
               ),
             ],
-            if (snapshot.isBusy || snapshot.filesTotal > 0) ...<Widget>[
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(value: fraction, minHeight: 10),
-              ),
-              const SizedBox(height: 10),
-              if (snapshot.currentFile != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    'Текущий файл: ${snapshot.currentFile}'
-                    '${snapshot.currentCategory == null ? '' : ' · ${snapshot.currentCategory!.label}'}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+            const SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                SyncGauge(
+                  value: fraction ?? 0,
+                  icon: gaugeIcon,
+                  active: snapshot.isBusy,
+                  color: statusColor,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.devices_rounded,
+                            size: 18,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              peerText,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (snapshot.lastSyncAt != null) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Последняя: ${formatDateTime(snapshot.lastSyncAt)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      if (snapshot.currentFile != null) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Текущий файл: ${snapshot.currentFile}'
+                          '${snapshot.currentCategory == null ? '' : ' · ${snapshot.currentCategory!.label}'}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      if (snapshot.isBusy ||
+                          snapshot.filesTotal > 0 ||
+                          snapshot.totalBytes > 0) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            if (snapshot.filesTotal > 0 ||
+                                snapshot.filesTransferred > 0)
+                              _StatItem(
+                                icon: Icons.description_outlined,
+                                text:
+                                    'Файлы: ${snapshot.filesTransferred}/${snapshot.filesTotal}',
+                              ),
+                            if (snapshot.filesTotal > 0 || snapshot.isBusy)
+                              _StatItem(
+                                icon: Icons.hourglass_bottom_rounded,
+                                text: 'Осталось: ${snapshot.filesRemaining}',
+                              ),
+                            if (snapshot.speedBytesPerSecond > 0 ||
+                                snapshot.isBusy)
+                              _StatItem(
+                                icon: Icons.speed_rounded,
+                                text:
+                                    'Скорость: ${formatSpeed(snapshot.speedBytesPerSecond)}',
+                              ),
+                            if (snapshot.totalBytes > 0)
+                              _StatItem(
+                                icon: Icons.data_usage_rounded,
+                                text:
+                                    'Объём: ${formatBytes(snapshot.bytesTransferred)} / ${formatBytes(snapshot.totalBytes)}',
+                              ),
+                            if (eta != null)
+                              _StatItem(
+                                icon: Icons.timer_outlined,
+                                text: 'До завершения: ${formatDuration(eta)}',
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              Wrap(
-                spacing: 16,
-                runSpacing: 6,
-                children: <Widget>[
-                  _StatItem(
-                    icon: Icons.description_outlined,
-                    text:
-                        'Файлы: ${snapshot.filesTransferred}/${snapshot.filesTotal}',
-                  ),
-                  _StatItem(
-                    icon: Icons.hourglass_bottom_rounded,
-                    text: 'Осталось: ${snapshot.filesRemaining}',
-                  ),
-                  _StatItem(
-                    icon: Icons.speed_rounded,
-                    text:
-                        'Скорость: ${formatSpeed(snapshot.speedBytesPerSecond)}',
-                  ),
-                  _StatItem(
-                    icon: Icons.data_usage_rounded,
-                    text:
-                        'Объём: ${formatBytes(snapshot.bytesTransferred)} / ${formatBytes(snapshot.totalBytes)}',
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
             const SizedBox(height: 18),
             Wrap(
               spacing: 12,
@@ -853,6 +1201,377 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+  Duration? _estimateEta(SyncEngineSnapshot snapshot) {
+    if (!snapshot.isBusy || snapshot.speedBytesPerSecond <= 0) {
+      return null;
+    }
+    final remaining = snapshot.totalBytes - snapshot.bytesTransferred;
+    if (remaining <= 0) {
+      return null;
+    }
+    final seconds = (remaining / snapshot.speedBytesPerSecond).ceil();
+    if (seconds <= 0) {
+      return null;
+    }
+    return Duration(seconds: seconds.clamp(1, 359999).toInt());
+  }
+
+  String _deviceIdFor(String publicKey) {
+    final raw = publicKey.trim();
+    if (raw.isEmpty) {
+      return '';
+    }
+    try {
+      final bytes = base64Decode(raw);
+      if (bytes.length != 32) {
+        return '';
+      }
+      return CryptoService.deviceIdFromPublicKey(bytes);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Widget _buildDevicesCard(
+    BuildContext context,
+    ThemeData theme,
+    List<PairedDevice> devices,
+    Map<String, DeviceStatusCacheEntry> statusCache,
+  ) {
+    final scheme = theme.colorScheme;
+    final services = ref.read(appServicesProvider);
+    final activeIds = <String>{};
+    for (final connection in services.engine.activeConnections) {
+      final id = connection.remoteDeviceId?.trim() ?? '';
+      if (id.isNotEmpty) {
+        activeIds.add(id);
+      }
+    }
+    final onlineCount = devices
+        .where((device) => activeIds.contains(_deviceIdFor(device.publicKey)))
+        .length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            ExpressiveSectionTitle(
+              icon: Icons.devices_rounded,
+              title: 'Сопряжённые устройства',
+              subtitle: devices.isEmpty
+                  ? context.tr('Пока никого нет')
+                  : '${context.tr('В сети')}: $onlineCount / ${devices.length}',
+              accentIndex: 2,
+            ),
+            const SizedBox(height: 8),
+            if (devices.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Добавьте ПК или смартфон по QR-коду в «Мои устройства» — статус, батарея и свободное место появятся здесь.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      onPressed: () => unawaited(_openDevicesHub()),
+                      icon: const Icon(Icons.add_link_rounded),
+                      label: const Text('Открыть мои устройства'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final device in devices.take(3))
+                _buildDeviceRow(context, theme, device, activeIds, statusCache),
+            if (devices.isNotEmpty)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => unawaited(_openDevicesHub()),
+                  icon: const Icon(Icons.devices_rounded, size: 18),
+                  label: const Text('Мои устройства'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeviceRow(
+    BuildContext context,
+    ThemeData theme,
+    PairedDevice device,
+    Set<String> activeIds,
+    Map<String, DeviceStatusCacheEntry> statusCache,
+  ) {
+    final scheme = theme.colorScheme;
+    final deviceId = _deviceIdFor(device.publicKey);
+    final online = deviceId.isNotEmpty && activeIds.contains(deviceId);
+    final cached = statusCache[deviceId];
+    final platform = DevicePlatformX.parse(device.platform);
+    final IconData icon;
+    switch (platform) {
+      case DevicePlatform.android:
+        icon = Icons.phone_android_rounded;
+      case DevicePlatform.windows:
+        icon = Icons.computer_rounded;
+      case DevicePlatform.unknown:
+        icon = Icons.devices_other_rounded;
+    }
+    final details = <String>[];
+    final status = cached?.status;
+    if (status != null) {
+      if (status.batteryLevel != null) {
+        final charging = status.isCharging == true
+            ? ' · ${context.tr('зарядка')}'
+            : '';
+        details.add(
+          '${context.tr('Батарея')}: ${status.batteryLevel}%$charging',
+        );
+      }
+      if (status.freeStorageBytes != null) {
+        details.add(
+          '${context.tr('Свободно')}: ${formatBytes(status.freeStorageBytes!)}',
+        );
+      }
+    }
+    if (device.lastSyncAt != null) {
+      details.add(
+        '${context.tr('Синхронизация')}: ${formatDateTime(device.lastSyncAt)}',
+      );
+    }
+    if (details.isEmpty) {
+      details.add(
+        context.tr(
+          online ? 'Готово к синхронизации' : 'Ещё не синхронизировалось',
+        ),
+      );
+    }
+    final statusColor = online ? scheme.primary : scheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => unawaited(_openDevicesHub()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: online
+                        ? scheme.primaryContainer
+                        : scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: online
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              device.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Color.alphaBlend(
+                                statusColor.withValues(alpha: 0.14),
+                                scheme.surface,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              online ? 'В сети' : 'Не в сети',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: statusColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        details.join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecentActivityCard(
+    BuildContext context,
+    ThemeData theme,
+    List<SyncLogEntry> logs,
+  ) {
+    final scheme = theme.colorScheme;
+    final recent = logs.toList(growable: false)
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final top = recent.take(4).toList(growable: false);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const ExpressiveSectionTitle(
+              icon: Icons.timeline_rounded,
+              title: 'Последние события',
+              subtitle: 'Журнал синхронизации и действий',
+              accentIndex: 1,
+            ),
+            const SizedBox(height: 6),
+            if (top.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Событий пока нет — журнал заполнится после первых действий.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else ...<Widget>[
+              for (final entry in top) _buildActivityRow(theme, entry),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      ref.read(selectedTabProvider.notifier).select(5),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('Открыть журнал'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActivityRow(ThemeData theme, SyncLogEntry entry) {
+    final scheme = theme.colorScheme;
+    final status = SyncLogStatusX.parse(entry.status);
+    final IconData icon;
+    final Color color;
+    final Color background;
+    switch (status) {
+      case SyncLogStatus.success:
+        icon = Icons.check_rounded;
+        color = scheme.primary;
+        background = scheme.primaryContainer;
+      case SyncLogStatus.conflict:
+        icon = Icons.swap_horiz_rounded;
+        color = scheme.tertiary;
+        background = scheme.tertiaryContainer;
+      case SyncLogStatus.error:
+        icon = Icons.priority_high_rounded;
+        color = scheme.error;
+        background = scheme.errorContainer;
+    }
+    final subtitleParts = <String>[
+      formatDateTime(entry.timestamp),
+      if (entry.fileName.trim().isNotEmpty) entry.fileName.trim(),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 16, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  entry.message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitleParts.join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTransfersCard(
     BuildContext context,
     ThemeData theme,
@@ -874,28 +1593,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.swap_vert_circle_outlined, color: scheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Центр передач',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+            ExpressiveSectionTitle(
+              icon: Icons.swap_vert_circle_outlined,
+              title: 'Центр передач',
+              accentIndex: 1,
+              trailing: active.isEmpty
+                  ? null
+                  : Chip(
+                      avatar: const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      label: Text('Активных: ${active.length}'),
                     ),
-                  ),
-                ),
-                if (active.isNotEmpty)
-                  Chip(
-                    avatar: const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    label: Text('Активных: ${active.length}'),
-                  ),
-              ],
             ),
             const SizedBox(height: 6),
             if (transfers.isEmpty)
@@ -962,11 +1673,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              'Активные ограничения',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            const ExpressiveSectionTitle(
+              icon: Icons.speed_rounded,
+              title: 'Активные ограничения',
+              accentIndex: 0,
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -1041,6 +1751,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     BuildContext context,
     ThemeData theme,
     AppSetting? settings,
+    List<ClipboardSnippet> snippets,
   ) {
     final scheme = theme.colorScheme;
     final seconds = settings?.clipboardAutoClearSeconds ?? 30;
@@ -1050,21 +1761,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.content_paste_go_rounded, color: scheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'LAN Clipboard — общий буфер',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
+            const ExpressiveSectionTitle(
+              icon: Icons.content_paste_go_rounded,
+              title: 'LAN Clipboard — общий буфер',
+              accentIndex: 2,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               'Быстрая отправка скопированного текста или ссылок между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через $seconds с.',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1101,8 +1803,52 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   icon: const Icon(Icons.paste_rounded),
                   label: const Text('Вставить из буфера'),
                 ),
+                TextButton.icon(
+                  onPressed: _saveSnippet,
+                  icon: const Icon(Icons.bookmark_add_outlined),
+                  label: const Text('Сохранить шаблон'),
+                ),
               ],
             ),
+            if (snippets.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                'Сохранённые шаблоны',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: <Widget>[
+                  for (final snippet in snippets)
+                    InputChip(
+                      avatar: const Icon(
+                        Icons.sticky_note_2_outlined,
+                        size: 16,
+                      ),
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 190),
+                        child: Text(
+                          snippet.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      tooltip: context.tr('Подставить текст шаблона'),
+                      onPressed: () {
+                        setState(() {
+                          _clipboardController.text = snippet.text;
+                        });
+                      },
+                      onDeleted: () => unawaited(_removeSnippet(snippet.id)),
+                    ),
+                ],
+              ),
+            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
@@ -1131,19 +1877,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(Icons.folder_shared_outlined, color: scheme.primary),
-            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    'Удалённый проводник',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  const ExpressiveSectionTitle(
+                    icon: Icons.folder_shared_outlined,
+                    title: 'Удалённый проводник',
+                    accentIndex: 1,
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   Text(
                     'Просматривайте файлы на сопряжённом устройстве (фото, видео, документы) и скачивайте выбранные по требованию через E2EE-канал — без полной синхронизации. Докачка поддерживается.',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -1177,21 +1920,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.cleaning_services_rounded, color: scheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Освободить место на телефоне',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
+            const ExpressiveSectionTitle(
+              icon: Icons.cleaning_services_rounded,
+              title: 'Освободить место на телефоне',
+              accentIndex: 2,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               'Безопасная очистка: фото и видео старше выбранного срока удаляются только после подтверждения их наличия на ПК сверкой SHA-256 и только по явному подтверждению.',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1349,21 +2083,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.filter_none_rounded, color: scheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Дубликаты файлов (SHA-256)',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
+            const ExpressiveSectionTitle(
+              icon: Icons.filter_none_rounded,
+              title: 'Дубликаты файлов (SHA-256)',
+              accentIndex: 0,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               'Поиск одинаковых файлов в локальном индексе по контрольной сумме — без автоматического удаления. '
               'Помогает найти лишние копии фото, видео и документов и понять, сколько места они занимают.',
@@ -1474,6 +2199,7 @@ class _OverviewMetric extends StatelessWidget {
     required this.value,
     required this.hint,
     this.emphasize = false,
+    this.accentIndex = 0,
   });
 
   final IconData icon;
@@ -1481,27 +2207,47 @@ class _OverviewMetric extends StatelessWidget {
   final String value;
   final String hint;
   final bool emphasize;
+  final int accentIndex;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final Color container;
+    final Color onContainer;
+    switch (accentIndex % 3) {
+      case 1:
+        container = scheme.tertiaryContainer;
+        onContainer = scheme.onTertiaryContainer;
+      case 2:
+        container = scheme.secondaryContainer;
+        onContainer = scheme.onSecondaryContainer;
+      default:
+        container = scheme.primaryContainer;
+        onContainer = scheme.onPrimaryContainer;
+    }
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
+        color: Color.alphaBlend(
+          scheme.surfaceContainerLow.withValues(alpha: 0.72),
+          scheme.surfaceContainerHigh,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
       ),
       child: Row(
         children: <Widget>[
           Container(
-            width: 36,
-            height: 36,
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
-              color: scheme.surface,
-              borderRadius: BorderRadius.circular(10),
+              color: container,
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, size: 20, color: scheme.primary),
+            child: Icon(icon, size: 20, color: onContainer),
           ),
           const SizedBox(width: 10),
           Expanded(
