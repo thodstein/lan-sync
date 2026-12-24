@@ -1382,199 +1382,245 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final typingLabel = typingActive
         ? '${typingName.isEmpty ? 'Собеседник' : typingName} печатает…'
         : null;
+    // При открытой экранной клавиатуре сворачиваем большую шапку чата, чтобы
+    // поле ввода и кнопка «Отправить» гарантированно оставались видимыми.
+    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 80;
+
+    Widget headerAction(
+      IconData icon,
+      String tooltip,
+      VoidCallback? onPressed,
+    ) {
+      return IconButton(
+        tooltip: context.tr(tooltip),
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        padding: const EdgeInsets.all(8),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 21),
+      );
+    }
+
+    final headerTitle = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          selectedGroup == null
+              ? 'LAN-чат с сопряжёнными устройствами'
+              : 'Группа «${selectedGroup.name}»',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          selectedGroup == null
+              ? (hasConnection
+                    ? 'Защищённое E2EE-соединение активно. Текст, голосовые и вложения доставляются мгновенно.'
+                    : 'Сообщения можно писать офлайн — они уйдут из очереди при подключении к сопряжённому устройству.')
+              : 'Участников: ${selectedGroup.memberIds.length} · сообщения рассылаются каждому по E2EE-каналу.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        if (typingLabel != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.edit_rounded, size: 14, color: scheme.primary),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  typingLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    final headerActions = <Widget>[
+      if (selectedGroup == null)
+        headerAction(Icons.call_rounded, 'Позвонить', _startVoiceCall),
+      headerAction(
+        Icons.phone_in_talk_outlined,
+        'Журнал звонков',
+        _showCallHistory,
+      ),
+      headerAction(
+        Icons.notifications_active_outlined,
+        'История уведомлений',
+        _showNotificationHistory,
+      ),
+      headerAction(Icons.ios_share_rounded, 'Экспорт переписки', _exportChat),
+      headerAction(
+        Icons.delete_sweep_outlined,
+        'Очистить',
+        conversationMessages.isEmpty ? null : _clearHistory,
+      ),
+    ];
 
     return Column(
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  LayoutBuilder(
-                    builder: (context, headerConstraints) {
-                      final compactHeader = headerConstraints.maxWidth < 460;
-                      return Row(
-                        children: <Widget>[
-                          Icon(
-                            hasConnection
-                                ? Icons.lock_rounded
-                                : Icons.lock_open_rounded,
-                            color: hasConnection
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  selectedGroup == null
-                                      ? 'LAN-чат с сопряжёнными устройствами'
-                                      : 'Группа «${selectedGroup.name}»',
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
+        if (!keyboardVisible)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    LayoutBuilder(
+                      builder: (context, headerConstraints) {
+                        // На телефоне и планшете (<720) действия уводим под
+                        // заголовок: иначе длинный заголовок сжимается в узкий
+                        // столбец и превращается в «вертикальный» текст.
+                        final compactHeader = headerConstraints.maxWidth < 720;
+                        if (compactHeader) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Icon(
+                                      hasConnection
+                                          ? Icons.lock_rounded
+                                          : Icons.lock_open_rounded,
+                                      color: hasConnection
+                                          ? scheme.primary
+                                          : scheme.onSurfaceVariant,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  selectedGroup == null
-                                      ? (hasConnection
-                                            ? 'Защищённое E2EE-соединение активно. Текст, голосовые и вложения доставляются мгновенно.'
-                                            : 'Сообщения можно писать офлайн — они уйдут из очереди при подключении к сопряжённому устройству.')
-                                      : 'Участников: ${selectedGroup.memberIds.length} · сообщения рассылаются каждому по E2EE-каналу.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                if (typingLabel != null) ...<Widget>[
-                                  const SizedBox(height: 4),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.edit_rounded,
-                                        size: 14,
-                                        color: scheme.primary,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          typingLabel,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                color: scheme.primary,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(child: headerTitle),
                                 ],
-                              ],
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 2,
+                                runSpacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: headerActions,
+                              ),
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: <Widget>[
+                            Icon(
+                              hasConnection
+                                  ? Icons.lock_rounded
+                                  : Icons.lock_open_rounded,
+                              color: hasConnection
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
                             ),
+                            const SizedBox(width: 10),
+                            Expanded(child: headerTitle),
+                            ...headerActions,
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 260),
+                          child: DropdownButton<String>(
+                            value: _selectedGroupId,
+                            isExpanded: true,
+                            underline: const SizedBox.shrink(),
+                            items: <DropdownMenuItem<String>>[
+                              const DropdownMenuItem<String>(
+                                value: '',
+                                child: Text(
+                                  'Личный чат',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              for (final group in _groups)
+                                DropdownMenuItem<String>(
+                                  value: group.id,
+                                  child: Text(
+                                    'Группа: ${group.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                _selectedGroupId = value ?? '';
+                                _replyTo = null;
+                              });
+                            },
                           ),
-                          if (selectedGroup == null)
-                            IconButton(
-                              tooltip: context.tr('Позвонить'),
-                              onPressed: _startVoiceCall,
-                              icon: const Icon(Icons.call_rounded),
-                            ),
-                          IconButton(
-                            tooltip: context.tr('Журнал звонков'),
-                            onPressed: _showCallHistory,
-                            icon: const Icon(Icons.phone_in_talk_outlined),
-                          ),
-                          IconButton(
-                            tooltip: context.tr('История уведомлений'),
-                            onPressed: _showNotificationHistory,
-                            icon: const Icon(
-                              Icons.notifications_active_outlined,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: context.tr('Экспорт переписки'),
-                            onPressed: _exportChat,
-                            icon: const Icon(Icons.ios_share_rounded),
-                          ),
-                          if (compactHeader)
-                            IconButton(
-                              tooltip: context.tr('Очистить'),
-                              onPressed: conversationMessages.isEmpty
-                                  ? null
-                                  : _clearHistory,
-                              icon: const Icon(Icons.delete_sweep_outlined),
-                            )
-                          else
-                            OutlinedButton.icon(
-                              onPressed: conversationMessages.isEmpty
-                                  ? null
-                                  : _clearHistory,
-                              icon: const Icon(Icons.delete_sweep_outlined),
-                              label: const Text('Очистить'),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      DropdownButton<String>(
-                        value: _selectedGroupId,
-                        underline: const SizedBox.shrink(),
-                        items: <DropdownMenuItem<String>>[
-                          const DropdownMenuItem<String>(
-                            value: '',
-                            child: Text('Личный чат'),
-                          ),
-                          for (final group in _groups)
-                            DropdownMenuItem<String>(
-                              value: group.id,
-                              child: Text('Группа: ${group.name}'),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          setState(() {
-                            _selectedGroupId = value ?? '';
-                            _replyTo = null;
-                          });
-                        },
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _createGroup,
-                        icon: const Icon(Icons.group_add_rounded, size: 18),
-                        label: const Text('Новая группа'),
-                      ),
-                      if (selectedGroup != null)
+                        ),
                         OutlinedButton.icon(
-                          onPressed: () =>
-                              unawaited(_manageSelectedGroup(selectedGroup)),
-                          icon: const Icon(
-                            Icons.manage_accounts_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('Управление группой'),
+                          onPressed: _createGroup,
+                          icon: const Icon(Icons.group_add_rounded, size: 18),
+                          label: const Text('Новая группа'),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      ActionChip(
-                        avatar: const Icon(Icons.mood_rounded, size: 16),
-                        label: Text('Вы: ${_localPresence.label}'),
-                        onPressed: _setStatus,
-                      ),
-                      if (hasConnection)
-                        Chip(
-                          avatar: const Icon(
-                            Icons.person_pin_circle_outlined,
-                            size: 16,
+                        if (selectedGroup != null)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                unawaited(_manageSelectedGroup(selectedGroup)),
+                            icon: const Icon(
+                              Icons.manage_accounts_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Управление группой'),
                           ),
-                          label: Text(
-                            'Собеседник: ${remotePresence?.label ?? 'статус неизвестен'}',
-                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        ActionChip(
+                          avatar: const Icon(Icons.mood_rounded, size: 16),
+                          label: Text('Вы: ${_localPresence.label}'),
+                          onPressed: _setStatus,
                         ),
-                    ],
-                  ),
-                ],
+                        if (hasConnection)
+                          Chip(
+                            avatar: const Icon(
+                              Icons.person_pin_circle_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              'Собеседник: ${remotePresence?.label ?? 'статус неизвестен'}',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: TextField(
@@ -1779,22 +1825,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                 LayoutBuilder(
                   builder: (context, composerConstraints) {
-                    final compactComposer = composerConstraints.maxWidth < 520;
+                    final compactComposer = composerConstraints.maxWidth < 560;
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: <Widget>[
                         IconButton.filledTonal(
                           tooltip: context.tr('Прикрепить файл'),
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 44,
+                          ),
                           onPressed: _sending || _recording
                               ? null
                               : _pickAttachment,
-                          icon: const Icon(Icons.attach_file_rounded),
+                          icon: const Icon(Icons.attach_file_rounded, size: 21),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         IconButton.filledTonal(
                           tooltip: _recording
                               ? 'Остановить и отправить'
                               : 'Записать голосовое',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 44,
+                          ),
                           onPressed: _sending ? null : _toggleRecording,
                           style: _recording
                               ? IconButton.styleFrom(
@@ -1804,9 +1860,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               : null,
                           icon: Icon(
                             _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                            size: 21,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: TextField(
                             controller: _controller,
@@ -1825,21 +1882,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             onSubmitted: (_) => unawaited(_send()),
                             decoration: InputDecoration(
                               labelText: context.tr('Сообщение…'),
-                              prefixIcon: const Icon(
-                                Icons.chat_bubble_outline_rounded,
-                              ),
+                              // На телефоне не тратим ширину поля на иконку,
+                              // чтобы текст и кнопка отправки не сжимались.
+                              prefixIcon: compactComposer
+                                  ? null
+                                  : const Icon(
+                                      Icons.chat_bubble_outline_rounded,
+                                    ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 6),
                         if (compactComposer)
                           IconButton.filled(
                             tooltip: context.tr('Отправить'),
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
                             onPressed: _sending || _recording ? null : _send,
                             icon: Icon(
                               _sending
                                   ? Icons.hourglass_top_rounded
                                   : Icons.send_rounded,
+                              size: 21,
                             ),
                           )
                         else
