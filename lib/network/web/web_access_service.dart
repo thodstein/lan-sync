@@ -1435,14 +1435,25 @@ class WebAccessService {
 
   Future<Map<String, dynamic>?> _readJsonObject(shelf.Request request) async {
     final raw = <int>[];
+    var exceeded = false;
     try {
+      // Читаем поток до конца (чтобы корректно закрыть HTTP-соединение), но
+      // храним в памяти не более maxJsonBodyBytes; остаток отбрасываем.
       await for (final chunk in request.read()) {
-        if (raw.length + chunk.length > maxJsonBodyBytes) {
-          return null;
+        if (exceeded) {
+          continue;
         }
-        raw.addAll(chunk);
+        if (raw.length + chunk.length > maxJsonBodyBytes) {
+          exceeded = true;
+          raw.clear();
+        } else {
+          raw.addAll(chunk);
+        }
       }
     } catch (_) {
+      return null;
+    }
+    if (exceeded) {
       return null;
     }
     try {
