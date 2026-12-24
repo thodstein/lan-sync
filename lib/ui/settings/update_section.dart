@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../l10n_ui.dart';
 
 import '../../core/updates/update_service.dart';
@@ -11,7 +12,10 @@ import '../providers.dart';
 import '../ui_formatters.dart';
 
 /// Подтверждение установки и запуск установщика (APK на Android / PowerShell-обновление на Windows).
-Future<void> installUpdateWithConfirmation(BuildContext context, WidgetRef ref) async {
+Future<void> installUpdateWithConfirmation(
+  BuildContext context,
+  WidgetRef ref,
+) async {
   final services = ref.read(appServicesProvider);
   final update = services.update;
   final latest = update.state.latest;
@@ -27,10 +31,10 @@ Future<void> installUpdateWithConfirmation(BuildContext context, WidgetRef ref) 
       content: Text(
         isAndroid
             ? 'Откроется системный установщик Android. Подтвердите установку — LAN Sync обновится поверх текущей версии. '
-                'Все данные, настройки, Vault, контакты и ключи сохранятся, удалять приложение не нужно.'
+                  'Все данные, настройки, Vault, контакты и ключи сохранятся, удалять приложение не нужно.'
             : 'LAN Sync закроется, заменит файлы приложения новой версией и автоматически запустится снова. '
-                'Все данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать приложение не нужно.\n\n'
-                'Обновление работает для portable-сборки в папке с правами на запись (не Program Files).',
+                  'Все данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать приложение не нужно.\n\n'
+                  'Обновление работает для portable-сборки в папке с правами на запись (не Program Files).',
       ),
       actions: <Widget>[
         TextButton(
@@ -61,6 +65,76 @@ Future<void> installUpdateWithConfirmation(BuildContext context, WidgetRef ref) 
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(state.message!)));
+  }
+}
+
+/// Полный цикл автообновления по кнопке: поиск (GitHub + зеркала), загрузка
+/// с проверкой SHA-256 и предложение установки. Результат показывается
+/// снекбаром, прогресс — через состояние обновления на дашборде/в настройках.
+Future<void> runAutoUpdate(BuildContext context, WidgetRef ref) async {
+  final update = ref.read(appServicesProvider).update;
+  void showMessage(String message) {
+    if (!context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  if (update.state.isBusy) {
+    return;
+  }
+  final UpdateState state;
+  if (update.state.phase == UpdatePhase.readyToInstall) {
+    state = update.state;
+  } else {
+    state = await update.autoUpdate();
+  }
+  if (!context.mounted) {
+    return;
+  }
+  if (state.phase == UpdatePhase.readyToInstall) {
+    await installUpdateWithConfirmation(context, ref);
+    return;
+  }
+  if (state.phase == UpdatePhase.upToDate) {
+    showMessage(
+      state.message ?? 'Установлена последняя версия: ${AppVersion.display}',
+    );
+  } else if (state.phase == UpdatePhase.error) {
+    showMessage(state.message ?? 'Не удалось обновить приложение');
+  } else if (state.phase == UpdatePhase.available) {
+    showMessage(state.message ?? 'Доступно обновление');
+  }
+}
+
+/// Кнопка «Автообновление» для AppBar/NavigationRail: ищет и скачивает
+/// обновление, показывает прогресс и индикатор наличия новой версии.
+class AutoUpdateIconButton extends ConsumerWidget {
+  const AutoUpdateIconButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final services = ref.read(appServicesProvider);
+    final state =
+        ref.watch(updateStateProvider).asData?.value ?? services.update.state;
+    final busy = state.isBusy;
+    final hasUpdate = state.hasUpdate;
+    return IconButton(
+      tooltip: context.tr('Автообновление'),
+      onPressed: busy ? null : () => unawaited(runAutoUpdate(context, ref)),
+      icon: busy
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Badge(
+              isLabelVisible: hasUpdate,
+              child: const Icon(Icons.system_update_rounded),
+            ),
+    );
   }
 }
 
@@ -111,7 +185,9 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
     final asset = state.asset;
     final downloading = state.phase == UpdatePhase.downloading;
     final ready = state.phase == UpdatePhase.readyToInstall;
-    final sizeText = asset == null || asset.size <= 0 ? '' : ' (${formatBytes(asset.size)})';
+    final sizeText = asset == null || asset.size <= 0
+        ? ''
+        : ' (${formatBytes(asset.size)})';
     return Card(
       color: scheme.primaryContainer,
       child: Padding(
@@ -122,7 +198,10 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Icon(Icons.system_update_rounded, color: scheme.onPrimaryContainer),
+                Icon(
+                  Icons.system_update_rounded,
+                  color: scheme.onPrimaryContainer,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -180,7 +259,9 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
               Text(
                 '${(state.progress * 100).clamp(0, 100).round()}% · '
                 '${formatBytes(state.receivedBytes)} из ${formatBytes(state.totalBytes)}',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onPrimaryContainer,
+                ),
               ),
             ],
             const SizedBox(height: 12),
@@ -202,7 +283,8 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                   ),
                 if (ready)
                   FilledButton.icon(
-                    onPressed: () => installUpdateWithConfirmation(context, ref),
+                    onPressed: () =>
+                        installUpdateWithConfirmation(context, ref),
                     icon: const Icon(Icons.system_update_alt_rounded),
                     label: const Text('Установить обновление'),
                   ),
@@ -303,13 +385,13 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
     final platformLabel = services.isAndroid
         ? 'Android APK (универсальный)'
         : services.isWindows
-            ? 'Windows x64 (portable)'
-            : 'Платформа не поддерживается';
+        ? 'Windows x64 (portable)'
+        : 'Платформа не поддерживается';
     final messageColor = state.phase == UpdatePhase.error
         ? scheme.error
         : (state.phase == UpdatePhase.available || ready
-            ? scheme.primary
-            : scheme.onSurfaceVariant);
+              ? scheme.primary
+              : scheme.onSurfaceVariant);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -318,12 +400,18 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
           padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
           child: Row(
             children: <Widget>[
-              Icon(Icons.system_update_rounded, size: 20, color: scheme.primary),
+              Icon(
+                Icons.system_update_rounded,
+                size: 20,
+                color: scheme.primary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Обновления приложения',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -342,7 +430,9 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                     Expanded(
                       child: Text(
                         'Текущая версия: ${AppVersion.display} · $platformLabel',
-                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -351,14 +441,22 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                 Text(
                   'Обновления публикуются в GitHub Releases (thodstein/lan-sync) и устанавливаются поверх текущей версии: '
                   'Android — через системный установщик APK, Windows — автоматической заменой файлов и перезапуском. '
+                  'Если GitHub недоступен, автоматически используются проверенные зеркала (gh-proxy.com, gh-proxy.org и др.) '
+                  'с обязательной проверкой подписи манифеста Ed25519 и SHA-256 файла. '
                   'База данных, настройки, Vault, контакты, ключи и сопряжения хранятся отдельно от файлов приложения и сохраняются — '
                   'переустанавливать или удалять LAN Sync не нужно.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Проверять обновления автоматически при запуске'),
-                  subtitle: const Text('Не чаще одного раза в 6 часов; уведомление появится на дашборде.'),
+                  title: const Text(
+                    'Проверять обновления автоматически при запуске',
+                  ),
+                  subtitle: const Text(
+                    'Не чаще одного раза в 6 часов; уведомление появится на дашборде.',
+                  ),
                   value: _autoCheckLoaded ? _autoCheck : true,
                   onChanged: _autoCheckLoaded ? _toggleAutoCheck : null,
                 ),
@@ -401,13 +499,32 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
                     FilledButton.icon(
-                      onPressed: state.isBusy ? null : () => update.checkForUpdates(),
-                      icon: const Icon(Icons.refresh_rounded),
+                      onPressed: state.isBusy
+                          ? null
+                          : () => unawaited(runAutoUpdate(context, ref)),
+                      icon: state.isBusy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.system_update_rounded),
                       label: Text(
                         state.phase == UpdatePhase.checking
-                            ? 'Проверка…'
-                            : 'Проверить обновления',
+                            ? 'Поиск обновлений…'
+                            : state.phase == UpdatePhase.downloading
+                            ? 'Загрузка обновления…'
+                            : state.phase == UpdatePhase.installing
+                            ? 'Установка…'
+                            : 'Автообновление',
                       ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: state.isBusy
+                          ? null
+                          : () => update.checkForUpdates(),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Проверить обновления'),
                     ),
                     if (state.phase == UpdatePhase.available)
                       FilledButton.tonalIcon(
@@ -420,7 +537,8 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                       ),
                     if (ready)
                       FilledButton.icon(
-                        onPressed: () => installUpdateWithConfirmation(context, ref),
+                        onPressed: () =>
+                            installUpdateWithConfirmation(context, ref),
                         icon: const Icon(Icons.system_update_alt_rounded),
                         label: const Text('Установить обновление'),
                       ),
@@ -429,6 +547,13 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                         onPressed: null,
                         icon: const Icon(Icons.hourglass_top_rounded),
                         label: const Text('Подготовка установки…'),
+                      ),
+                    if (state.source != null)
+                      Text(
+                        '${context.tr('Источник')}: ${state.source}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     if (state.checkedAt != null)
                       Text(
@@ -467,7 +592,9 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                     ),
                   ),
                 ],
-                if (info != null && state.hasUpdate && info.notes.isNotEmpty) ...<Widget>[
+                if (info != null &&
+                    state.hasUpdate &&
+                    info.notes.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 10),
                   Container(
                     width: double.infinity,

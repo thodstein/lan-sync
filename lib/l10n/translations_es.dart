@@ -417,6 +417,39 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'Батарея': 'Batería',
   'Свободно': 'Libre',
   'Поиск по настройкам': 'Búsqueda de ajustes',
+  'Некорректный ответ GitHub Releases API':
+      'Respuesta no válida de la API de GitHub Releases',
+  'Релизы с обновлениями ещё не опубликованы':
+      'Aún no se han publicado versiones con actualizaciones',
+  'манифест слишком большой': 'el manifiesto es demasiado grande',
+  'некорректный формат манифеста': 'formato de manifiesto no válido',
+  'недействительная подпись манифеста': 'firma del manifiesto no válida',
+  'манифест с зеркала не подписан': 'el manifiesto del espejo no está firmado',
+  'Подпись манифеста обновления недействительна':
+      'La firma del manifiesto de actualización no es válida',
+  'Истекло время ожидания проверки обновлений. Проверьте подключение к интернету.': 'Se agotó el tiempo de espera al buscar actualizaciones. Comprueba la conexión a Internet.',
+  'Некорректная версия в манифесте обновления':
+      'Versión no válida en el manifiesto de actualización',
+  'Некорректный адрес загрузки обновления':
+      'URL de descarga de la actualización no válida',
+  'Истекло время ожидания загрузки обновления':
+      'Se agotó el tiempo de espera al descargar la actualización',
+  'Не удалось загрузить обновление: нет доступных источников':
+      'No se pudo descargar la actualización: no hay fuentes disponibles',
+  'Контрольная сумма загруженного обновления не совпадает (SHA-256)': 'La suma de comprobación de la actualización descargada no coincide (SHA-256)',
+  'зеркало': 'espejo',
+  'Поиск обновлений…': 'Buscando actualizaciones…',
+  'Установка…': 'Instalando…',
+  'Установлена последняя версия': 'Última versión instalada',
+  'Нажмите, чтобы повторить поиск': 'Toca para buscar de nuevo',
+  'Само найдёт и предложит установку':
+      'Busca y ofrece la instalación automáticamente',
+  'Не удалось обновить приложение': 'No se pudo actualizar la aplicación',
+  'Доступно обновление': 'Actualización disponible',
+  'Автообновление': 'Actualización automática',
+  'Загрузка обновления…': 'Descargando actualización…',
+  'Источник': 'Origen',
+  'Обновления публикуются в GitHub Releases (thodstein/lan-sync) и устанавливаются поверх текущей версии: Android — через системный установщик APK, Windows — автоматической заменой файлов и перезапуском. Если GitHub недоступен, автоматически используются проверенные зеркала (gh-proxy.com, gh-proxy.org и др.) с обязательной проверкой подписи манифеста Ed25519 и SHA-256 файла. База данных, настройки, Vault, контакты, ключи и сопряжения хранятся отдельно от файлов приложения и сохраняются — переустанавливать или удалять LAN Sync не нужно.': 'Las actualizaciones se publican en GitHub Releases (thodstein/lan-sync) y se instalan sobre la versión actual: en Android mediante el instalador APK del sistema y en Windows reemplazando archivos y reiniciando automáticamente. Si GitHub no está disponible, se usan automáticamente espejos verificados (gh-proxy.com, gh-proxy.org y otros), con verificación obligatoria de la firma Ed25519 del manifiesto y SHA-256 del archivo. La base de datos, los ajustes, Vault, contactos, claves y emparejamientos se guardan aparte de los archivos de la app y se conservan: no hace falta reinstalar ni desinstalar LAN Sync.',
 };
 
 /// Динамические замены для испанского интерфейса (до fallback на английский).
@@ -437,4 +470,33 @@ const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
   'Текущий файл: ': 'Archivo actual: ',
   'Старше ': 'Más antiguo que ',
   'До завершения: ': 'Hasta finalizar: ',
+  'GitHub API вернул код ': 'La API de GitHub devolvió el código ',
+  'тайм-аут': 'tiempo agotado',
+  'Не удалось получить данные GitHub API (':
+      'No se pudieron obtener datos de la API de GitHub (',
+  'Не удалось получить манифест обновлений: ':
+      'No se pudo obtener el manifiesto de actualización: ',
+  'Релиз ': 'Versión ',
+  ' не найден на GitHub': ' no encontrado en GitHub',
+  'Загрузка обновления v': 'Descargando actualización v',
+  'Докачка обновления v': 'Reanudando actualización v',
+  ' через зеркало ': ' mediante espejo ',
+  'Обновление v': 'Actualización v',
+  ' загружено и проверено (SHA-256)': ' descargada y verificada (SHA-256)',
+  '. Готово к установке — данные и настройки сохранятся.':
+      '. Listo para instalar: los datos y ajustes se conservarán.',
+  'Загружено обновление v': 'Descargada actualización v',
+  ' (сборка ': ' (compilación ',
+  ' байт)': ' bytes)',
+  'Источник ': 'Origen ',
+  ' недоступен — пробуем зеркало ': ' no está disponible; probando espejo ',
+  'Не удалось загрузить обновление: ':
+      'No se pudo descargar la actualización: ',
+  'Размер загруженного обновления (': 'Tamaño de la actualización descargada (',
+  ' байт) не совпадает с манифестом (':
+      ' bytes) no coincide con el manifiesto (',
+  'Сервер обновлений вернул код ':
+      'El servidor de actualizaciones devolvió el código ',
+  'Установлена последняя версия: ': 'Última versión instalada: ',
+  ' байт': ' bytes',
 };

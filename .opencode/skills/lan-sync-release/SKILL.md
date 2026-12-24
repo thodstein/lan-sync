@@ -19,7 +19,7 @@ description: Prepare, push and publish a LAN Sync release (version bump, README,
 2. `lib/core/updates/update_service.dart`: дефолты `AppVersion.version` и `AppVersion.build` (должны совпадать с pubspec — на случай локального запуска без `--dart-define`).
 3. `installer/lan_sync.iss`: `#define MyAppVersion "X.Y.Z"`.
 4. `README.md`: добавь короткий раздел с изменениями версии (и при необходимости обнови число тестов), не удаляй историю прошлых версий.
-5. Проверь, что секреты/ключи не попали в git.
+5. Проверь, что секреты/ключи не попали в git. Для подписи манифеста обновлений (зеркала) в секретах репозитория должен быть `UPDATE_MANIFEST_PRIVATE_KEY` (base64 Ed25519 seed); публичный ключ — в `lib/core/updates/update_manifest.dart`.
 
 ## 2. Локальная проверка и пуш
 
@@ -57,7 +57,7 @@ Workflow `Release (Android + Windows auto-update)` (запускается по 
 
 - job «Signed universal APK» (сборка universal + per-ABI APK, ~15–20 мин);
 - job «Windows ZIP + installer» (portable ZIP, Inno Setup, MSIX, подпись при наличии секретов);
-- job «Publish GitHub Release with update manifest» (создаёт релиз и `lan-sync-update.json`).
+- job «Publish GitHub Release with update manifest» (создаёт релиз и `lan-sync-update.json` с размерами ассетов, подписью Ed25519 из секрета `UPDATE_MANIFEST_PRIVATE_KEY`).
 
 Проверь завершение:
 

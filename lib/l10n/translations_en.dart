@@ -489,6 +489,30 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
   'Слишком много неверных попыток. Повторите через ':
       'Too many failed attempts. Try again in ',
   'До завершения: ': 'ETA: ',
+  'GitHub API вернул код ': 'GitHub API returned code ',
+  'тайм-аут': 'timeout',
+  'Не удалось получить данные GitHub API (': 'Failed to get GitHub API data (',
+  'Не удалось получить манифест обновлений: ':
+      'Failed to get the update manifest: ',
+  'Релиз ': 'Release ',
+  ' не найден на GitHub': ' not found on GitHub',
+  'Загрузка обновления v': 'Downloading update v',
+  'Докачка обновления v': 'Resuming update v',
+  ' через зеркало ': ' via mirror ',
+  'Обновление v': 'Update v',
+  ' загружено и проверено (SHA-256)': ' downloaded and verified (SHA-256)',
+  '. Готово к установке — данные и настройки сохранятся.':
+      '. Ready to install — data and settings will be preserved.',
+  'Загружено обновление v': 'Downloaded update v',
+  ' байт)': ' bytes)',
+  'Источник ': 'Source ',
+  ' недоступен — пробуем зеркало ': ' is unavailable — trying mirror ',
+  'Не удалось загрузить обновление: ': 'Failed to download the update: ',
+  'Размер загруженного обновления (': 'Downloaded update size (',
+  ' байт) не совпадает с манифестом (': ' bytes) does not match manifest (',
+  'Сервер обновлений вернул код ': 'Update server returned code ',
+  'Установлена последняя версия: ': 'Latest version installed: ',
+  ' байт': ' bytes',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -2504,4 +2528,38 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'Ошибка выбора файлов': 'File picker error',
   'Не удалось сохранить шаблон': 'Failed to save the snippet',
   'Не удалось удалить шаблон': 'Failed to delete the snippet',
+  'Некорректный ответ GitHub Releases API':
+      'Invalid GitHub Releases API response',
+  'Релизы с обновлениями ещё не опубликованы':
+      'No releases with updates have been published yet',
+  'манифест слишком большой': 'manifest is too large',
+  'некорректный формат манифеста': 'invalid manifest format',
+  'недействительная подпись манифеста': 'invalid manifest signature',
+  'манифест с зеркала не подписан': 'manifest from mirror is not signed',
+  'Подпись манифеста обновления недействительна':
+      'The update manifest signature is invalid',
+  'Проверка обновлений…': 'Checking for updates…',
+  'Истекло время ожидания проверки обновлений. Проверьте подключение к интернету.':
+      'Update check timed out. Check your internet connection.',
+  'Некорректная версия в манифесте обновления':
+      'Invalid version in the update manifest',
+  'Некорректный адрес загрузки обновления': 'Invalid update download URL',
+  'Истекло время ожидания загрузки обновления': 'Update download timed out',
+  'Не удалось загрузить обновление: нет доступных источников':
+      'Failed to download the update: no available sources',
+  'Контрольная сумма загруженного обновления не совпадает (SHA-256)':
+      'Downloaded update checksum mismatch (SHA-256)',
+  'зеркало': 'mirror',
+  'Поиск обновлений…': 'Searching for updates…',
+  'Установка…': 'Installing…',
+  'Установлена последняя версия': 'Latest version installed',
+  'Нажмите, чтобы повторить поиск': 'Tap to search again',
+  'Само найдёт и предложит установку':
+      'Finds and offers installation automatically',
+  'Не удалось обновить приложение': 'Failed to update the app',
+  'Доступно обновление': 'Update available',
+  'Автообновление': 'Auto-update',
+  'Загрузка обновления…': 'Downloading update…',
+  'Источник': 'Source',
+  'Обновления публикуются в GitHub Releases (thodstein/lan-sync) и устанавливаются поверх текущей версии: Android — через системный установщик APK, Windows — автоматической заменой файлов и перезапуском. Если GitHub недоступен, автоматически используются проверенные зеркала (gh-proxy.com, gh-proxy.org и др.) с обязательной проверкой подписи манифеста Ed25519 и SHA-256 файла. База данных, настройки, Vault, контакты, ключи и сопряжения хранятся отдельно от файлов приложения и сохраняются — переустанавливать или удалять LAN Sync не нужно.': 'Updates are published on GitHub Releases (thodstein/lan-sync) and installed over the current version: on Android via the system APK installer, on Windows by automatically replacing files and restarting. If GitHub is unavailable, verified mirrors (gh-proxy.com, gh-proxy.org and others) are used automatically, with mandatory Ed25519 manifest signature and SHA-256 file verification. The database, settings, Vault, contacts, keys and pairings are stored separately from app files and preserved — no need to reinstall or uninstall LAN Sync.',
 };

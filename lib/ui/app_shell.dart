@@ -28,6 +28,7 @@ import 'settings/categories_screen.dart';
 import 'settings/devices_security_screen.dart';
 import 'settings/diagnostics_dialog.dart';
 import 'settings/settings_search_dialog.dart';
+import 'settings/update_section.dart';
 import 'vault_ui/passwords_contacts_screen.dart';
 import 'widgets/expressive.dart';
 import 'widgets/hotkeys_help_dialog.dart';
@@ -658,6 +659,7 @@ class _AppShellState extends ConsumerState<AppShell>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
+                            const AutoUpdateIconButton(),
                             IconButton(
                               tooltip: context.tr(
                                 snapshot.paused ? 'Возобновить' : 'Пауза',
@@ -712,6 +714,7 @@ class _AppShellState extends ConsumerState<AppShell>
             ],
           ),
           actions: <Widget>[
+            const AutoUpdateIconButton(),
             IconButton(
               tooltip: context.tr('Поиск и действия'),
               onPressed: () => unawaited(showCommandPalette(context, ref)),

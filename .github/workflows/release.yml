@@ -242,6 +242,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
       - name: Download Android artifact
         uses: actions/download-artifact@v4
         with:
@@ -266,6 +276,13 @@ jobs:
           WIN_SHA=$(sha256sum dist/lan-sync-windows-x64.zip | awk '{print $1}')
           SETUP_SHA=$(sha256sum dist/lan-sync-setup-x64.exe | awk '{print $1}')
           MSIX_SHA=$(sha256sum dist/lan-sync-windows-x64.msix | awk '{print $1}')
+          APK_SIZE=$(stat -c %s dist/lan-sync-android-universal.apk)
+          ARM64_SIZE=$(stat -c %s dist/lan-sync-android-arm64-v8a.apk)
+          ARM_SIZE=$(stat -c %s dist/lan-sync-android-armeabi-v7a.apk)
+          X64_SIZE=$(stat -c %s dist/lan-sync-android-x86_64.apk)
+          WIN_SIZE=$(stat -c %s dist/lan-sync-windows-x64.zip)
+          SETUP_SIZE=$(stat -c %s dist/lan-sync-setup-x64.exe)
+          MSIX_SIZE=$(stat -c %s dist/lan-sync-windows-x64.msix)
           NOTES="Автообновление LAN Sync v$APP_VERSION (сборка $APP_BUILD): установка поверх текущей версии, все данные и настройки сохраняются."
           cat > dist/lan-sync-update.json <<EOF
           {
@@ -274,16 +291,27 @@ jobs:
             "releasedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "notes": "$NOTES",
             "assets": {
-              "android": { "name": "lan-sync-android-universal.apk", "sha256": "$APK_SHA" },
-              "androidArm64": { "name": "lan-sync-android-arm64-v8a.apk", "sha256": "$ARM64_SHA" },
-              "androidArm": { "name": "lan-sync-android-armeabi-v7a.apk", "sha256": "$ARM_SHA" },
-              "androidX64": { "name": "lan-sync-android-x86_64.apk", "sha256": "$X64_SHA" },
-              "windows": { "name": "lan-sync-windows-x64.zip", "sha256": "$WIN_SHA" },
-              "windowsInstaller": { "name": "lan-sync-setup-x64.exe", "sha256": "$SETUP_SHA" },
-              "windowsMsix": { "name": "lan-sync-windows-x64.msix", "sha256": "$MSIX_SHA" }
+              "android": { "name": "lan-sync-android-universal.apk", "sha256": "$APK_SHA", "size": $APK_SIZE },
+              "androidArm64": { "name": "lan-sync-android-arm64-v8a.apk", "sha256": "$ARM64_SHA", "size": $ARM64_SIZE },
+              "androidArm": { "name": "lan-sync-android-armeabi-v7a.apk", "sha256": "$ARM_SHA", "size": $ARM_SIZE },
+              "androidX64": { "name": "lan-sync-android-x86_64.apk", "sha256": "$X64_SHA", "size": $X64_SIZE },
+              "windows": { "name": "lan-sync-windows-x64.zip", "sha256": "$WIN_SHA", "size": $WIN_SIZE },
+              "windowsInstaller": { "name": "lan-sync-setup-x64.exe", "sha256": "$SETUP_SHA", "size": $SETUP_SIZE },
+              "windowsMsix": { "name": "lan-sync-windows-x64.msix", "sha256": "$MSIX_SHA", "size": $MSIX_SIZE }
             }
           }
           EOF
+          cat dist/lan-sync-update.json
+
+      - name: Sign update manifest (Ed25519)
+        env:
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+        run: |
+          if [ -z "$UPDATE_MANIFEST_PRIVATE_KEY" ]; then
+            echo "::error::Не задан секрет UPDATE_MANIFEST_PRIVATE_KEY — зеркала не смогут проверить манифест"
+            exit 1
+          fi
+          dart tool/sign_update_manifest.dart dist/lan-sync-update.json
           cat dist/lan-sync-update.json
 
       - name: Create or update GitHub Release

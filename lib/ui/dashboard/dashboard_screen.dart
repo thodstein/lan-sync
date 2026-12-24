@@ -13,6 +13,7 @@ import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
+import '../../core/updates/update_service.dart';
 import '../../sync/clipboard/clipboard_snippet_store.dart';
 import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../../sync/device/paired_devices_service.dart';
@@ -409,6 +410,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final statusCache =
         ref.watch(deviceStatusCacheProvider).asData?.value ??
         const <String, DeviceStatusCacheEntry>{};
+    final updateState =
+        ref.watch(updateStateProvider).asData?.value ?? services.update.state;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -419,7 +422,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             children: <Widget>[
               const UpdateBanner(),
               _buildHeroCard(context, theme, snapshot),
-              _buildQuickActionsCard(context, theme),
+              _buildQuickActionsCard(context, theme, updateState),
               _buildStatusCard(context, theme, snapshot),
               _buildTransfersCard(context, theme, transfers, snapshot),
               _buildDevicesCard(context, theme, pairedDevices, statusCache),
@@ -447,7 +450,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             children: <Widget>[
               const UpdateBanner(),
               _buildHeroCard(context, theme, snapshot),
-              _buildQuickActionsCard(context, theme),
+              _buildQuickActionsCard(context, theme, updateState),
               const SizedBox(height: 4),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -741,8 +744,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildQuickActionsCard(BuildContext context, ThemeData theme) {
+  Widget _buildQuickActionsCard(
+    BuildContext context,
+    ThemeData theme,
+    UpdateState updateState,
+  ) {
     final services = ref.read(appServicesProvider);
+    final updateBusy = updateState.isBusy;
+    final String updateSubtitle;
+    if (updateState.phase == UpdatePhase.checking) {
+      updateSubtitle = context.tr('Поиск обновлений…');
+    } else if (updateState.phase == UpdatePhase.downloading) {
+      final percent = (updateState.progress * 100).clamp(0, 100).round();
+      updateSubtitle = '${context.tr('Загрузка…')} $percent%';
+    } else if (updateState.phase == UpdatePhase.installing) {
+      updateSubtitle = context.tr('Установка…');
+    } else if (updateState.phase == UpdatePhase.readyToInstall) {
+      updateSubtitle =
+          '${context.tr('Готово к установке')} v${updateState.latest?.version ?? ''}';
+    } else if (updateState.hasUpdate) {
+      updateSubtitle =
+          '${context.tr('Доступно обновление')} v${updateState.latest?.version ?? ''}';
+    } else if (updateState.phase == UpdatePhase.upToDate) {
+      updateSubtitle = context.tr('Установлена последняя версия');
+    } else if (updateState.phase == UpdatePhase.error) {
+      updateSubtitle = context.tr('Нажмите, чтобы повторить поиск');
+    } else {
+      updateSubtitle = context.tr('Само найдёт и предложит установку');
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -757,18 +786,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             const SizedBox(height: 14),
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = constraints.maxWidth >= 900
-                    ? 4
-                    : constraints.maxWidth >= 540
-                    ? 3
-                    : 2;
+                final columns = constraints.maxWidth >= 540 ? 3 : 2;
                 final width =
                     (constraints.maxWidth - (columns - 1) * 10) / columns;
                 final tiles = <Widget>[
                   QuickActionTile(
+                    icon: updateBusy
+                        ? Icons.sync_rounded
+                        : Icons.system_update_rounded,
+                    label: 'Автообновление',
+                    subtitle: updateSubtitle,
+                    onTap: updateBusy
+                        ? null
+                        : () => unawaited(runAutoUpdate(context, ref)),
+                  ),
+                  QuickActionTile(
                     icon: Icons.send_rounded,
                     label: 'Быстрая отправка',
                     subtitle: 'Приём и отправка без сопряжения',
+                    accentIndex: 1,
                     onTap: () => showDialog<void>(
                       context: context,
                       builder: (_) =>
@@ -779,7 +815,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     icon: Icons.photo_library_outlined,
                     label: 'Фото-бэкап',
                     subtitle: 'Фото и видео на ПК',
-                    accentIndex: 1,
+                    accentIndex: 2,
                     onTap: () => showDialog<void>(
                       context: context,
                       builder: (_) =>
@@ -790,7 +826,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     icon: Icons.folder_shared_outlined,
                     label: 'Удалённый проводник',
                     subtitle: 'Файлы устройства по требованию',
-                    accentIndex: 2,
                     onTap: () => showDialog<void>(
                       context: context,
                       builder: (_) => const RemoteBrowserDialog(),

@@ -1,0 +1,373 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:lan_sync/core/crypto/crypto_service.dart';
+import 'package:lan_sync/core/crypto/secret_store.dart';
+import 'package:lan_sync/core/updates/update_manifest.dart';
+import 'package:lan_sync/core/updates/update_service.dart';
+import 'package:lan_sync/l10n/translations_de.dart';
+import 'package:lan_sync/l10n/translations_en.dart';
+import 'package:lan_sync/l10n/translations_es.dart';
+
+const String _repo = 'thodstein/lan-sync';
+const String _latestManifestUrl =
+    'https://github.com/$_repo/releases/latest/download/${UpdateService.updateManifestAssetName}';
+
+void main() {
+  late Directory tempDir;
+  late InMemoryUpdateKvStore kv;
+  late CryptoService cryptoService;
+  late Ed25519 ed25519;
+  late SimpleKeyPair testKeyPair;
+  late String testPublicKey;
+
+  setUpAll(() async {
+    ed25519 = Ed25519();
+    final seed = List<int>.generate(32, (i) => i + 7);
+    testKeyPair = await ed25519.newKeyPairFromSeed(seed);
+    final pub = await testKeyPair.extractPublicKey();
+    testPublicKey = base64Encode(pub.bytes);
+  });
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('lansync_update_v33_');
+    kv = InMemoryUpdateKvStore();
+    cryptoService = CryptoService(secretStore: InMemorySecretStore());
+  });
+
+  tearDown(() async {
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  Future<Map<String, dynamic>> signManifest(
+    Map<String, dynamic> manifest,
+  ) async {
+    final copy = Map<String, dynamic>.from(manifest)..remove('signature');
+    final payload = utf8.encode(canonicalUpdateManifestPayload(copy));
+    final signature = await ed25519.sign(payload, keyPair: testKeyPair);
+    copy['signature'] = base64Encode(signature.bytes);
+    return copy;
+  }
+
+  Map<String, dynamic> manifestFor({
+    required String version,
+    required int build,
+    required List<int> apkBytes,
+    bool includeSize = true,
+  }) {
+    final sha = crypto.sha256.convert(apkBytes).toString();
+    return <String, dynamic>{
+      'version': version,
+      'build': build,
+      'notes': 'Зеркальный релиз',
+      'releasedAt': '2026-12-24T00:00:00Z',
+      'assets': <String, dynamic>{
+        'android': <String, dynamic>{
+          'name': UpdateService.androidAssetName,
+          'sha256': sha,
+          if (includeSize) 'size': apkBytes.length,
+        },
+      },
+    };
+  }
+
+  UpdateService buildService(
+    http.Client client, {
+    String publicKey = '',
+    List<String>? mirrors,
+  }) {
+    return UpdateService(
+      kvStore: kv,
+      crypto: cryptoService,
+      httpClient: client,
+      updatesDirProvider: () async => tempDir,
+      isAndroidOverride: true,
+      isWindowsOverride: false,
+      clock: () => DateTime.utc(2026, 12, 24, 12),
+      exitCallback: (_) {},
+      androidSignatureVerifier: (_) async => true,
+      manifestPublicKey: publicKey.isEmpty ? testPublicKey : publicKey,
+      mirrorPrefixes: mirrors ?? const <String>['https://mirror.test/'],
+    );
+  }
+
+  group('Подпись манифеста обновлений (Ed25519)', () {
+    test('канонический payload не зависит от порядка ключей', () {
+      final first = <String, dynamic>{
+        'version': '3.3.0',
+        'assets': <String, dynamic>{
+          'android': <String, dynamic>{'sha256': 'a', 'name': 'x'},
+        },
+        'signature': 'ignored',
+      };
+      final second = <String, dynamic>{
+        'assets': <String, dynamic>{
+          'android': <String, dynamic>{'name': 'x', 'sha256': 'a'},
+        },
+        'version': '3.3.0',
+      };
+      expect(
+        canonicalUpdateManifestPayload(first),
+        canonicalUpdateManifestPayload(second),
+      );
+    });
+
+    test(
+      'подпись проверяется, подмена и отсутствие подписи отклоняются',
+      () async {
+        final apk = List<int>.filled(64, 1);
+        final manifest = await signManifest(
+          manifestFor(version: '9.9.9', build: 99, apkBytes: apk),
+        );
+        expect(
+          await verifyUpdateManifestSignature(
+            manifest,
+            publicKeyBase64: testPublicKey,
+          ),
+          isTrue,
+        );
+        final tampered = Map<String, dynamic>.from(manifest)
+          ..['version'] = '1.0.0';
+        expect(
+          await verifyUpdateManifestSignature(
+            tampered,
+            publicKeyBase64: testPublicKey,
+          ),
+          isFalse,
+        );
+        expect(
+          await verifyUpdateManifestSignature(
+            manifestFor(version: '9.9.9', build: 99, apkBytes: apk),
+            publicKeyBase64: testPublicKey,
+          ),
+          isFalse,
+        );
+        expect(
+          await verifyUpdateManifestSignature(<String, dynamic>{
+            ...manifest,
+            'signature': 'not-base64!',
+          }, publicKeyBase64: testPublicKey),
+          isFalse,
+        );
+      },
+    );
+
+    test('встроенный публичный ключ корректен, зеркала — только HTTPS', () {
+      final publicKey = base64Decode(updateManifestPublicKeyBase64);
+      expect(publicKey.length, 32);
+      expect(UpdateService.defaultMirrorPrefixes, isNotEmpty);
+      expect(
+        UpdateService.defaultMirrorPrefixes,
+        containsAll(<String>['https://gh-proxy.com/', 'https://gh-proxy.org/']),
+      );
+      for (final mirror in UpdateService.defaultMirrorPrefixes) {
+        expect(mirror.startsWith('https://'), isTrue, reason: mirror);
+      }
+    });
+  });
+
+  group('Зеркала обновлений и автообновление (v3.3)', () {
+    test('неподписанный манифест с зеркала отклоняется', () async {
+      final apk = List<int>.filled(128, 2);
+      final unsigned = manifestFor(
+        version: '9.9.9',
+        build: AppVersion.build + 1,
+        apkBytes: apk,
+      );
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        if (url == _latestManifestUrl) {
+          return http.Response('service unavailable', 503);
+        }
+        if (url.startsWith('https://mirror.test/')) {
+          return http.Response(jsonEncode(unsigned), 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      final state = await service.checkForUpdates();
+      expect(state.phase, UpdatePhase.error);
+      expect(state.message, contains('не подписан'));
+      expect(state.hasUpdate, isFalse);
+      await service.dispose();
+    });
+
+    test('автообновление находит подписанный манифест и файл через зеркала', () async {
+      final apk = List<int>.generate(1024, (i) => (i * 31) % 251);
+      final signed = await signManifest(
+        manifestFor(
+          version: '9.9.9',
+          build: AppVersion.build + 1,
+          apkBytes: apk,
+        ),
+      );
+      final apkUrl =
+          'https://github.com/$_repo/releases/download/v9.9.9/${UpdateService.androidAssetName}';
+      final requested = <String>[];
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        requested.add(url);
+        if (url == _latestManifestUrl) {
+          throw const SocketException('github is blocked');
+        }
+        if (url == 'https://mirror-a.test/$_latestManifestUrl') {
+          return http.Response('blocked', 502);
+        }
+        if (url == 'https://mirror-b.test/$_latestManifestUrl') {
+          return http.Response(jsonEncode(signed), 200);
+        }
+        if (url == apkUrl) {
+          throw const SocketException('github download is blocked');
+        }
+        if (url == 'https://mirror-a.test/$apkUrl') {
+          return http.Response('error', 502);
+        }
+        if (url == 'https://mirror-b.test/$apkUrl') {
+          return http.Response.bytes(apk, 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(
+        client,
+        mirrors: const <String>[
+          'https://mirror-a.test/',
+          'https://mirror-b.test/',
+        ],
+      );
+      final result = await service.autoUpdate();
+      expect(result.phase, UpdatePhase.readyToInstall, reason: result.message);
+      expect(result.source, 'mirror-b.test');
+      expect(result.asset?.size, apk.length);
+      expect(result.downloadedPath, isNotNull);
+      final file = File(result.downloadedPath!);
+      expect(await file.exists(), isTrue);
+      expect(await file.readAsBytes(), equals(apk));
+      expect(requested, contains('https://mirror-b.test/$_latestManifestUrl'));
+      expect(requested, contains('https://mirror-b.test/$apkUrl'));
+      expect(
+        kv.logs.any(
+          (line) =>
+              line.contains('9.9.9') &&
+              line.contains('mirror-b.test') &&
+              line.contains('Загружено обновление'),
+        ),
+        isTrue,
+      );
+      await service.dispose();
+    });
+
+    test('неподписанный legacy-манифест напрямую с GitHub принимается', () async {
+      final apk = List<int>.filled(64, 3);
+      final legacy = manifestFor(
+        version: '9.9.9',
+        build: AppVersion.build + 1,
+        apkBytes: apk,
+        includeSize: false,
+      );
+      final client = MockClient((request) async {
+        if (request.url.toString() == _latestManifestUrl) {
+          return http.Response(jsonEncode(legacy), 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      final state = await service.checkForUpdates();
+      expect(state.phase, UpdatePhase.available, reason: state.message);
+      expect(state.source, 'GitHub');
+      expect(state.asset?.size, 0);
+      expect(
+        state.asset?.downloadUrl,
+        'https://github.com/$_repo/releases/download/v9.9.9/${UpdateService.androidAssetName}',
+      );
+      await service.dispose();
+    });
+
+    test('автообновление без новой версии не скачивает файлы', () async {
+      final apk = List<int>.filled(32, 4);
+      final signed = await signManifest(
+        manifestFor(
+          version: AppVersion.version,
+          build: AppVersion.build,
+          apkBytes: apk,
+        ),
+      );
+      final requested = <String>[];
+      final client = MockClient((request) async {
+        requested.add(request.url.toString());
+        if (request.url.toString() == _latestManifestUrl) {
+          return http.Response(jsonEncode(signed), 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      final state = await service.autoUpdate();
+      expect(state.phase, UpdatePhase.upToDate, reason: state.message);
+      expect(state.hasUpdate, isFalse);
+      expect(requested.where((url) => url.endsWith('.apk')), isEmpty);
+      await service.dispose();
+    });
+
+    test('отклоняет небезопасное имя ассета в манифесте', () async {
+      final apk = List<int>.filled(32, 5);
+      final signed = await signManifest(<String, dynamic>{
+        'version': '9.9.9',
+        'build': AppVersion.build + 1,
+        'notes': 'bad asset',
+        'assets': <String, dynamic>{
+          'android': <String, dynamic>{
+            'name': '../evil.apk',
+            'sha256': crypto.sha256.convert(apk).toString(),
+            'size': apk.length,
+          },
+        },
+      });
+      final client = MockClient((request) async {
+        if (request.url.toString() == _latestManifestUrl) {
+          return http.Response(jsonEncode(signed), 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      final state = await service.checkForUpdates();
+      expect(state.phase, UpdatePhase.error);
+      expect(state.message, contains('нет сборки'));
+      await service.dispose();
+    });
+  });
+
+  group('Локализация v3.3 (автообновление и зеркала)', () {
+    test('новые строки переведены на en/de/es', () {
+      const keys = <String>[
+        'Автообновление',
+        'Поиск обновлений…',
+        'Само найдёт и предложит установку',
+        'Источник',
+        'Не удалось обновить приложение',
+        'манифест с зеркала не подписан',
+        'Подпись манифеста обновления недействительна',
+        'Загрузка обновления…',
+      ];
+      for (final key in keys) {
+        expect(translationsRuToEn[key], isNotNull, reason: 'en: $key');
+        expect(translationsRuToDe[key], isNotNull, reason: 'de: $key');
+        expect(translationsRuToEs[key], isNotNull, reason: 'es: $key');
+      }
+      for (final map in <Map<String, String>>[
+        dynamicTranslationsRuToEn,
+        dynamicTranslationsRuToDe,
+        dynamicTranslationsRuToEs,
+      ]) {
+        expect(map.containsKey('Загрузка обновления v'), isTrue);
+        expect(map.containsKey(' через зеркало '), isTrue);
+        expect(map.containsKey('Установлена последняя версия: '), isTrue);
+      }
+    });
+  });
+}
