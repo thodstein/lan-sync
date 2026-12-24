@@ -704,9 +704,15 @@ class _AppShellState extends ConsumerState<AppShell>
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(context.tr(_destinations[selectedIndex].label)),
+              Text(
+                context.tr(_destinations[selectedIndex].label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               Text(
                 '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
