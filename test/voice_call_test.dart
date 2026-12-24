@@ -225,6 +225,20 @@ Future<void> _waitFor(
   }
 }
 
+Future<void> _waitForHistory(VoiceCallService service, int expected) async {
+  final watch = Stopwatch()..start();
+  while (true) {
+    final history = await service.loadHistory();
+    if (history.length >= expected) {
+      return;
+    }
+    if (watch.elapsed > const Duration(seconds: 3)) {
+      fail('История звонков не записана за 3 с');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
 class _CallHarness {
   _CallHarness({
     required this.link,
@@ -396,6 +410,8 @@ void main() {
           expect(h.audioA.playing, isFalse);
           expect(h.audioB.playing, isFalse);
 
+          await _waitForHistory(h.voiceA, 1);
+          await _waitForHistory(h.voiceB, 1);
           final historyA = await h.voiceA.loadHistory();
           final historyB = await h.voiceB.loadHistory();
           expect(historyA.single.outcome, CallOutcome.ended);
@@ -429,6 +445,8 @@ void main() {
         expect(h.voiceB.currentCall?.outcome, CallOutcome.declined);
         expect(h.audioA.ringtone, isFalse);
         expect(h.audioB.ringtone, isFalse);
+        await _waitForHistory(h.voiceA, 1);
+        await _waitForHistory(h.voiceB, 1);
         expect(
           (await h.voiceA.loadHistory()).single.outcome,
           CallOutcome.rejected,
@@ -458,6 +476,8 @@ void main() {
         expect(h.voiceB.currentCall?.outcome, CallOutcome.missed);
         expect(h.audioA.ringtone, isFalse);
         expect(h.audioB.ringtone, isFalse);
+        await _waitForHistory(h.voiceA, 1);
+        await _waitForHistory(h.voiceB, 1);
         expect(
           (await h.voiceA.loadHistory()).single.outcome,
           CallOutcome.missed,
