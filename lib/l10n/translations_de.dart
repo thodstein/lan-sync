@@ -291,25 +291,6 @@ const Map<String, String> translationsRuToDe = <String, String>{
       'Noch kein Foto-Backup durchgeführt.',
   'Фото-бэкап выполняется': 'Foto-Backup läuft',
   'Загрузка файлов': 'Dateien werden geladen',
-};
-
-/// Динамические замены для немецкого интерфейса (применяются до fallback).
-const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
-  'Проверено: ': 'Geprüft: ',
-  'Устройство: ': 'Gerät: ',
-  'Что нового в ': 'Neuigkeiten in ',
-  'Файлов добавлено': 'Dateien hinzugefügt',
-  'Найдено устройств: ': 'Gefundene Geräte: ',
-  'Сформирован: ': 'Erstellt: ',
-  'Записей: ': 'Einträge: ',
-  'Файлы: ': 'Dateien: ',
-  'Осталось: ': 'Verbleibend: ',
-  'Скорость: ': 'Geschwindigkeit: ',
-  'Объём: ': 'Größe: ',
-  'Обновлено: ': 'Aktualisiert: ',
-  'Последняя: ': 'Letzte: ',
-  'Текущий файл: ': 'Aktuelle Datei: ',
-  'Старше ': 'Älter als ',
   'Оформление, язык и тема': 'Darstellung, Sprache und Design',
   'Сопряжение устройств': 'Gerätekopplung',
   'Доверенные Wi-Fi сети': 'Vertrauenswürdige Wi-Fi-Netzwerke',
@@ -374,4 +355,23 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
       'Ungültige PBKDF2-Iterationszahl im Freigabecode',
   'Недопустимое число итераций Recovery Key в файле .lsyncvault':
       'Ungültige Recovery-Key-Iterationszahl in der .lsyncvault-Datei',
+};
+
+/// Динамические замены для немецкого интерфейса (применяются до fallback).
+const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
+  'Проверено: ': 'Geprüft: ',
+  'Устройство: ': 'Gerät: ',
+  'Что нового в ': 'Neuigkeiten in ',
+  'Файлов добавлено': 'Dateien hinzugefügt',
+  'Найдено устройств: ': 'Gefundene Geräte: ',
+  'Сформирован: ': 'Erstellt: ',
+  'Записей: ': 'Einträge: ',
+  'Файлы: ': 'Dateien: ',
+  'Осталось: ': 'Verbleibend: ',
+  'Скорость: ': 'Geschwindigkeit: ',
+  'Объём: ': 'Größe: ',
+  'Обновлено: ': 'Aktualisiert: ',
+  'Последняя: ': 'Letzte: ',
+  'Текущий файл: ': 'Aktuelle Datei: ',
+  'Старше ': 'Älter als ',
 };

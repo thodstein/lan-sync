@@ -293,25 +293,6 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'Последний фото-бэкап ещё не выполнялся.':
       'Aún no se ha realizado ninguna copia de fotos.',
   'Фото-бэкап выполняется': 'Copia de fotos en curso',
-};
-
-/// Динамические замены для испанского интерфейса (до fallback на английский).
-const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
-  'Проверено: ': 'Comprobado: ',
-  'Устройство: ': 'Dispositivo: ',
-  'Что нового в ': 'Novedades en ',
-  'Файлов добавлено': 'Archivos añadidos',
-  'Найдено устройств: ': 'Dispositivos encontrados: ',
-  'Сформирован: ': 'Generado: ',
-  'Записей: ': 'Entradas: ',
-  'Файлы: ': 'Archivos: ',
-  'Осталось: ': 'Restante: ',
-  'Скорость: ': 'Velocidad: ',
-  'Объём: ': 'Tamaño: ',
-  'Обновлено: ': 'Actualizado: ',
-  'Последняя: ': 'Última: ',
-  'Текущий файл: ': 'Archivo actual: ',
-  'Старше ': 'Más antiguo que ',
   'Оформление, язык и тема': 'Apariencia, idioma y tema',
   'Сопряжение устройств': 'Emparejamiento de dispositivos',
   'Доверенные Wi-Fi сети': 'Redes Wi-Fi de confianza',
@@ -376,4 +357,23 @@ const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
   'Недопустимое число итераций PBKDF2 в коде шаринга':
       'Número de iteraciones PBKDF2 no válido en el código de envío',
   'Недопустимое число итераций Recovery Key в файле .lsyncvault': 'Número de iteraciones de Recovery Key no válido en el archivo .lsyncvault',
+};
+
+/// Динамические замены для испанского интерфейса (до fallback на английский).
+const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
+  'Проверено: ': 'Comprobado: ',
+  'Устройство: ': 'Dispositivo: ',
+  'Что нового в ': 'Novedades en ',
+  'Файлов добавлено': 'Archivos añadidos',
+  'Найдено устройств: ': 'Dispositivos encontrados: ',
+  'Сформирован: ': 'Generado: ',
+  'Записей: ': 'Entradas: ',
+  'Файлы: ': 'Archivos: ',
+  'Осталось: ': 'Restante: ',
+  'Скорость: ': 'Velocidad: ',
+  'Объём: ': 'Tamaño: ',
+  'Обновлено: ': 'Actualizado: ',
+  'Последняя: ': 'Última: ',
+  'Текущий файл: ': 'Archivo actual: ',
+  'Старше ': 'Más antiguo que ',
 };
