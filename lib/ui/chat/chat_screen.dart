@@ -24,6 +24,16 @@ import 'call_screen.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 
+/// Видна ли экранная клавиатура.
+///
+/// [Scaffold] с `resizeToAvoidBottomInset` вырезает `viewInsets.bottom` из
+/// [MediaQuery] для тела экрана, поэтому читаем исходные inset'ы окна через
+/// [MediaQueryData.fromView], а не `MediaQuery.viewInsetsOf(context)`.
+bool isKeyboardVisibleInView(BuildContext context) {
+  final view = View.of(context);
+  return MediaQueryData.fromView(view).viewInsets.bottom > 80;
+}
+
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
@@ -31,13 +41,15 @@ class ChatScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends ConsumerState<ChatScreen> {
+class _ChatScreenState extends ConsumerState<ChatScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
   final AudioRecorder _recorder = AudioRecorder();
   bool _sending = false;
+  bool _keyboardVisible = false;
   String _searchQuery = '';
   String _selectedGroupId = '';
   List<ChatGroup> _groups = const <ChatGroup>[];
@@ -60,6 +72,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -168,7 +181,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keyboardVisible = isKeyboardVisibleInView(context);
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted) {
+      return;
+    }
+    final visible = isKeyboardVisibleInView(context);
+    if (visible != _keyboardVisible) {
+      setState(() => _keyboardVisible = visible);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _recordTimer?.cancel();
     _typingTimer?.cancel();
     unawaited(_recorder.dispose());
@@ -1384,7 +1416,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         : null;
     // При открытой экранной клавиатуре сворачиваем большую шапку чата, чтобы
     // поле ввода и кнопка «Отправить» гарантированно оставались видимыми.
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 80;
+    final keyboardVisible = _keyboardVisible;
 
     Widget headerAction(
       IconData icon,

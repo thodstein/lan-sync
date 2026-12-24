@@ -8,6 +8,7 @@ import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/database/app_database.dart';
 import 'package:lan_sync/core/utils/clipboard_port.dart';
 import 'package:lan_sync/sync/clipboard/lan_clipboard_service.dart';
+import 'package:lan_sync/ui/chat/chat_screen.dart';
 import 'package:lan_sync/ui/l10n_ui.dart';
 import 'package:lan_sync/ui/theme.dart';
 import 'package:lan_sync/ui/widgets/expressive.dart';
@@ -240,6 +241,50 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.text('Центр передач'), findsOneWidget);
+    });
+  });
+
+  group('Чат на узком экране (v3.4.1)', () {
+    testWidgets('детектор клавиатуры видит viewInsets сквозь Scaffold', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      late BuildContext bodyContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                bodyContext = context;
+                return Text(
+                  isKeyboardVisibleInView(context) ? 'keyboard' : 'hidden',
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      expect(isKeyboardVisibleInView(bodyContext), isFalse);
+      expect(MediaQuery.viewInsetsOf(bodyContext).bottom, 0);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      await tester.pump();
+      // Scaffold вырезает viewInsets.bottom из MediaQuery тела, но хелпер
+      // читает исходные insets окна и видит открытую клавиатуру.
+      expect(MediaQuery.viewInsetsOf(bodyContext).bottom, 0);
+      expect(isKeyboardVisibleInView(bodyContext), isTrue);
+    });
+
+    test('шапка и композер чата адаптированы под узкий экран', () {
+      final source = _read('lib/ui/chat/chat_screen.dart');
+      expect(source, contains('with WidgetsBindingObserver'));
+      expect(source, contains('didChangeMetrics'));
+      expect(source, contains('isKeyboardVisibleInView(context)'));
+      expect(source, contains('if (!keyboardVisible)'));
+      expect(source, contains('headerConstraints.maxWidth < 720'));
+      expect(source, contains('composerConstraints.maxWidth < 560'));
+      expect(source, isNot(contains('viewInsetsOf(context).bottom > 80')));
     });
   });
 }
