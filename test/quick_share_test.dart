@@ -128,7 +128,11 @@ void main() {
       expect(target.sessionId, session.sessionId);
 
       await _waitFor(
-        () => !receiver.isReceiving,
+        () =>
+            !receiver.isReceiving &&
+            events.events.any(
+              (e) => e.type == 'sessionClosed' && e.data['reason'] == 'timeout',
+            ),
         timeout: const Duration(seconds: 3),
       );
       expect(receiver.receivingSession, isNull);
