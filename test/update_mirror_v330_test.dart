@@ -304,12 +304,13 @@ void main() {
         isTrue,
       );
       final unknownKey = Map<String, dynamic>.from(signed)..['keyId'] = 'v99';
+      // Смена keyId меняет подписываемый payload — подпись становится неверной.
       expect(
         await verifyUpdateManifestSignature(
           unknownKey,
           publicKeyBase64: testPublicKey,
         ),
-        isTrue,
+        isFalse,
       );
       final tampered = Map<String, dynamic>.from(unknownKey)
         ..['notes'] = 'changed';
