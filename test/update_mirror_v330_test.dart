@@ -18,6 +18,16 @@ const String _repo = 'thodstein/lan-sync';
 const String _latestManifestUrl =
     'https://github.com/$_repo/releases/latest/download/${UpdateService.updateManifestAssetName}';
 
+http.Response _jsonResponse(Object body) {
+  return http.Response.bytes(
+    utf8.encode(jsonEncode(body)),
+    200,
+    headers: const <String, String>{
+      'content-type': 'application/json; charset=utf-8',
+    },
+  );
+}
+
 void main() {
   late Directory tempDir;
   late InMemoryUpdateKvStore kv;
@@ -187,7 +197,7 @@ void main() {
           return http.Response('service unavailable', 503);
         }
         if (url.startsWith('https://mirror.test/')) {
-          return http.Response(jsonEncode(unsigned), 200);
+          return _jsonResponse(unsigned);
         }
         return http.Response('not found', 404);
       });
@@ -221,7 +231,7 @@ void main() {
           return http.Response('blocked', 502);
         }
         if (url == 'https://mirror-b.test/$_latestManifestUrl') {
-          return http.Response(jsonEncode(signed), 200);
+          return _jsonResponse(signed);
         }
         if (url == apkUrl) {
           throw const SocketException('github download is blocked');
@@ -273,7 +283,7 @@ void main() {
       );
       final client = MockClient((request) async {
         if (request.url.toString() == _latestManifestUrl) {
-          return http.Response(jsonEncode(legacy), 200);
+          return _jsonResponse(legacy);
         }
         return http.Response('not found', 404);
       });
@@ -302,7 +312,7 @@ void main() {
       final client = MockClient((request) async {
         requested.add(request.url.toString());
         if (request.url.toString() == _latestManifestUrl) {
-          return http.Response(jsonEncode(signed), 200);
+          return _jsonResponse(signed);
         }
         return http.Response('not found', 404);
       });
@@ -330,7 +340,7 @@ void main() {
       });
       final client = MockClient((request) async {
         if (request.url.toString() == _latestManifestUrl) {
-          return http.Response(jsonEncode(signed), 200);
+          return _jsonResponse(signed);
         }
         return http.Response('not found', 404);
       });
