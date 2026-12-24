@@ -16,6 +16,14 @@ import 'package:lan_sync/ui/widgets/expressive.dart';
 
 Widget _wrap(Widget child) {
   return MaterialApp(
+    locale: const Locale('ru'),
+    supportedLocales: const <Locale>[
+      Locale('ru'),
+      Locale('en'),
+      Locale('de'),
+      Locale('es'),
+    ],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: buildLanSyncTheme(Brightness.light),
     home: Scaffold(body: Center(child: child)),
   );
