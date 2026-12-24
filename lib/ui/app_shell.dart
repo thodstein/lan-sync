@@ -651,34 +651,32 @@ class _AppShellState extends ConsumerState<AppShell>
                         label: Text(_destinations[i].label),
                       ),
                   ],
-                  trailing: Expanded(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const AutoUpdateIconButton(),
-                            IconButton(
-                              tooltip: context.tr(
-                                snapshot.paused ? 'Возобновить' : 'Пауза',
-                              ),
-                              onPressed: _togglePause,
-                              icon: Icon(
-                                snapshot.paused
-                                    ? Icons.play_arrow_rounded
-                                    : Icons.pause_rounded,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: context.tr('Заблокировать'),
-                              onPressed: _lockNow,
-                              icon: const Icon(Icons.lock_outline_rounded),
-                            ),
-                          ],
+                  // Не оборачиваем trailing в Expanded: NavigationRail уже
+                  // отдаёт остаток высоты списку разделов, а второй flex-
+                  // элемент сжимал его и выталкивал кнопки за экран.
+                  trailing: Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        AutoUpdateRailButton(extended: extended),
+                        IconButton(
+                          tooltip: context.tr(
+                            snapshot.paused ? 'Возобновить' : 'Пауза',
+                          ),
+                          onPressed: _togglePause,
+                          icon: Icon(
+                            snapshot.paused
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
+                          ),
                         ),
-                      ),
+                        IconButton(
+                          tooltip: context.tr('Заблокировать'),
+                          onPressed: _lockNow,
+                          icon: const Icon(Icons.lock_outline_rounded),
+                        ),
+                      ],
                     ),
                   ),
                 ),

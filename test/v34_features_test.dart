@@ -286,5 +286,16 @@ void main() {
       expect(source, contains('composerConstraints.maxWidth < 560'));
       expect(source, isNot(contains('viewInsetsOf(context).bottom > 80')));
     });
+
+    test('в ПК-версии кнопка автообновления видна в рельсе и на дашборде', () {
+      final shell = _read('lib/ui/app_shell.dart');
+      final updateUi = _read('lib/ui/settings/update_section.dart');
+      final dashboard = _read('lib/ui/dashboard/dashboard_screen.dart');
+      expect(shell, contains('AutoUpdateRailButton(extended: extended)'));
+      expect(shell, isNot(contains('trailing: Expanded(')));
+      expect(updateUi, contains('class AutoUpdateRailButton'));
+      expect(updateUi, contains('AutoUpdateIconButton'));
+      expect(dashboard, contains("label: 'Автообновление'"));
+    });
   });
 }

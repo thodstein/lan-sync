@@ -138,6 +138,47 @@ class AutoUpdateIconButton extends ConsumerWidget {
   }
 }
 
+/// Кнопка «Автообновление» для `NavigationRail` Windows: в расширенном режиме
+/// показывает подпись, в компактном — иконку с подсказкой.
+class AutoUpdateRailButton extends ConsumerWidget {
+  const AutoUpdateRailButton({super.key, required this.extended});
+
+  final bool extended;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!extended) {
+      return const AutoUpdateIconButton();
+    }
+    final services = ref.read(appServicesProvider);
+    final state =
+        ref.watch(updateStateProvider).asData?.value ?? services.update.state;
+    final busy = state.isBusy;
+    final hasUpdate = state.hasUpdate;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: FilledButton.tonalIcon(
+        onPressed: busy ? null : () => unawaited(runAutoUpdate(context, ref)),
+        icon: busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Badge(
+                isLabelVisible: hasUpdate,
+                child: const Icon(Icons.system_update_rounded, size: 20),
+              ),
+        label: const Text(
+          'Автообновление',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+}
+
 /// Компактный баннер «Доступно обновление» на дашборде (появляется после автопроверки).
 class UpdateBanner extends ConsumerStatefulWidget {
   const UpdateBanner({super.key});
