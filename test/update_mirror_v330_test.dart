@@ -270,7 +270,56 @@ void main() {
         ),
         isTrue,
       );
+      // Последнее удачное зеркало кэшируется для следующих проверок.
+      expect(kv.values['update_last_mirror'], 'https://mirror-b.test/');
       await service.dispose();
+    });
+
+    test('пользовательское зеркало: только HTTPS и нормализация', () async {
+      final client = MockClient((_) async => http.Response('not found', 404));
+      final service = buildService(client);
+      expect(await service.setCustomMirrorUrl('http://insecure.test'), isFalse);
+      expect(await service.setCustomMirrorUrl('ftp://mirror.test'), isFalse);
+      expect(await service.setCustomMirrorUrl('https://mirror.test'), isTrue);
+      expect(await service.customMirrorUrl(), 'https://mirror.test/');
+      expect(await service.setCustomMirrorUrl(''), isTrue);
+      expect(await service.customMirrorUrl(), isEmpty);
+      await service.dispose();
+    });
+
+    test('keyId выбирает доверенный ключ из таблицы', () async {
+      final apk = List<int>.filled(32, 6);
+      final manifest = manifestFor(
+        version: '9.9.9',
+        build: AppVersion.build + 1,
+        apkBytes: apk,
+      );
+      manifest['keyId'] = 'v1';
+      final signed = await signManifest(manifest);
+      expect(
+        await verifyUpdateManifestSignature(
+          signed,
+          publicKeyBase64: testPublicKey,
+        ),
+        isTrue,
+      );
+      final unknownKey = Map<String, dynamic>.from(signed)..['keyId'] = 'v99';
+      expect(
+        await verifyUpdateManifestSignature(
+          unknownKey,
+          publicKeyBase64: testPublicKey,
+        ),
+        isTrue,
+      );
+      final tampered = Map<String, dynamic>.from(unknownKey)
+        ..['notes'] = 'changed';
+      expect(
+        await verifyUpdateManifestSignature(
+          tampered,
+          publicKeyBase64: testPublicKey,
+        ),
+        isFalse,
+      );
     });
 
     test('неподписанный legacy-манифест напрямую с GitHub принимается', () async {

@@ -64,19 +64,19 @@ class PairingOffer {
   }
 
   Map<String, dynamic> toQrPayload() => <String, dynamic>{
-        'v': LanSyncProtocol.version,
-        'type': LanSyncProtocol.pairQrType,
-        'token': token,
-        'code': code,
-        'ip': ip,
-        'port': port,
-        'deviceId': deviceId,
-        'name': name,
-        'platform': platform,
-        'publicKey': publicKey,
-        'x25519PublicKey': x25519PublicKey,
-        'expiresAt': expiresAt.toUtc().millisecondsSinceEpoch,
-      };
+    'v': LanSyncProtocol.version,
+    'type': LanSyncProtocol.pairQrType,
+    'token': token,
+    'code': code,
+    'ip': ip,
+    'port': port,
+    'deviceId': deviceId,
+    'name': name,
+    'platform': platform,
+    'publicKey': publicKey,
+    'x25519PublicKey': x25519PublicKey,
+    'expiresAt': expiresAt.toUtc().millisecondsSinceEpoch,
+  };
 
   String get qrData => jsonEncode(toQrPayload());
 
@@ -159,13 +159,13 @@ class PairingService {
     Future<String?> Function()? localIpResolver,
     DateTime Function()? clock,
     Random? random,
-  })  : _db = db,
-        _crypto = crypto,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _localIpResolver = localIpResolver,
-        _clock = clock ?? DateTime.now,
-        _random = random ?? Random.secure();
+  }) : _db = db,
+       _crypto = crypto,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _localIpResolver = localIpResolver,
+       _clock = clock ?? DateTime.now,
+       _random = random ?? Random.secure();
 
   final AppDatabase _db;
   final CryptoService _crypto;
@@ -201,7 +201,10 @@ class PairingService {
   String? get fallbackCode => currentOffer?.code;
 
   /// Создаёт новое предложение сопряжения на ПК (QR + 6-значный код, 2 минуты).
-  Future<PairingOffer> createOffer({String? ipOverride, String? fixedCode}) async {
+  Future<PairingOffer> createOffer({
+    String? ipOverride,
+    String? fixedCode,
+  }) async {
     final identity = await _crypto.loadOrCreateIdentity();
     final ip = ipOverride ?? await _resolveLocalIp();
     final code = fixedCode ?? (100000 + _random.nextInt(900000)).toString();
@@ -325,13 +328,19 @@ class PairingService {
         }
       }
       if (offer == null) {
-        await _sendPairError(channel, 'Код сопряжения не найден или уже использован');
+        await _sendPairError(
+          channel,
+          'Код сопряжения не найден или уже использован',
+        );
         return;
       }
       final now = _clock();
       if (offer.isExpiredAt(now)) {
         _offers.remove(offer.token);
-        await _sendPairError(channel, 'Срок действия кода истёк (2 минуты). Создайте новый QR на ПК.');
+        await _sendPairError(
+          channel,
+          'Срок действия кода истёк (2 минуты). Создайте новый QR на ПК.',
+        );
         return;
       }
       if (request['code'] != offer.code) {
@@ -353,11 +362,17 @@ class PairingService {
       }
       final localIdentity = await _crypto.loadOrCreateIdentity();
       if (clientDeviceId == localIdentity.deviceId) {
-        await _sendPairError(channel, 'Нельзя сопрячь устройство с самим собой');
+        await _sendPairError(
+          channel,
+          'Нельзя сопрячь устройство с самим собой',
+        );
         return;
       }
       if (CryptoService.deviceIdFromPublicKey(clientEd) != clientDeviceId) {
-        await _sendPairError(channel, 'deviceId не соответствует публичному ключу');
+        await _sendPairError(
+          channel,
+          'deviceId не соответствует публичному ключу',
+        );
         return;
       }
       final requestSign = LanSyncProtocol.pairRequestSignBytes(
@@ -393,20 +408,22 @@ class PairingService {
         serverNonceBase64: serverNonceB64,
       );
       final responseSignature = await _crypto.sign(responseSign);
-      channel.sink.add(jsonEncode(<String, dynamic>{
-        'type': 'pair_challenge',
-        'v': LanSyncProtocol.version,
-        'accepted': true,
-        'token': offer.token,
-        'code': offer.code,
-        'deviceId': localIdentity.deviceId,
-        'name': _localName,
-        'platform': _localPlatform,
-        'ed25519PublicKey': localIdentity.ed25519PublicKeyBase64,
-        'x25519PublicKey': localIdentity.x25519PublicKeyBase64,
-        'nonce': serverNonceB64,
-        'sig': base64Encode(responseSignature),
-      }));
+      channel.sink.add(
+        jsonEncode(<String, dynamic>{
+          'type': 'pair_challenge',
+          'v': LanSyncProtocol.version,
+          'accepted': true,
+          'token': offer.token,
+          'code': offer.code,
+          'deviceId': localIdentity.deviceId,
+          'name': _localName,
+          'platform': _localPlatform,
+          'ed25519PublicKey': localIdentity.ed25519PublicKeyBase64,
+          'x25519PublicKey': localIdentity.x25519PublicKeyBase64,
+          'nonce': serverNonceB64,
+          'sig': base64Encode(responseSignature),
+        }),
+      );
 
       if (!await iterator.moveNext()) {
         return;
@@ -417,8 +434,7 @@ class PairingService {
         return;
       }
       final confirmDecoded = jsonDecode(confirmRaw);
-      if (confirmDecoded is! Map ||
-          confirmDecoded['type'] != 'pair_confirm') {
+      if (confirmDecoded is! Map || confirmDecoded['type'] != 'pair_confirm') {
         await _sendPairError(channel, 'Ожидался pair_confirm');
         return;
       }
@@ -458,13 +474,22 @@ class PairingService {
         pairedAt: now,
       );
       _offers.remove(offer.token);
-      channel.sink.add(jsonEncode(<String, dynamic>{
-        'type': 'pair_ok',
-        'v': LanSyncProtocol.version,
-        'deviceId': localIdentity.deviceId,
-        'name': _localName,
-        'platform': _localPlatform,
-      }));
+      channel.sink.add(
+        jsonEncode(<String, dynamic>{
+          'type': 'pair_ok',
+          'v': LanSyncProtocol.version,
+          'deviceId': localIdentity.deviceId,
+          'name': _localName,
+          'platform': _localPlatform,
+        }),
+      );
+      // Важно: даём WebSocket-кадру pair_ok уйти до закрытия канала. Раньше
+      // finally сразу отменял подписку и закрывал sink — телефон мог не
+      // получить подтверждение, хотя устройство на ПК уже сохранялось.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      try {
+        await channel.sink.close();
+      } catch (_) {}
     } catch (error) {
       try {
         await _sendPairError(channel, 'Ошибка сопряжения: $error');
@@ -473,21 +498,23 @@ class PairingService {
       }
     } finally {
       try {
-        await iterator?.cancel();
+        await channel.sink.close();
       } catch (_) {}
       try {
-        await channel.sink.close();
+        await iterator?.cancel();
       } catch (_) {}
     }
   }
 
   Future<void> _sendPairError(WebSocketChannel channel, String message) async {
     try {
-      channel.sink.add(jsonEncode(<String, dynamic>{
-        'type': 'pair_error',
-        'v': LanSyncProtocol.version,
-        'reason': message,
-      }));
+      channel.sink.add(
+        jsonEncode(<String, dynamic>{
+          'type': 'pair_error',
+          'v': LanSyncProtocol.version,
+          'reason': message,
+        }),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 50));
     } catch (_) {
       // Игнорируем ошибки отправки.
@@ -596,21 +623,25 @@ class PairingService {
       channel.stream.timeout(const Duration(seconds: 15)),
     );
     try {
-      channel.sink.add(jsonEncode(<String, dynamic>{
-        'type': 'pair_request',
-        'v': LanSyncProtocol.version,
-        'token': token,
-        'code': code,
-        'deviceId': identity.deviceId,
-        'name': _localName,
-        'platform': _localPlatform,
-        'ed25519PublicKey': identity.ed25519PublicKeyBase64,
-        'x25519PublicKey': identity.x25519PublicKeyBase64,
-        'nonce': nonceB64,
-        'sig': base64Encode(requestSignature),
-      }));
+      channel.sink.add(
+        jsonEncode(<String, dynamic>{
+          'type': 'pair_request',
+          'v': LanSyncProtocol.version,
+          'token': token,
+          'code': code,
+          'deviceId': identity.deviceId,
+          'name': _localName,
+          'platform': _localPlatform,
+          'ed25519PublicKey': identity.ed25519PublicKeyBase64,
+          'x25519PublicKey': identity.x25519PublicKeyBase64,
+          'nonce': nonceB64,
+          'sig': base64Encode(requestSignature),
+        }),
+      );
       if (!await iterator.moveNext()) {
-        throw const PairingException('ПК закрыл соединение во время сопряжения');
+        throw const PairingException(
+          'ПК закрыл соединение во время сопряжения',
+        );
       }
       final responseRaw = iterator.current;
       if (responseRaw is! String) {
@@ -620,10 +651,13 @@ class PairingService {
         jsonDecode(responseRaw) as Map,
       );
       if (response['type'] == 'pair_error') {
-        throw PairingException('${response['reason'] ?? 'ПК отклонил сопряжение'}');
+        throw PairingException(
+          '${response['reason'] ?? 'ПК отклонил сопряжение'}',
+        );
       }
       if (response['type'] != 'pair_challenge') {
-        throw PairingException('Неожиданный ответ сервера: ${response['type']}');
+        final responseType = response['type'];
+        throw PairingException('Неожиданный ответ сервера: $responseType');
       }
       final serverDeviceId = _reqString(response, 'deviceId');
       final serverName = _reqString(response, 'name');
@@ -638,7 +672,9 @@ class PairingService {
         throw const PairingException('ПК не принял запрос сопряжения');
       }
       if (token != null && responseToken != token) {
-        throw const PairingException('Токен сопряжения не совпадает с QR-кодом');
+        throw const PairingException(
+          'Токен сопряжения не совпадает с QR-кодом',
+        );
       }
       if (responseCode != code) {
         throw const PairingException('Код сопряжения не совпадает');
@@ -694,11 +730,13 @@ class PairingService {
         token: responseToken,
       );
       final confirmSignature = await _crypto.sign(confirmSign);
-      channel.sink.add(jsonEncode(<String, dynamic>{
-        'type': 'pair_confirm',
-        'v': LanSyncProtocol.version,
-        'sig': base64Encode(confirmSignature),
-      }));
+      channel.sink.add(
+        jsonEncode(<String, dynamic>{
+          'type': 'pair_confirm',
+          'v': LanSyncProtocol.version,
+          'sig': base64Encode(confirmSignature),
+        }),
+      );
 
       if (!await iterator.moveNext()) {
         throw const PairingException('ПК не подтвердил сопряжение');

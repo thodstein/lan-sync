@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate tag and read version
         id: version
@@ -37,13 +37,13 @@ jobs:
           fi
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -111,7 +111,7 @@ jobs:
           done
 
       - name: Upload Android artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: |
@@ -128,7 +128,7 @@ jobs:
       WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Read version from pubspec.yaml
         id: version
@@ -141,7 +141,7 @@ jobs:
           "build=$($parts[1])" >> $env:GITHUB_OUTPUT
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -224,8 +224,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Не удалось подписать установщик' }
           Remove-Item $pfx -Force
 
+      - name: Verify Windows signatures
+        shell: pwsh
+        run: |
+          $hasCert = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PFX_BASE64)
+          if (-not $hasCert) {
+            Write-Host 'WINDOWS_CERT_PFX_BASE64 не задан: Windows-сборка не подписана (SmartScreen покажет Unknown Publisher).'
+            exit 0
+          }
+          foreach ($f in @('build\windows\x64\runner\Release\lan_sync.exe', 'dist\lan-sync-setup-x64.exe')) {
+            if (-not (Test-Path $f)) { throw "Не найден файл для проверки подписи: $f" }
+            $sig = Get-AuthenticodeSignature -FilePath $f
+            if ($null -eq $sig.SignerCertificate -or $sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+              throw "Подпись недействительна для $f (статус: $($sig.Status), $($sig.StatusMessage))"
+            }
+            Write-Host "Подпись OK: $f (статус: $($sig.Status), издатель: $($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') {
+              Write-Warning "Сертификат не доверен в хранилище runner ($($sig.Status)); на целевых ПК должен быть установлен доверенный сертификат."
+            }
+          }
+          $msixPath = 'dist\lan-sync-windows-x64.msix'
+          if (-not (Test-Path $msixPath)) { throw 'MSIX не создан' }
+          $msixBytes = [IO.File]::ReadAllBytes((Join-Path (Get-Location) $msixPath))
+          if ($msixBytes.Length -lt 1024 -or $msixBytes[0] -ne 0x50 -or $msixBytes[1] -ne 0x4B) {
+            throw 'MSIX повреждён (ожидался ZIP-контейнер)'
+          }
+          Write-Host 'MSIX-контейнер присутствует; подпись выполнена signtool на предыдущем шаге.'
+
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -240,10 +267,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -253,13 +280,13 @@ jobs:
         run: flutter pub get
 
       - name: Download Android artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-android
           path: dist
 
       - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-windows
           path: dist
@@ -312,6 +339,7 @@ jobs:
             exit 1
           fi
           dart tool/sign_update_manifest.dart dist/lan-sync-update.json
+          dart tool/verify_update_manifest.dart dist/lan-sync-update.json
           cat dist/lan-sync-update.json
 
       - name: Create or update GitHub Release

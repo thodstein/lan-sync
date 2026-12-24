@@ -450,6 +450,43 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'Загрузка обновления…': 'Descargando actualización…',
   'Источник': 'Origen',
   'Обновления публикуются в GitHub Releases (thodstein/lan-sync) и устанавливаются поверх текущей версии: Android — через системный установщик APK, Windows — автоматической заменой файлов и перезапуском. Если GitHub недоступен, автоматически используются проверенные зеркала (gh-proxy.com, gh-proxy.org и др.) с обязательной проверкой подписи манифеста Ed25519 и SHA-256 файла. База данных, настройки, Vault, контакты, ключи и сопряжения хранятся отдельно от файлов приложения и сохраняются — переустанавливать или удалять LAN Sync не нужно.': 'Las actualizaciones se publican en GitHub Releases (thodstein/lan-sync) y se instalan sobre la versión actual: en Android mediante el instalador APK del sistema y en Windows reemplazando archivos y reiniciando automáticamente. Si GitHub no está disponible, se usan automáticamente espejos verificados (gh-proxy.com, gh-proxy.org y otros), con verificación obligatoria de la firma Ed25519 del manifiesto y SHA-256 del archivo. La base de datos, los ajustes, Vault, contactos, claves y emparejamientos se guardan aparte de los archivos de la app y se conservan: no hace falta reinstalar ni desinstalar LAN Sync.',
+  'Код сопряжения не найден или уже использован':
+      'Código de emparejamiento no encontrado o ya utilizado',
+  'Срок действия кода истёк (2 минуты). Создайте новый QR на ПК.':
+      'El código ha caducado (2 minutos). Crea un nuevo QR en el PC.',
+  'Нельзя сопрячь устройство с самим собой':
+      'No se puede emparejar un dispositivo consigo mismo',
+  'deviceId не соответствует публичному ключу':
+      'deviceId no coincide con la clave pública',
+  'ПК закрыл соединение во время сопряжения':
+      'El PC cerró la conexión durante el emparejamiento',
+  'Токен сопряжения не совпадает с QR-кодом':
+      'El token de emparejamiento no coincide con el código QR',
+  'Нет активного защищённого соединения. Выполните синхронизацию или подключитесь к сопряжённому устройству.': 'No hay conexión segura activa. Sincroniza o conéctate a un dispositivo emparejado.',
+  'Opt-in: при активном E2EE-соединении текст до 4000 символов уходит автоматически. Пароли, токены, PIN и ключи фильтруются.': 'Opt-in: con una conexión E2EE activa, el texto de hasta 4000 caracteres se envía automáticamente. Se filtran contraseñas, tokens, PIN y claves.',
+  'Выключено. Включите, чтобы копируемый текст сам отправлялся на сопряжённое устройство.': 'Desactivado. Actívalo para enviar automáticamente el texto copiado al dispositivo emparejado.',
+  'Пауза автоотправки буфера': 'Pausar envío automático del portapapeles',
+  'Автоотправка приостановлена до снятия паузы.':
+      'El envío automático está en pausa hasta reanudarlo.',
+  'Временно не отправлять копируемый текст.':
+      'No enviar temporalmente el texto copiado.',
+  'Зеркало обновлений сохранено. Используется HTTPS-префикс.':
+      'Espejo de actualizaciones guardado. Se usa el prefijo HTTPS.',
+  'Укажите корректный HTTPS-адрес зеркала, например https://gh-proxy.com/': 'Introduce una URL HTTPS válida del espejo, por ejemplo https://gh-proxy.com/',
+  'Своё зеркало обновлений (необязательно):':
+      'Espejo de actualizaciones propio (opcional):',
+  'Пусто — авто: GitHub, затем проверенные зеркала и последнее удачное.': 'Vacío — automático: GitHub, luego espejos verificados y el último correcto.',
+  'Сохранить зеркало': 'Guardar espejo',
+  'Подтвердите личность для импорта паролей из Bitwarden JSON':
+      'Confirma tu identidad para importar contraseñas desde Bitwarden JSON',
+  'Выберите JSON-файл экспорта Bitwarden':
+      'Elige un archivo JSON de exportación de Bitwarden',
+  'Ошибка импорта Bitwarden': 'Error de importación de Bitwarden',
+  'Некорректный JSON-файл Bitwarden': 'Archivo JSON de Bitwarden no válido',
+  'Ожидался JSON-объект экспорта Bitwarden':
+      'Se esperaba un objeto JSON de exportación de Bitwarden',
+  'В файле Bitwarden нет списка items':
+      'El archivo de Bitwarden no contiene la lista items',
 };
 
 /// Динамические замены для испанского интерфейса (до fallback на английский).
@@ -499,4 +536,8 @@ const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
       'El servidor de actualizaciones devolvió el código ',
   'Установлена последняя версия: ': 'Última versión instalada: ',
   ' байт': ' bytes',
+  'Неожиданный ответ сервера: ': 'Respuesta inesperada del servidor: ',
+  'Импортировано записей из Bitwarden: ': 'Entradas importadas de Bitwarden: ',
+  'Импортировано записей паролей из Bitwarden JSON: ':
+      'Entradas de contraseñas importadas de Bitwarden JSON: ',
 };

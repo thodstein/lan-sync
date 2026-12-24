@@ -562,6 +562,7 @@ Future<AppServices> _bootstrapLanSync({
     // Ошибки mDNS отображаются в диагностике сети.
   }
   autoSync.start();
+  clipboard.startAutoSendWatcher();
   photoBackup.start();
   ruleAutomation.start();
   try {

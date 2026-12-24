@@ -368,6 +368,41 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
   }
 
+  Future<void> _importBitwardenJson() async {
+    if (!_initialized) {
+      _snack(
+        'Сначала создайте хранилище паролей или восстановите его из .lsyncvault.',
+      );
+      return;
+    }
+    final ok = await _reauth(
+      'Подтвердите личность для импорта паролей из Bitwarden JSON',
+    );
+    if (!ok) {
+      return;
+    }
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите JSON-файл экспорта Bitwarden',
+        type: FileType.custom,
+        allowedExtensions: const <String>['json'],
+      );
+      if (file == null) {
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final text = utf8.decode(bytes, allowMalformed: true);
+      final services = ref.read(appServicesProvider);
+      final count = await services.vault.importBitwardenJson(text);
+      await _refreshStatus();
+      _snack('Импортировано записей из Bitwarden: $count');
+    } on VaultException catch (error) {
+      await _showMessage('Ошибка импорта Bitwarden', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка импорта Bitwarden', '$error');
+    }
+  }
+
   Future<void> _importVaultFile() async {
     final ok = await _reauth(
       'Подтвердите личность для восстановления хранилища из .lsyncvault',
@@ -1294,6 +1329,12 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       onPressed: _busy ? null : _importCsv,
                       icon: const Icon(Icons.file_upload_outlined),
                       label: const Text('Импорт CSV'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _importBitwardenJson,
+                      icon: const Icon(Icons.password_rounded),
+                      label: const Text('Импорт Bitwarden JSON'),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(

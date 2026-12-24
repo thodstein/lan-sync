@@ -1346,6 +1346,96 @@ class PasswordVaultService {
     return newEntries.length;
   }
 
+  /// Импорт незашифрованного JSON-экспорта Bitwarden (items type=1 login).
+  Future<int> importBitwardenJson(String jsonText) async {
+    final key = await _requireMasterKey();
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(jsonText);
+    } catch (_) {
+      throw const VaultException('Некорректный JSON-файл Bitwarden');
+    }
+    if (decoded is! Map) {
+      throw const VaultException('Ожидался JSON-объект экспорта Bitwarden');
+    }
+    final items = decoded['items'];
+    if (items is! List) {
+      throw const VaultException('В файле Bitwarden нет списка items');
+    }
+    final now = _clock().toUtc();
+    final newEntries = <PasswordEntry>[];
+    for (final raw in items) {
+      if (raw is! Map) {
+        continue;
+      }
+      final type = raw['type'];
+      if (type != null && type != 1) {
+        continue; // Только записи входа (login), остальные типы пропускаем.
+      }
+      final loginRaw = raw['login'];
+      final login = loginRaw is Map
+          ? Map<String, dynamic>.from(loginRaw)
+          : const <String, dynamic>{};
+      var name = '${raw['name'] ?? ''}'.trim();
+      final username = '${login['username'] ?? ''}'.trim();
+      final password = '${login['password'] ?? ''}';
+      var url = '';
+      final uris = login['uris'];
+      if (uris is List) {
+        for (final uriRaw in uris) {
+          if (uriRaw is Map) {
+            final candidate = '${uriRaw['uri'] ?? ''}'.trim();
+            if (candidate.isNotEmpty) {
+              url = candidate;
+              break;
+            }
+          }
+        }
+      }
+      final notes = '${raw['notes'] ?? ''}'.trim();
+      if (name.isEmpty) {
+        name = url.isNotEmpty
+            ? url
+            : (username.isNotEmpty ? username : 'Без названия');
+      }
+      if (username.isEmpty &&
+          password.isEmpty &&
+          url.isEmpty &&
+          notes.isEmpty) {
+        continue;
+      }
+      final id = _newUuid();
+      final encrypted = await _encryptWithKey(password, key, id);
+      newEntries.add(
+        PasswordEntry(
+          id: id,
+          title: name,
+          username: username,
+          encryptedPassword: encrypted,
+          url: url,
+          notes: notes,
+          category: '',
+          tags: '',
+          isFavorite: false,
+          updatedAt: now,
+          isDeleted: false,
+        ),
+      );
+    }
+    if (newEntries.isNotEmpty) {
+      await _db.upsertPasswordEntries(newEntries.map(_entryToCompanion));
+      await _touchVaultUpdatedAt(now);
+      await _log(
+        fileName: 'Bitwarden JSON',
+        message:
+            'Импортировано записей паролей из Bitwarden JSON: ${newEntries.length}.',
+      );
+      _scheduleAutoBackup();
+      unawaited(refreshAutofillCache());
+    }
+    return newEntries.length;
+  }
+
   // ---------------------------------------------------------------------------
   // Зашифрованный резервный файл .lsyncvault
   // ---------------------------------------------------------------------------

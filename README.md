@@ -420,6 +420,60 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## Что нового в v3.4.0 (сопряжение, установщик Windows, мобильная вёрстка, P0–P2)
+
+- **Сопряжение Windows↔Android**: исправлена потеря кадра `pair_ok` при
+  закрытии `/pair` (устройство на ПК сохранялось, но телефон получал ошибку);
+  сервер теперь гарантированно отправляет подтверждение до закрытия канала,
+  закрытие упорядочено (сначала `sink.close`, затем отмена итератора), в
+  клиенте улучшено сообщение о неожиданном ответе. Добавлены loopback-тесты
+  `test/pairing_flow_v34_test.dart` (QR, 6-значный код, повторные сопряжения,
+  неверный код, просроченный QR).
+- **Установщик Windows**: Inno Setup получил `SetupLogging=yes`,
+  `UsePreviousAppDir=yes`, `RestartApplications=no` и секцию `[Code]`
+  `StopRunningApp` (`taskkill` мягко, затем принудительно завершает
+  `lan_sync.exe`, включая свёрнутый в трей процесс) перед установкой и
+  удалением — это устраняет блокировку замены файлов запущенным приложением.
+  В `release.yml` добавлена проверка Authenticode-подписи
+  (`Get-AuthenticodeSignature`) для `lan_sync.exe` и установщика, проверка
+  MSIX-контейнера и явный шаг проверки подписи манифеста
+  (`verify_update_manifest.dart`). Инструкция по SmartScreen/MOTW — в README.
+- **Авто-релиз и CI**: `auto-release.yml` перед созданием тега проверяет, что
+  `head_sha` совпадает с актуальным `origin/main` и нет более новых активных
+  запусков `Build Android & Windows` (иначе пропускает устаревший запуск);
+  GitHub Actions обновлены до Node 24-совместимых версий (`checkout@v7`,
+  `setup-java@v6`, `upload-artifact@v7`, `download-artifact@v8`,
+  `flutter-action@v2.24.0`); добавлен `.github/dependabot.yml` для pub,
+  GitHub Actions и Gradle.
+- **Обновления**: список зеркал переупорядочен (сначала быстрые, медленный
+  `gh-proxy.org` — последним резервом); последнее удачное зеркало кэшируется в
+  KV `update_last_mirror` и используется приоритетно; добавлено пользовательское
+  HTTPS-зеркало в настройках (`update_custom_mirror`, переносится в бэкап
+  настроек); метаданные подписи поддерживают `keyId` и таблицу
+  `updateManifestPublicKeys`; ротация ключей и проверка описаны в
+  `docs/UPDATES.md`.
+- **Android APK: вертикальный текст и мобильная вёрстка**: метрики hero-карточки
+  на узких экранах перестраиваются в 1 колонку (2/4 — шире), сетка быстрых
+  действий — 1 колонка на телефоне с горизонтальными плитками, 2–4 на
+  планшете/ПК; `ExpressiveSectionTitle` ограничивает заголовок/подзаголовок по
+  строкам и гибко переносит `trailing`; плитки и чипы больше не сжимают текст в
+  вертикальные столбцы; gauge статуса компактнее; секция обновлений перестроена
+  в адаптивные `Column`/`Wrap` (канал, откат, зеркало) без переполнений.
+  Добавлены widget-тесты узкого экрана (320 px, textScale 1.5).
+- **P2**: LAN Clipboard — opt-in автоотправка копируемого текста с фильтром
+  паролей/токенов/ключей/PIN, лимитом 4000 символов и паузой; дашборд
+  периодически обновляет статусы сопряжённых устройств (батарея/диск/online)
+  через `fetchRemoteStatus` + кэш; Vault — импорт Bitwarden JSON (login-записи,
+  шифрование AES-256-GCM); relay — `deploy/relay/Dockerfile` и `docs/RELAY.md`
+  (Docker + Caddy/nginx TLS); `tool/dev_check.ps1` для локальной проверки.
+- **Тесты**: `test/pairing_flow_v34_test.dart`, `test/v34_features_test.dart`
+  (фильтр автоотправки, настройки/пауза, импорт Bitwarden, проверки workflow/
+  установщика/доков, узкие экраны), расширен `test/update_mirror_v330_test.dart`
+  (кэш зеркала, пользовательское зеркало, `keyId`).
+- **Проверки v3.4.0:** `flutter analyze --no-pub` — 0 issues; CI: analyze,
+  dependency audit, SBOM, тесты с покрытием, Android APK + apksigner,
+  Windows x64; релиз v3.4.0 подписывает манифест и публикуется автоматически.
+
 ## Что нового в v3.3.0 (Автообновление и зеркала GitHub Releases)
 
 - **Кнопка «Автообновление»**:
@@ -911,6 +965,31 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
 
 ## Автообновление без переустановки (Android и Windows)
 
+### Если установщик Windows блокирует установку
+
+- **SmartScreen «Windows защитила ваш компьютер» / Unknown Publisher**:
+  установщик без Authenticode-подписи получает предупреждение. Нажмите
+  «Подробнее» → «Выполнить всё равно». Для подписанных сборок задайте секреты
+  репозитория `WINDOWS_CERT_PFX_BASE64` и `WINDOWS_CERT_PASSWORD` — release.yml
+  подпишет `lan_sync.exe`, `lan-sync-setup-x64.exe` и MSIX, а шаг
+  «Verify Windows signatures» проверит подпись. Сертификат должен быть выпущен
+  доверенным УЦ (или установлен в «Доверенные корневые центры» на ПК).
+- **Mark-of-the-Web** (файл скачан из интернета): в PowerShell выполните
+  `Unblock-File .\lan-sync-setup-x64.exe` или в свойствах файла отметьте
+  «Разблокировать».
+- **Приложение уже запущено / свёрнуто в трей**: установщик сам завершает
+  `lan_sync.exe` (мягко, затем принудительно) перед установкой и удалением;
+  можно также закрыть LAN Sync через контекстное меню трея → «Выход».
+- **Права и каталог**: установка идёт per-user в
+  `%LOCALAPPDATA%\Programs\LAN Sync` (`PrivilegesRequired=lowest`), права
+  администратора не нужны; не устанавливайте portable ZIP в Program Files.
+- **Диагностика**: установщик пишет лог (`SetupLogging=yes`) в
+  `%TEMP%\Setup Log*.txt`; проверьте там причину ошибки (занятый файл,
+  антивирус, нехватка места). Для MSIX требуется доверенный сертификат
+  Publisher и включённый sideloading; portable ZIP не требует установки.
+- **Антивирус/Defender**: при ложном срабатывании добавьте папку установки в
+  исключения или используйте подписанную сборку.
+
 В приложении встроена система обновлений `UpdateService` (`lib/core/updates/update_service.dart`):
 
 - **Источник** — GitHub Releases репозитория `thodstein/lan-sync`: манифест `lan-sync-update.json`
@@ -948,7 +1027,12 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
 - Для совместимости обновлений Android APK должен быть подписан **одним и тем же** ключом: release-workflow требует
   секреты `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
   Для подписи манифеста обновлений (зеркала) требуется секрет `UPDATE_MANIFEST_PRIVATE_KEY` (base64 32-байтного
-  Ed25519 seed); публичный ключ встроен в `lib/core/updates/update_manifest.dart`.
+  Ed25519 seed); публичный ключ встроен в `lib/core/updates/update_manifest.dart`. Порядок ротации ключа и работа
+  зеркал/пользовательского HTTPS-зеркала описаны в `docs/UPDATES.md`.
+- **Relay вне LAN**: `tool/relay_server.dart` запускается локально (`dart run tool/relay_server.dart`) или в Docker
+  (`deploy/relay/Dockerfile` + nginx/Caddy TLS); инструкция — `docs/RELAY.md`.
+- **Локальная проверка**: `tool/dev_check.ps1` запускает форматирование, `flutter analyze --no-pub` и (при наличии
+  MSVC) тесты; без Visual Studio Build Tools тесты и сборки проверяются в CI.
 
 ### Как выпустить обновление
 
@@ -1072,5 +1156,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup_windows_firewall.ps1
   классификатор, vCard, слияние контактов, CSV).
 - Примечание: в среде без установленного C-компилятора (Visual Studio Build Tools) `flutter test` не может
   собрать native-assets build hooks зависимостей (`sqlite3`, `cnativeapi`), поэтому запуск тестов и сборка
-  требуют соответствующего toolchain. Дополнительно в `pubspec.yaml` указан `sqlite3_flutter_libs: 0.6.0+eol`:
-  это EOL-шим, а нативная библиотека SQLite 3.x поставляется пакетом `sqlite3` через hooks.
+  требуют соответствующего toolchain. Установите Visual Studio 2022 Build Tools с компонентом
+  «Desktop development with C++» (MSVC x64) или используйте GitHub Actions CI; нативная библиотека SQLite 3.x
+  с SQLCipher поставляется пакетом `sqlite3` через hooks (`hooks.user_defines.sqlite3.source: sqlcipher`).
+  Быстрая локальная проверка — `powershell -ExecutionPolicy Bypass -File tool\dev_check.ps1`.

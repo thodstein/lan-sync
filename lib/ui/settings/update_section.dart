@@ -310,6 +310,8 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
   bool _autoCheckLoaded = false;
   String _channel = 'stable';
   String _previousVersion = '';
+  final TextEditingController _mirrorController = TextEditingController();
+  bool _mirrorBusy = false;
 
   @override
   void initState() {
@@ -319,20 +321,91 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
     });
   }
 
+  @override
+  void dispose() {
+    _mirrorController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadSettings() async {
     final update = ref.read(appServicesProvider).update;
     final enabled = await update.isAutoCheckEnabled();
     final channel = await update.updateChannel();
     final previous = await update.previousVersion();
+    final customMirror = await update.customMirrorUrl();
     if (mounted) {
       setState(() {
         _autoCheck = enabled;
         _autoCheckLoaded = true;
         _channel = channel;
         _previousVersion = previous;
+        if (_mirrorController.text.isEmpty) {
+          _mirrorController.text = customMirror;
+        }
       });
     }
     await update.maybeAutoCheck();
+  }
+
+  Future<void> _saveMirror() async {
+    if (_mirrorBusy) {
+      return;
+    }
+    setState(() => _mirrorBusy = true);
+    try {
+      final update = ref.read(appServicesProvider).update;
+      final ok = await update.setCustomMirrorUrl(_mirrorController.text);
+      if (!mounted) {
+        return;
+      }
+      if (ok) {
+        _mirrorController.text = await update.customMirrorUrl();
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Зеркало обновлений сохранено. Используется HTTPS-префикс.',
+              ),
+            ),
+          );
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Укажите корректный HTTPS-адрес зеркала, например https://gh-proxy.com/',
+              ),
+            ),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _mirrorBusy = false);
+      }
+    }
+  }
+
+  Future<void> _clearMirror() async {
+    if (_mirrorBusy) {
+      return;
+    }
+    setState(() => _mirrorBusy = true);
+    try {
+      final update = ref.read(appServicesProvider).update;
+      await update.setCustomMirrorUrl('');
+      if (mounted) {
+        setState(() => _mirrorController.clear());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _mirrorBusy = false);
+      }
+    }
   }
 
   Future<void> _setChannel(String value) async {
@@ -460,37 +533,111 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                   value: _autoCheckLoaded ? _autoCheck : true,
                   onChanged: _autoCheckLoaded ? _toggleAutoCheck : null,
                 ),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Icon(Icons.swap_vert_rounded, size: 18),
-                    const SizedBox(width: 8),
-                    const Text('Канал обновлений:'),
-                    const SizedBox(width: 10),
-                    DropdownButton<String>(
-                      value: _channel,
-                      items: const <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(
-                          value: 'stable',
-                          child: Text('Стабильный (stable)'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'beta',
-                          child: Text('Бета-канал (beta, пре-релизы)'),
+                    Row(
+                      children: <Widget>[
+                        const Icon(Icons.swap_vert_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Канал обновлений:',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          _setChannel(value);
-                        }
-                      },
                     ),
-                    const Spacer(),
-                    if (_previousVersion.isNotEmpty)
-                      OutlinedButton.icon(
-                        onPressed: state.isBusy ? null : _rollback,
-                        icon: const Icon(Icons.undo_rounded, size: 18),
-                        label: Text('Откатить к v$_previousVersion'),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          child: DropdownButton<String>(
+                            value: _channel,
+                            isExpanded: true,
+                            items: const <DropdownMenuItem<String>>[
+                              DropdownMenuItem<String>(
+                                value: 'stable',
+                                child: Text(
+                                  'Стабильный (stable)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              DropdownMenuItem<String>(
+                                value: 'beta',
+                                child: Text(
+                                  'Бета-канал (beta, пре-релизы)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              if (value != null) {
+                                _setChannel(value);
+                              }
+                            },
+                          ),
+                        ),
+                        if (_previousVersion.isNotEmpty)
+                          OutlinedButton.icon(
+                            onPressed: state.isBusy ? null : _rollback,
+                            icon: const Icon(Icons.undo_rounded, size: 18),
+                            label: Text('Откатить к v$_previousVersion'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    const Icon(Icons.dns_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Своё зеркало обновлений (необязательно):',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _mirrorController,
+                  keyboardType: TextInputType.url,
+                  enabled: !_mirrorBusy,
+                  decoration: InputDecoration(
+                    hintText: 'https://gh-proxy.com/',
+                    prefixIcon: const Icon(Icons.link_rounded),
+                    helperText: 'Пусто — авто: GitHub, затем проверенные зеркала и последнее удачное.',
+                    helperMaxLines: 3,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    FilledButton.tonalIcon(
+                      onPressed: _mirrorBusy ? null : _saveMirror,
+                      icon: const Icon(Icons.save_outlined, size: 18),
+                      label: const Text('Сохранить зеркало'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _mirrorBusy ? null : _clearMirror,
+                      icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                      label: const Text('Сбросить'),
+                    ),
                   ],
                 ),
                 Wrap(

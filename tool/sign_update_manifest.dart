@@ -73,6 +73,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   manifest.remove('signature');
+  manifest['keyId'] = updateManifestKeyId;
   final payload = utf8.encode(canonicalUpdateManifestPayload(manifest));
   final signature = await ed25519.sign(payload, keyPair: keyPair);
   manifest['signature'] = base64Encode(signature.bytes);

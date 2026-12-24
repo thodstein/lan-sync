@@ -513,6 +513,10 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
   'Сервер обновлений вернул код ': 'Update server returned code ',
   'Установлена последняя версия: ': 'Latest version installed: ',
   ' байт': ' bytes',
+  'Неожиданный ответ сервера: ': 'Unexpected server response: ',
+  'Импортировано записей из Bitwarden: ': 'Imported entries from Bitwarden: ',
+  'Импортировано записей паролей из Bitwarden JSON: ':
+      'Imported password entries from Bitwarden JSON: ',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -2562,4 +2566,41 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'Загрузка обновления…': 'Downloading update…',
   'Источник': 'Source',
   'Обновления публикуются в GitHub Releases (thodstein/lan-sync) и устанавливаются поверх текущей версии: Android — через системный установщик APK, Windows — автоматической заменой файлов и перезапуском. Если GitHub недоступен, автоматически используются проверенные зеркала (gh-proxy.com, gh-proxy.org и др.) с обязательной проверкой подписи манифеста Ed25519 и SHA-256 файла. База данных, настройки, Vault, контакты, ключи и сопряжения хранятся отдельно от файлов приложения и сохраняются — переустанавливать или удалять LAN Sync не нужно.': 'Updates are published on GitHub Releases (thodstein/lan-sync) and installed over the current version: on Android via the system APK installer, on Windows by automatically replacing files and restarting. If GitHub is unavailable, verified mirrors (gh-proxy.com, gh-proxy.org and others) are used automatically, with mandatory Ed25519 manifest signature and SHA-256 file verification. The database, settings, Vault, contacts, keys and pairings are stored separately from app files and preserved — no need to reinstall or uninstall LAN Sync.',
+  'Код сопряжения не найден или уже использован':
+      'Pairing code not found or already used',
+  'Срок действия кода истёк (2 минуты). Создайте новый QR на ПК.':
+      'Code expired (2 minutes). Generate a new QR on the PC.',
+  'Нельзя сопрячь устройство с самим собой': 'Cannot pair a device with itself',
+  'deviceId не соответствует публичному ключу':
+      'deviceId does not match the public key',
+  'ПК закрыл соединение во время сопряжения':
+      'The PC closed the connection during pairing',
+  'Токен сопряжения не совпадает с QR-кодом':
+      'Pairing token does not match the QR code',
+  'Нет активного защищённого соединения. Выполните синхронизацию или подключитесь к сопряжённому устройству.':
+      'No active secure connection. Run sync or connect to a paired device.',
+  'Opt-in: при активном E2EE-соединении текст до 4000 символов уходит автоматически. Пароли, токены, PIN и ключи фильтруются.': 'Opt-in: with an active E2EE connection, text up to 4000 characters is sent automatically. Passwords, tokens, PINs and keys are filtered.',
+  'Выключено. Включите, чтобы копируемый текст сам отправлялся на сопряжённое устройство.': 'Disabled. Enable it to send copied text to the paired device automatically.',
+  'Пауза автоотправки буфера': 'Pause clipboard auto-send',
+  'Автоотправка приостановлена до снятия паузы.':
+      'Auto-send is paused until resumed.',
+  'Временно не отправлять копируемый текст.':
+      'Temporarily stop sending copied text.',
+  'Зеркало обновлений сохранено. Используется HTTPS-префикс.':
+      'Update mirror saved. HTTPS prefix is used.',
+  'Укажите корректный HTTPS-адрес зеркала, например https://gh-proxy.com/':
+      'Enter a valid HTTPS mirror URL, for example https://gh-proxy.com/',
+  'Своё зеркало обновлений (необязательно):':
+      'Custom update mirror (optional):',
+  'Пусто — авто: GitHub, затем проверенные зеркала и последнее удачное.': 'Empty — auto: GitHub, then verified mirrors and the last successful one.',
+  'Сохранить зеркало': 'Save mirror',
+  'Подтвердите личность для импорта паролей из Bitwarden JSON':
+      'Confirm your identity to import passwords from Bitwarden JSON',
+  'Выберите JSON-файл экспорта Bitwarden':
+      'Choose a Bitwarden export JSON file',
+  'Ошибка импорта Bitwarden': 'Bitwarden import error',
+  'Некорректный JSON-файл Bitwarden': 'Invalid Bitwarden JSON file',
+  'Ожидался JSON-объект экспорта Bitwarden':
+      'Expected a Bitwarden export JSON object',
+  'В файле Bitwarden нет списка items': 'The Bitwarden file has no items list',
 };

@@ -46,6 +46,10 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   final TextEditingController _clipboardController = TextEditingController();
   bool _autoReceive = true;
+  bool _autoSend = false;
+  bool _autoSendPaused = false;
+  bool _refreshingStatuses = false;
+  Timer? _deviceStatusTimer;
   CleanupPlan? _cleanupPlan;
   bool _cleanupBusy = false;
   String? _cleanupMessage;
@@ -57,23 +61,64 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _deviceStatusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(_refreshDeviceStatuses());
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadClipboardPrefs();
+      unawaited(_refreshDeviceStatuses());
     });
   }
 
   @override
   void dispose() {
+    _deviceStatusTimer?.cancel();
+    _deviceStatusTimer = null;
     _clipboardController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshDeviceStatuses() async {
+    if (_refreshingStatuses || !mounted) {
+      return;
+    }
+    _refreshingStatuses = true;
+    try {
+      final services = ref.read(appServicesProvider);
+      final ids = services.engine.activeConnections
+          .map((connection) => connection.remoteDeviceId?.trim() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      if (ids.isEmpty) {
+        return;
+      }
+      final store = PairedDevicesService(db: services.db);
+      for (final id in ids) {
+        final status = await services.deviceControl.fetchRemoteStatus(
+          peerId: id,
+        );
+        if (status != null) {
+          await store.cacheStatus(id, status);
+        }
+      }
+      store.dispose();
+    } catch (_) {
+      // Статусы устройств не критичны для работы дашборда.
+    } finally {
+      _refreshingStatuses = false;
+    }
   }
 
   Future<void> _loadClipboardPrefs() async {
     final services = ref.read(appServicesProvider);
     final auto = await services.clipboard.isAutoReceiveEnabled();
+    final autoSend = await services.clipboard.isAutoSendEnabled();
+    final autoSendPaused = await services.clipboard.isAutoSendPaused();
     if (mounted) {
       setState(() {
         _autoReceive = auto;
+        _autoSend = autoSend;
+        _autoSendPaused = autoSendPaused;
       });
     }
   }
@@ -262,6 +307,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     });
     final services = ref.read(appServicesProvider);
     await services.clipboard.setAutoReceiveEnabled(value);
+  }
+
+  Future<void> _toggleAutoSend(bool value) async {
+    setState(() {
+      _autoSend = value;
+    });
+    await ref.read(appServicesProvider).clipboard.setAutoSendEnabled(value);
+  }
+
+  Future<void> _toggleAutoSendPaused(bool value) async {
+    setState(() {
+      _autoSendPaused = value;
+    });
+    await ref.read(appServicesProvider).clipboard.setAutoSendPaused(value);
   }
 
   Future<void> _findDuplicates() async {
@@ -581,7 +640,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               const SizedBox(height: 18),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final columns = constraints.maxWidth >= 620 ? 4 : 2;
+                  final columns = constraints.maxWidth >= 620
+                      ? 4
+                      : constraints.maxWidth >= 420
+                      ? 2
+                      : 1;
                   final width =
                       (constraints.maxWidth - (columns - 1) * 10) / columns;
                   return Wrap(
@@ -786,7 +849,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             const SizedBox(height: 14),
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = constraints.maxWidth >= 540 ? 3 : 2;
+                final columns = constraints.maxWidth >= 900
+                    ? 4
+                    : constraints.maxWidth >= 540
+                    ? 3
+                    : constraints.maxWidth >= 350
+                    ? 2
+                    : 1;
                 final width =
                     (constraints.maxWidth - (columns - 1) * 10) / columns;
                 final tiles = <Widget>[
@@ -1110,8 +1179,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   icon: gaugeIcon,
                   active: snapshot.isBusy,
                   color: statusColor,
+                  size: 76,
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1866,7 +1936,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         size: 16,
                       ),
                       label: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 190),
+                        constraints: const BoxConstraints(maxWidth: 130),
                         child: Text(
                           snippet.title,
                           maxLines: 1,
@@ -1898,6 +1968,33 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               value: _autoReceive,
               onChanged: _toggleAutoReceive,
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Автоматически отправлять копируемый текст на сопряжённое устройство',
+              ),
+              subtitle: Text(
+                _autoSend
+                    ? 'Opt-in: при активном E2EE-соединении текст до 4000 символов уходит автоматически. Пароли, токены, PIN и ключи фильтруются.'
+                    : 'Выключено. Включите, чтобы копируемый текст сам отправлялся на сопряжённое устройство.',
+                style: theme.textTheme.bodySmall,
+              ),
+              value: _autoSend,
+              onChanged: _toggleAutoSend,
+            ),
+            if (_autoSend)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Пауза автоотправки буфера'),
+                subtitle: Text(
+                  _autoSendPaused
+                      ? 'Автоотправка приостановлена до снятия паузы.'
+                      : 'Временно не отправлять копируемый текст.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                value: _autoSendPaused,
+                onChanged: _toggleAutoSendPaused,
+              ),
           ],
         ),
       ),

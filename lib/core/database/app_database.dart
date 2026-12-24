@@ -359,6 +359,10 @@ class KvKeys {
   static const String biometricsEnabled = 'biometrics_enabled';
   static const String clipboardAutoReceive = 'clipboard_auto_receive';
 
+  /// Автоотправка локального буфера при копировании (opt-in, локально).
+  static const String clipboardAutoSend = 'clipboard_auto_send';
+  static const String clipboardAutoSendPaused = 'clipboard_auto_send_paused';
+
   /// Сохранённые шаблоны LAN Clipboard (JSON-список). Локальный ключ:
   /// содержимое не переносится с резервной копией настроек и не логируется.
   static const String clipboardSnippets = 'clipboard_snippets';
@@ -368,6 +372,12 @@ class KvKeys {
   static const String lastSyncAt = 'last_sync_at';
   static const String autoCheckUpdates = 'auto_check_updates';
   static const String lastUpdateCheckAt = 'last_update_check_at';
+
+  /// Последнее успешное зеркало обновлений (URL-префикс, локально).
+  static const String updateLastMirror = 'update_last_mirror';
+
+  /// Пользовательское HTTPS-зеркало обновлений (пусто — авто).
+  static const String updateCustomMirror = 'update_custom_mirror';
   static const String vaultBackupUpdatedAt = 'vault_backup_updated_at';
   static const String onboardingSeen = 'onboarding_seen';
   static const String appLanguage = 'app_language';

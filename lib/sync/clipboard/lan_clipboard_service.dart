@@ -26,9 +26,9 @@ class LanClipboardService {
     required AppDatabase db,
     ClipboardPort clipboard = const SystemClipboardPort(),
     DateTime Function()? clock,
-  })  : _db = db,
-        _clipboard = clipboard,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _clipboard = clipboard,
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final ClipboardPort _clipboard;
@@ -39,12 +39,15 @@ class LanClipboardService {
   final List<ClipboardEvent> _history = <ClipboardEvent>[];
   SecureConnection? _activeConnection;
   Timer? _localClearTimer;
+  Timer? _autoSendTimer;
+  String? _lastAutoSentText;
 
   /// Поток событий LAN Clipboard (отправленные и полученные).
   Stream<ClipboardEvent> get events => _eventsController.stream;
 
   /// Последние события (новые первыми).
-  List<ClipboardEvent> get history => List<ClipboardEvent>.unmodifiable(_history);
+  List<ClipboardEvent> get history =>
+      List<ClipboardEvent>.unmodifiable(_history);
 
   bool get hasConnection {
     final connection = _activeConnection;
@@ -70,11 +73,90 @@ class LanClipboardService {
 
   /// Включён ли авторежим (полученный текст сразу кладётся в буфер обмена).
   Future<bool> isAutoReceiveEnabled() async =>
-      (await _db.getKv(KvKeys.clipboardAutoReceive, defaultValue: 'true')) != 'false';
+      (await _db.getKv(KvKeys.clipboardAutoReceive, defaultValue: 'true')) !=
+      'false';
 
   /// Включает/выключает авторежим приёма.
   Future<void> setAutoReceiveEnabled(bool enabled) =>
       _db.setKv(KvKeys.clipboardAutoReceive, enabled ? 'true' : 'false');
+
+  /// Включена ли opt-in автоотправка локального буфера при копировании.
+  Future<bool> isAutoSendEnabled() async =>
+      (await _db.getKv(KvKeys.clipboardAutoSend, defaultValue: 'false')) ==
+      'true';
+
+  Future<void> setAutoSendEnabled(bool enabled) =>
+      _db.setKv(KvKeys.clipboardAutoSend, enabled ? 'true' : 'false');
+
+  Future<bool> isAutoSendPaused() async =>
+      (await _db.getKv(
+        KvKeys.clipboardAutoSendPaused,
+        defaultValue: 'false',
+      )) ==
+      'true';
+
+  Future<void> setAutoSendPaused(bool paused) =>
+      _db.setKv(KvKeys.clipboardAutoSendPaused, paused ? 'true' : 'false');
+
+  /// Максимальная длина текста для автоотправки (защита от утечки больших
+  /// документов и буферов).
+  static const int autoSendMaxChars = 4000;
+
+  /// Грубый фильтр секретных строк: пароли, токены, ключи, PIN и т.п. не
+  /// отправляются автоматически (пользователь может отправить вручную).
+  static bool isSensitiveAutoSendText(String text) {
+    final lower = text.toLowerCase();
+    return RegExp(
+      '(password|passwd|\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c|'
+      '\\u043f\\u0430\\u0440\\u043e\\u043b\\u0438|passcode|token|'
+      '\\u0442\\u043e\\u043a\\u0435\\u043d|secret|\\u0441\\u0435\\u043a\\u0440\\u0435\\u0442|'
+      'api[_-]?key|private[ _-]?key|seed phrase|recovery key|'
+      'pin\\s*[:=]|\\u043f\\u0438\\u043d\\s*[:=]|cvv|cvc|card number|'
+      '\\u043d\\u043e\\u043c\\u0435\\u0440 \\u043a\\u0430\\u0440\\u0442\\u044b)',
+      caseSensitive: false,
+    ).hasMatch(lower);
+  }
+
+  /// Один шаг автоотправки: читает буфер и отправляет, если включено,
+  /// соединение активно, текст не секретный и не повторяет предыдущий.
+  Future<bool> tickAutoSend() async {
+    try {
+      if (!await isAutoSendEnabled() ||
+          await isAutoSendPaused() ||
+          !hasConnection) {
+        return false;
+      }
+      final text = await _clipboard.read();
+      if (text == null) {
+        return false;
+      }
+      final trimmed = text.trim();
+      if (trimmed.isEmpty ||
+          trimmed.length > autoSendMaxChars ||
+          isSensitiveAutoSendText(trimmed) ||
+          text == _lastAutoSentText) {
+        return false;
+      }
+      await sendText(text);
+      _lastAutoSentText = text;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Запускает периодический watcher автоотправки (вызывается из main).
+  void startAutoSendWatcher({Duration interval = const Duration(seconds: 3)}) {
+    _autoSendTimer?.cancel();
+    _autoSendTimer = Timer.periodic(interval, (_) {
+      unawaited(tickAutoSend());
+    });
+  }
+
+  void stopAutoSendWatcher() {
+    _autoSendTimer?.cancel();
+    _autoSendTimer = null;
+  }
 
   /// Читает локальный буфер обмена.
   Future<String?> readLocalClipboard() => _clipboard.read();
@@ -95,7 +177,9 @@ class LanClipboardService {
       throw const ClipboardException('Нет текста для отправки');
     }
     final connection = _activeConnection;
-    if (connection == null || connection.isClosed || !connection.isHandshakeComplete) {
+    if (connection == null ||
+        connection.isClosed ||
+        !connection.isHandshakeComplete) {
       throw const ClipboardException(
         'Нет активного защищённого соединения. Выполните синхронизацию или подключитесь к сопряжённому устройству.',
       );
@@ -122,7 +206,8 @@ class LanClipboardService {
     await _log(
       fileName: _preview(text),
       direction: 'clipboard',
-      message: 'Текст отправлен через LAN Clipboard; автоочистка буфера через $seconds с.',
+      message:
+          'Текст отправлен через LAN Clipboard; автоочистка буфера через $seconds с.',
     );
   }
 
@@ -216,6 +301,7 @@ class LanClipboardService {
   Future<void> dispose() async {
     _localClearTimer?.cancel();
     _localClearTimer = null;
+    stopAutoSendWatcher();
     if (!_eventsController.isClosed) {
       await _eventsController.close();
     }

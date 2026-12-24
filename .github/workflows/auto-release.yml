@@ -33,6 +33,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           VERSION=$(gh api "repos/$REPO/contents/pubspec.yaml?ref=$SHA" \
@@ -46,16 +47,27 @@ jobs:
           TAG="v$APP_VERSION"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          MAIN_SHA=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          ACTIVE_NEWER=$(gh run list --repo "$REPO" --workflow "Build Android & Windows" --branch main --limit 30 \
+            --json databaseId,status \
+            --jq "[.[] | select((.status == \"in_progress\" or .status == \"queued\") and .databaseId > ${RUN_ID})] | length")
+          CURRENT=false
+          if [ "$SHA" = "$MAIN_SHA" ] && [ "$ACTIVE_NEWER" = "0" ]; then
+            CURRENT=true
+          else
+            echo "::notice::Пропуск авто-релиза: SHA=$SHA, main=$MAIN_SHA, активных более новых запусков=$ACTIVE_NEWER."
+          fi
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
           if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "Тег $TAG уже существует — новая публикация не требуется."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "Тег $TAG отсутствует — создаём и запускаем публикацию релиза."
+            echo "Тег $TAG отсутствует — создаём и запускаем публикацию релиза (если коммит актуален)."
           fi
 
       - name: Create tag on tested commit
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.exists == 'false' && steps.version.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -70,7 +82,7 @@ jobs:
           echo "Создан тег $TAG на коммите $SHA"
 
       - name: Trigger release workflow
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.exists == 'false' && steps.version.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}

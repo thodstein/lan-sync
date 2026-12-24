@@ -1,4 +1,4 @@
-/// Встроенная система обновлений LAN Sync (Android APK и Windows portable).
+﻿/// Встроенная система обновлений LAN Sync (Android APK и Windows portable).
 ///
 /// Источник обновлений — GitHub Releases репозитория [repository]:
 ///  * `lan-sync-update.json` — манифест (версия, сборка, заметки, SHA-256 ассетов);
@@ -30,9 +30,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '3.3.0',
+    defaultValue: '3.4.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 23);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 24);
 
   static String get display => 'v$version (сборка $build)';
 }
@@ -250,11 +250,13 @@ class _ManifestCandidate {
     required this.url,
     required this.source,
     required this.direct,
+    this.mirrorPrefix,
   });
 
   final String url;
   final String source;
   final bool direct;
+  final String? mirrorPrefix;
 }
 
 class _ManifestFetch {
@@ -265,10 +267,15 @@ class _ManifestFetch {
 }
 
 class _DownloadCandidate {
-  const _DownloadCandidate({required this.url, required this.label});
+  const _DownloadCandidate({
+    required this.url,
+    required this.label,
+    this.mirrorPrefix,
+  });
 
   final String url;
   final String label;
+  final String? mirrorPrefix;
 }
 
 class _UpdateAttemptException implements Exception {
@@ -297,7 +304,7 @@ class UpdateService {
     Future<bool> Function(String path)? androidSignatureVerifier,
     Future<SignatureState> Function(String path)? windowsSignatureVerifier,
     List<String>? mirrorPrefixes,
-    String manifestPublicKey = updateManifestPublicKeyBase64,
+    String? manifestPublicKey,
   }) : assert(db != null || kvStore != null, 'Нужен db или kvStore'),
        _store = kvStore ?? _DbUpdateKvStore(db!),
        _crypto = crypto,
@@ -326,12 +333,14 @@ class UpdateService {
   /// Используются как резерв, если основной GitHub недоступен; скачиваемый
   /// файл всегда проверяется по SHA-256 и подписи, а манифест — по Ed25519.
   static const List<String> defaultMirrorPrefixes = <String>[
+    // Порядок: сначала самые быстрые проверенные зеркала, медленный
+    // gh-proxy.org оставлен последним резервом.
     'https://gh-proxy.com/',
-    'https://gh-proxy.org/',
-    'https://gh-proxy.cc/',
     'https://xsadwsd.kdns.fr/',
-    'https://tvv.tw/',
     'https://cdn.gh-proxy.org/',
+    'https://tvv.tw/',
+    'https://gh-proxy.cc/',
+    'https://gh-proxy.org/',
   ];
 
   /// Тайм-аут одного запроса манифеста/API к одному источнику.
@@ -352,7 +361,7 @@ class UpdateService {
   final Future<bool> Function(String path) _androidSignatureVerifier;
   final Future<SignatureState> Function(String path) _windowsSignatureVerifier;
   final List<String> _mirrorPrefixes;
-  final String _manifestPublicKey;
+  final String? _manifestPublicKey;
 
   static List<String> _normalizeMirrorPrefixes(List<String> prefixes) {
     final result = <String>[];
@@ -464,15 +473,101 @@ class UpdateService {
     return isSupported && previous.isNotEmpty && previous != AppVersion.version;
   }
 
+  static bool _isHttpsMirror(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty || trimmed.length > 200) {
+      return false;
+    }
+    final uri = Uri.tryParse(trimmed);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        !trimmed.contains(' ') &&
+        !trimmed.contains('@');
+  }
+
+  static String _normalizeCustomMirror(String value) {
+    var trimmed = value.trim();
+    if (trimmed.isNotEmpty && !trimmed.endsWith('/')) {
+      trimmed = '$trimmed/';
+    }
+    return trimmed;
+  }
+
+  /// Пользовательское HTTPS-зеркало обновлений (пусто — автоматический выбор).
+  Future<String> customMirrorUrl() async {
+    try {
+      final raw = (await _store.get(KvKeys.updateCustomMirror) ?? '').trim();
+      final normalized = _normalizeCustomMirror(raw);
+      return _isHttpsMirror(normalized) ? normalized : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Сохраняет пользовательское зеркало (пустая строка сбрасывает).
+  /// Возвращает false, если URL не HTTPS или некорректен.
+  Future<bool> setCustomMirrorUrl(String raw) async {
+    final normalized = _normalizeCustomMirror(raw);
+    if (normalized.isEmpty) {
+      try {
+        await _store.set(KvKeys.updateCustomMirror, '');
+      } catch (_) {}
+      return true;
+    }
+    if (!_isHttpsMirror(normalized)) {
+      return false;
+    }
+    try {
+      await _store.set(KvKeys.updateCustomMirror, normalized);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Приоритетные зеркала: пользовательское, последнее удачное, встроенные.
+  Future<List<String>> _activeMirrorPrefixes() async {
+    final result = <String>[];
+    final custom = await customMirrorUrl();
+    if (custom.isNotEmpty) {
+      result.add(custom);
+    }
+    try {
+      final lastRaw = (await _store.get(KvKeys.updateLastMirror) ?? '').trim();
+      final last = _normalizeCustomMirror(lastRaw);
+      if (_isHttpsMirror(last) && !result.contains(last)) {
+        result.add(last);
+      }
+    } catch (_) {}
+    for (final prefix in _mirrorPrefixes) {
+      if (!result.contains(prefix)) {
+        result.add(prefix);
+      }
+    }
+    return result;
+  }
+
+  Future<void> _rememberMirror(String prefix) async {
+    if (!_isHttpsMirror(prefix)) {
+      return;
+    }
+    try {
+      await _store.set(KvKeys.updateLastMirror, prefix);
+    } catch (_) {
+      // Кэш зеркала не критичен.
+    }
+  }
+
   Map<String, String> get _githubHeaders => const <String, String>{
     'Accept': 'application/vnd.github+json',
     'User-Agent': 'LAN-Sync-Updater',
   };
 
-  List<String> _sourceUrls(String directUrl) {
+  List<String> _sourceUrls(String directUrl, List<String> mirrors) {
     return <String>[
       directUrl,
-      for (final prefix in _mirrorPrefixes) '$prefix$directUrl',
+      for (final prefix in mirrors) '$prefix$directUrl',
     ];
   }
 
@@ -552,11 +647,14 @@ class UpdateService {
     } on UpdateException catch (error) {
       directFailure.add(error.message);
     }
-    if (!allowMirrors || _mirrorPrefixes.isEmpty) {
+    final mirrors = allowMirrors
+        ? await _activeMirrorPrefixes()
+        : const <String>[];
+    if (mirrors.isEmpty) {
       throw UpdateException(directFailure.first);
     }
     final mirrorFutures = <Future<dynamic>>[
-      for (final prefix in _mirrorPrefixes)
+      for (final prefix in mirrors)
         attempt('$prefix$directUrl', Uri.parse(prefix).host),
     ];
     return _firstSuccessful<dynamic>(
@@ -621,18 +719,20 @@ class UpdateService {
     return Map<String, dynamic>.from(decoded as Map);
   }
 
-  List<_ManifestCandidate> _manifestCandidates({String? tag}) {
+  Future<List<_ManifestCandidate>> _manifestCandidates({String? tag}) async {
     final tail = tag == null
         ? 'releases/latest/download/$updateManifestAssetName'
         : 'releases/download/$tag/$updateManifestAssetName';
     final directUrl = 'https://github.com/$_repository/$tail';
+    final mirrors = await _activeMirrorPrefixes();
     return <_ManifestCandidate>[
       _ManifestCandidate(url: directUrl, source: 'GitHub', direct: true),
-      for (final url in _sourceUrls(directUrl).skip(1))
+      for (final url in _sourceUrls(directUrl, mirrors).skip(1))
         _ManifestCandidate(
           url: url,
           source: _sourceLabel(url, directUrl),
           direct: false,
+          mirrorPrefix: url.substring(0, url.length - directUrl.length),
         ),
     ];
   }
@@ -645,7 +745,7 @@ class UpdateService {
   /// манифест принимается только напрямую с GitHub (совместимость с релизами
   /// до v3.3.0).
   Future<_ManifestFetch> _fetchManifest({String? tag}) async {
-    final candidates = _manifestCandidates(tag: tag);
+    final candidates = await _manifestCandidates(tag: tag);
     final direct = candidates.firstWhere((candidate) => candidate.direct);
     final mirrors = candidates
         .where((candidate) => !candidate.direct)
@@ -689,6 +789,10 @@ class UpdateService {
           manifest,
           const <String, Map<String, dynamic>>{},
         );
+        final mirrorPrefix = candidate.mirrorPrefix;
+        if (mirrorPrefix != null) {
+          await _rememberMirror(mirrorPrefix);
+        }
         return _ManifestFetch(info: info, source: candidate.source);
       } on TimeoutException {
         throw UpdateException('${candidate.source}: тайм-аут');
@@ -1113,7 +1217,9 @@ class UpdateService {
     return Directory(p.join(support.path, 'updates'));
   }
 
-  List<_DownloadCandidate> _downloadCandidates(UpdateAsset asset) {
+  Future<List<_DownloadCandidate>> _downloadCandidates(
+    UpdateAsset asset,
+  ) async {
     final directUrl = asset.downloadUrl.trim();
     if (!directUrl.startsWith('https://')) {
       return const <_DownloadCandidate>[];
@@ -1128,12 +1234,16 @@ class UpdateService {
       ),
     ];
     final seen = <String>{directUrl};
-    for (final prefix in _mirrorPrefixes) {
+    for (final prefix in await _activeMirrorPrefixes()) {
       final url = '$prefix$directUrl';
       if (seen.add(url)) {
         final host = Uri.tryParse(prefix)?.host ?? '';
         list.add(
-          _DownloadCandidate(url: url, label: host.isEmpty ? 'зеркало' : host),
+          _DownloadCandidate(
+            url: url,
+            label: host.isEmpty ? 'зеркало' : host,
+            mirrorPrefix: prefix,
+          ),
         );
       }
     }
@@ -1162,7 +1272,7 @@ class UpdateService {
       _emit(next);
       return next;
     }
-    final candidates = _downloadCandidates(asset);
+    final candidates = await _downloadCandidates(asset);
     if (candidates.isEmpty) {
       final next = _state.copyWith(
         phase: UpdatePhase.error,
@@ -1379,6 +1489,10 @@ class UpdateService {
           'Готово к установке — данные и настройки сохранятся.',
     );
     _emit(next);
+    final mirrorPrefix = candidate.mirrorPrefix;
+    if (mirrorPrefix != null) {
+      await _rememberMirror(mirrorPrefix);
+    }
     await _log(
       status: SyncLogStatus.success.name,
       message:

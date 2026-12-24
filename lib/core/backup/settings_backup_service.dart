@@ -67,6 +67,7 @@ class SettingsBackupService {
     KvKeys.backupScheduleMinuteOfDay,
     KvKeys.backupReminderEnabled,
     KvKeys.updateChannel,
+    KvKeys.updateCustomMirror,
     KvKeys.chatGroups,
     KvKeys.relayUrl,
     KvKeys.relayEnabled,

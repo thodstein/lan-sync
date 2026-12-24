@@ -1,9 +1,9 @@
-; Inno Setup installer for LAN Sync (Windows x64).
+﻿; Inno Setup installer for LAN Sync (Windows x64).
 ; Устанавливается в пользовательский каталог LocalAppData\Programs\LAN Sync,
 ; поэтому встроенное автообновление (замена файлов в папке установки) работает
 ; без прав администратора. Версия передаётся параметром /DMyAppVersion=x.y.z.
 #ifndef MyAppVersion
-  #define MyAppVersion "3.3.0"
+  #define MyAppVersion "3.4.0"
 #endif
 
 #define MyAppName "LAN Sync"
@@ -28,9 +28,12 @@ UninstallDisplayName={#MyAppName}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+SetupLogging=yes
+UsePreviousAppDir=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -62,3 +65,29 @@ Root: HKCU; Subkey: "Software\Classes\lansync"; ValueType: string; ValueName: "U
 Root: HKCU; Subkey: "Software\Classes\lansync"; ValueType: string; ValueName: "FriendlyTypeName"; ValueData: "LAN Sync link"
 Root: HKCU; Subkey: "Software\Classes\lansync\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\lansync\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
+
+[Code]
+procedure StopRunningApp();
+var
+  ResultCode: Integer;
+begin
+  // Приложение сворачивается в трей, поэтому обычный запрос закрытия окна
+  // может не завершить процесс и заблокировать замену файлов. Сначала
+  // пробуем мягко закрыть процесс, затем принудительно завершаем его.
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM lan_sync.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(700);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM lan_sync.exe /T /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(300);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningApp();
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    StopRunningApp();
+end;

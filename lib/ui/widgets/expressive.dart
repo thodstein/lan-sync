@@ -172,7 +172,7 @@ class ExpressiveSectionTitle extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final pair = _tonePair(scheme, accentIndex);
-    return Row(
+    final titleRow = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Container(
@@ -191,6 +191,8 @@ class ExpressiveSectionTitle extends StatelessWidget {
             children: <Widget>[
               Text(
                 title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -199,6 +201,8 @@ class ExpressiveSectionTitle extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -207,7 +211,22 @@ class ExpressiveSectionTitle extends StatelessWidget {
             ],
           ),
         ),
-        if (trailing != null) ...<Widget>[const SizedBox(width: 8), trailing!],
+      ],
+    );
+    if (trailing == null) {
+      return titleRow;
+    }
+    // Действие под заголовком, а не в узкой строке справа: так заголовок и
+    // длинные подписи не сжимаются в вертикальный столбец на телефоне.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        titleRow,
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.only(left: 50),
+          child: Align(alignment: Alignment.centerLeft, child: trailing!),
+        ),
       ],
     );
   }
@@ -237,6 +256,42 @@ class QuickActionTile extends StatelessWidget {
     final scheme = theme.colorScheme;
     final pair = _tonePair(scheme, accentIndex);
     final radius = BorderRadius.circular(18);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: pair.$1,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 20, color: pair.$2),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+          ),
+        ),
+        if (subtitle != null && subtitle!.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 3),
+          Text(
+            subtitle!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ],
+    );
     return Semantics(
       button: true,
       label: subtitle == null ? label : '$label, $subtitle',
@@ -253,41 +308,58 @@ class QuickActionTile extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: pair.$1,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, size: 20, color: pair.$2),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
-                ),
-                if (subtitle != null && subtitle!.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // В широких плитках (одна колонка на телефоне) размещаем
+                // иконку слева — текст не сжимается в узкий столбец.
+                if (constraints.maxWidth >= 230) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: pair.$1,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(icon, size: 21, color: pair.$2),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                height: 1.2,
+                              ),
+                            ),
+                            if (subtitle != null &&
+                                subtitle!.isNotEmpty) ...<Widget>[
+                              const SizedBox(height: 3),
+                              Text(
+                                subtitle!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return body;
+              },
             ),
           ),
         ),
