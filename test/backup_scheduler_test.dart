@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -194,6 +195,30 @@ void main() {
             filePath: p.join(h.tempDir.path, 'missing.lsyncbackup'),
             passphrase: passphrase,
           ),
+          throwsA(isA<BackupException>()),
+        );
+      } finally {
+        await h.dispose();
+      }
+    });
+
+    test('отклоняет резервную копию с заниженным PBKDF2 (v3.1)', () async {
+      final h = await _createHarness();
+      try {
+        const passphrase = 'correct-passphrase-123';
+        final created = await h.backup.createBackup(passphrase: passphrase);
+        final raw = jsonDecode(
+          await File(created.primaryPath).readAsString(),
+        ) as Map<String, dynamic>;
+        raw['iterations'] = 1000;
+        final weak = File(p.join(h.tempDir.path, 'weak.lsyncbackup'));
+        await weak.writeAsString(jsonEncode(raw));
+        await expectLater(
+          h.backup.verifyBackup(filePath: weak.path, passphrase: passphrase),
+          throwsA(isA<BackupException>()),
+        );
+        await expectLater(
+          h.backup.restoreBackup(filePath: weak.path, passphrase: passphrase),
           throwsA(isA<BackupException>()),
         );
       } finally {

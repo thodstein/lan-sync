@@ -17,10 +17,10 @@ class AutoSyncCoordinator {
     required DiscoveryService discovery,
     this.interval = const Duration(seconds: 30),
     DateTime Function()? clock,
-  })  : _db = db,
-        _engine = engine,
-        _discovery = discovery,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _engine = engine,
+       _discovery = discovery,
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final SyncEngine _engine;
@@ -32,6 +32,7 @@ class AutoSyncCoordinator {
   StreamSubscription<ScanResult>? _watchSubscription;
   bool _ticking = false;
   bool _started = false;
+  Timer? _initialTimer;
   DateTime? _lastTickAt;
   DateTime? _lastAutoSyncAt;
   String? _lastSkipReason;
@@ -67,7 +68,8 @@ class AutoSyncCoordinator {
     } catch (_) {
       _watchSubscription = null;
     }
-    Timer(const Duration(seconds: 5), () {
+    _initialTimer?.cancel();
+    _initialTimer = Timer(const Duration(seconds: 5), () {
       if (_started) {
         unawaited(tick());
       }
@@ -79,6 +81,8 @@ class AutoSyncCoordinator {
     _started = false;
     _timer?.cancel();
     _timer = null;
+    _initialTimer?.cancel();
+    _initialTimer = null;
     unawaited(_watchSubscription?.cancel());
     _watchSubscription = null;
   }

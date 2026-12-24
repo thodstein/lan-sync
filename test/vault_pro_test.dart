@@ -32,7 +32,10 @@ class _TestVault {
   }
 }
 
-_TestVault _newVault({DateTime Function()? clock}) {
+_TestVault _newVault({
+  DateTime Function()? clock,
+  int recoveryIterations = 1000,
+}) {
   final db = AppDatabase(NativeDatabase.memory());
   final store = InMemorySecretStore();
   final crypto = CryptoService(secretStore: store);
@@ -41,7 +44,7 @@ _TestVault _newVault({DateTime Function()? clock}) {
     crypto: crypto,
     secretStore: store,
     clock: clock,
-    recoveryIterations: 1000,
+    recoveryIterations: recoveryIterations,
   );
   return _TestVault(db: db, store: store, vault: vault, crypto: crypto);
 }
@@ -477,5 +480,71 @@ void main() {
         await v.dispose();
       }
     });
+  });
+
+  group('Vault Pro: защита параметров импорта (v3.1)', () {
+    test('шаринг записи отклоняет слабый PBKDF2 и короткую фразу', () async {
+      final v = _newVault();
+      try {
+        await v.vault.createVault();
+        final saved = await v.vault.saveEntry(
+          title: 'Bank',
+          username: 'user',
+          password: 'P@ssw0rd!Strong',
+        );
+        final share = await v.vault.exportEntryShare(
+          saved.id,
+          'share-phrase-123',
+        );
+        await expectLater(
+          v.vault.importEntryShare(share, 'short'),
+          throwsA(isA<VaultException>()),
+        );
+        final wrapper = Map<String, dynamic>.from(
+          jsonDecode(utf8.decode(base64Decode(share))) as Map,
+        );
+        wrapper['iterations'] = 1000;
+        final weak = base64Encode(utf8.encode(jsonEncode(wrapper)));
+        await expectLater(
+          v.vault.importEntryShare(weak, 'share-phrase-123'),
+          throwsA(isA<VaultException>()),
+        );
+        // Оригинальный конверт с 100 000 итераций по-прежнему импортируется.
+        final imported = await v.vault.importEntryShare(
+          share,
+          'share-phrase-123',
+        );
+        expect(await v.vault.revealPassword(imported.id), 'P@ssw0rd!Strong');
+      } finally {
+        await v.dispose();
+      }
+    });
+
+    test(
+      'restoreVaultFile использует итерации из файла, а не локальные',
+      () async {
+        final a = _newVault(recoveryIterations: 3000);
+        final b = _newVault(recoveryIterations: 1000);
+        try {
+          await a.vault.createVault();
+          await b.vault.createVault();
+          final saved = await a.vault.saveEntry(
+            title: 'VaultEntry',
+            username: 'user',
+            password: 'secret-password',
+          );
+          final key = await a.vault.regenerateRecoveryKey();
+          final exported = await a.vault.exportVaultFile(deviceName: 'A');
+          final restored = await b.vault.restoreVaultFile(exported, key.phrase);
+          expect(restored.restoredEntries, 1);
+          final entries = await b.vault.searchEntries();
+          expect(entries.map((entry) => entry.title), contains('VaultEntry'));
+          expect(await b.vault.revealPassword(saved.id), 'secret-password');
+        } finally {
+          await a.dispose();
+          await b.dispose();
+        }
+      },
+    );
   });
 }

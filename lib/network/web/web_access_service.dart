@@ -689,7 +689,7 @@ class WebAccessService {
       await stopGuest(removeCode: true);
       return false;
     }
-    return token == _guestCode;
+    return _constantTimeEquals(token, _guestCode!);
   }
 
   bool _constantTimeEquals(String a, String b) {
@@ -1434,11 +1434,15 @@ class WebAccessService {
   }
 
   Future<Map<String, dynamic>?> _readJsonObject(shelf.Request request) async {
-    final raw = await request.read().fold<List<int>>(
-      <int>[],
-      (acc, chunk) => acc..addAll(chunk),
-    );
-    if (raw.length > maxJsonBodyBytes) {
+    final raw = <int>[];
+    try {
+      await for (final chunk in request.read()) {
+        if (raw.length + chunk.length > maxJsonBodyBytes) {
+          return null;
+        }
+        raw.addAll(chunk);
+      }
+    } catch (_) {
       return null;
     }
     try {

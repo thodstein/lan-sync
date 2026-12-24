@@ -1169,6 +1169,11 @@ class PasswordVaultService {
     String passphrase,
   ) async {
     await _requireMasterKey();
+    if (passphrase.trim().length < 8) {
+      throw const VaultException(
+        'Парольная фраза для импорта должна быть не короче 8 символов',
+      );
+    }
     Map<String, dynamic> wrapper;
     try {
       final decodedText = utf8.decode(base64Decode(sharePayload.trim()));
@@ -1187,10 +1192,20 @@ class PasswordVaultService {
     }
     final saltRaw = '${wrapper['salt'] ?? ''}';
     final dataRaw = '${wrapper['data'] ?? ''}';
-    final iterations = (wrapper['iterations'] as num?)?.toInt() ?? 100000;
+    final iterationsRaw = wrapper['iterations'];
+    final iterations = iterationsRaw == null
+        ? 100000
+        : (iterationsRaw is num
+              ? iterationsRaw.toInt()
+              : int.tryParse('$iterationsRaw') ?? 0);
     if (saltRaw.isEmpty || dataRaw.isEmpty) {
       throw const VaultException(
         'В коде шаринга отсутствуют данные шифрования',
+      );
+    }
+    if (iterations < 100000 || iterations > 1000000) {
+      throw const VaultException(
+        'Недопустимое число итераций PBKDF2 в коде шаринга',
       );
     }
     try {
@@ -1198,7 +1213,7 @@ class PasswordVaultService {
       final shareKey = await _crypto.derivePasswordKey(
         passphrase,
         salt,
-        iterations: iterations.clamp(1000, 1000000),
+        iterations: iterations,
       );
       final clear = await _crypto.decryptBytes(
         base64Decode(dataRaw),
@@ -1426,13 +1441,28 @@ class PasswordVaultService {
         'Ключ восстановления не подходит к файлу .lsyncvault',
       );
     }
+    var fileIterations = recoveryIterations;
+    final rawFileIterations = recovery['iterations'];
+    if (rawFileIterations != null) {
+      final parsedIterations = rawFileIterations is num
+          ? rawFileIterations.toInt()
+          : int.tryParse('$rawFileIterations');
+      if (parsedIterations == null ||
+          parsedIterations < 1000 ||
+          parsedIterations > 1000000) {
+        throw const VaultException(
+          'Недопустимое число итераций Recovery Key в файле .lsyncvault',
+        );
+      }
+      fileIterations = parsedIterations;
+    }
     Uint8List master;
     try {
       master = await _crypto.unwrapWithRecoveryKey(
         wrapped: base64Decode(wrapB64),
         recoveryKey: recoveryKey,
         salt: base64Decode(saltB64),
-        iterations: recoveryIterations,
+        iterations: fileIterations,
       );
     } catch (_) {
       throw const VaultException(

@@ -310,4 +310,68 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
   'Последняя: ': 'Letzte: ',
   'Текущий файл: ': 'Aktuelle Datei: ',
   'Старше ': 'Älter als ',
+  'Оформление, язык и тема': 'Darstellung, Sprache und Design',
+  'Сопряжение устройств': 'Gerätekopplung',
+  'Доверенные Wi-Fi сети': 'Vertrauenswürdige Wi-Fi-Netzwerke',
+  'Биометрия, PIN и автоблокировка': 'Biometrie, PIN und Autosperre',
+  'Recovery Key Vault': 'Vault-Wiederherstellungsschlüssel',
+  'Зеркалирование уведомлений': 'Benachrichtigungsspiegelung',
+  'Автозаполнение Android (Autofill)': 'Android-Autofill',
+  'Конфликты файлов': 'Dateikonflikte',
+  'Тихие часы и расписание': 'Ruhezeiten und Zeitplan',
+  'Wi-Fi Direct (без роутера)': 'Wi-Fi Direct (ohne Router)',
+  'Диагностика, разрешения и автозапуск':
+      'Diagnose, Berechtigungen & Autostart',
+  'Веб-доступ, PWA и HTTPS (TLS)': 'Webzugriff, PWA und HTTPS (TLS)',
+  'Удалённый доступ через relay': 'Fernzugriff über Relay',
+  'Резервные копии 3-2-1, аудит и самовосстановление':
+      '3-2-1-Backups, Audit und Selbstheilung',
+  'Резервная копия настроек': 'Sicherung der Einstellungen',
+  'Обновления приложения': 'App-Updates',
+  'Фото-бэкап Android → ПК': 'Foto-Backup Android → PC',
+  'Язык интерфейса, светлая/тёмная тема и акцентный цвет':
+      'Sprache, helles/dunkles Design und Akzentfarbe',
+  'QR-код, 6-значный код и список сопряжённых устройств':
+      'QR-Code, 6-stelliger Code und gekoppelte Geräte',
+  'SSID/BSSID и автосинхронизация только в доверенных Wi-Fi сетях':
+      'SSID/BSSID und Auto-Sync nur in vertrauenswürdigen Wi-Fi-Netzen',
+  'Вход по биометрии, смена PIN-кода и таймаут автоблокировки':
+      'Biometrische Anmeldung, PIN-Änderung und Autosperre',
+  'Ключ восстановления Vault: создать, перегенерировать, восстановить доступ': 'Vault-Wiederherstellungsschlüssel: erstellen, neu erzeugen, Zugriff wiederherstellen',
+  'Уведомления Android на ПК, только важные и игнор-список':
+      'Android-Benachrichtigungen am PC, nur wichtige und Ignorierliste',
+  'Пароли и TOTP в приложениях и браузере на Android':
+      'Passwörter und TOTP in Apps und Browser unter Android',
+  'Политика при конфликте версий файлов':
+      'Richtlinie bei widersprüchlichen Dateiversionen',
+  'Тихие часы, дни синхронизации и лимит размера файла':
+      'Ruhezeiten, Synchronisierungstage und Dateigrößenlimit',
+  'Триггеры, действия, cron, скрипты и история срабатываний':
+      'Auslöser, Aktionen, Cron, Skripte und Auslöserverlauf',
+  'Прямое подключение к Android-устройству без Wi-Fi роутера':
+      'Direkte Verbindung zu einem Android-Gerät ohne Wi-Fi-Router',
+  'Сеть, мастер разрешений Android, автозапуск и брандмауэр':
+      'Netzwerk, Android-Berechtigungsassistent, Autostart und Firewall',
+  'Веб-кабинет, гостевой приём файлов, QR-вход и TLS':
+      'Weboberfläche, Gastdateiempfang, QR-Anmeldung und TLS',
+  'Relay-туннель NAT traversal и статус подключения':
+      'Relay-Tunnel für NAT-Traversal und Verbindungsstatus',
+  'Шифрованные бэкапы, аудит безопасности и восстановление':
+      'Verschlüsselte Backups, Sicherheitsaudit und Wiederherstellung',
+  'Экспорт и импорт переносимых настроек без секретов':
+      'Export und Import übertragbarer Einstellungen ohne Geheimnisse',
+  'Канал stable/beta, автопроверка, установка и откат':
+      'Stable/Beta-Kanal, Autoprüfung, Installation und Rollback',
+  'Автоматическая выгрузка фото, скриншотов и видео на сопряжённый ПК': 'Automatischer Upload von Fotos, Screenshots und Videos auf einen gekoppelten PC',
+  'PIN/QR, приём 5 минут, файлы и текст рядом без сопряжения':
+      'PIN/QR, 5 Minuten Empfang, Dateien und Text in der Nähe ohne Kopplung',
+  'Последние голосовые звонки LAN-чата': 'Letzte Sprachanrufe im LAN-Chat',
+  'Недопустимое число итераций PBKDF2 в резервной копии':
+      'Ungültige PBKDF2-Iterationszahl im Backup',
+  'Парольная фраза для импорта должна быть не короче 8 символов':
+      'Die Import-Passphrase muss mindestens 8 Zeichen lang sein',
+  'Недопустимое число итераций PBKDF2 в коде шаринга':
+      'Ungültige PBKDF2-Iterationszahl im Freigabecode',
+  'Недопустимое число итераций Recovery Key в файле .lsyncvault':
+      'Ungültige Recovery-Key-Iterationszahl in der .lsyncvault-Datei',
 };

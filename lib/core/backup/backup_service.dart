@@ -723,11 +723,15 @@ class BackupService {
         'В резервной копии отсутствуют данные шифрования',
       );
     }
-    final iterations =
-        ((envelope['iterations'] as num?)?.toInt() ?? _pbkdf2Iterations).clamp(
-          1000,
-          1000000,
-        );
+    final iterationsRaw = envelope['iterations'];
+    final iterations = iterationsRaw is num
+        ? iterationsRaw.toInt()
+        : int.tryParse('${iterationsRaw ?? ''}') ?? _pbkdf2Iterations;
+    if (iterations < _pbkdf2Iterations || iterations > 1000000) {
+      throw const BackupException(
+        'Недопустимое число итераций PBKDF2 в резервной копии',
+      );
+    }
     Map<String, dynamic> payload;
     try {
       final salt = base64Decode(saltRaw);

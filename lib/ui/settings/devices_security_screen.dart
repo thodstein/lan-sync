@@ -105,11 +105,43 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
   bool _p2pSearched = false;
   String? _p2pStatus;
 
+  final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{};
+
+  GlobalKey _sectionKey(String section) =>
+      _sectionKeys.putIfAbsent(section, GlobalKey.new);
+
+  Widget _anchor(String section, Widget child) =>
+      KeyedSubtree(key: _sectionKey(section), child: child);
+
+  void _scrollToSection(String section) {
+    final context = _sectionKeys[section]?.currentContext;
+    if (mounted) {
+      ref.read(settingsFocusProvider.notifier).clear();
+    }
+    if (context == null || !context.mounted) {
+      return;
+    }
+    unawaited(
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.05,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshAll();
+      final pending = ref.read(settingsFocusProvider);
+      if (pending != null) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _scrollToSection(pending.section),
+        );
+      }
     });
   }
 
@@ -1423,14 +1455,27 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     final authState =
         ref.watch(authStateProvider).asData?.value ?? services.auth.state;
     final offer = _offer;
+    ref.listen<SettingsFocusRequest?>(settingsFocusProvider, (previous, next) {
+      if (next == null) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _scrollToSection(next.section);
+        }
+      });
+    });
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
-        _buildAppearanceSection(theme),
-        const _SectionHeader(
-          icon: Icons.qr_code_2_rounded,
-          title: 'Сопряжение устройств',
+        _anchor('appearance', _buildAppearanceSection(theme)),
+        KeyedSubtree(
+          key: _sectionKey('pairing'),
+          child: const _SectionHeader(
+            icon: Icons.qr_code_2_rounded,
+            title: 'Сопряжение устройств',
+          ),
         ),
         Card(
           child: Padding(
@@ -1671,9 +1716,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
-        const _SectionHeader(
-          icon: Icons.wifi_lock_rounded,
-          title: 'Доверенные Wi-Fi сети',
+        KeyedSubtree(
+          key: _sectionKey('trustedNetworks'),
+          child: const _SectionHeader(
+            icon: Icons.wifi_lock_rounded,
+            title: 'Доверенные Wi-Fi сети',
+          ),
         ),
         Card(
           child: Padding(
@@ -1751,9 +1799,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
-        const _SectionHeader(
-          icon: Icons.fingerprint_rounded,
-          title: 'Биометрия, PIN и автоблокировка',
+        KeyedSubtree(
+          key: _sectionKey('securityLock'),
+          child: const _SectionHeader(
+            icon: Icons.fingerprint_rounded,
+            title: 'Биометрия, PIN и автоблокировка',
+          ),
         ),
         Card(
           child: Padding(
@@ -1834,9 +1885,12 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
-        const _SectionHeader(
-          icon: Icons.key_rounded,
-          title: 'Ключ восстановления Vault (Recovery Key)',
+        KeyedSubtree(
+          key: _sectionKey('recoveryKey'),
+          child: const _SectionHeader(
+            icon: Icons.key_rounded,
+            title: 'Ключ восстановления Vault (Recovery Key)',
+          ),
         ),
         Card(
           child: Padding(
@@ -1911,15 +1965,20 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
-        _buildMirrorSection(theme, services),
-        if (services.isAndroid) _buildAutofillSection(theme),
-        _buildConflictPolicySection(theme),
-        _buildQuietHoursSection(theme),
-        const AutomationRulesSection(),
-        if (services.wifiDirect.isSupported) _buildWifiDirectSection(theme),
-        const _SectionHeader(
-          icon: Icons.health_and_safety_outlined,
-          title: 'Диагностика, разрешения и автозапуск',
+        _anchor('notifications', _buildMirrorSection(theme, services)),
+        if (services.isAndroid)
+          _anchor('autofill', _buildAutofillSection(theme)),
+        _anchor('conflict', _buildConflictPolicySection(theme)),
+        _anchor('quietHours', _buildQuietHoursSection(theme)),
+        _anchor('automation', const AutomationRulesSection()),
+        if (services.wifiDirect.isSupported)
+          _anchor('wifiDirect', _buildWifiDirectSection(theme)),
+        KeyedSubtree(
+          key: _sectionKey('diagnostics'),
+          child: const _SectionHeader(
+            icon: Icons.health_and_safety_outlined,
+            title: 'Диагностика, разрешения и автозапуск',
+          ),
         ),
         Card(
           child: Padding(
@@ -2004,11 +2063,11 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
             ),
           ),
         ),
-        _buildWebAccessSection(theme),
-        const RelayAccessSection(),
-        const ReliabilitySection(),
-        _buildSettingsBackupSection(theme),
-        const UpdateSection(),
+        _anchor('webAccess', _buildWebAccessSection(theme)),
+        _anchor('relay', const RelayAccessSection()),
+        _anchor('reliability', const ReliabilitySection()),
+        _anchor('settingsBackup', _buildSettingsBackupSection(theme)),
+        _anchor('updates', const UpdateSection()),
         const SizedBox(height: 24),
       ],
     );

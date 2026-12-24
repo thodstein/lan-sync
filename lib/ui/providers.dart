@@ -263,6 +263,38 @@ final selectedTabProvider = NotifierProvider<SelectedTabNotifier, int>(
   SelectedTabNotifier.new,
 );
 
+/// Запрос прокрутки к разделу настроек на экране «Устройства и безопасность».
+class SettingsFocusRequest {
+  const SettingsFocusRequest({required this.section, required this.token});
+
+  final String section;
+  final int token;
+}
+
+class SettingsFocusNotifier extends Notifier<SettingsFocusRequest?> {
+  int _token = 0;
+
+  @override
+  SettingsFocusRequest? build() => null;
+
+  void focus(String section) {
+    final normalized = section.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+    state = SettingsFocusRequest(section: normalized, token: ++_token);
+  }
+
+  void clear() {
+    state = null;
+  }
+}
+
+final settingsFocusProvider =
+    NotifierProvider<SettingsFocusNotifier, SettingsFocusRequest?>(
+      SettingsFocusNotifier.new,
+    );
+
 /// Индекс проиндексированных файлов (для обзорной панели дашборда).
 final indexEntriesProvider = StreamProvider<List<FileIndexEntry>>((ref) {
   return ref.watch(appServicesProvider).db.watchIndexEntries();

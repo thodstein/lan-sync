@@ -457,6 +457,20 @@ void main() {
         );
         expect(badTtl.statusCode, 400);
 
+        // Тело JSON больше лимита отклоняется без раздувания памяти.
+        final oversized = await s.request(
+          'POST',
+          'api/share-links',
+          token: s.token,
+          jsonBody: <String, dynamic>{
+            'relativePath': 'documents/2026/12/report.txt',
+            'note': 'x' * (WebAccessService.maxJsonBodyBytes + 128),
+          },
+        );
+        expect(oversized.statusCode, 400);
+        final stillAlive = await s.request('GET', 'api/status', token: s.token);
+        expect(stillAlive.statusCode, 200);
+
         final revokeAll = await s.request(
           'POST',
           'api/share-links/revoke-all',

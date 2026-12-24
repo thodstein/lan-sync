@@ -2399,4 +2399,56 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'Загрузка…': 'Loading…',
   'Переключение разделов': 'Switch sections',
   'Быстрый переход к дашборду, категориям, паролям, чату, устройствам и журналу.': 'Quickly jump to dashboard, categories, passwords, chat, devices and logs.',
+  'Оформление, язык и тема': 'Appearance, language and theme',
+  'Recovery Key Vault': 'Vault Recovery Key',
+  'Тихие часы и расписание': 'Quiet hours and schedule',
+  'Веб-доступ, PWA и HTTPS (TLS)': 'Web access, PWA and HTTPS (TLS)',
+  'Удалённый доступ через relay': 'Remote access via relay',
+  'Резервные копии 3-2-1, аудит и самовосстановление':
+      '3-2-1 backups, audit and self-healing',
+  'Язык интерфейса, светлая/тёмная тема и акцентный цвет':
+      'Interface language, light/dark theme and accent color',
+  'QR-код, 6-значный код и список сопряжённых устройств':
+      'QR code, 6-digit code and paired devices list',
+  'SSID/BSSID и автосинхронизация только в доверенных Wi-Fi сетях':
+      'SSID/BSSID and auto-sync only on trusted Wi-Fi networks',
+  'Вход по биометрии, смена PIN-кода и таймаут автоблокировки':
+      'Biometric sign-in, PIN change and auto-lock timeout',
+  'Ключ восстановления Vault: создать, перегенерировать, восстановить доступ':
+      'Vault Recovery Key: create, regenerate, restore access',
+  'Уведомления Android на ПК, только важные и игнор-список':
+      'Android notifications on PC, important only and ignore list',
+  'Пароли и TOTP в приложениях и браузере на Android':
+      'Passwords and TOTP in apps and browser on Android',
+  'Политика при конфликте версий файлов':
+      'Policy for conflicting file versions',
+  'Тихие часы, дни синхронизации и лимит размера файла':
+      'Quiet hours, sync days and file size limit',
+  'Триггеры, действия, cron, скрипты и история срабатываний':
+      'Triggers, actions, cron, scripts and trigger history',
+  'Прямое подключение к Android-устройству без Wi-Fi роутера':
+      'Direct connection to an Android device without a Wi-Fi router',
+  'Сеть, мастер разрешений Android, автозапуск и брандмауэр':
+      'Network, Android permission wizard, autostart and firewall',
+  'Веб-кабинет, гостевой приём файлов, QR-вход и TLS':
+      'Web cabinet, guest file receiving, QR sign-in and TLS',
+  'Relay-туннель NAT traversal и статус подключения':
+      'Relay tunnel for NAT traversal and connection status',
+  'Шифрованные бэкапы, аудит безопасности и восстановление':
+      'Encrypted backups, security audit and recovery',
+  'Экспорт и импорт переносимых настроек без секретов':
+      'Export and import of portable settings without secrets',
+  'Канал stable/beta, автопроверка, установка и откат':
+      'Stable/beta channel, auto-check, install and rollback',
+  'PIN/QR, приём 5 минут, файлы и текст рядом без сопряжения':
+      'PIN/QR, 5-minute receive window, files and text nearby without pairing',
+  'Последние голосовые звонки LAN-чата': 'Recent LAN chat voice calls',
+  'Недопустимое число итераций PBKDF2 в резервной копии':
+      'Invalid PBKDF2 iteration count in the backup',
+  'Парольная фраза для импорта должна быть не короче 8 символов':
+      'The import passphrase must be at least 8 characters long',
+  'Недопустимое число итераций PBKDF2 в коде шаринга':
+      'Invalid PBKDF2 iteration count in the share code',
+  'Недопустимое число итераций Recovery Key в файле .lsyncvault':
+      'Invalid Recovery Key iteration count in the .lsyncvault file',
 };
