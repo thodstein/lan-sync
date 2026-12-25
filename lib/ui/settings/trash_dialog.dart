@@ -169,7 +169,9 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text('Предпросмотр доступен для изображений и текстовых файлов'),
+            content: Text(
+              'Предпросмотр доступен для изображений и текстовых файлов',
+            ),
           ),
         );
       return;
@@ -187,22 +189,24 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
         content = Image.file(
           File(path),
           fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) => const Center(
-            child: Text('Не удалось отобразить изображение'),
-          ),
+          errorBuilder: (context, error, stackTrace) =>
+              const Center(child: Text('Не удалось отобразить изображение')),
         );
       } else {
         final bytes = await File(path).readAsBytes();
         if (!mounted) {
           return;
         }
-        final clipped = bytes.length > 200 * 1024 ? bytes.sublist(0, 200 * 1024) : bytes;
+        final clipped = bytes.length > 200 * 1024
+            ? bytes.sublist(0, 200 * 1024)
+            : bytes;
         final text = utf8.decode(clipped, allowMalformed: true);
         content = SingleChildScrollView(
           padding: const EdgeInsets.all(12),
           child: SelectableText(
             text.isEmpty ? 'Файл пуст' : text,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
           ),
         );
       }
@@ -212,7 +216,11 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text(item.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(
+            item.fileName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           content: SizedBox(
             width: 720,
             height: 500,
@@ -224,8 +232,8 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
                 Text(
                   'Версия от ${formatDateTime(item.deletedAt)} · ${formatBytes(item.size)} · ${item.relativePath}',
                   style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
-                      ),
+                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -242,7 +250,9 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('Не удалось открыть версию: $error')));
+          ..showSnackBar(
+            SnackBar(content: Text('Не удалось открыть версию: $error')),
+          );
       }
     } finally {
       if (mounted) {
@@ -323,12 +333,14 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
         final bTime = groups[b]!.first.deletedAt;
         return bTime.compareTo(aTime);
       });
+    final screen = MediaQuery.sizeOf(context);
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       icon: const Icon(Icons.history_rounded),
       title: const Text('Машина времени: версии файлов (.lansync_trash)'),
       content: SizedBox(
-        width: 700,
-        height: 540,
+        width: (screen.width - 80).clamp(240.0, 700.0),
+        height: (screen.height - 180).clamp(260.0, 540.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -339,20 +351,34 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
                   'Файлов: ${items.length} (${groupKeys.length} путей) · ${formatBytes(totalBytes)}. '
                   'Каждый путь сгруппирован по версиям; восстановление возвращает выбранную версию на исходное место '
                   '(при занятом пути создаётся копия .conflict_Restored_…).',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                const Icon(Icons.schedule_rounded, size: 18),
-                const SizedBox(width: 8),
-                const Text('Срок хранения версий:'),
-                const SizedBox(width: 10),
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(Icons.schedule_rounded, size: 18),
+                    SizedBox(width: 8),
+                    Text('Срок хранения версий:'),
+                  ],
+                ),
                 DropdownButton<int>(
-                  value: _retentionOptions.contains(_retentionDays) ? _retentionDays : 14,
+                  value: _retentionOptions.contains(_retentionDays)
+                      ? _retentionDays
+                      : 14,
                   items: <DropdownMenuItem<int>>[
                     for (final days in _retentionOptions)
-                      DropdownMenuItem<int>(value: days, child: Text('$days дн.')),
+                      DropdownMenuItem<int>(
+                        value: days,
+                        child: Text('$days дн.'),
+                      ),
                   ],
                   onChanged: (value) {
                     if (value != null) {
@@ -368,61 +394,68 @@ class _TrashDialogState extends ConsumerState<TrashDialog> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   _error!,
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
                 ),
               ),
             Expanded(
               child: items == null
                   ? const Center(child: CircularProgressIndicator())
                   : items.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.inbox_rounded,
+                            size: 48,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Корзина пуста',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Сюда попадают перезаписанные и удалённые копии файлов на ПК.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: groupKeys.length,
+                      itemBuilder: (context, index) {
+                        final relativePath = groupKeys[index];
+                        final versions = groups[relativePath]!;
+                        final latest = versions.first;
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ExpansionTile(
+                            leading: const Icon(
+                              Icons.insert_drive_file_outlined,
+                            ),
+                            title: Text(
+                              latest.fileName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              'Версий: ${versions.length} · последняя ${formatDateTime(latest.deletedAt)}',
+                              style: theme.textTheme.bodySmall,
+                            ),
                             children: <Widget>[
-                              Icon(
-                                Icons.inbox_rounded,
-                                size: 48,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(height: 10),
-                              Text('Корзина пуста', style: theme.textTheme.titleMedium),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Сюда попадают перезаписанные и удалённые копии файлов на ПК.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
+                              for (final item in versions)
+                                _buildVersionTile(theme, item),
                             ],
                           ),
-                        )
-                      : ListView.builder(
-                          itemCount: groupKeys.length,
-                          itemBuilder: (context, index) {
-                            final relativePath = groupKeys[index];
-                            final versions = groups[relativePath]!;
-                            final latest = versions.first;
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              child: ExpansionTile(
-                                leading: const Icon(Icons.insert_drive_file_outlined),
-                                title: Text(
-                                  latest.fileName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(
-                                  'Версий: ${versions.length} · последняя ${formatDateTime(latest.deletedAt)}',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                children: <Widget>[
-                                  for (final item in versions)
-                                    _buildVersionTile(theme, item),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),

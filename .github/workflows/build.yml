@@ -43,6 +43,9 @@ jobs:
       - name: Dependency audit (lockfile policy)
         run: dart tool/dependency_audit.dart
 
+      - name: Localization scan (Text/context.tr)
+        run: dart tool/l10n_scan.dart
+
       - name: Generate SBOM (CycloneDX 1.5)
         run: dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 
@@ -51,6 +54,9 @@ jobs:
 
       - name: Coverage summary
         run: dart tool/coverage_summary.dart coverage/lcov.info
+
+      - name: Coverage gate (business logic >= 60%)
+        run: dart tool/coverage_gate.dart coverage/lcov.info --min 60
 
       - name: Upload coverage and SBOM
         uses: actions/upload-artifact@v7

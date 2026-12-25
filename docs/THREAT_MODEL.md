@@ -1,4 +1,4 @@
-# LAN Sync — модель угроз (v3.0.0)
+# LAN Sync — модель угроз (v3.5.0)
 
 Документ фиксирует активы, границы доверия, основные угрозы и реализованные
 меры защиты. Он дополняет навык `.opencode/skills/lan-sync-security/SKILL.md`
@@ -119,8 +119,29 @@
     подпись отклоняется. Неподписанный ZIP portable-сборки допускается только
     как неподписанный артефакт с проверенным SHA-256; при наличии подписи
     установщик/EXE проверяются.
+- Ротация ключа подписи манифеста: новый публичный ключ добавляется в
+  `updateManifestPublicKeys` под новым `keyId` (старый остаётся для проверки
+  старых релизов), секрет `UPDATE_MANIFEST_PRIVATE_KEY` меняется одновременно с
+  публикацией релиза; подписываемый payload включает `keyId`, поэтому подмена
+  `keyId` в манифесте ломает подпись. Процедура и проверка описаны в
+  `docs/UPDATES.md`; CI-шаг `verify_update_manifest.dart` проверяет подпись
+  опубликованного манифеста.
+- Windows Authenticode: `release.yml` при наличии секретов
+  `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` подписывает `lan_sync.exe`,
+  установщик и MSIX (`signtool` с SHA-256 и timestamp), а шаг
+  «Verify Windows signatures» проверяет `Get-AuthenticodeSignature` для EXE и
+  установщика и `signtool verify /pa /fd SHA256` для MSIX. Без сертификата
+  сборка остаётся неподписанной, а SHA-256 манифеста и подпись Ed25519
+  защищают обновление от подмены; пользователь предупреждается о SmartScreen.
 - CI: `apksigner verify` для APK при наличии ключа/в релизе; SBOM (CycloneDX
   1.5) и аудит lockfile (`tool/dependency_audit.dart`) — обязательные шаги.
+- Relay-сервер (`tool/relay_server.dart`) не имеет ключей и не хранит кадры:
+  `/health` и `/metrics` отдают только агрегированные счётчики без ID устройств
+  и содержимого; параметры `self`/`peer` валидируются по белому списку
+  символов и длине, число комнат и размер кадра ограничены (`maxRooms`,
+  `maxFrameBytes`), при превышении соединение закрывается кодом 1009.
+- Android: `targetSdk 36` (Android 16), edge-to-edge и predictive back
+  (`enableOnBackInvokedCallback=true`), `minSdk 29`; разрешения не расширены.
 
 ## 4. Остаточные риски и ограничения
 

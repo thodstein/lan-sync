@@ -2242,10 +2242,6 @@ class LanChatService {
 
   /// Помечает входящие сообщения прочитанными и отправляет квитанцию `chat_read`.
   Future<void> markIncomingRead() async {
-    final connection = await _connectionOrNull();
-    if (connection == null) {
-      return;
-    }
     final rows = await _db.getChatMessages();
     final ids = rows
         .where(
@@ -2257,6 +2253,12 @@ class LanChatService {
         .map((message) => message.id)
         .toList(growable: false);
     if (ids.isEmpty) {
+      return;
+    }
+    // Соединение запрашиваем только когда действительно есть непрочитанные:
+    // открытие чата без новых сообщений не должно инициировать discovery.
+    final connection = await _connectionOrNull();
+    if (connection == null) {
       return;
     }
     try {

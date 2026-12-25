@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lan_sync/core/updates/update_manifest.dart';
 import 'package:lan_sync/core/utils/deep_link.dart';
 import 'package:lan_sync/core/utils/path_sanitizer.dart';
 import 'package:lan_sync/network/pairing/pairing_service.dart';
@@ -361,6 +363,173 @@ void main() {
       }
     });
   });
+
+  group('Фаззинг манифеста обновления и Ed25519-подписи', () {
+    test('канонический payload не зависит от порядка ключей', () {
+      final first = <String, dynamic>{
+        'version': '3.5.0',
+        'build': 26,
+        'keyId': 'v1',
+        'assets': <String, dynamic>{
+          'android': <String, dynamic>{
+            'size': 10,
+            'name': 'lan-sync-android-universal.apk',
+            'sha256': 'a' * 64,
+          },
+          'windows': <String, dynamic>{
+            'name': 'lan-sync-windows-x64.zip',
+            'sha256': 'b' * 64,
+            'size': 20,
+          },
+        },
+        'signature': 'ignored',
+      };
+      final second = <String, dynamic>{
+        'signature': 'other',
+        'assets': <String, dynamic>{
+          'windows': <String, dynamic>{
+            'size': 20,
+            'sha256': 'b' * 64,
+            'name': 'lan-sync-windows-x64.zip',
+          },
+          'android': <String, dynamic>{
+            'sha256': 'a' * 64,
+            'name': 'lan-sync-android-universal.apk',
+            'size': 10,
+          },
+        },
+        'keyId': 'v1',
+        'build': 26,
+        'version': '3.5.0',
+      };
+      expect(
+        canonicalUpdateManifestPayload(first),
+        canonicalUpdateManifestPayload(second),
+      );
+      expect(
+        canonicalUpdateManifestPayload(first),
+        isNot(contains('signature')),
+      );
+    });
+
+    test('подпись отклоняет мутации, мусор и чужой ключ', () async {
+      final ed25519 = Ed25519();
+      final keyPair = await ed25519.newKeyPairFromSeed(
+        List<int>.generate(32, (i) => i + 11),
+      );
+      final publicKey = base64Encode((await keyPair.extractPublicKey()).bytes);
+      final otherKey = await ed25519.newKeyPairFromSeed(
+        List<int>.generate(32, (i) => i + 99),
+      );
+      final base = <String, dynamic>{
+        'version': '9.9.9',
+        'build': 999,
+        'keyId': 'v1',
+        'notes': 'release',
+        'assets': <String, dynamic>{
+          'android': <String, dynamic>{
+            'name': 'lan-sync-android-universal.apk',
+            'sha256': '0' * 64,
+            'size': 1024,
+          },
+        },
+      };
+      final signature = await ed25519.sign(
+        utf8.encode(canonicalUpdateManifestPayload(base)),
+        keyPair: keyPair,
+      );
+      final signed = <String, dynamic>{
+        ...base,
+        'signature': base64Encode(signature.bytes),
+      };
+      expect(
+        await verifyUpdateManifestSignature(signed, publicKeyBase64: publicKey),
+        isTrue,
+      );
+      final mutations = <Map<String, dynamic>>[
+        <String, dynamic>{...signed, 'version': '9.9.10'},
+        <String, dynamic>{...signed, 'build': 1000},
+        <String, dynamic>{...signed, 'notes': 'tampered'},
+        <String, dynamic>{...signed, 'keyId': 'v99'},
+        <String, dynamic>{...signed, 'injected': true},
+        <String, dynamic>{
+          ...signed,
+          'assets': <String, dynamic>{
+            'android': <String, dynamic>{
+              'name': 'evil.apk',
+              'sha256': '0' * 64,
+              'size': 1024,
+            },
+          },
+        },
+        <String, dynamic>{...signed, 'signature': 'A' * 88},
+        <String, dynamic>{...signed, 'signature': 'not-base64!'},
+      ];
+      for (final mutated in mutations) {
+        expect(
+          await verifyUpdateManifestSignature(
+            mutated,
+            publicKeyBase64: publicKey,
+          ),
+          isFalse,
+        );
+      }
+      expect(
+        await verifyUpdateManifestSignature(
+          signed,
+          publicKeyBase64: base64Encode(
+            (await otherKey.extractPublicKey()).bytes,
+          ),
+        ),
+        isFalse,
+      );
+      final random = Random(20261226);
+      for (var i = 0; i < 400; i++) {
+        final garbage = <String, dynamic>{
+          'version': fuzzString(random),
+          'build': random.nextInt(1 << 31),
+          'signature': base64Encode(
+            List<int>.generate(random.nextInt(80), (_) => random.nextInt(256)),
+          ),
+          'keyId': fuzzString(random),
+        };
+        expect(
+          await verifyUpdateManifestSignature(
+            garbage,
+            publicKeyBase64: publicKey,
+          ),
+          isFalse,
+        );
+      }
+      for (final bad in <Map<String, dynamic>>[
+        <String, dynamic>{},
+        <String, dynamic>{'signature': null},
+        <String, dynamic>{'signature': 123},
+        <String, dynamic>{'signature': ''},
+      ]) {
+        expect(
+          await verifyUpdateManifestSignature(bad, publicKeyBase64: publicKey),
+          isFalse,
+        );
+      }
+      // Повреждённый публичный ключ не должен приводить к исключению.
+      expect(
+        await verifyUpdateManifestSignature(signed, publicKeyBase64: 'bad-key'),
+        isFalse,
+      );
+    });
+  });
+}
+
+String fuzzString(Random random) {
+  const alphabet = 'abcXYZ0123../\\%-\x00\x7f';
+  final length = random.nextInt(24);
+  return String.fromCharCodes(
+    List<int>.generate(
+      length,
+      (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
+    ),
+  );
 }
 
 const List<String> _prefixes = <String>[

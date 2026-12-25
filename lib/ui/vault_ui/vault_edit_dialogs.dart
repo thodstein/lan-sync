@@ -195,38 +195,12 @@ class _PasswordEditDialogState extends ConsumerState<_PasswordEditDialog> {
   }
 
   Future<void> _saveProfile() async {
-    final controller = TextEditingController(
-      text: _selectedProfileId == null ? '' : 'Профиль',
-    );
     final name = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.bookmark_add_outlined),
-        title: const Text('Сохранить профиль генератора'),
-        content: SizedBox(
-          width: 380,
-          child: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: context.tr('Название профиля'),
-              prefixIcon: const Icon(Icons.label_outline_rounded),
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('Сохранить'),
-          ),
-        ],
+      builder: (dialogContext) => _ProfileNameDialog(
+        initialName: _selectedProfileId == null ? '' : 'Профиль',
       ),
     );
-    controller.dispose();
     if (name == null || !mounted) {
       return;
     }
@@ -733,6 +707,56 @@ class _PasswordEditDialogState extends ConsumerState<_PasswordEditDialog> {
           onPressed: _submit,
           icon: const Icon(Icons.save_outlined),
           label: const Text('Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileNameDialog extends StatefulWidget {
+  const _ProfileNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_ProfileNameDialog> createState() => _ProfileNameDialogState();
+}
+
+class _ProfileNameDialogState extends State<_ProfileNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.bookmark_add_outlined),
+      title: const Text('Сохранить профиль генератора'),
+      content: SizedBox(
+        width: 380,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: context.tr('Название профиля'),
+            prefixIcon: const Icon(Icons.label_outline_rounded),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Сохранить'),
         ),
       ],
     );

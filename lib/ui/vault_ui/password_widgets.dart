@@ -558,10 +558,14 @@ class _HealthChip extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 14, color: foreground),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: foreground),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: foreground),
+            ),
           ),
         ],
       ),

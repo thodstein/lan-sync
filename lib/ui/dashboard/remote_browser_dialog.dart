@@ -1009,7 +1009,9 @@ class _RemoteBrowserDialogState extends ConsumerState<RemoteBrowserDialog> {
     final isEmpty = _entries.isEmpty && _folders.isEmpty;
     final screen = MediaQuery.sizeOf(context);
     final dialogWidth = (screen.width - 32).clamp(280.0, 860.0);
-    final dialogHeight = (screen.height - 48).clamp(320.0, 660.0);
+    // На узких экранах панель поиска/действий занимает две строки, поэтому
+    // даём диалогу больше высоты (но не выходим за пределы экрана).
+    final dialogHeight = (screen.height - 32).clamp(320.0, 760.0);
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: SizedBox(

@@ -259,9 +259,21 @@ class BackupSchedulerService {
             message: message,
           );
         } catch (_) {}
+        if (!remindedToday) {
+          final preview = message.length > 220
+              ? '${message.substring(0, 220)}…'
+              : message;
+          await _sendNotification(
+            'LAN Sync: ошибка резервной копии',
+            'Плановая резервная копия не создана. $preview',
+          );
+          await _markReminded(nowUtc);
+          reminderSent = true;
+        }
         return BackupScheduleTickResult(
           outcome: BackupScheduleOutcome.error,
           message: message,
+          reminderSent: reminderSent,
         );
       }
     }

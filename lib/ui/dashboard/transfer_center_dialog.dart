@@ -4,9 +4,11 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
 import '../../network/transport/transfer_tuning.dart';
@@ -313,6 +315,29 @@ class _TransferCenterDialogState extends ConsumerState<TransferCenterDialog> {
     }
   }
 
+  Future<void> _setSpeedLimit(int value) async {
+    try {
+      final services = ref.read(appServicesProvider);
+      await services.db.updateSettings(
+        AppSettingsCompanion(bandwidthLimitMbPerSec: Value(value)),
+      );
+      // Применяем лимит к активным соединениям сразу, без ожидания нового
+      // цикла синхронизации.
+      await services.engine.reloadSettings();
+      if (!mounted) {
+        return;
+      }
+      _snack(
+        value <= 0
+            ? context.tr('Лимит скорости снят — применён сразу')
+            : '${context.tr('Лимит скорости')} $value ${context.tr('МБ/с')} — '
+                  '${context.tr('применён сразу')}',
+      );
+    } catch (_) {
+      _snack(context.tr('Не удалось изменить лимит скорости'));
+    }
+  }
+
   Widget _statChip(String label) {
     return Chip(
       label: Text(label),
@@ -332,6 +357,18 @@ class _TransferCenterDialogState extends ConsumerState<TransferCenterDialog> {
     final liveRecords =
         ref.watch(transfersProvider).asData?.value ?? widget.records;
     final snapshot = ref.watch(engineStateProvider).asData?.value;
+    final settings = ref.watch(settingsProvider).asData?.value;
+    final rawSpeedLimit = settings?.bandwidthLimitMbPerSec ?? 0;
+    final speedLimit = rawSpeedLimit < 0 ? 0 : rawSpeedLimit;
+    final speedOptions = <int>{
+      0,
+      1,
+      2,
+      5,
+      10,
+      25,
+      if (speedLimit > 0) speedLimit,
+    }.toList()..sort();
     final records = liveRecords;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -469,6 +506,53 @@ class _TransferCenterDialogState extends ConsumerState<TransferCenterDialog> {
                           }
                         },
                       ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.speed_rounded,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Лимит скорости:',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                    DropdownButton<int>(
+                      value: speedLimit,
+                      isDense: true,
+                      underline: const SizedBox.shrink(),
+                      items: <DropdownMenuItem<int>>[
+                        for (final value in speedOptions)
+                          DropdownMenuItem<int>(
+                            value: value,
+                            child: Text(
+                              value == 0
+                                  ? 'Без лимита'
+                                  : '$value ${context.tr('МБ/с')}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null && value != speedLimit) {
+                          unawaited(_setSpeedLimit(value));
+                        }
+                      },
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),

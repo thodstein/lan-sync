@@ -1,7 +1,7 @@
 # LAN Sync — локальная автосинхронизация файлов, контактов и паролей (Windows + Android)
 
 Единая кодовая база Flutter (Dart) для автоматической защищённой синхронизации новых файлов,
-контактов и паролей по категориям между ПК (Windows 10/11) и смартфоном (Android 10–15, API 29–35)
+контактов и паролей по категориям между ПК (Windows 10/11) и смартфоном (Android 10–16, API 29–36)
 в одной локальной сети Wi‑Fi/LAN без облачных серверов.
 
 ## Стек
@@ -56,7 +56,7 @@ D:\NahemShare
 ├─ android/
 │  ├─ settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew(.bat), gradle/wrapper/…
 │  └─ app/
-│     ├─ build.gradle.kts               # minSdk 29, targetSdk 35
+│     ├─ build.gradle.kts               # minSdk 29, targetSdk 36
 │     └─ src/main/
 │        ├─ AndroidManifest.xml         # все права, Share Intent (SEND / SEND_MULTIPLE), dataSync-служба
 │        ├─ kotlin/com/lansync/lan_sync/MainActivity.kt
@@ -419,6 +419,58 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   («Синхронизация… · Устройство», «Пауза», «Ожидание зарядки» и т.д.) через `setStatusText`; заголовок главного окна
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
+
+## Что нового в v3.5.0 (Android 16, локализация до паритета, покрытие ≥60%, P0–P3)
+
+- **Android 16 / API 36**: `compileSdk`/`targetSdk` подняты до 36, Kotlin
+  2.5.0, Gradle 9.9.4, `androidx.core:core` 1.20.0; в манифесте включён
+  `android:enableOnBackInvokedCallback="true"` (предиктивный «назад»).
+  Диапазон поддержки — Android 10–16 (API 29–36).
+- **Windows Authenticode**: в `release.yml` добавлена проверка подписи MSIX
+  через `signtool verify /pa /fd SHA256`; при наличии секретов
+  `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` подписываются exe,
+  установщик и MSIX, без сертификата workflow не падает и фиксирует статус
+  «не подписано» (инструкция — в `docs/THREAT_MODEL.md` и README).
+- **Качество и CI**: добавлен гейт покрытия бизнес-логики
+  (`tool/coverage_gate.dart`, порог 60%; фактически **74.1%** при общем
+  покрытии 53.7%), сводка `tool/coverage_summary.dart` выводит оба
+  показателя; CI-сканер `tool/l10n_scan.dart` проверяет перевод всех
+  статических `Text(...)`/`context.tr(...)` на en/de/es. Полный набор —
+  **427 тестов** (fuzz манифеста/подписи, relay, CSV Vault, dry-run правил,
+  clipboard privacy, UI-сценарии и диалоги, БД CRUD, фоновые сервисы).
+- **Локализация DE/ES до паритета с EN**: словари пополнены до паритета по
+  exact-строкам (1744 EN / 1805 DE / 1804 ES) и динамическим шаблонам
+  (524 EN / 532 DE / 532 ES), включая новые строки v3.5 и частые
+  динамические сообщения об ошибках; добавлены тесты паритета, отсутствия
+  кириллицы/дублей и перевода динамических шаблонов.
+- **Relay**: `tool/relay_server.dart` получил `/health`, `/metrics`
+  (Prometheus), валидацию ID комнат/устройств, лимит кадра 16 МиБ
+  (close 1009), лимит комнат 4096 (HTTP 503), счётчики соединений/пар/байт;
+  тесты `test/relay_server_test.dart`, обновлён `docs/RELAY.md`.
+- **Vault**: импорт CSV понимает заголовки Chrome/Edge, 1Password, KeePass,
+  BOM, OTPAuth-ссылки и fallback по позициям (шифрованные `.kdbx/.1pux`
+  предварительно экспортируются в CSV); UI-подсказка обновлена.
+- **Rules Engine**: dry-run правила (`RuleAutomationService.dryRunRule`) с
+  пошаговой проверкой условий/действий без изменения истории; диалог
+  «Проверка правила (dry-run)» в разделе автоматизации.
+- **Бэкапы**: при ошибке планового бэкапа `BackupSchedulerService` показывает
+  системное уведомление (не чаще раза в сутки).
+- **Приватность буфера**: TTL истории 24 ч, `clearHistory()`, маскирование
+  секретов в журнале; тесты `test/clipboard_privacy_test.dart`.
+- **Центр передач**: выбор лимита скорости на лету (Без лимита / 1 / 2 / 5 /
+  10 / 25 МБ/с) с немедленным применением через `engine.reloadSettings()`.
+- **UI/вёрстка**: исправлены переполнения в баннере восстановления Vault,
+  фильтрах журнала, `SkeletonList`, диалоге проводника, профиле надёжности,
+  корзине, чипе здоровья, диалогах устройств, а также утечка
+  `TextEditingController` в диалогах парольной фразы и имени профиля.
+- **Безопасность/документация**: `docs/THREAT_MODEL.md` обновлён до v3.5.0
+  (Authenticode/MSIX, ротация Ed25519, лимиты relay, Android 16); добавлены
+  `docs/DEV_SETUP.md` (локальная сборка/MSVC/обходной путь тестов) и
+  `docs/E2E_CHECKLIST.md` (ручной E2E-чек-лист Windows+Android и ограничения).
+- **Проверки v3.5.0:** `flutter analyze --no-pub` — 0 issues; `dart format`
+  чистый; `dart tool/l10n_scan.dart` — 988 статических строк переведены;
+  локальные тесты 427/427; CI: analyze, dependency audit, l10n scan, SBOM,
+  тесты с покрытием и гейтом, Android APK + apksigner, Windows x64.
 
 ## Что нового в v3.4.1 (чат на Android APK, автообновление на ПК)
 

@@ -51,11 +51,52 @@ server {
 }
 ```
 
+## Служебные эндпоинты, лимиты и мониторинг
+
+- `GET /health` — JSON-сводка (`status`, `uptimeSeconds`, `rooms`,
+  `waitingEndpoints`, `activeConnections`, `activePairs`, `connectionsTotal`,
+  `framesForwarded`, `bytesForwarded`, `maxFrameBytes`, `maxRooms`) для
+  балансировщика/проверок доступности. Не раскрывает ID устройств и содержимое.
+- `GET /metrics` — метрики Prometheus: `lansync_relay_rooms`,
+  `lansync_relay_waiting_endpoints`, `lansync_relay_active_connections`,
+  `lansync_relay_active_pairs`, `lansync_relay_connections_total`,
+  `lansync_relay_frames_forwarded_total`, `lansync_relay_bytes_forwarded_total`,
+  `lansync_relay_uptime_seconds`,
+  `lansync_relay_rejected_total{reason="..."}`.
+- Валидация: `self`/`peer` — 1–128 символов `[A-Za-z0-9._:-]`, должны
+  отличаться; при превышении `maxRooms` (4096) новый ожидающий сокет получает
+  `503`; кадр больше `maxFrameBytes` (16 МиБ) закрывает пару с кодом `1009`.
+- Relay только пересылает уже зашифрованные E2EE-кадры и не логирует их
+  содержимое.
+
+Пример Caddy с автоматическим TLS (Let's Encrypt) и healthcheck:
+
+```text
+relay.example.com {
+    reverse_proxy 127.0.0.1:8787
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+    }
+}
+```
+
+Nginx healthcheck:
+
+```nginx
+location = /health {
+    proxy_pass http://127.0.0.1:8787/health;
+    access_log off;
+}
+```
+
 ## Проверка
 
 - Два экземпляра приложения с включённым relay и одинаковым URL;
 - один экземпляр ждёт `self`/`peer` в комнате, второй подключается — кадры
   идут через relay, в журнале приложения появляется соединение;
-- тест `test/v2_features_test.dart` / `test/relay*` проверяет loopback-сценарий;
+- `test/relay_server_test.dart` проверяет loopback-сценарий: `/health`,
+  `/metrics`, валидацию параметров, pairing/пересылку и лимит кадра;
+- `test/v2_features_test.dart` — туннель `RelayTunnelService` поверх relay;
 - relay не должен логировать содержимое кадров и токены — только факт
   подключения/ожидания комнаты.

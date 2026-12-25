@@ -659,6 +659,20 @@ void main() {
           for (final log in logs) {
             expect(log.message, isNot(contains(phrase)));
           }
+          expect(result.reminderSent, isTrue);
+          expect(notifications, hasLength(1));
+          expect(notifications.first.title, 'LAN Sync: ошибка резервной копии');
+          expect(
+            notifications.first.body,
+            contains('Ошибка плановой резервной копии'),
+          );
+          expect(notifications.first.body, isNot(contains(phrase)));
+
+          // Повторный tick в тот же день не повторяет уведомление об ошибке.
+          final again = await scheduler.tick();
+          expect(again.outcome, BackupScheduleOutcome.error);
+          expect(again.reminderSent, isFalse);
+          expect(notifications, hasLength(1));
         } finally {
           await db.close();
           try {

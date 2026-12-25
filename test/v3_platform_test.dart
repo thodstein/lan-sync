@@ -268,8 +268,8 @@ void main() {
       );
       expect(find.text('Einstellungen'), findsOneWidget);
       expect(find.text('Abbrechen'), findsOneWidget);
-      // Непереведённая на немецкий строка берётся из английского словаря.
-      expect(find.text('Security audit'), findsOneWidget);
+      // С v3.5.0 строка переведена на немецкий (словари de/es до паритета с EN).
+      expect(find.text('Sicherheitsaudit'), findsOneWidget);
     });
 
     testWidgets('golden-smoke: рендер карточки темы в изображение', (

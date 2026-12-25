@@ -10,6 +10,7 @@ import 'dart:io' show Platform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
+import '../../core/rules/rule_automation_service.dart';
 import '../../core/rules/rules_engine.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
@@ -212,6 +213,24 @@ class _AutomationRulesSectionState
     }
   }
 
+  Future<void> _dryRun(AutomationRule rule) async {
+    try {
+      final result = await ref
+          .read(appServicesProvider)
+          .ruleAutomation
+          .dryRunRule(rule);
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _RuleDryRunDialog(rule: rule, result: result),
+      );
+    } catch (error) {
+      _snack('Не удалось выполнить проверку правила: $error');
+    }
+  }
+
   Future<void> _addTemplate(AutomationRule template) async {
     try {
       final rules = List<AutomationRule>.of(await _engine.loadRules());
@@ -390,6 +409,11 @@ class _AutomationRulesSectionState
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
+                          IconButton(
+                            tooltip: context.tr('Проверка правила (dry-run)'),
+                            onPressed: () => unawaited(_dryRun(rule)),
+                            icon: const Icon(Icons.fact_check_outlined),
+                          ),
                           Semantics(
                             label: 'Правило ${rule.name}',
                             child: Switch(
@@ -459,14 +483,17 @@ class _AutomationRulesSectionState
                       onPressed: () => unawaited(_refreshHistory()),
                       icon: const Icon(Icons.refresh_rounded),
                     ),
-                    TextButton.icon(
-                      onPressed: _history.isEmpty
-                          ? null
-                          : () => unawaited(_clearHistory()),
-                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                      label: Text(context.tr('Очистить историю')),
-                    ),
                   ],
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _history.isEmpty
+                        ? null
+                        : () => unawaited(_clearHistory()),
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                    label: Text(context.tr('Очистить историю')),
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -1383,6 +1410,180 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
         FilledButton(
           onPressed: _submit,
           child: const Text('Сохранить правило'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RuleDryRunDialog extends StatelessWidget {
+  const _RuleDryRunDialog({required this.rule, required this.result});
+
+  final AutomationRule rule;
+  final RuleDryRunResult result;
+
+  Widget _bulletSection(
+    ThemeData theme,
+    String title,
+    List<String> items,
+    IconData icon,
+    Color color,
+  ) {
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(icon, size: 16, color: color),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(item, style: theme.textTheme.bodySmall)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final statusColor = !result.valid
+        ? scheme.error
+        : result.wouldTriggerNow == true
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+    final statusIcon = !result.valid
+        ? Icons.error_outline_rounded
+        : result.wouldTriggerNow == true
+        ? Icons.play_circle_outline_rounded
+        : result.wouldTriggerNow == false
+        ? Icons.pause_circle_outline_rounded
+        : Icons.info_outline_rounded;
+    return AlertDialog(
+      icon: const Icon(Icons.fact_check_outlined),
+      title: const Text('Проверка правила (dry-run)'),
+      content: SizedBox(
+        width: 540,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Правило',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                rule.name,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${rule.type.label} · ${rule.action.label} · ${rule.conditionLabel}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(statusIcon, color: statusColor, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            result.statusLabel,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: statusColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            result.summary,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _bulletSection(
+                theme,
+                'Ошибки',
+                result.errors,
+                Icons.error_outline_rounded,
+                scheme.error,
+              ),
+              _bulletSection(
+                theme,
+                'Предупреждения',
+                result.warnings,
+                Icons.warning_amber_rounded,
+                scheme.tertiary,
+              ),
+              _bulletSection(
+                theme,
+                'Шаги проверки',
+                result.steps,
+                Icons.check_circle_outline_rounded,
+                scheme.primary,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Dry-run не выполняет действие и не изменяет историю срабатываний.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Закрыть'),
         ),
       ],
     );

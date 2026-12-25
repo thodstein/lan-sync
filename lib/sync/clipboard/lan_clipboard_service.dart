@@ -45,9 +45,26 @@ class LanClipboardService {
   /// Поток событий LAN Clipboard (отправленные и полученные).
   Stream<ClipboardEvent> get events => _eventsController.stream;
 
-  /// Последние события (новые первыми).
-  List<ClipboardEvent> get history =>
-      List<ClipboardEvent>.unmodifiable(_history);
+  /// Срок хранения событий LAN Clipboard в памяти (новые первыми).
+  static const Duration historyTtl = Duration(hours: 24);
+
+  /// Последние события (новые первыми), не старше [historyTtl].
+  List<ClipboardEvent> get history {
+    _pruneHistory();
+    return List<ClipboardEvent>.unmodifiable(_history);
+  }
+
+  /// Очищает локальную историю событий LAN Clipboard.
+  void clearHistory() {
+    _history.clear();
+  }
+
+  void _pruneHistory() {
+    final now = _clock().toUtc();
+    _history.removeWhere(
+      (event) => now.difference(event.receivedAt) > historyTtl,
+    );
+  }
 
   bool get hasConnection {
     final connection = _activeConnection;
@@ -204,7 +221,7 @@ class LanClipboardService {
     _record(event);
     _scheduleLocalClear(text, seconds);
     await _log(
-      fileName: _preview(text),
+      fileName: _logPreview(text),
       direction: 'clipboard',
       message:
           'Текст отправлен через LAN Clipboard; автоочистка буфера через $seconds с.',
@@ -239,7 +256,7 @@ class LanClipboardService {
     );
     _record(event);
     await _log(
-      fileName: _preview(text),
+      fileName: _logPreview(text),
       direction: 'clipboard',
       message: autoReceive
           ? 'Текст получен через LAN Clipboard и помещён в буфер; автоочистка через $seconds с.'
@@ -263,12 +280,22 @@ class LanClipboardService {
 
   void _record(ClipboardEvent event) {
     _history.insert(0, event);
+    _pruneHistory();
     if (_history.length > 20) {
       _history.removeRange(20, _history.length);
     }
     if (!_eventsController.isClosed) {
       _eventsController.add(event);
     }
+  }
+
+  /// Превью для журнала: секретные строки маскируются, чтобы пароли/токены
+  /// не оставались в истории синхронизации.
+  String _logPreview(String text) {
+    if (isSensitiveAutoSendText(text)) {
+      return 'Содержимое скрыто (похоже на секрет)';
+    }
+    return _preview(text);
   }
 
   String _preview(String text) {

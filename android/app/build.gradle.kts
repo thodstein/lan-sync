@@ -18,7 +18,7 @@ if (hasReleaseKeystore) {
 android {
     namespace = "com.lansync.lan_sync"
     // permission_handler_android и receive_sharing_intent требуют compileSdk 37
-    // (обратно совместим с targetSdk 35 / Android 10–15).
+    // (поддержка Android 10–16, API 29–36).
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
@@ -29,9 +29,9 @@ android {
 
     defaultConfig {
         applicationId = "com.lansync.lan_sync"
-        // LAN Sync поддерживает Android 10–15 (API 29–35).
+        // LAN Sync поддерживает Android 10–16 (API 29–36).
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -51,11 +51,12 @@ android {
         release {
             // Если android/key.properties отсутствует (локальная сборка/CI без секретов),
             // release подписывается debug-ключом и готов к тестовой установке.
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig =
+                if (hasReleaseKeystore) {
+                    signingConfigs.getByName("release")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
         }
     }
 }
@@ -68,7 +69,7 @@ kotlin {
 
 dependencies {
     // FileProvider для встроенного обновления APK (MainActivity.installApk).
-    implementation("androidx.core:core:1.15.0")
+    implementation("androidx.core:core:1.20.0")
 }
 
 flutter {

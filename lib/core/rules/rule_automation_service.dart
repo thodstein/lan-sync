@@ -125,6 +125,42 @@ class _TriggerEvent {
   final String groupId;
 }
 
+/// Результат dry-run проверки правила: действие не выполняется, история и
+/// состояние триггеров не изменяются.
+class RuleDryRunResult {
+  const RuleDryRunResult({
+    required this.valid,
+    required this.summary,
+    this.wouldTriggerNow,
+    this.errors = const <String>[],
+    this.warnings = const <String>[],
+    this.steps = const <String>[],
+  });
+
+  final bool valid;
+
+  /// `true` — условие выполнено сейчас; `false` — нет; `null` — правило
+  /// зависит от будущего события или контекста, который недоступен.
+  final bool? wouldTriggerNow;
+  final String summary;
+  final List<String> errors;
+  final List<String> warnings;
+  final List<String> steps;
+
+  String get statusLabel {
+    if (!valid) {
+      return 'Есть ошибки';
+    }
+    if (wouldTriggerNow == true) {
+      return 'Сработает сейчас';
+    }
+    if (wouldTriggerNow == false) {
+      return 'Сейчас не сработает';
+    }
+    return 'Условия корректны';
+  }
+}
+
 /// Сервис выполнения событийных правил.
 ///
 /// Конструктор принимает инъекции колбэков и потоков, чтобы сервис был
@@ -378,6 +414,343 @@ class RuleAutomationService {
   /// Событие завершения синхронизации (например, переход `isBusy` true→false).
   Future<void> handleSyncCompleted() {
     return _runEnqueued(_evaluateSyncCompletedRules);
+  }
+
+  /// Проверяет правило без выполнения действия и без записи в историю.
+  ///
+  /// Валидирует обязательные поля и условия, проверяет готовность действия
+  /// (разрешение скрипта, заданный текст, обработчики) и по возможности
+  /// оценивает, сработало бы правило в текущем контексте. Для источников
+  /// контекста можно передать [nowLocal], [currentSsid], [connectedPeerIds]
+  /// (иначе используются часы сервиса и провайдеры подключений/сети).
+  Future<RuleDryRunResult> dryRunRule(
+    AutomationRule rule, {
+    DateTime? nowLocal,
+    String? currentSsid,
+    Set<String>? connectedPeerIds,
+  }) async {
+    final errors = <String>[];
+    final warnings = <String>[];
+    final steps = <String>[];
+    bool? wouldTriggerNow;
+
+    if (rule.name.trim().isEmpty) {
+      errors.add('Не задано название правила');
+    }
+    final isEvent = rule.isEventTrigger;
+    final legacyAction =
+        rule.action == AutomationRuleAction.pause ||
+        rule.action == AutomationRuleAction.allow ||
+        rule.action == AutomationRuleAction.skip;
+    if (isEvent && legacyAction) {
+      errors.add(
+        'Для событийного правила действие «${rule.action.label}» не выполняется — выберите уведомление, синхронизацию, отправку или скрипт',
+      );
+    }
+    if (!isEvent && !legacyAction) {
+      errors.add(
+        'Для правила типа «${rule.type.label}» поддерживаются только действия «Отложить / запретить», «Разрешить» и «Пропускать»',
+      );
+    }
+
+    switch (rule.type) {
+      case AutomationRuleType.schedule:
+        final hasStart = rule.startMinute >= 0;
+        final hasEnd = rule.endMinute >= 0;
+        if (rule.startMinute > 1439 || rule.endMinute > 1439) {
+          errors.add('Окно времени должно быть в пределах 00:00–23:59');
+        }
+        if (hasStart != hasEnd) {
+          warnings.add(
+            'Задана только одна граница окна времени — окно не применяется',
+          );
+        }
+      case AutomationRuleType.network:
+        if (!rule.requireTrusted && rule.ssidPattern.trim().isEmpty) {
+          errors.add(
+            'Укажите маску SSID или включите «Только доверенные сети»',
+          );
+        }
+      case AutomationRuleType.device:
+        if (rule.devicePattern.trim().isEmpty && rule.platform.trim().isEmpty) {
+          errors.add('Укажите маску устройства или платформу');
+        }
+      case AutomationRuleType.filter:
+        if (rule.category.trim().isEmpty &&
+            rule.pattern.trim().isEmpty &&
+            rule.minSizeMb <= 0 &&
+            rule.maxSizeMb <= 0) {
+          errors.add('Задайте хотя бы одно условие фильтра файлов');
+        }
+        if (rule.minSizeMb > 0 &&
+            rule.maxSizeMb > 0 &&
+            rule.minSizeMb > rule.maxSizeMb) {
+          errors.add('Минимальный размер больше максимального');
+        }
+      case AutomationRuleType.cron:
+        final cronError = CronExpression.validate(rule.cronExpression);
+        if (cronError != null) {
+          errors.add('Некорректное cron-выражение: $cronError');
+        }
+      case AutomationRuleType.chatEvent:
+        final kind = rule.chatEventKind.trim().toLowerCase();
+        if (!const <String>{
+          '',
+          'text',
+          'attachment',
+          'voice',
+          'group',
+        }.contains(kind)) {
+          errors.add('Неизвестный тип события чата: «$kind»');
+        }
+      case AutomationRuleType.deviceConnected:
+      case AutomationRuleType.networkChanged:
+      case AutomationRuleType.syncCompleted:
+        break;
+    }
+
+    if (rule.cooldownSeconds < 0 || rule.cooldownSeconds > 3600) {
+      errors.add('Пауза между срабатываниями должна быть от 0 до 3600 секунд');
+    }
+
+    // Готовность действия.
+    switch (rule.action) {
+      case AutomationRuleAction.notify:
+        if (notify == null) {
+          warnings.add('Обработчик уведомлений не настроен в этой среде');
+        }
+      case AutomationRuleAction.findDevice:
+        if (findDevice == null) {
+          warnings.add('Обработчик поиска устройства не настроен в этой среде');
+        }
+      case AutomationRuleAction.syncNow:
+        if (syncNow == null) {
+          warnings.add('Обработчик синхронизации не настроен в этой среде');
+        }
+      case AutomationRuleAction.sendChat:
+        if (rule.message.trim().isEmpty &&
+            rule.type != AutomationRuleType.chatEvent) {
+          errors.add('Укажите текст сообщения для чата');
+        }
+        if (sendChat == null) {
+          warnings.add('Обработчик отправки в чат не настроен в этой среде');
+        }
+      case AutomationRuleAction.sendClipboard:
+        if (rule.message.trim().isEmpty) {
+          errors.add('Укажите текст для буфера обмена');
+        }
+        if (sendClipboard == null) {
+          warnings.add(
+            'Обработчик отправки в буфер обмена не настроен в этой среде',
+          );
+        }
+      case AutomationRuleAction.cleanup:
+        if (cleanup == null) {
+          warnings.add('Обработчик очистки не настроен в этой среде');
+        }
+      case AutomationRuleAction.runScript:
+        final path = rule.scriptPath.trim();
+        if (path.isEmpty) {
+          errors.add('Укажите путь к скрипту');
+        } else if (!_isWindowsProvider()) {
+          errors.add('Действие «Запустить скрипт» доступно только на Windows');
+        } else {
+          var approved = false;
+          try {
+            approved = await _engine.isScriptApproved(path);
+          } catch (_) {
+            approved = false;
+          }
+          if (!approved) {
+            errors.add(
+              'Скрипт не разрешён: $path (разрешите его в редакторе правила)',
+            );
+          }
+        }
+      case AutomationRuleAction.pause:
+      case AutomationRuleAction.allow:
+      case AutomationRuleAction.skip:
+        break;
+    }
+
+    steps.add('Триггер: ${rule.type.label} · ${rule.conditionLabel}');
+    steps.add('Действие: ${rule.action.label}');
+    if (rule.message.trim().isNotEmpty) {
+      final preview = _truncateText(rule.message.trim(), 160);
+      steps.add('Текст действия: $preview');
+    }
+    if (rule.cooldownSeconds > 0) {
+      steps.add('Cooldown между срабатываниями: ${rule.cooldownSeconds} с');
+    }
+
+    if (errors.isEmpty) {
+      if (!rule.enabled) {
+        wouldTriggerNow = false;
+        steps.add('Правило выключено переключателем — срабатывания не будет.');
+      } else {
+        switch (rule.type) {
+          case AutomationRuleType.schedule:
+          case AutomationRuleType.network:
+          case AutomationRuleType.device:
+          case AutomationRuleType.filter:
+            wouldTriggerNow = null;
+            steps.add(
+              'Правило применяется при автосинхронизации или приёме манифеста; '
+              'dry-run подтвердил корректность его условий.',
+            );
+          case AutomationRuleType.deviceConnected:
+            Set<String>? ids = connectedPeerIds;
+            if (ids == null && connectionIdsProvider != null) {
+              try {
+                ids = await connectionIdsProvider!();
+              } catch (_) {
+                ids = null;
+              }
+            }
+            if (ids == null) {
+              warnings.add(
+                'Нет источника списка подключённых устройств — срабатывание сейчас не оценить',
+              );
+            } else if (ids.isEmpty) {
+              wouldTriggerNow = false;
+              steps.add('Сейчас подключённых устройств нет.');
+            } else {
+              final pattern = rule.devicePattern.trim();
+              final matchedIds = pattern.isEmpty
+                  ? ids.toList()
+                  : ids.where((id) => ruleGlobMatch(pattern, id)).toList();
+              if (matchedIds.isEmpty) {
+                wouldTriggerNow = false;
+                steps.add(
+                  'Ни одно из подключённых устройств (${ids.length}) не совпадает с маской «$pattern».',
+                );
+              } else if (rule.platform.trim().isNotEmpty) {
+                wouldTriggerNow = null;
+                steps.add(
+                  'Сейчас есть подходящие по ID устройства (${matchedIds.length}); платформа проверится в момент подключения.',
+                );
+              } else {
+                wouldTriggerNow = true;
+                steps.add(
+                  'Условие выполнено для ${matchedIds.length} подключённых устройств; правило сработает при подключении подходящего устройства.',
+                );
+              }
+            }
+          case AutomationRuleType.networkChanged:
+            String? ssid = currentSsid;
+            if (ssid == null && ssidProvider != null) {
+              try {
+                ssid = await ssidProvider!();
+              } catch (_) {
+                ssid = null;
+              }
+            }
+            final normalized = (ssid ?? '').trim();
+            if (normalized.isEmpty) {
+              warnings.add(
+                'Нет данных о текущей сети — срабатывание сейчас не оценить',
+              );
+            } else {
+              final pattern = rule.ssidPattern.trim();
+              final matches =
+                  pattern.isEmpty || ruleGlobMatch(pattern, normalized);
+              wouldTriggerNow = matches;
+              steps.add(
+                matches
+                    ? 'Текущая сеть «$normalized» совпадает с условием.'
+                    : 'Текущая сеть «$normalized» не совпадает с маской «$pattern».',
+              );
+            }
+          case AutomationRuleType.syncCompleted:
+            wouldTriggerNow = null;
+            steps.add(
+              'Сработает при следующем завершении синхронизации (событие).',
+            );
+          case AutomationRuleType.cron:
+            final now = (nowLocal ?? _clock().toLocal());
+            final cron = CronExpression.parse(rule.cronExpression);
+            final matches = cron.matches(now);
+            wouldTriggerNow = matches;
+            steps.add(
+              matches
+                  ? 'Текущее время ${_formatDateTimeShort(now)} совпадает с cron-выражением.'
+                  : 'Текущее время ${_formatDateTimeShort(now)} не совпадает с cron-выражением.',
+            );
+            final next = _nextCronMatch(cron, now, const Duration(days: 7));
+            steps.add(
+              next == null
+                  ? 'В ближайшие 7 дней совпадений по cron не найдено.'
+                  : 'Ближайшее срабатывание: ${_formatDateTimeShort(next)}.',
+            );
+          case AutomationRuleType.chatEvent:
+            wouldTriggerNow = null;
+            final kind = rule.chatEventKind.trim().toLowerCase();
+            final kindText = switch (kind) {
+              '' => 'любое входящее сообщение',
+              'text' => 'входящее текстовое сообщение',
+              'attachment' => 'входящее сообщение с вложением',
+              'voice' => 'входящее голосовое сообщение',
+              'group' => 'входящее сообщение в группе',
+              _ => 'сообщение типа «$kind»',
+            };
+            final sender = rule.devicePattern.trim();
+            steps.add(
+              sender.isEmpty
+                  ? 'Ожидает: $kindText.'
+                  : 'Ожидает: $kindText от отправителя «$sender».',
+            );
+        }
+      }
+    }
+
+    final String summary;
+    if (errors.isNotEmpty) {
+      summary = 'Правило содержит ошибки — срабатывание невозможно, пока они не исправлены.';
+    } else if (wouldTriggerNow == true) {
+      summary = 'Условие выполнено сейчас — правило готово к срабатыванию.';
+    } else if (wouldTriggerNow == false) {
+      summary = 'Сейчас условие не выполнено — правило не сработает.';
+    } else {
+      summary =
+          'Условия корректны; срабатывание зависит от события или контекста.';
+    }
+    return RuleDryRunResult(
+      valid: errors.isEmpty,
+      summary: summary,
+      wouldTriggerNow: wouldTriggerNow,
+      errors: List<String>.unmodifiable(errors),
+      warnings: List<String>.unmodifiable(warnings),
+      steps: List<String>.unmodifiable(steps),
+    );
+  }
+
+  DateTime? _nextCronMatch(
+    CronExpression cron,
+    DateTime from,
+    Duration horizon,
+  ) {
+    final start = DateTime(
+      from.year,
+      from.month,
+      from.day,
+      from.hour,
+      from.minute,
+    ).add(const Duration(minutes: 1));
+    final limit = start.add(horizon);
+    var candidate = start;
+    while (!candidate.isAfter(limit)) {
+      if (cron.matches(candidate)) {
+        return candidate;
+      }
+      candidate = candidate.add(const Duration(minutes: 1));
+    }
+    return null;
+  }
+
+  String _formatDateTimeShort(DateTime value) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(value.day)}.${two(value.month)} '
+        '${two(value.hour)}:${two(value.minute)}';
   }
 
   /// Событие входящего сообщения LAN-чата (исходящие игнорируются).

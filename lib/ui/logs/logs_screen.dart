@@ -211,47 +211,75 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
-        DropdownButton<String?>(
-          value: _categoryFilter,
-          items: <DropdownMenuItem<String?>>[
-            const DropdownMenuItem<String?>(
-              value: null,
-              child: Text('Все категории'),
-            ),
-            const DropdownMenuItem<String?>(
-              value: 'system',
-              child: Text('Система'),
-            ),
-            for (final category in FileCategory.values)
-              DropdownMenuItem<String?>(
-                value: category.name,
-                child: Text(category.label),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: DropdownButton<String?>(
+            value: _categoryFilter,
+            isExpanded: true,
+            items: <DropdownMenuItem<String?>>[
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text(
+                  'Все категории',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-          ],
-          onChanged: (value) {
-            setState(() {
-              _categoryFilter = value;
-            });
-          },
+              const DropdownMenuItem<String?>(
+                value: 'system',
+                child: Text(
+                  'Система',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              for (final category in FileCategory.values)
+                DropdownMenuItem<String?>(
+                  value: category.name,
+                  child: Text(
+                    category.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              setState(() {
+                _categoryFilter = value;
+              });
+            },
+          ),
         ),
-        DropdownButton<SyncLogStatus?>(
-          value: _statusFilter,
-          items: <DropdownMenuItem<SyncLogStatus?>>[
-            const DropdownMenuItem<SyncLogStatus?>(
-              value: null,
-              child: Text('Все статусы'),
-            ),
-            for (final status in SyncLogStatus.values)
-              DropdownMenuItem<SyncLogStatus?>(
-                value: status,
-                child: Text(status.label),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: DropdownButton<SyncLogStatus?>(
+            value: _statusFilter,
+            isExpanded: true,
+            items: <DropdownMenuItem<SyncLogStatus?>>[
+              const DropdownMenuItem<SyncLogStatus?>(
+                value: null,
+                child: Text(
+                  'Все статусы',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-          ],
-          onChanged: (value) {
-            setState(() {
-              _statusFilter = value;
-            });
-          },
+              for (final status in SyncLogStatus.values)
+                DropdownMenuItem<SyncLogStatus?>(
+                  value: status,
+                  child: Text(
+                    status.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              setState(() {
+                _statusFilter = value;
+              });
+            },
+          ),
         ),
         OutlinedButton.icon(
           onPressed: _busy ? null : _exportDiagnostics,

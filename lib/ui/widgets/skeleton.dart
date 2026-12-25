@@ -94,12 +94,18 @@ class SkeletonList extends StatelessWidget {
       container: true,
       label: context.tr('Загрузка…'),
       child: ExcludeSemantics(
-        child: ListView.builder(
-          padding: padding,
-          shrinkWrap: true,
+        // Column вместо ListView(shrinkWrap): скелетоны используются внутри
+        // AlertDialog/Dialog, где IntrinsicWidth не умеет измерять
+        // shrink-wrapping viewport.
+        child: SingleChildScrollView(
           physics: const NeverScrollableScrollPhysics(),
-          itemCount: itemCount,
-          itemBuilder: (_, _) => SkeletonCard(lines: lines),
+          padding: padding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (var i = 0; i < itemCount; i++) SkeletonCard(lines: lines),
+            ],
+          ),
         ),
       ),
     );

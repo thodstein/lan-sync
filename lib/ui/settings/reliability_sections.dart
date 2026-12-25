@@ -617,6 +617,7 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                           Expanded(
                             child: DropdownButtonFormField<TransportProfile>(
                               initialValue: _profile,
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'Профиль скорости',
                                 prefixIcon: Icon(Icons.speed_rounded),
@@ -627,6 +628,8 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                                     value: profile,
                                     child: Text(
                                       '${profile.label} — ${profile.description}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                               ],

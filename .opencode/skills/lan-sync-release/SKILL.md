@@ -25,13 +25,23 @@ description: Prepare, push and publish a LAN Sync release (version bump, README,
 
 ```powershell
 $env:Path = "D:\tools\flutter\bin;D:\tools\flutter\bin\cache\dart-sdk\bin;" + $env:Path
+dart format lib test tool
 flutter analyze --no-pub
+dart tool/l10n_scan.dart
+flutter test --no-pub --coverage   # требует MSVC/SQLCipher; см. docs/DEV_SETUP.md
+dart tool/coverage_summary.dart coverage/lcov.info
+dart tool/coverage_gate.dart coverage/lcov.info --min 60
 git add -A
 git commit -m "release(vX.Y.Z): ..."
 git push origin main
 ```
 
-Ожидай `No issues found!`. Локальный `flutter test` без MSVC не работает — тесты идут в CI.
+Ожидай `No issues found!`, `l10n_scan` без замечаний и прохождение гейта
+покрытия бизнес-логики ≥60%. Локальный `flutter test` без MSVC/SQLCipher
+не работает (обходной путь для проверки без нативной сборки описан в
+`docs/DEV_SETUP.md`); в этом случае тесты идут в CI. Секреты
+`WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` опциональны: без них
+Windows-артефакты собираются неподписанными, а verify-шаг фиксирует статус.
 
 ## 3. Дождись зелёного CI на коммите релиза
 

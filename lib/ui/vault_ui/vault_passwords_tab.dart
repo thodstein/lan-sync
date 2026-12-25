@@ -348,7 +348,8 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
     try {
       final file = await FilePicker.pickFile(
-        dialogTitle: 'Выберите CSV-файл паролей (Chrome/Edge)',
+        dialogTitle:
+            'Выберите CSV-файл паролей (Chrome/Edge, 1Password, KeePass)',
         type: FileType.custom,
         allowedExtensions: const <String>['csv'],
       );
@@ -1165,7 +1166,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   Text(
                     'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. '
                     'Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. '
-                    'Поддерживаются импорт/экспорт CSV (Chrome/Edge) и слияние записей между устройствами по id и updatedAt.',
+                    'Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt. Зашифрованные .kdbx/.1pux сначала экспортируйте в CSV из менеджера паролей.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -1208,25 +1209,37 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
               color: scheme.tertiaryContainer,
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Icon(Icons.key_rounded, color: scheme.onTertiaryContainer),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        !_hasRecoveryKey
-                            ? 'Хранилище получено с сопряжённого устройства. Создайте локальный ключ восстановления и сохраните его.'
-                            : 'Ключ восстановления не подтверждён. Сохраните 25 слов Recovery Key.',
-                        style: TextStyle(color: scheme.onTertiaryContainer),
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(
+                          Icons.key_rounded,
+                          color: scheme.onTertiaryContainer,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            !_hasRecoveryKey
+                                ? 'Хранилище получено с сопряжённого устройства. Создайте локальный ключ восстановления и сохраните его.'
+                                : 'Ключ восстановления не подтверждён. Сохраните 25 слов Recovery Key.',
+                            style: TextStyle(color: scheme.onTertiaryContainer),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonal(
-                      onPressed: _busy ? null : _regenerateRecoveryKey,
-                      child: Text(
-                        !_hasRecoveryKey
-                            ? 'Создать ключ'
-                            : 'Показать новый ключ',
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonal(
+                        onPressed: _busy ? null : _regenerateRecoveryKey,
+                        child: Text(
+                          !_hasRecoveryKey
+                              ? 'Создать ключ'
+                              : 'Показать новый ключ',
+                        ),
                       ),
                     ),
                   ],

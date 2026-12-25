@@ -203,14 +203,19 @@ void main() {
       expect(translateRu('Настройки', languageCode: 'es'), 'Ajustes');
       expect(translateRu('Отмена', languageCode: 'de'), 'Abbrechen');
       expect(translateRu('Отмена', languageCode: 'es'), 'Cancelar');
-      // Неточный перевод падает в полный английский словарь, не в русский.
+      // С v3.5.0 словари de/es заполнены до паритета с EN.
       expect(
         translateRu('Аудит безопасности', languageCode: 'de'),
-        'Security audit',
+        'Sicherheitsaudit',
       );
       expect(
         translateRu('Аудит безопасности', languageCode: 'es'),
-        'Security audit',
+        'Auditoría de seguridad',
+      );
+      // Неизвестная строка (которой нет даже в EN) падает в английский словарь.
+      expect(
+        translateRu('Совершенно новый текст 123', languageCode: 'de'),
+        'Совершенно новый текст 123',
       );
       expect(translateRu('', languageCode: 'de'), '');
       expect(translateRu('Dashboard', languageCode: 'de'), 'Dashboard');
@@ -261,6 +266,52 @@ void main() {
         }
         expect(entry.value.length, greaterThanOrEqualTo(150));
       }
+    });
+
+    test('словари de/es имеют паритет с EN (exact и dynamic)', () {
+      for (final key in translationsRuToEn.keys) {
+        expect(
+          translationsRuToDe.containsKey(key),
+          isTrue,
+          reason: 'de exact: нет ключа "$key"',
+        );
+        expect(
+          translationsRuToEs.containsKey(key),
+          isTrue,
+          reason: 'es exact: нет ключа "$key"',
+        );
+      }
+      for (final key in dynamicTranslationsRuToEn.keys) {
+        expect(
+          dynamicTranslationsRuToDe.containsKey(key),
+          isTrue,
+          reason: 'de dynamic: нет ключа "$key"',
+        );
+        expect(
+          dynamicTranslationsRuToEs.containsKey(key),
+          isTrue,
+          reason: 'es dynamic: нет ключа "$key"',
+        );
+      }
+    });
+
+    test('динамические шаблоны de/es переводятся, а не падают в русский', () {
+      expect(
+        translateRu('Проверено: 2026-12-24', languageCode: 'de'),
+        'Geprüft: 2026-12-24',
+      );
+      expect(
+        translateRu('Проверено: 2026-12-24', languageCode: 'es'),
+        'Comprobado: 2026-12-24',
+      );
+      expect(
+        translateRu('Лимит скорости: 12.5 МБ/с', languageCode: 'de'),
+        contains('12.5'),
+      );
+      expect(
+        translateRu('Лимит скорости: 12.5 МБ/с', languageCode: 'es'),
+        contains('12.5'),
+      );
     });
 
     test('AppLanguage содержит de/es и подписи', () {

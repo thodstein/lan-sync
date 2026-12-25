@@ -1285,20 +1285,35 @@ class PasswordVaultService {
   }
 
   /// Импорт CSV: каждая строка создаёт новую запись (пароли сразу шифруются).
+  ///
+  /// Поддерживаются экспорты Chrome/Edge, 1Password CSV и KeePass CSV:
+  /// колонки определяются по заголовку (`Title`/`Account`/`name`,
+  /// `Url`/`Web Site`/`website`, `Username`/`Login Name`/`login`,
+  /// `Password`, `Notes`/`Comments`). Если заголовка нет, используется
+  /// позиционный формат Chrome/Edge: name,url,username,password,note.
+  /// Зашифрованные .kdbx/.1pux напрямую не читаются — сначала экспортируйте
+  /// их в CSV из менеджера паролей.
   Future<int> importCsv(String csvText) async {
     final key = await _requireMasterKey();
-    final rows = parseCsv(csvText);
+    final normalized = csvText.startsWith('\uFEFF')
+        ? csvText.substring(1)
+        : csvText;
+    final rows = parseCsv(normalized);
     if (rows.isEmpty) {
       return 0;
     }
-    var start = 0;
-    final first = rows.first.map((cell) => cell.trim().toLowerCase()).toList();
-    if (first.isNotEmpty &&
-        (first.first == 'name' ||
-            first.contains('url') ||
-            first.contains('password'))) {
-      start = 1;
-    }
+    final mapping = _detectCsvColumns(rows.first);
+    final start = mapping == null ? 0 : 1;
+    final columns =
+        mapping ??
+        const <String, List<int>>{
+          'title': <int>[0],
+          'url': <int>[1],
+          'username': <int>[2],
+          'password': <int>[3],
+          'notes': <int>[4],
+          'otp': <int>[],
+        };
     final now = _clock().toUtc();
     final newEntries = <PasswordEntry>[];
     for (var i = start; i < rows.length; i++) {
@@ -1306,12 +1321,24 @@ class PasswordVaultService {
       if (row.every((cell) => cell.trim().isEmpty)) {
         continue;
       }
-      String cell(int index) => index < row.length ? row[index].trim() : '';
-      final name = cell(0);
-      final url = cell(1);
-      final username = cell(2);
-      final password = cell(3);
-      final note = cell(4);
+      String cell(String field) {
+        for (final index in columns[field] ?? const <int>[]) {
+          if (index < row.length && row[index].trim().isNotEmpty) {
+            return row[index].trim();
+          }
+        }
+        return '';
+      }
+
+      final name = cell('title');
+      final url = cell('url');
+      final username = cell('username');
+      final password = cell('password');
+      final otp = cell('otp');
+      var note = cell('notes');
+      if (otp.isNotEmpty) {
+        note = note.isEmpty ? otp : '$note\n$otp';
+      }
       if (name.isEmpty && url.isEmpty && username.isEmpty && password.isEmpty) {
         continue;
       }
@@ -1344,6 +1371,86 @@ class PasswordVaultService {
       unawaited(refreshAutofillCache());
     }
     return newEntries.length;
+  }
+
+  static const Map<String, List<String>> _csvHeaderAliases =
+      <String, List<String>>{
+        'title': <String>[
+          'title',
+          'name',
+          'account',
+          'account name',
+          'название',
+          'заголовок',
+          'сервис',
+        ],
+        'url': <String>[
+          'url',
+          'website',
+          'web site',
+          'website url',
+          'login url',
+          'сайт',
+          'веб-сайт',
+          'адрес сайта',
+        ],
+        'username': <String>[
+          'username',
+          'login',
+          'login name',
+          'user',
+          'login username',
+          'логин',
+          'имя пользователя',
+        ],
+        'password': <String>['password', 'pass', 'пароль'],
+        'notes': <String>[
+          'notes',
+          'note',
+          'comments',
+          'comment',
+          'extra',
+          'заметки',
+          'заметка',
+          'комментарии',
+          'примечание',
+        ],
+        'otp': <String>[
+          'otpauth',
+          'otp',
+          'totp',
+          'totp secret',
+          'one-time password',
+          'one time password',
+        ],
+      };
+
+  Map<String, List<int>>? _detectCsvColumns(List<String> headerRow) {
+    final result = <String, List<int>>{};
+    for (var i = 0; i < headerRow.length; i++) {
+      final header = headerRow[i]
+          .trim()
+          .toLowerCase()
+          .replaceAll('_', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      if (header.isEmpty) {
+        continue;
+      }
+      for (final entry in _csvHeaderAliases.entries) {
+        if (entry.value.contains(header)) {
+          result.putIfAbsent(entry.key, () => <int>[]).add(i);
+          break;
+        }
+      }
+    }
+    final hasStrongSignal =
+        result.containsKey('password') ||
+        result.containsKey('username') ||
+        result.containsKey('url');
+    if (result.length < 2 || !hasStrongSignal) {
+      return null;
+    }
+    return result;
   }
 
   /// Импорт незашифрованного JSON-экспорта Bitwarden (items type=1 login).

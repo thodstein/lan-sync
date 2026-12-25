@@ -902,23 +902,16 @@ class _DevicesHubDialogState extends ConsumerState<DevicesHubDialog> {
             : const Icon(Icons.network_check_rounded, size: 20),
       );
     }
-    return Tooltip(
-      message: context.tr('Проверить статус'),
-      child: OutlinedButton.icon(
-        onPressed: enabled ? () => unawaited(_checkStatus(view)) : null,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        ),
-        icon: statusBusy
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.network_check_rounded, size: 18),
-        label: const Text('Проверить статус'),
-      ),
+    return IconButton.filledTonal(
+      tooltip: context.tr('Проверить статус'),
+      onPressed: enabled ? () => unawaited(_checkStatus(view)) : null,
+      icon: statusBusy
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.network_check_rounded, size: 20),
     );
   }
 
@@ -1774,9 +1767,9 @@ class _DeviceRulesDialogState extends State<_DeviceRulesDialog> {
         ),
       );
     }
-    final maxListHeight = (MediaQuery.sizeOf(context).height - 300).clamp(
-      180.0,
-      460.0,
+    final maxListHeight = (MediaQuery.sizeOf(context).height - 380).clamp(
+      120.0,
+      360.0,
     );
     return Column(
       mainAxisSize: MainAxisSize.min,

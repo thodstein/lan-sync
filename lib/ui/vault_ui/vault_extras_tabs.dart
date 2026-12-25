@@ -194,65 +194,12 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
   Future<String?> _askPasskeysPassphrase({
     required String title,
     required String hint,
-  }) async {
-    final controller = TextEditingController();
-    var obscure = true;
-    final result = await showDialog<String>(
+  }) {
+    return showDialog<String>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          icon: const Icon(Icons.lock_outline_rounded),
-          title: Text(title),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(hint),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  obscureText: obscure,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: context.tr(
-                      'Парольная фраза (минимум 8 символов)',
-                    ),
-                    prefixIcon: const Icon(Icons.key_rounded),
-                    suffixIcon: IconButton(
-                      tooltip: obscure
-                          ? context.tr('Показать фразу')
-                          : context.tr('Скрыть фразу'),
-                      onPressed: () => setDialogState(() => obscure = !obscure),
-                      icon: Icon(
-                        obscure
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-              child: const Text('Продолжить'),
-            ),
-          ],
-        ),
-      ),
+      builder: (dialogContext) =>
+          _PasskeysPassphraseDialog(title: title, hint: hint),
     );
-    controller.dispose();
-    return result;
   }
 
   Future<void> _exportPasskeys() async {
@@ -658,6 +605,79 @@ class _PasskeysTabState extends ConsumerState<PasskeysTab> {
                     );
                   },
                 ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PasskeysPassphraseDialog extends StatefulWidget {
+  const _PasskeysPassphraseDialog({required this.title, required this.hint});
+
+  final String title;
+  final String hint;
+
+  @override
+  State<_PasskeysPassphraseDialog> createState() =>
+      _PasskeysPassphraseDialogState();
+}
+
+class _PasskeysPassphraseDialogState extends State<_PasskeysPassphraseDialog> {
+  final TextEditingController _controller = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.lock_outline_rounded),
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(widget.hint),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              obscureText: _obscure,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: context.tr('Парольная фраза (минимум 8 символов)'),
+                prefixIcon: const Icon(Icons.key_rounded),
+                suffixIcon: IconButton(
+                  tooltip: _obscure
+                      ? context.tr('Показать фразу')
+                      : context.tr('Скрыть фразу'),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Продолжить'),
         ),
       ],
     );

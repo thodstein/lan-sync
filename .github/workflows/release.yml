@@ -249,7 +249,12 @@ jobs:
           if ($msixBytes.Length -lt 1024 -or $msixBytes[0] -ne 0x50 -or $msixBytes[1] -ne 0x4B) {
             throw 'MSIX повреждён (ожидался ZIP-контейнер)'
           }
-          Write-Host 'MSIX-контейнер присутствует; подпись выполнена signtool на предыдущем шаге.'
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe не найден в Windows SDK' }
+          & $signtool.FullName verify /pa /fd SHA256 $msixPath
+          if ($LASTEXITCODE -ne 0) { throw 'Подпись MSIX недействительна' }
+          Write-Host "Подпись MSIX OK: $msixPath"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v7
