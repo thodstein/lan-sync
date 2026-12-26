@@ -1,4 +1,4 @@
-# E2E-чек-лист Windows + Android (v3.4.1 / v3.5.0 / v3.6.0)
+# E2E-чек-лист Windows + Android (v3.4.1 / v3.5.0 / v3.6.0 / v3.7.0)
 
 Статусы: ✅ проверено, ⚠️ проверено частично/автотестами, ❌ не проверено
 (требуется физическое устройство/ручной сценарий).
@@ -16,6 +16,34 @@
   `test/ui_coverage_v36_test.dart` — секции настроек, диагностика, Vault,
   палитра, поиск по настройкам, шаблоны заметок; `test/ci_v36_test.dart` —
   retry Gradle, сканер локализации, гейт покрытия, документация подписи.
+- ✅ v3.7.0: локальный полный прогон `flutter test --no-pub --coverage`
+  (SQLCipher-hooks временно отключены из-за отсутствия MSVC) — **686 passed,
+  1 skipped (SQLCipher), 0 failed**; покрытие: 67.4% исходный код без
+  `*.g.dart` (29423/43657), 78.4% бизнес-логика (18771/23940), сырой lcov
+  62.5% (31677/50646); CI-гейт `--min 75 --min-overall 63` пройден.
+- ✅ v3.7.0: `dart tool/l10n_scan.dart` — 1236 статических строк, 173
+  динамических шаблона и 335 полей/шаблонов (0 замечаний), EN/DE/ES на
+  паритете; `flutter analyze --no-pub` — 0 issues; `dart tool/dependency_audit.dart`
+  — OK.
+- ✅ v3.7.0: тесты новых возможностей — `test/vault_import_v2_test.dart`,
+  `test/share_links_v2_test.dart`, `test/relay_server_test.dart` (33 standalone),
+  `test/sync_resilience_test.dart`, `test/rule_webhook_test.dart`,
+  `test/chat_search_export_test.dart`, `test/ui_chat_v2_test.dart`,
+  `test/backup_*_test.dart`, `test/backup_targets_ui_test.dart`,
+  `test/remote_browser_v2_test.dart`, `test/clipboard_rich_test.dart`,
+  `test/ui_clipboard_v2_test.dart`, `test/ui_share_links_v2_test.dart`,
+  `test/release_verify_test.dart`, `test/ci_v37_test.dart`,
+  `test/l10n_scan_test.dart`; фикстуры keyfile/KDBX и S3/WebDAV fake-серверы.
+- ✅ v3.7.0: CI `Build Android & Windows` дополнен job'ами `android-smoke`
+  (эмулятор API 36, установка x86_64 APK, запуск MainActivity, uiautomator),
+  dry-run Authenticode на self-signed сертификате (`test_windows_signing.ps1`)
+  и тихим smoke установщика Inno Setup (`smoke_windows_installer.ps1`);
+  release-workflow проверяет 8 ассетов, Ed25519-подпись, хеши, зеркало и
+  Range 206 через `tool/verify_release.dart`.
+- ⚠️ v3.7.0: результаты CI job'ов `android-smoke`/`Windows x64` и публикации
+  релиза `v3.7.0` фиксируются после пуша в `main` и запуска workflow (локально
+  нет эмулятора, MSVC, JDK и секретов Windows-сертификата); ручной E2E на
+  физических устройствах по-прежнему не выполнялся.
 - ✅ v3.6.0: `dart tool/l10n_scan.dart` — 998 статических строк и 154
   динамических шаблона переведены на en/de/es без кириллицы;
   `dart tool/coverage_gate.dart` проверяет ≥60% исходного кода без

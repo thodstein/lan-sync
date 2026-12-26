@@ -41,12 +41,19 @@ dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 `dart tool/coverage_summary.dart` печатает три показателя по `lcov.info`:
 покрытие исходного кода без сгенерированных `*.g.dart`, сырой lcov (включая
 `app_database.g.dart`) и покрытие бизнес-логики без `lib/ui` и `*.g.dart`.
-CI-гейт `tool/coverage_gate.dart` требует не менее 60% **для обоих**
-контролируемых показателей — исходного кода без `*.g.dart` и бизнес-логики;
+CI-гейт `tool/coverage_gate.dart` требует не менее 75% **бизнес-логики** и
+не менее 63% **исходного кода без `*.g.dart`** (`--min 75 --min-overall 63`);
 сырой процент включая сгенерированный Drift-код выводится справочно.
+Фактические значения v3.7.0 (локальный полный прогон): 67.4% исходный код
+(29423/43657), 78.4% бизнес-логика (18771/23940), сырой lcov 62.5%
+(31677/50646), 686 passed / 1 skipped / 0 failed.
 Покрытие повышается виджет-тестами (`test/ui_*_v35_test.dart`,
 `test/ui_coverage_v36_test.dart`, `test/ui_sections_v36_test.dart`,
-`test/helpers/test_services.dart`) и сервисными/loopback-тестами.
+`test/ui_chat_v2_test.dart`, `test/ui_clipboard_v2_test.dart`,
+`test/ui_share_links_v2_test.dart`, `test/helpers/test_services.dart`) и
+сервисными/loopback-тестами (`test/vault_import_v2_test.dart`,
+`test/backup_*_test.dart`, `test/remote_browser_v2_test.dart`,
+`test/rule_webhook_test.dart`).
 
 ## Без MSVC
 

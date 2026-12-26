@@ -1,9 +1,70 @@
-# План развития LAN Sync (v3.3.x → v3.6.0)
+# План развития LAN Sync (v3.3.x → v3.7.0)
 
 Составлен 25.12.2026 по итогам аудита v3.3.0. Выполнен в режиме `/max`;
 статусы и фактические результаты отражены в README (разделы v3.4.0, v3.4.1,
-v3.5.0, v3.6.0) и в `docs/THREAT_MODEL.md`, `docs/E2E_CHECKLIST.md`,
-`docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`.
+v3.5.0, v3.6.0, v3.7.0) и в `docs/THREAT_MODEL.md`, `docs/E2E_CHECKLIST.md`,
+`docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`, `docs/BACKUP.md`.
+
+## Доведение v3.7.0 (26.12.2026): безопасность, стабильность и продуктовые фичи
+
+- [x] **Vault Import 2.0**: keyfile KeePass XML v1/v2/raw/hex/hashed, KDBX 3.1/4.x,
+      пароль+keyfile и keyfile-only; изоляция расшифровки и bounded-распаковка
+      `.1pux`/`.kdbx`; предпросмотр без паролей, дедупликация и политики
+      `skipExisting/replaceExisting/addAnyway`, отчёт импорта, сохранение истории
+      паролей; фикстуры и тесты `test/vault_import_v2_test.dart`.
+- [x] **Share Links 2.0**: пароль (Argon2id/PBKDF2), unlock-страница с
+      одноразовым nonce, сессии в памяти/cookie `lansync_share`, rate-limit и
+      блокировка, журнал доступов, причины отзыва, fail-closed при повреждённом
+      пароле, Range/continuation с учётом лимита и парольной сессии,
+      `pruneShareLinks()` + остановка сервера, UI/веб-кабинет, предупреждение HTTP;
+      security-ревью и регрессионные тесты.
+- [x] **Relay 2.0**: `RelayConfig` env/CLI, TTL комнат, per-IP/общие лимиты,
+      `/readyz`, graceful shutdown, backpressure, частичные кадры, метрики,
+      исправления OOM/крашей и RFC6455-неточностей, Docker на совместимом runtime;
+      33 standalone-теста.
+- [x] **Sync Resilience**: отмена во время паузы, idle-таймаут и abort при ошибке
+      передачи, отменяемая отдача `file_pull`, watchdog передач/цикла, новые поля
+      snapshot, health-пункт `sync_engine`; тесты `test/sync_resilience_test.dart`.
+      Backpressure-провайдер `SecureConnection` опциональный и в production не
+      подключён: `dart:io WebSocket`/`web_socket_channel` не отдают
+      `bufferedAmount`; защита — watchdog, таймауты и лимиты.
+- [x] **Rules Engine webhook**: HTTPS allowlist origin, SSRF/DNS-rebinding защита
+      с пиннингом IP, запрет редиректов/прокси/приватных IPv6, лимиты/таймауты,
+      sanitized-история, dry-run без сети/DNS, UI редактора и allowlist; ревью и
+      регрессионные тесты.
+- [x] **Chat 2.1**: Drift schema v10 (`is_pinned/pinned_at`, `chat_thread_pins`),
+      keyset-пагинация, SQL-поиск с фильтрами, пины сообщений/чатов, галерея,
+      шифрованный экспорт `.lsyncchat` и полный текстовый экспорт; UI и тесты
+      `test/chat_search_export_test.dart`, `test/ui_chat_v2_test.dart`.
+- [x] **Бэкап 3-2-1 2.0**: WebDAV и S3-совместимые цели (SigV4), шифрование до
+      отправки, `sha256` конверта, очередь с backoff, проверка/восстановление,
+      SecretStore, UI, `docs/BACKUP.md`; тесты `test/backup_*_test.dart`.
+      SFTP не входит (требует нового SSH-пакета и отдельного security-ревью).
+- [x] **Remote Browser 2.1**: пагинация/сортировка, мультивыбор и пакетные
+      операции, загрузка в папку, операции с папками, выбор конфликта скачивания,
+      live-поиск, офлайн-очередь с `remoteQueueAuto`/backoff/повтором; UI и тесты
+      `test/remote_browser_v2_test.dart`.
+- [x] **LAN Clipboard 2.0**: rich-буфер (изображения/файлы) на Android и Windows,
+      E2EE RPC с SHA-256 и лимитами, opt-in приёма/автоотправки, автоочистка,
+      история и UI-вкладки; тесты `test/clipboard_rich_test.dart`,
+      `test/ui_clipboard_v2_test.dart`.
+- [x] **CI/релиз**: `tool/verify_release.dart` + шаг проверки релиза, Android
+      emulator smoke API 36, Windows installer smoke, dry-run Authenticode,
+      гейт покрытия `--min 75 --min-overall 63`; версия `3.7.0+28`,
+      документация и переводы обновлены.
+- [x] **Покрытие и тесты v3.7.0**: локальный полный прогон (без MSVC,
+      SQLCipher-hooks временно отключены) — **686 passed, 1 skipped, 0 failed**;
+      покрытие **67.4%** исходный код без `*.g.dart` (29423/43657), **78.4%**
+      бизнес-логика (18771/23940), сырой lcov 62.5% (31677/50646); гейт
+      `--min 75 --min-overall 63` пройден.
+- [x] **Локализация**: `l10n_scan` — 1236 статических строк, 173 динамических
+      шаблона и 335 полей/шаблонов, 0 замечаний; EN/DE/ES на паритете, тесты
+      `test/l10n_test.dart`/`test/l10n_scan_test.dart`.
+- [x] **Ограничения v3.7.0**: SFTP-цели бэкапа вне объёма; Windows
+      Authenticode-подписи EXE/установщика/MSIX не выполняются без секретов
+      сертификата (`WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD`), в CI —
+      dry-run self-signed; backpressure-провайдер `SecureConnection` в
+      production не подключён (см. Sync Resilience).
 
 ## Доведение v3.6.0 (26.12.2026)
 
@@ -141,8 +202,8 @@ v3.5.0, v3.6.0) и в `docs/THREAT_MODEL.md`, `docs/E2E_CHECKLIST.md`,
 ## Финальные критерии
 
 - `dart format`, `flutter analyze --no-pub` — 0 issues, `dart tool/l10n_scan.dart`
-  без замечаний, тесты зелёные, гейты покрытия (общее без `*.g.dart` и
-  бизнес-логика) ≥60% — выполнено в v3.6.0.
-- Изменения в `origin/main`, авто-релиз v3.6.0 создан, 8 ассетов, подписанный
+  без замечаний, тесты зелёные, гейты покрытия (общее без `*.g.dart` ≥63% и
+  бизнес-логика ≥75%) — выполнено в v3.7.0 (фактически 67.4% и 78.4%).
+- Изменения в `origin/main`, авто-релиз v3.7.0 создан, 8 ассетов, подписанный
   манифест, проверены зеркала и Windows-установщик.
 - `git status --short` пуст; отчёт по каждому пункту, проверкам и ограничениям.
