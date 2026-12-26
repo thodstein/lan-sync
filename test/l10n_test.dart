@@ -321,6 +321,121 @@ void main() {
     });
   });
 
+  group('Динамические шаблоны и плюрализация (v3.6)', () {
+    final cyrillic = RegExp(r'[\u0400-\u04FF]');
+    const templates = <String>[
+      'Загружено: 5 из 10 · 3 загружено, 1 пропущено, 2 ошибок',
+      'Приём: 4 · 3 из 10',
+      'Отправка: 4 · 3 из 10',
+      'Передача «file.bin» будет остановлена. Незавершённый файл можно будет докачать при следующем запуске.',
+      'Встроенный веб-кабинет 2.0 (PWA) открывается в браузере любого устройства в локальной сети (или через VPN/проброс порта 8080/TCP): дерево папок, превью изображений и текста, drag&drop нескольких файлов с прогрессом, управление share-ссылками, вход по QR-коду и HTTPS (TLS). Доступ защищён случайным токеном и HttpOnly-cookie после QR-входа.',
+      'Одноразовые коды (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 или 8 цифр, период 15/30/60 с) обновляются каждую секунду. Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами; QR-код можно показать в меню записи или отсканировать камерой при добавлении. Записи: 2.',
+      'Повторная попытка доступна через 30 с.',
+      '• Visa (user) — встречался 3 раз',
+      '5 раз · 2 дн. · 3 мин 20 с',
+      'Импортировано записей из 1Password: 2',
+      'Импортировано записей из KeePass: 2',
+      'Импортировано записей из 1Password (1PUX): 2',
+      'Импортировано записей из KeePass (.kdbx): 2',
+    ];
+
+    test('все динамические шаблоны переводятся на en/de/es без кириллицы', () {
+      for (final template in templates) {
+        for (final language in const <String>['en', 'de', 'es']) {
+          final translated = translateRu(template, languageCode: language);
+          expect(
+            cyrillic.hasMatch(translated),
+            isFalse,
+            reason: '$language: "$template" -> "$translated"',
+          );
+        }
+      }
+    });
+
+    test('единицы, множественные формы и новые строки переведены', () {
+      expect(
+        translateRu(
+          'Загружено: 5 из 10 · 3 загружено, 1 пропущено, 2 ошибок',
+          languageCode: 'de',
+        ),
+        allOf(
+          contains('5 von 10'),
+          contains('hochgeladen'),
+          contains('übersprungen'),
+        ),
+      );
+      expect(
+        translateRu(
+          'Загружено: 5 из 10 · 3 загружено, 1 пропущено, 2 ошибок',
+          languageCode: 'es',
+        ),
+        allOf(contains('5 de 10'), contains('subidos'), contains('omitidos')),
+      );
+      expect(
+        translateRu(
+          'Повторная попытка доступна через 30 с.',
+          languageCode: 'de',
+        ),
+        contains('30 s.'),
+      );
+      expect(
+        translateRu('• Visa (user) — встречался 3 раз', languageCode: 'de'),
+        contains('3 Mal'),
+      );
+      expect(
+        translateRu('• Visa (user) — встречался 3 раз', languageCode: 'es'),
+        contains('3 veces'),
+      );
+      expect(
+        translateRu('Пароль базы KeePass', languageCode: 'de'),
+        'KeePass-Datenbankpasswort',
+      );
+      expect(
+        translateRu('Пароль базы KeePass', languageCode: 'es'),
+        'Contraseña de la base de datos KeePass',
+      );
+      expect(
+        translateRu('Шаблоны заметок', languageCode: 'de'),
+        'Notizvorlagen',
+      );
+      expect(
+        translateRu('Cron: ночная синхронизация', languageCode: 'en'),
+        'Cron: nightly sync',
+      );
+      expect(
+        translateRu('Импорт 1Password .1pux', languageCode: 'es'),
+        'Importar 1Password .1pux',
+      );
+      expect(
+        translateRu('Импортировано записей из KeePass: 2', languageCode: 'de'),
+        'KeePass-Einträge importiert: 2',
+      );
+      for (final language in const <String>['en', 'de', 'es']) {
+        for (final title in const <String>[
+          'Wi-Fi',
+          'Банковская карта',
+          'Документы',
+          'Сервер',
+          'Восстановление',
+        ]) {
+          final translated = translateRu(title, languageCode: language);
+          if (cyrillic.hasMatch(title)) {
+            expect(
+              translated,
+              isNot(title),
+              reason: '$language: шаблон заметки "$title" не переведён',
+            );
+          }
+          expect(
+            cyrillic.hasMatch(translated),
+            isFalse,
+            reason: '$language: кириллица в переводе "$title"',
+          );
+        }
+      }
+    });
+  });
+
   group('dictionaries integrity', () {
     final cyrillic = RegExp(r'[\u0400-\u04FF]');
 

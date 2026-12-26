@@ -2186,6 +2186,37 @@ const Map<String, String> translationsRuToDe = <String, String>{
   'Передайте файл получателю, а парольную фразу — отдельным защищённым каналом. Без фразы файл бесполезен.': 'Senden Sie die Datei an den Empfänger und die Passphrase über einen separaten sicheren Kanal. Ohne die Passphrase ist die Datei nutzlos.',
   'Passkeys хранятся локально в зашифрованном виде (ECDSA P-256, AES-256-GCM). Публичный дескриптор можно скопировать, а все passkeys — экспортировать в зашифрованный файл.': 'Passkeys werden lokal verschlüsselt gespeichert (ECDSA P-256, AES-256-GCM). Der öffentliche Deskriptor kann kopiert werden, und alle Passkeys können in eine verschlüsselte Datei exportiert werden.',
   'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt. Зашифрованные .kdbx/.1pux сначала экспортируйте в CSV из менеджера паролей.': 'Beim Erstellen des Vaults wird ein Recovery Key generiert — eine mnemonische Phrase aus 25 Wörtern. Er umhüllt den Hauptschlüssel und ermöglicht die Wiederherstellung der Datenbank aus einer verschlüsselten .lsyncvault-Sicherungsdatei. CSV-Import/Export wird unterstützt (Chrome/Edge, 1Password, KeePass — Spalten werden aus der Kopfzeile erkannt), außerdem Bitwarden-JSON-Import und die Zusammenführung von Einträgen zwischen Geräten nach id und updatedAt. Verschlüsselte .kdbx/.1pux-Dateien zuerst im Passwort-Manager als CSV exportieren.',
+  'Импорт 1Password .1pux': '1Password .1pux importieren',
+  'Импорт KeePass .kdbx': 'KeePass .kdbx importieren',
+  'Пароль базы KeePass': 'KeePass-Datenbankpasswort',
+  'Пароль используется только для локальной расшифровки .kdbx в памяти и нигде не сохраняется. Поддерживаются KDBX 3.1/4.x с AES-KDF, Argon2d и Argon2id.': 'Das Passwort wird nur zur lokalen Entschlüsselung der .kdbx im Speicher verwendet und nirgends gespeichert. Unterstützt werden KDBX 3.1/4.x mit AES-KDF, Argon2d und Argon2id.',
+  'Пароль от базы KeePass (.kdbx)': 'Passwort der KeePass-Datenbank (.kdbx)',
+  'Показать пароль': 'Passwort anzeigen',
+  'Скрыть пароль': 'Passwort ausblenden',
+  'Шаблоны заметок': 'Notizvorlagen',
+  'Банковская карта': 'Bankkarte',
+  'Сервер': 'Server',
+  'Восстановление': 'Wiederherstellung',
+  'Wi-Fi': 'WLAN',
+  'Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.': 'CSV-Import/Export wird unterstützt (Chrome/Edge, 1Password, KeePass — Spalten werden aus der Kopfzeile erkannt), direkter lokaler Import von 1Password .1pux und KeePass .kdbx (das Passwort wird nur im Speicher entschlüsselt), Bitwarden-JSON-Import und Zusammenführung von Einträgen zwischen Geräten nach id und updatedAt.',
+  'Cron: ночная синхронизация': 'Cron: nächtliche Synchronisierung',
+  'Синхронизировать при смене сети': 'Bei Netzwerkwechsel synchronisieren',
+  'Очистка после завершения синхронизации':
+      'Bereinigung nach Abschluss der Synchronisierung',
+  'Событие чата: отправить текст в буфер':
+      'Chat-Ereignis: Text in die Zwischenablage senden',
+  'Уведомить о новом фото в чате': 'Über neues Foto im Chat benachrichtigen',
+  'LAN Sync на связи': 'LAN Sync ist online',
+  'В LAN-чат добавлено вложение': 'Dem LAN-Chat wurde ein Anhang hinzugefügt',
+  'Подтвердите личность для импорта паролей из 1Password .1pux': 'Bestätigen Sie Ihre Identität für den Passwortimport aus 1Password .1pux',
+  'Выберите файл 1Password (.1pux)': '1Password-Datei (.1pux) auswählen',
+  'Ошибка импорта 1Password': 'Fehler beim 1Password-Import',
+  'Подтвердите личность для импорта паролей из KeePass .kdbx':
+      'Bestätigen Sie Ihre Identität für den Passwortimport aus KeePass .kdbx',
+  'Выберите файл базы KeePass (.kdbx)':
+      'KeePass-Datenbankdatei (.kdbx) auswählen',
+  'Ошибка импорта KeePass': 'Fehler beim KeePass-Import',
+  'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.': 'Beim Erstellen des Vaults wird ein Recovery Key generiert — eine mnemonische Phrase aus 25 Wörtern. Er umhüllt den Hauptschlüssel und ermöglicht die Wiederherstellung der Datenbank aus einer verschlüsselten .lsyncvault-Sicherungsdatei. CSV-Import/Export wird unterstützt (Chrome/Edge, 1Password, KeePass — Spalten werden aus der Kopfzeile erkannt), direkter lokaler Import von 1Password .1pux und KeePass .kdbx (das Passwort wird nur im Speicher entschlüsselt), außerdem Bitwarden-JSON-Import und die Zusammenführung von Einträgen zwischen Geräten nach id und updatedAt.',
 };
 
 /// Динамические замены для немецкого интерфейса (применяются до fallback).
@@ -2267,7 +2298,7 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
   'Удаляются только фото и видео старше ':
       'Nur Fotos und Videos, die älter sind als ',
   ' дн., чья точная копия подтверждена на ПК сверкой SHA-256. Действие необратимо.': ' Tage, deren exakte Kopie auf dem PC durch SHA-256 überprüft wird, werden gelöscht. Diese Aktion ist irreversibel.',
-  'Быстрая отправка скопированного текста или ссылок между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через ': 'Senden Sie kopierte Texte oder Links schnell zwischen PC und Telefon über den verschlüsselten E2EE-Kanal. Automatisches Löschen der Zwischenablage ',
+  'Быстрая отправка скопированного текста или ссылок между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через ': 'Senden Sie kopierte Texte oder Links schnell zwischen PC und Telefon über den verschlüsselten E2EE-Kanal. Automatisches Löschen der Zwischenablage in ',
   'Бэкап: ': 'Sicherung: ',
   'Версий: ': 'Versionen: ',
   ' · последняя ': ' · Neueste ',
@@ -2675,7 +2706,7 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
   'Участник удалён: ': 'Mitglied entfernt: ',
   'Завершённые передачи очищены (': 'Abgeschlossene Überweisungen gelöscht (',
   'Отменено: ': 'Abgesagt: ',
-  'Передача «': 'Überweisen "',
+  'Передача «': 'Übertragung „',
   '» будет остановлена. ': '„wird gestoppt. ',
   'Будет удалено записей: ': 'Zu löschende Datensätze: ',
   '. Активные передачи не затрагиваются.':
@@ -2821,4 +2852,20 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
   'Не удалось включить HTTPS: ': 'HTTPS konnte nicht aktiviert werden: ',
   'Не удалось изменить разрешение: ':
       'Berechtigung konnte nicht geändert werden: ',
+  ' с.': ' s.',
+  ' загружено, ': ' hochgeladen, ',
+  ' пропущено, ': ' übersprungen, ',
+  ' ошибок': ' Fehler',
+  'Приём: ': 'Empfang: ',
+  'Отправка: ': 'Senden: ',
+  '» будет остановлена. Незавершённый файл можно будет докачать при следующем запуске.': '“ wird gestoppt. Die unvollständige Datei kann beim nächsten Start fortgesetzt werden.',
+  'Встроенный веб-кабинет 2.0 (PWA) открывается в браузере любого устройства в локальной сети (или через VPN/проброс порта ': 'Die integrierte Weboberfläche 2.0 (PWA) öffnet sich im Browser jedes Geräts im lokalen Netzwerk (oder per VPN/Portweiterleitung ',
+  '/TCP): дерево папок, превью изображений и текста, drag&drop нескольких файлов с прогрессом, управление share-ссылками, вход по QR-коду и HTTPS (TLS). Доступ защищён случайным токеном и HttpOnly-cookie после QR-входа.': '/TCP): Ordnerbaum, Bild- und Textvorschau, Drag&Drop mehrerer Dateien mit Fortschritt, Verwaltung von Freigabe-Links, QR-Anmeldung und HTTPS (TLS). Der Zugriff ist durch ein zufälliges Token und ein HttpOnly-Cookie nach der QR-Anmeldung geschützt.',
+  'Одноразовые коды (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 или 8 цифр, период 15/30/60 с) обновляются каждую секунду. Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами; QR-код можно показать в меню записи или отсканировать камерой при добавлении. Записи: ': 'Einmalige Codes (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 oder 8 Ziffern, 15/30/60 s Periode) werden jede Sekunde aktualisiert. Geheimnisse werden mit dem Vault-Hauptschlüssel verschlüsselt, sind in .lsyncvault enthalten und werden zwischen Geräten synchronisiert; der QR-Code kann im Eintragsmenü angezeigt oder beim Hinzufügen mit der Kamera gescannt werden. Einträge: ',
+  'Импортировано записей из 1Password: ': '1Password-Einträge importiert: ',
+  'Импортировано записей из KeePass: ': 'KeePass-Einträge importiert: ',
+  'Импортировано записей из 1Password (1PUX): ':
+      '1Password-Einträge (1PUX) importiert: ',
+  'Импортировано записей из KeePass (.kdbx): ':
+      'KeePass-Einträge (.kdbx) importiert: ',
 };

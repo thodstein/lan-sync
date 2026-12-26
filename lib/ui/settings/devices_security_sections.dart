@@ -239,20 +239,23 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          await services.notificationMirror
-                              .openListenerSettings();
-                          await Future<void>.delayed(
-                            const Duration(milliseconds: 500),
-                          );
-                          await _refreshNotificationMirror();
-                        },
-                        icon: const Icon(Icons.settings_outlined),
-                        label: const Text('Открыть доступ к уведомлениям'),
-                      ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await services.notificationMirror
+                            .openListenerSettings();
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 500),
+                        );
+                        await _refreshNotificationMirror();
+                      },
+                      icon: const Icon(Icons.settings_outlined),
+                      label: const Text('Открыть доступ к уведомлениям'),
+                    ),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -371,19 +374,22 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        await NativeBridge.openAutofillSettings();
-                        await Future<void>.delayed(
-                          const Duration(milliseconds: 500),
-                        );
-                        await _refreshAutofill();
-                      },
-                      icon: const Icon(Icons.settings_outlined),
-                      label: const Text('Выбрать службу'),
-                    ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await NativeBridge.openAutofillSettings();
+                      await Future<void>.delayed(
+                        const Duration(milliseconds: 500),
+                      );
+                      await _refreshAutofill();
+                    },
+                    icon: const Icon(Icons.settings_outlined),
+                    label: const Text('Выбрать службу'),
+                  ),
                 ),
               ],
             ),
@@ -418,19 +424,30 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
                 const SizedBox(height: 10),
                 DropdownButton<String>(
                   value: _conflictPolicy,
+                  isExpanded: true,
                   items: const <DropdownMenuItem<String>>[
                     DropdownMenuItem<String>(
                       value: 'keepBoth',
-                      child: Text('Сохранять обе копии (конфликтный файл)'),
+                      child: Text(
+                        'Сохранять обе копии (конфликтный файл)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     DropdownMenuItem<String>(
                       value: 'preferLocal',
-                      child: Text('Оставлять локальную версию'),
+                      child: Text(
+                        'Оставлять локальную версию',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     DropdownMenuItem<String>(
                       value: 'preferRemote',
                       child: Text(
                         'Заменять удалённой версией (локальная в корзину)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],

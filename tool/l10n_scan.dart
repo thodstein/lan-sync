@@ -1,10 +1,11 @@
-/// CI-сканер статических строк интерфейса.
+/// CI-сканер строк интерфейса.
 ///
-/// Проверяет, что все статические русские литералы, переданные напрямую в
-/// `Text(...)` и `context.tr(...)`, переводятся на en/de/es (без кириллицы в
-/// результате). Динамические строки с интерполяцией и вызовы с выражениями
-/// пропускаются — они проверяются тестами словарей и покрываются динамическими
-/// шаблонами.
+/// Проверяет все литеральные аргументы `Text(...)` и `context.tr(...)`:
+/// - статические русские строки должны переводиться на en/de/es без кириллицы;
+/// - интерполированные шаблоны (`'... $value ...'`, `'${expr}'`) проверяются
+///   с подстановкой `0` вместо выражений — русские фрагменты должны
+///   покрываться точными или динамическими переводами.
+/// Вызовы с переменными/выражениями вместо строк пропускаются.
 library;
 
 import 'dart:io';
@@ -12,6 +13,7 @@ import 'dart:io';
 import 'package:lan_sync/l10n/l10n.dart';
 
 final RegExp _cyrillic = RegExp('[\u0400-\u04FF]');
+const String _placeholder = '\u0001';
 
 class _Issue {
   _Issue(this.file, this.line, this.text, this.language, this.translation);
@@ -25,7 +27,8 @@ class _Issue {
 
 void main() {
   final issues = <_Issue>[];
-  var checked = 0;
+  var checkedStatic = 0;
+  var checkedDynamic = 0;
   final root = Directory('lib/ui');
   if (!root.existsSync()) {
     stderr.writeln('l10n_scan: каталог lib/ui не найден');
@@ -41,21 +44,34 @@ void main() {
   for (final file in files) {
     final source = file.readAsStringSync();
     final rel = file.path.replaceAll('\\', '/');
+    final lines = source.split('\n');
     var offset = 0;
-    for (final line in source.split('\n')) {
+    for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+      final line = lines[lineIndex];
       final lineOffset = offset;
       offset += line.length + 1;
-      final trimmed = line.trimLeft();
-      if (trimmed.startsWith('//')) {
+      if (line.trimLeft().startsWith('//')) {
         continue;
       }
-      for (final call in _findCalls(source, lineOffset)) {
-        checked++;
-        final text = call.text;
+      for (final call in _findCalls(source, lineOffset, lineIndex)) {
+        if (call.interpolated) {
+          checkedDynamic++;
+        } else {
+          checkedStatic++;
+        }
+        final probe = call.text.replaceAll(_placeholder, '0');
         for (final language in const <String>['en', 'de', 'es']) {
-          final translated = translateRu(text, languageCode: language);
+          final translated = translateRu(probe, languageCode: language);
           if (_cyrillic.hasMatch(translated)) {
-            issues.add(_Issue(rel, call.line, text, language, translated));
+            issues.add(
+              _Issue(
+                rel,
+                call.line + 1,
+                call.interpolated ? call.text : probe,
+                language,
+                translated,
+              ),
+            );
           }
         }
       }
@@ -63,52 +79,54 @@ void main() {
   }
   if (issues.isEmpty) {
     stdout.writeln(
-      'l10n_scan: проверено $checked статических строк Text/context.tr — '
+      'l10n_scan: проверено $checkedStatic статических строк и '
+      '$checkedDynamic динамических шаблонов Text/context.tr — '
       'все переведены на en/de/es.',
     );
     return;
   }
+  final seen = <String>{};
   for (final issue in issues) {
+    final key = '${issue.file}:${issue.line}:${issue.text}:${issue.language}';
+    if (!seen.add(key)) {
+      continue;
+    }
     stderr.writeln(
       'l10n_scan: ${issue.file}:${issue.line} [${issue.language}] '
       '"${issue.text}" -> "${issue.translation}"',
     );
   }
   stderr.writeln(
-    'l10n_scan: найдено ${issues.length} непереведённых строк '
-    '(проверено $checked).',
+    'l10n_scan: найдено ${seen.length} непереведённых шаблонов '
+    '(строк: $checkedStatic, динамических: $checkedDynamic).',
   );
   exit(1);
 }
 
 class _Call {
-  _Call(this.line, this.text);
+  _Call(this.line, this.text, this.interpolated);
 
   final int line;
   final String text;
+  final bool interpolated;
 }
 
-List<_Call> _findCalls(String source, int lineStart) {
+List<_Call> _findCalls(String source, int lineStart, int lineIndex) {
   final result = <_Call>[];
-  // Ограничиваем поиск строками, начинающимися на lineStart, но вызов может
-  // занимать несколько строк — ищем по всему source и фильтруем по смещению.
   final lineEnd = source.indexOf('\n', lineStart);
   final end = lineEnd < 0 ? source.length : lineEnd;
-  // Проверяем только вызовы, начинающиеся на этой строке.
+  final windowEnd = end + 400 > source.length ? source.length : end + 400;
   final pattern = RegExp(
     r'(?<![A-Za-z0-9_.])(?:const\s+)?Text\(|context\.tr\(',
   );
   for (final match in pattern.allMatches(
-    source.substring(
-      lineStart,
-      end + 200 > source.length ? source.length : end + 200,
-    ),
+    source.substring(lineStart, windowEnd),
   )) {
     final absoluteStart = lineStart + match.start;
-    if (absoluteStart < lineStart || absoluteStart > end) {
+    if (absoluteStart > end) {
       continue;
     }
-    final parsed = _parseStringLiteralCall(source, absoluteStart, lineStart);
+    final parsed = _parseStringLiteralCall(source, absoluteStart, lineIndex);
     if (parsed != null) {
       result.add(parsed);
     }
@@ -116,14 +134,15 @@ List<_Call> _findCalls(String source, int lineStart) {
   return result;
 }
 
-_Call? _parseStringLiteralCall(String source, int start, int lineStart) {
+_Call? _parseStringLiteralCall(String source, int start, int lineIndex) {
   final open = source.indexOf('(', start);
   if (open < 0) {
     return null;
   }
   var i = open + 1;
-  final literals = <String>[];
+  final buffer = StringBuffer();
   var hasInterpolation = false;
+  var hadLiteral = false;
   while (i < source.length) {
     while (i < source.length && _isWs(source.codeUnitAt(i))) {
       i++;
@@ -134,19 +153,20 @@ _Call? _parseStringLiteralCall(String source, int start, int lineStart) {
     var raw = false;
     if (source.codeUnitAt(i) == 0x72 /* r */ &&
         i + 1 < source.length &&
-        source[i + 1] == "'") {
+        (source[i + 1] == "'" || source[i + 1] == '"')) {
       raw = true;
       i++;
     }
-    if (source[i] != "'") {
+    final quote = source[i];
+    if (quote != "'" && quote != '"') {
       break;
     }
+    hadLiteral = true;
     i++;
-    final buffer = StringBuffer();
     var closed = false;
     while (i < source.length) {
       final ch = source[i];
-      if (ch == "'") {
+      if (ch == quote) {
         i++;
         closed = true;
         break;
@@ -165,6 +185,16 @@ _Call? _parseStringLiteralCall(String source, int start, int lineStart) {
       }
       if (ch == r'$' && !raw) {
         hasInterpolation = true;
+        if (i + 1 < source.length && source[i + 1] == '{') {
+          i = _skipInterpolation(source, i + 1);
+        } else {
+          i++;
+          while (i < source.length && _isIdent(source.codeUnitAt(i))) {
+            i++;
+          }
+        }
+        buffer.write(_placeholder);
+        continue;
       }
       if (ch == '\n') {
         return null;
@@ -175,24 +205,63 @@ _Call? _parseStringLiteralCall(String source, int start, int lineStart) {
     if (!closed) {
       return null;
     }
-    literals.add(buffer.toString());
   }
-  if (literals.isEmpty || hasInterpolation) {
+  if (!hadLiteral) {
     return null;
   }
-  final joined = literals.join();
+  final joined = buffer.toString();
   if (!_cyrillic.hasMatch(joined)) {
     return null;
   }
-  // Убеждаемся, что после литералов идёт конец аргумента (запятая или скобка).
   while (i < source.length && _isWs(source.codeUnitAt(i))) {
     i++;
   }
   if (i >= source.length || (source[i] != ',' && source[i] != ')')) {
     return null;
   }
-  final line = '\n'.allMatches(source.substring(0, start)).length + 1;
-  return _Call(line, joined);
+  return _Call(lineIndex, joined, hasInterpolation);
 }
+
+/// Пропускает `${...}` начиная с позиции `{`, учитывая вложенные скобки и
+/// строковые литералы внутри выражения.
+int _skipInterpolation(String source, int braceIndex) {
+  var depth = 0;
+  var i = braceIndex;
+  while (i < source.length) {
+    final ch = source[i];
+    if (ch == "'" || ch == '"') {
+      final quote = ch;
+      i++;
+      while (i < source.length) {
+        if (source[i] == '\\') {
+          i += 2;
+          continue;
+        }
+        if (source[i] == quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch == '{') {
+      depth++;
+    } else if (ch == '}') {
+      depth--;
+      if (depth == 0) {
+        return i + 1;
+      }
+    }
+    i++;
+  }
+  return source.length;
+}
+
+bool _isIdent(int c) =>
+    (c >= 0x30 && c <= 0x39) ||
+    (c >= 0x41 && c <= 0x5A) ||
+    (c >= 0x61 && c <= 0x7A) ||
+    c == 0x5F;
 
 bool _isWs(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;

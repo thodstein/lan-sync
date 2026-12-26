@@ -1118,6 +1118,41 @@ class RulesEngine {
         type: AutomationRuleType.deviceConnected,
         action: AutomationRuleAction.findDevice,
       ),
+      AutomationRule(
+        id: 'tpl-v3-cron-sync-night',
+        name: 'Cron: ночная синхронизация',
+        type: AutomationRuleType.cron,
+        action: AutomationRuleAction.syncNow,
+        cronExpression: '0 2 * * *',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-network-sync',
+        name: 'Синхронизировать при смене сети',
+        type: AutomationRuleType.networkChanged,
+        action: AutomationRuleAction.syncNow,
+      ),
+      AutomationRule(
+        id: 'tpl-v3-sync-done-cleanup',
+        name: 'Очистка после завершения синхронизации',
+        type: AutomationRuleType.syncCompleted,
+        action: AutomationRuleAction.cleanup,
+      ),
+      AutomationRule(
+        id: 'tpl-v3-chat-clipboard',
+        name: 'Событие чата: отправить текст в буфер',
+        type: AutomationRuleType.chatEvent,
+        action: AutomationRuleAction.sendClipboard,
+        chatEventKind: 'text',
+        message: 'LAN Sync на связи',
+      ),
+      AutomationRule(
+        id: 'tpl-v3-notify-new-file-photo',
+        name: 'Уведомить о новом фото в чате',
+        type: AutomationRuleType.chatEvent,
+        action: AutomationRuleAction.notify,
+        chatEventKind: 'attachment',
+        message: 'В LAN-чат добавлено вложение',
+      ),
     ];
   }
 

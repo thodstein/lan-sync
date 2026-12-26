@@ -404,6 +404,92 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
   }
 
+  Future<void> _import1Pux() async {
+    if (!_initialized) {
+      _snack(
+        'Сначала создайте хранилище паролей или восстановите его из .lsyncvault.',
+      );
+      return;
+    }
+    final ok = await _reauth(
+      'Подтвердите личность для импорта паролей из 1Password .1pux',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите файл 1Password (.1pux)',
+        type: FileType.custom,
+        allowedExtensions: const <String>['1pux'],
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      setState(() => _busy = true);
+      final bytes = await file.readAsBytes();
+      final count = await ref.read(appServicesProvider).vault.import1Pux(bytes);
+      await _refreshStatus();
+      _snack('Импортировано записей из 1Password: $count');
+    } on VaultException catch (error) {
+      await _showMessage('Ошибка импорта 1Password', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка импорта 1Password', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _importKdbx() async {
+    if (!_initialized) {
+      _snack(
+        'Сначала создайте хранилище паролей или восстановите его из .lsyncvault.',
+      );
+      return;
+    }
+    final ok = await _reauth(
+      'Подтвердите личность для импорта паролей из KeePass .kdbx',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Выберите файл базы KeePass (.kdbx)',
+        type: FileType.custom,
+        allowedExtensions: const <String>['kdbx'],
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      final password = await showDialog<String>(
+        context: context,
+        builder: (_) => const _KdbxPasswordDialog(),
+      );
+      if (password == null || password.isEmpty || !mounted) {
+        return;
+      }
+      setState(() => _busy = true);
+      final bytes = await file.readAsBytes();
+      final count = await ref
+          .read(appServicesProvider)
+          .vault
+          .importKdbx(bytes, password);
+      await _refreshStatus();
+      _snack('Импортировано записей из KeePass: $count');
+    } on VaultException catch (error) {
+      await _showMessage('Ошибка импорта KeePass', error.message);
+    } catch (error) {
+      await _showMessage('Ошибка импорта KeePass', '$error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _importVaultFile() async {
     final ok = await _reauth(
       'Подтвердите личность для восстановления хранилища из .lsyncvault',
@@ -1166,7 +1252,7 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   Text(
                     'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. '
                     'Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. '
-                    'Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt. Зашифрованные .kdbx/.1pux сначала экспортируйте в CSV из менеджера паролей.',
+                    'Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -1348,6 +1434,18 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                       onPressed: _busy ? null : _importBitwardenJson,
                       icon: const Icon(Icons.password_rounded),
                       label: const Text('Импорт Bitwarden JSON'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _import1Pux,
+                      icon: const Icon(Icons.key_rounded),
+                      label: const Text('Импорт 1Password .1pux'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _importKdbx,
+                      icon: const Icon(Icons.lock_open_rounded),
+                      label: const Text('Импорт KeePass .kdbx'),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
@@ -1742,6 +1840,78 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
               );
             },
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _KdbxPasswordDialog extends StatefulWidget {
+  const _KdbxPasswordDialog();
+
+  @override
+  State<_KdbxPasswordDialog> createState() => _KdbxPasswordDialogState();
+}
+
+class _KdbxPasswordDialogState extends State<_KdbxPasswordDialog> {
+  final TextEditingController _controller = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.lock_outline_rounded),
+      title: const Text('Пароль базы KeePass'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Пароль используется только для локальной расшифровки .kdbx в памяти и нигде не сохраняется. Поддерживаются KDBX 3.1/4.x с AES-KDF, Argon2d и Argon2id.',
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              obscureText: _obscure,
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: (value) => Navigator.of(context).pop(value),
+              decoration: InputDecoration(
+                labelText: context.tr('Пароль от базы KeePass (.kdbx)'),
+                prefixIcon: const Icon(Icons.key_rounded),
+                suffixIcon: IconButton(
+                  tooltip: _obscure
+                      ? context.tr('Показать пароль')
+                      : context.tr('Скрыть пароль'),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Импортировать'),
         ),
       ],
     );

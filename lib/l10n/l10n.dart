@@ -72,12 +72,14 @@ String translateRu(String source, {required String languageCode}) {
         source,
         translationsRuToDe,
         _deDynamicPatterns,
+        languageCode: 'de',
       );
     case 'es':
       return _translateWithDictionary(
         source,
         translationsRuToEs,
         _esDynamicPatterns,
+        languageCode: 'es',
       );
     default:
       return source;
@@ -87,8 +89,9 @@ String translateRu(String source, {required String languageCode}) {
 String _translateWithDictionary(
   String source,
   Map<String, String> exact,
-  List<MapEntry<String, String>> dynamic,
-) {
+  List<MapEntry<String, String>> dynamic, {
+  String languageCode = 'en',
+}) {
   final hit = exact[source];
   if (hit != null) {
     return hit;
@@ -100,10 +103,76 @@ String _translateWithDictionary(
     }
   }
   if (result != source) {
-    return result;
+    return _normalizeDynamicUnits(result, languageCode);
   }
   // Непереведённые строки берём из полного английского словаря.
   return _translateEnglish(source);
+}
+
+/// Нормализует русские единицы/множественные формы в динамических строках
+/// de/es, если точный перевод не найден (аналог правил `_translateEnglish`).
+String _normalizeDynamicUnits(String result, String languageCode) {
+  result = result
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*ч\s*(\d+)\s*мин'),
+        (m) => languageCode == 'de'
+            ? '${m[1]} Std. ${m[2]} Min.'
+            : '${m[1]} h ${m[2]} min',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*мин\s*(\d+)\s*с'),
+        (m) => '${m[1]} min ${m[2]} s',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*дн\.\s*назад'),
+        (m) => languageCode == 'de' ? 'vor ${m[1]} Tagen' : 'hace ${m[1]} días',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*дн\.'),
+        (m) => languageCode == 'de' ? '${m[1]} Tage' : '${m[1]} días',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*дней'),
+        (m) => languageCode == 'de' ? '${m[1]} Tage' : '${m[1]} días',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*минут'),
+        (m) => languageCode == 'de' ? '${m[1]} Min.' : '${m[1]} min',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*секунд'),
+        (m) => languageCode == 'de' ? '${m[1]} Sek.' : '${m[1]} s',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*с(?=[\s.,;:)!?]|$)'),
+        (m) => '${m[1]} s',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*раз(?=[\s.,;:)!?]|$)'),
+        (m) => languageCode == 'de' ? '${m[1]} Mal' : '${m[1]} veces',
+      );
+  const List<List<String>> units = <List<String>>[
+    <String>['ТБ', 'TB'],
+    <String>['ГБ', 'GB'],
+    <String>['МБ/с', 'MB/s'],
+    <String>['КБ/с', 'KB/s'],
+    <String>['МБ', 'MB'],
+    <String>['КБ', 'KB'],
+  ];
+  for (final unit in units) {
+    result = result.replaceAllMapped(
+      RegExp('(\\d+(?:[.,]\\d+)?)\\s*${unit[0]}'),
+      (m) => '${m[1]} ${unit[1]}',
+    );
+  }
+  result = result
+      .replaceAllMapped(
+        RegExp(r'(\d+(?:[.,]\d+)?)\s*Б(?=[\s.,;:)!?]|$)'),
+        (m) => '${m[1]} B',
+      )
+      .replaceAll('«', languageCode == 'de' ? '„' : '«')
+      .replaceAll('»', languageCode == 'de' ? '“' : '»');
+  return result;
 }
 
 String _translateEnglish(String source) {

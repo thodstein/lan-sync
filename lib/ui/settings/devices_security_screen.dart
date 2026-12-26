@@ -1028,6 +1028,9 @@ class _DevicesSecurityScreenState extends ConsumerState<DevicesSecurityScreen> {
     try {
       final services = ref.read(appServicesProvider);
       final offer = await services.pairing.createOffer();
+      if (!mounted) {
+        return;
+      }
       _offerTimer?.cancel();
       _offerTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) {

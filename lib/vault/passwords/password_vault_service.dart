@@ -21,6 +21,7 @@ import '../../core/utils/clipboard_port.dart';
 import '../../core/utils/native_bridge.dart';
 import '../../network/transport/secure_connection.dart';
 import 'totp.dart';
+import 'vault_external_import.dart';
 
 /// Ошибка хранилища паролей.
 class VaultException implements Exception {
@@ -1291,8 +1292,8 @@ class PasswordVaultService {
   /// `Url`/`Web Site`/`website`, `Username`/`Login Name`/`login`,
   /// `Password`, `Notes`/`Comments`). Если заголовка нет, используется
   /// позиционный формат Chrome/Edge: name,url,username,password,note.
-  /// Зашифрованные .kdbx/.1pux напрямую не читаются — сначала экспортируйте
-  /// их в CSV из менеджера паролей.
+  /// Зашифрованные .kdbx/.1pux импортируются отдельными методами
+  /// [importKdbx]/[import1Pux]; этот метод отвечает только за CSV.
   Future<int> importCsv(String csvText) async {
     final key = await _requireMasterKey();
     final normalized = csvText.startsWith('\uFEFF')
@@ -1540,6 +1541,97 @@ class PasswordVaultService {
       _scheduleAutoBackup();
       unawaited(refreshAutofillCache());
     }
+    return newEntries.length;
+  }
+
+  /// Прямой локальный импорт записей из `.1pux` (1Password 8).
+  ///
+  /// Архив распаковывается в памяти, пароли сразу шифруются мастер-ключом
+  /// Vault (AES-256-GCM с AAD = id записи). В 1Password 8 экспорт `.1pux`
+  /// штатно не шифруется паролем; файл не покидает устройство.
+  Future<int> import1Pux(Uint8List bytes) async {
+    final key = await _requireMasterKey();
+    final List<ExternalVaultItem> items;
+    try {
+      items = parse1Pux(bytes);
+    } on VaultImportException catch (error) {
+      throw VaultException(error.message);
+    } catch (error) {
+      throw VaultException('Не удалось импортировать .1pux: $error');
+    }
+    return _storeExternalItems(
+      items,
+      key,
+      fileName: '1Password 1PUX',
+      message: (count) => 'Импортировано записей из 1Password (1PUX): $count.',
+    );
+  }
+
+  /// Прямой локальный импорт записей из `.kdbx` (KeePass 2, KDBX 3.1/4.x).
+  ///
+  /// Поддерживаются AES-KDF, Argon2d, Argon2id, AES-256-CBC и ChaCha20,
+  /// gzip-сжатие и защищённые поля Salsa20/ChaCha20. Пароль используется
+  /// только в памяти и не сохраняется/не логируется.
+  Future<int> importKdbx(Uint8List bytes, String password) async {
+    final key = await _requireMasterKey();
+    final List<ExternalVaultItem> items;
+    try {
+      items = parseKdbx(bytes, password);
+    } on VaultImportException catch (error) {
+      throw VaultException(error.message);
+    } catch (error) {
+      throw VaultException('Не удалось импортировать .kdbx: $error');
+    }
+    return _storeExternalItems(
+      items,
+      key,
+      fileName: 'KeePass KDBX',
+      message: (count) => 'Импортировано записей из KeePass (.kdbx): $count.',
+    );
+  }
+
+  Future<int> _storeExternalItems(
+    List<ExternalVaultItem> items,
+    Uint8List key, {
+    required String fileName,
+    required String Function(int count) message,
+  }) async {
+    if (items.isEmpty) {
+      return 0;
+    }
+    final now = _clock().toUtc();
+    final newEntries = <PasswordEntry>[];
+    for (final item in items) {
+      final id = _newUuid();
+      final encrypted = await _encryptWithKey(item.password, key, id);
+      final title = item.title.trim();
+      final url = item.url.trim();
+      final username = item.username.trim();
+      newEntries.add(
+        PasswordEntry(
+          id: id,
+          title: title.isEmpty
+              ? (url.isNotEmpty
+                    ? url
+                    : (username.isNotEmpty ? username : 'Без названия'))
+              : title,
+          username: username,
+          encryptedPassword: encrypted,
+          url: url,
+          notes: item.notes.trim(),
+          category: '',
+          tags: '',
+          isFavorite: false,
+          updatedAt: now,
+          isDeleted: false,
+        ),
+      );
+    }
+    await _db.upsertPasswordEntries(newEntries.map(_entryToCompanion));
+    await _touchVaultUpdatedAt(now);
+    await _log(fileName: fileName, message: message(newEntries.length));
+    _scheduleAutoBackup();
+    unawaited(refreshAutofillCache());
     return newEntries.length;
   }
 

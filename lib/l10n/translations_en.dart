@@ -573,6 +573,22 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
   'Не удалось загрузить журнал звонков: ': 'Could not load call log: ',
   'Не удалось включить HTTPS: ': 'Could not enable HTTPS: ',
   'Не удалось изменить разрешение: ': 'Could not change permission: ',
+  ' с.': ' s.',
+  ' загружено, ': ' uploaded, ',
+  ' пропущено, ': ' skipped, ',
+  ' ошибок': ' errors',
+  'Приём: ': 'Receiving: ',
+  'Отправка: ': 'Sending: ',
+  '» будет остановлена. Незавершённый файл можно будет докачать при следующем запуске.': '" will be stopped. The incomplete file can be resumed on the next launch.',
+  'Встроенный веб-кабинет 2.0 (PWA) открывается в браузере любого устройства в локальной сети (или через VPN/проброс порта ': 'The built-in web cabinet 2.0 (PWA) opens in any local network device browser (or via VPN/port forwarding ',
+  '/TCP): дерево папок, превью изображений и текста, drag&drop нескольких файлов с прогрессом, управление share-ссылками, вход по QR-коду и HTTPS (TLS). Доступ защищён случайным токеном и HttpOnly-cookie после QR-входа.': '/TCP): folder tree, image and text previews, multi-file drag&drop with progress, share link management, QR sign-in and HTTPS (TLS). Access is protected by a random token and an HttpOnly cookie after QR sign-in.',
+  'Одноразовые коды (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 или 8 цифр, период 15/30/60 с) обновляются каждую секунду. Секреты шифруются мастер-ключом Vault, входят в .lsyncvault и синхронизируются между устройствами; QR-код можно показать в меню записи или отсканировать камерой при добавлении. Записи: ': 'One-time codes (RFC 6238: HMAC-SHA1/SHA256/SHA512, 6 or 8 digits, 15/30/60 s period) refresh every second. Secrets are encrypted with the Vault master key, included in .lsyncvault and synced between devices; the QR code can be shown in the entry menu or scanned with the camera when adding. Entries: ',
+  'Импортировано записей из 1Password: ': '1Password entries imported: ',
+  'Импортировано записей из KeePass: ': 'KeePass entries imported: ',
+  'Импортировано записей из 1Password (1PUX): ':
+      '1Password (1PUX) entries imported: ',
+  'Импортировано записей из KeePass (.kdbx): ':
+      'KeePass (.kdbx) entries imported: ',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -2701,4 +2717,34 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'Передайте файл получателю, а парольную фразу — отдельным защищённым каналом. Без фразы файл бесполезен.': 'Send the file to the recipient and the passphrase through a separate secure channel. Without the passphrase the file is useless.',
   'Passkeys хранятся локально в зашифрованном виде (ECDSA P-256, AES-256-GCM). Публичный дескриптор можно скопировать, а все passkeys — экспортировать в зашифрованный файл.': 'Passkeys are stored locally in encrypted form (ECDSA P-256, AES-256-GCM). The public descriptor can be copied, and all passkeys can be exported to an encrypted file.',
   'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt. Зашифрованные .kdbx/.1pux сначала экспортируйте в CSV из менеджера паролей.': 'When the Vault is created, a Recovery Key is generated — a 25-word mnemonic phrase. It wraps the master key and lets you restore the database from an encrypted .lsyncvault backup file. CSV import/export is supported (Chrome/Edge, 1Password, KeePass — columns are detected from the header), plus Bitwarden JSON import and merging entries between devices by id and updatedAt. Export encrypted .kdbx/.1pux files to CSV in your password manager first.',
+  'Импорт 1Password .1pux': 'Import 1Password .1pux',
+  'Импорт KeePass .kdbx': 'Import KeePass .kdbx',
+  'Пароль базы KeePass': 'KeePass database password',
+  'Пароль используется только для локальной расшифровки .kdbx в памяти и нигде не сохраняется. Поддерживаются KDBX 3.1/4.x с AES-KDF, Argon2d и Argon2id.': 'The password is used only to decrypt the .kdbx locally in memory and is never stored. KDBX 3.1/4.x with AES-KDF, Argon2d and Argon2id are supported.',
+  'Пароль от базы KeePass (.kdbx)': 'KeePass database password (.kdbx)',
+  'Показать пароль': 'Show password',
+  'Скрыть пароль': 'Hide password',
+  'Шаблоны заметок': 'Note templates',
+  'Банковская карта': 'Bank card',
+  'Сервер': 'Server',
+  'Восстановление': 'Recovery',
+  'Wi-Fi': 'Wi-Fi',
+  'Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.': 'CSV import/export is supported (Chrome/Edge, 1Password, KeePass — columns are detected from the header), direct local import of 1Password .1pux and KeePass .kdbx (the password is decrypted in memory only), Bitwarden JSON import and record merging between devices by id and updatedAt.',
+  'Cron: ночная синхронизация': 'Cron: nightly sync',
+  'Синхронизировать при смене сети': 'Sync when the network changes',
+  'Очистка после завершения синхронизации': 'Cleanup after sync completes',
+  'Событие чата: отправить текст в буфер': 'Chat event: send text to clipboard',
+  'Уведомить о новом фото в чате': 'Notify about a new photo in chat',
+  'LAN Sync на связи': 'LAN Sync is online',
+  'В LAN-чат добавлено вложение': 'An attachment was added to LAN chat',
+  'Подтвердите личность для импорта паролей из 1Password .1pux':
+      'Confirm your identity to import passwords from 1Password .1pux',
+  'Выберите файл 1Password (.1pux)': 'Choose a 1Password file (.1pux)',
+  'Ошибка импорта 1Password': '1Password import error',
+  'Подтвердите личность для импорта паролей из KeePass .kdbx':
+      'Confirm your identity to import passwords from KeePass .kdbx',
+  'Выберите файл базы KeePass (.kdbx)':
+      'Choose a KeePass database file (.kdbx)',
+  'Ошибка импорта KeePass': 'KeePass import error',
+  'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.': 'When the Vault is created, a Recovery Key is generated — a 25-word mnemonic phrase. It wraps the master key and lets you restore the database from an encrypted .lsyncvault backup file. CSV import/export is supported (Chrome/Edge, 1Password, KeePass — columns are detected from the header), direct local import of 1Password .1pux and KeePass .kdbx (the password is decrypted in memory only), plus Bitwarden JSON import and merging entries between devices by id and updatedAt.',
 };

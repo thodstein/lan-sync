@@ -3,7 +3,7 @@
 ; поэтому встроенное автообновление (замена файлов в папке установки) работает
 ; без прав администратора. Версия передаётся параметром /DMyAppVersion=x.y.z.
 #ifndef MyAppVersion
-  #define MyAppVersion "3.5.0"
+  #define MyAppVersion "3.6.0"
 #endif
 
 #define MyAppName "LAN Sync"

@@ -168,7 +168,7 @@ class TestServices {
       db: db,
       crypto: crypto,
       deviceName: deviceName,
-      appVersion: '3.4.1',
+      appVersion: '3.6.0',
       secretStore: store,
       primaryDirProvider: () async => Directory('${tempDir.path}/backups'),
     );
@@ -247,7 +247,7 @@ class TestServices {
     );
     final crashReporting = CrashReportingService(
       db: db,
-      appVersion: '3.4.1',
+      appVersion: '3.6.0',
       reportsDirProvider: () async => Directory('${tempDir.path}/reports'),
     );
     final services = AppServices(

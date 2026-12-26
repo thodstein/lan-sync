@@ -688,6 +688,46 @@ class _PasskeysPassphraseDialogState extends State<_PasskeysPassphraseDialog> {
 // Защищённые заметки
 // ---------------------------------------------------------------------------
 
+class _NoteTemplate {
+  const _NoteTemplate({
+    required this.title,
+    required this.icon,
+    required this.content,
+  });
+
+  final String title;
+  final IconData icon;
+  final String content;
+}
+
+const List<_NoteTemplate> _noteTemplates = <_NoteTemplate>[
+  _NoteTemplate(
+    title: 'Wi-Fi',
+    icon: Icons.wifi_rounded,
+    content: 'Сеть (SSID):\nПароль:\nТип шифрования: WPA2/WPA3\nГостевая сеть:',
+  ),
+  _NoteTemplate(
+    title: 'Банковская карта',
+    icon: Icons.credit_card_rounded,
+    content: 'Банк:\nНомер карты:\nСрок действия:\nCVV:\nPIN:\nТелефон банка:',
+  ),
+  _NoteTemplate(
+    title: 'Документы',
+    icon: Icons.badge_outlined,
+    content: 'Паспорт:\nСНИЛС/ИНН:\nВодительское удостоверение:\nПолис:',
+  ),
+  _NoteTemplate(
+    title: 'Сервер',
+    icon: Icons.dns_outlined,
+    content: 'Хост:\nПорт:\nПользователь:\nКлюч/пароль:\nКоманда подключения:',
+  ),
+  _NoteTemplate(
+    title: 'Восстановление',
+    icon: Icons.build_circle_outlined,
+    content: 'Устройство:\nДата покупки:\nГарантия до:\nСерийный номер:\nКонтакты сервиса:',
+  ),
+];
+
 class VaultNotesTab extends ConsumerStatefulWidget {
   const VaultNotesTab({super.key});
 
@@ -725,12 +765,12 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
     }
   }
 
-  Future<void> _edit([VaultNote? note]) async {
+  Future<void> _edit([VaultNote? note, _NoteTemplate? template]) async {
     if (_busy) {
       return;
     }
     final vault = ref.read(appServicesProvider).vault;
-    String initialContent = '';
+    String initialContent = template?.content ?? '';
     if (note != null) {
       try {
         initialContent = await vault.revealNoteContent(note.id);
@@ -744,7 +784,9 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
     if (!mounted) {
       return;
     }
-    final titleController = TextEditingController(text: note?.title ?? '');
+    final titleController = TextEditingController(
+      text: note?.title ?? template?.title ?? '',
+    );
     final contentController = TextEditingController(text: initialContent);
     final saved = await showDialog<bool>(
       context: context,
@@ -1047,6 +1089,24 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
                 ),
               ),
               const SizedBox(width: 10),
+              PopupMenuButton<_NoteTemplate>(
+                tooltip: context.tr('Шаблоны заметок'),
+                icon: const Icon(Icons.auto_awesome_rounded),
+                onSelected: (template) => unawaited(_edit(null, template)),
+                itemBuilder: (menuContext) => <PopupMenuEntry<_NoteTemplate>>[
+                  for (final template in _noteTemplates)
+                    PopupMenuItem<_NoteTemplate>(
+                      value: template,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(template.icon, size: 20),
+                        title: Text(context.tr(template.title)),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 6),
               FilledButton.icon(
                 onPressed: _busy ? null : () => _edit(),
                 icon: const Icon(Icons.add_rounded),

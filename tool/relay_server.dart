@@ -27,7 +27,9 @@ class _RelayEndpoint {
   final String selfId;
   final String peerId;
   final WebSocket socket;
+  _RelayEndpoint? peer;
   bool paired = false;
+  void Function()? onPairFinished;
 }
 
 class RelayServer {
@@ -276,52 +278,30 @@ class RelayServer {
     }
     _connectionsTotal++;
     _activeConnections++;
-    unawaited(
-      socket.done.whenComplete(() {
-        if (_activeConnections > 0) {
-          _activeConnections--;
-        }
-      }),
-    );
-
-    final endpoint = _RelayEndpoint(selfId: self, peerId: peer, socket: socket);
     final room = _rooms.putIfAbsent(roomKey, () => <_RelayEndpoint>[]);
     room.removeWhere((item) => item.socket.readyState != WebSocket.open);
-    // Заменяем старое соединение того же устройства в комнате.
-    for (final existing in room.where((item) => item.selfId == self).toList()) {
-      room.remove(existing);
-      try {
-        await existing.socket.close(4000, 'replaced');
-      } catch (_) {}
-    }
-    final partner = room
-        .where((item) => item.selfId == peer && !item.paired)
-        .firstOrNull;
-    if (partner == null) {
-      room.add(endpoint);
-      _log('relay: $self ожидает $peer (комната $roomKey)');
-      return;
-    }
-    // Сводим пару и прозрачно пересылаем кадры в обе стороны.
-    endpoint.paired = true;
-    partner.paired = true;
-    room.remove(partner);
-    _rooms.remove(roomKey);
-    _activePairs++;
-    var pairDone = false;
-    void finishPair() {
-      if (pairDone) {
+    final endpoint = _RelayEndpoint(selfId: self, peerId: peer, socket: socket);
+    var closed = false;
+    void markClosed() {
+      if (closed) {
         return;
       }
-      pairDone = true;
+      closed = true;
+      if (_activeConnections > 0) {
+        _activeConnections--;
+      }
+    }
+
+    var pairFinished = false;
+    void finishPair() {
+      if (pairFinished) {
+        return;
+      }
+      pairFinished = true;
       if (_activePairs > 0) {
         _activePairs--;
       }
     }
-
-    unawaited(socket.done.whenComplete(finishPair));
-    unawaited(partner.socket.done.whenComplete(finishPair));
-    _log('relay: соединение $self <-> $peer установлено');
 
     void forward(dynamic data, WebSocket target, WebSocket source) {
       final length = switch (data) {
@@ -342,25 +322,62 @@ class RelayServer {
       }
     }
 
-    final subA = endpoint.socket.listen(
-      (data) => forward(data, partner.socket, endpoint.socket),
-      onDone: () => _closePair(partner.socket),
-      onError: (_) => _closePair(partner.socket),
+    void onSocketClosed() {
+      markClosed();
+      finishPair();
+      final partner = endpoint.peer;
+      if (partner != null) {
+        unawaited(_closePair(partner.socket));
+      } else {
+        room.remove(endpoint);
+        if (room.isEmpty) {
+          _rooms.remove(roomKey);
+        }
+      }
+    }
+
+    // Подписка создаётся сразу при подключении: так сервер корректно замечает
+    // обрыв ожидающего сокета и не теряет close-кадры после образования пары.
+    socket.listen(
+      (data) {
+        final partner = endpoint.peer;
+        if (partner == null) {
+          return;
+        }
+        forward(data, partner.socket, socket);
+      },
+      onDone: onSocketClosed,
+      onError: (_) => onSocketClosed(),
       cancelOnError: true,
     );
-    final subB = partner.socket.listen(
-      (data) => forward(data, endpoint.socket, partner.socket),
-      onDone: () => _closePair(endpoint.socket),
-      onError: (_) => _closePair(endpoint.socket),
-      cancelOnError: true,
-    );
-    unawaited(
-      endpoint.socket.done.whenComplete(() async {
-        await subA.cancel();
-        await subB.cancel();
-        await _closePair(partner.socket);
-      }),
-    );
+    endpoint.onPairFinished = finishPair;
+    unawaited(socket.done.whenComplete(markClosed));
+
+    // Заменяем старое соединение того же устройства в комнате.
+    for (final existing in room.where((item) => item.selfId == self).toList()) {
+      room.remove(existing);
+      try {
+        await existing.socket.close(4000, 'replaced');
+      } catch (_) {}
+    }
+    final partner = room
+        .where((item) => item.selfId == peer && !item.paired)
+        .firstOrNull;
+    if (partner == null) {
+      room.add(endpoint);
+      _log('relay: $self ожидает $peer (комната $roomKey)');
+      return;
+    }
+    // Сводим пару и прозрачно пересылаем кадры в обе стороны.
+    endpoint.paired = true;
+    partner.paired = true;
+    endpoint.peer = partner;
+    partner.peer = endpoint;
+    partner.onPairFinished = finishPair;
+    room.remove(partner);
+    _rooms.remove(roomKey);
+    _activePairs++;
+    _log('relay: соединение $self <-> $peer установлено');
   }
 
   Future<void> _closePair(
