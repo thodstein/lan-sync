@@ -164,6 +164,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Download APK artifacts
         uses: actions/download-artifact@v8
         with:
@@ -185,53 +188,7 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-boot-timeout: 900
-          script: |
-            set -euo pipefail
-            APK=$(find apk -name '*x86_64*release*.apk' | head -n 1)
-            if [ -z "$APK" ]; then
-              echo "::error::x86_64 release APK не найден"
-              ls -R apk
-              exit 1
-            fi
-            echo "Устанавливаем $APK"
-            adb wait-for-device
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell am start -W -n com.lansync.lan_sync/.MainActivity
-            RUNNING=0
-            for i in $(seq 1 15); do
-              if adb shell pidof com.lansync.lan_sync >/dev/null 2>&1; then
-                RUNNING=1
-                break
-              fi
-              sleep 2
-            done
-            if [ "$RUNNING" -ne 1 ]; then
-              echo "::error::Процесс com.lansync.lan_sync не запустился"
-              adb logcat -d -t 300
-              exit 1
-            fi
-            sleep 10
-            if adb logcat -d -t 1000 | grep -E "FATAL EXCEPTION|AndroidRuntime.*com\.lansync\.lan_sync"; then
-              echo "::error::Обнаружено падение приложения в logcat"
-              adb logcat -d -t 300
-              exit 1
-            fi
-            adb shell dumpsys activity activities | grep -q 'com.lansync.lan_sync' || {
-              echo "::error::Активность LAN Sync не найдена в dumpsys activity"
-              adb shell dumpsys activity activities | head -n 80
-              exit 1
-            }
-            adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-            if adb shell test -f /sdcard/window.xml; then
-              adb shell cat /sdcard/window.xml | grep -q 'com.lansync.lan_sync' || {
-                echo "::error::UI-иерархия не содержит пакет LAN Sync"
-                adb shell cat /sdcard/window.xml | head -c 1200
-                exit 1
-              }
-            fi
-            adb shell am force-stop com.lansync.lan_sync
-            echo "Android smoke OK: установка, запуск и UI-проверка на API 36 пройдены"
+          script: bash scripts/android_smoke.sh
 
   build-windows:
     name: Windows x64 (release)

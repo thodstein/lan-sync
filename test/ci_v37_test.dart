@@ -15,8 +15,11 @@ void main() {
       expect(build, contains('arch: x86_64'));
       expect(build, contains('profile: pixel_7'));
       expect(build, contains('lan-sync-android-apk'));
-      expect(build, contains('com.lansync.lan_sync'));
-      expect(build, contains('uiautomator dump'));
+      expect(build, contains('bash scripts/android_smoke.sh'));
+      final androidSmoke = _read('scripts/android_smoke.sh');
+      expect(androidSmoke, contains('com.lansync.lan_sync'));
+      expect(androidSmoke, contains('uiautomator dump'));
+      expect(androidSmoke, contains('adb install -r'));
       expect(build, contains('99-kvm4all.rules'));
       expect(build, contains('test_windows_signing.ps1'));
       expect(build, contains('smoke_windows_installer.ps1'));

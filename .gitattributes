@@ -1,3 +1,4 @@
 # Фикстуры KDF/keyfile/KDBX побайтовые: запрещаем менять переводы строк
 # при checkout (иначе SHA-256 keyfile и KDBX-пароли расходятся между ОС).
 test/fixtures/** -text
+*.sh text eol=lf
