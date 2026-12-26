@@ -3,6 +3,7 @@
 #include <flutter/standard_method_codec.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <windows.h>
 
 #include <algorithm>

@@ -17,6 +17,7 @@ void main() {
       expect(build, contains('lan-sync-android-apk'));
       expect(build, contains('com.lansync.lan_sync'));
       expect(build, contains('uiautomator dump'));
+      expect(build, contains('99-kvm4all.rules'));
       expect(build, contains('test_windows_signing.ps1'));
       expect(build, contains('smoke_windows_installer.ps1'));
       expect(build, contains('choco install innosetup -y --no-progress'));
