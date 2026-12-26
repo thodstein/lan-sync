@@ -378,3 +378,10 @@ jobs:
               --notes "Автообновление LAN Sync $TAG. APK (universal и per-ABI), Windows portable ZIP и установщик: данные, настройки, Vault, контакты и ключи сохраняются при обновлении." \
               --latest
           fi
+
+      - name: Verify published release (assets, signature, dist hashes, mirror Range)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          dart tool/verify_release.dart "$TAG" --dist dist --wait 120 --repo "$GITHUB_REPOSITORY"

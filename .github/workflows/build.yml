@@ -55,8 +55,8 @@ jobs:
       - name: Coverage summary
         run: dart tool/coverage_summary.dart coverage/lcov.info
 
-      - name: Coverage gate (source without *.g.dart and business logic >= 60%)
-        run: dart tool/coverage_gate.dart coverage/lcov.info --min 60
+      - name: Coverage gate (source without *.g.dart >= 63% and business logic >= 75%)
+        run: dart tool/coverage_gate.dart coverage/lcov.info --min 75 --min-overall 63
 
       - name: Upload coverage and SBOM
         uses: actions/upload-artifact@v7
@@ -158,6 +158,75 @@ jobs:
           path: build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
+  android-smoke:
+    name: Android emulator smoke (API 36)
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download APK artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: lan-sync-android-apk
+          path: apk
+
+      - name: Install and launch APK on Android 36 emulator
+        uses: ReactiveCircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: |
+            set -euo pipefail
+            APK=$(find apk -name '*x86_64*release*.apk' | head -n 1)
+            if [ -z "$APK" ]; then
+              echo "::error::x86_64 release APK не найден"
+              ls -R apk
+              exit 1
+            fi
+            echo "Устанавливаем $APK"
+            adb wait-for-device
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -W -n com.lansync.lan_sync/.MainActivity
+            RUNNING=0
+            for i in $(seq 1 15); do
+              if adb shell pidof com.lansync.lan_sync >/dev/null 2>&1; then
+                RUNNING=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$RUNNING" -ne 1 ]; then
+              echo "::error::Процесс com.lansync.lan_sync не запустился"
+              adb logcat -d -t 300
+              exit 1
+            fi
+            sleep 10
+            if adb logcat -d -t 1000 | grep -E "FATAL EXCEPTION|AndroidRuntime.*com\.lansync\.lan_sync"; then
+              echo "::error::Обнаружено падение приложения в logcat"
+              adb logcat -d -t 300
+              exit 1
+            fi
+            adb shell dumpsys activity activities | grep -q 'com.lansync.lan_sync' || {
+              echo "::error::Активность LAN Sync не найдена в dumpsys activity"
+              adb shell dumpsys activity activities | head -n 80
+              exit 1
+            }
+            adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+            if adb shell test -f /sdcard/window.xml; then
+              adb shell cat /sdcard/window.xml | grep -q 'com.lansync.lan_sync' || {
+                echo "::error::UI-иерархия не содержит пакет LAN Sync"
+                adb shell cat /sdcard/window.xml | head -c 1200
+                exit 1
+              }
+            fi
+            adb shell am force-stop com.lansync.lan_sync
+            echo "Android smoke OK: установка, запуск и UI-проверка на API 36 пройдены"
+
   build-windows:
     name: Windows x64 (release)
     runs-on: windows-latest
@@ -184,6 +253,23 @@ jobs:
       - name: Package release folder
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/lan-sync-windows-x64.zip -Force
+
+      - name: Dry-run Authenticode signing with temporary self-signed certificate
+        shell: pwsh
+        run: ./scripts/test_windows_signing.ps1 -ExePath build/windows/x64/runner/Release/lan_sync.exe
+
+      - name: Build installer and run silent install/launch/uninstall smoke
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -First 1)
+          if (-not $version) { throw 'Не удалось прочитать версию из pubspec.yaml' }
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe (Inno Setup) не найден' }
+          & $iscc "/DMyAppVersion=$version" installer\lan_sync.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки установщика Inno Setup' }
+          ./scripts/smoke_windows_installer.ps1 -InstallerPath dist\lan-sync-setup-x64.exe -ExpectedVersion $version
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
