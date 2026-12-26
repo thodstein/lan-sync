@@ -16,6 +16,9 @@ import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 
+const String _webhookAllowlistLoadError =
+    'Не удалось загрузить список разрешённых адресов webhook';
+
 bool _isEventType(AutomationRuleType type) =>
     type == AutomationRuleType.deviceConnected ||
     type == AutomationRuleType.networkChanged ||
@@ -60,10 +63,19 @@ String _historyTriggerLabel(String raw) {
   return raw.isEmpty ? 'вручную' : raw;
 }
 
+String _actionDisplayLabel(AutomationRuleAction action) =>
+    action == AutomationRuleAction.webhook ? 'HTTP-запрос' : action.label;
+
+IconData? _ruleActionIcon(AutomationRuleAction action) =>
+    action == AutomationRuleAction.webhook ? Icons.webhook_rounded : null;
+
+IconData? _historyActionIcon(String raw) =>
+    raw == AutomationRuleAction.webhook.name ? Icons.webhook_rounded : null;
+
 String _historyActionLabel(String raw) {
   for (final action in AutomationRuleAction.values) {
     if (action.name == raw) {
-      return action.label;
+      return _actionDisplayLabel(action);
     }
   }
   return raw;
@@ -83,7 +95,10 @@ String _historyStatusLabel(String status) {
 }
 
 class AutomationRulesSection extends ConsumerStatefulWidget {
-  const AutomationRulesSection({super.key});
+  const AutomationRulesSection({super.key, this.engine});
+
+  /// Внешний/тестовый движок правил; по умолчанию создаётся из БД сервисов.
+  final RulesEngine? engine;
 
   @override
   ConsumerState<AutomationRulesSection> createState() =>
@@ -98,7 +113,8 @@ class _AutomationRulesSectionState
   bool _historyLoaded = false;
   bool _busy = false;
 
-  RulesEngine get _engine => RulesEngine(db: ref.read(appServicesProvider).db);
+  RulesEngine get _engine =>
+      widget.engine ?? RulesEngine(db: ref.read(appServicesProvider).db);
 
   @override
   void initState() {
@@ -306,6 +322,7 @@ class _AutomationRulesSectionState
     final title =
         '${entry.ruleName.trim().isEmpty ? entry.ruleId : entry.ruleName} · '
         '${_historyActionLabel(entry.action)}';
+    final actionIcon = _historyActionIcon(entry.action);
     return Semantics(
       container: true,
       label: '$title, ${_historyStatusLabel(entry.status)}',
@@ -314,7 +331,15 @@ class _AutomationRulesSectionState
           contentPadding: EdgeInsets.zero,
           dense: true,
           leading: Icon(icon, color: color, size: 20),
-          title: Text(title, style: theme.textTheme.bodyMedium),
+          title: Row(
+            children: <Widget>[
+              Flexible(child: Text(title, style: theme.textTheme.bodyMedium)),
+              if (actionIcon != null) ...<Widget>[
+                const SizedBox(width: 6),
+                Icon(actionIcon, size: 16, color: scheme.primary),
+              ],
+            ],
+          ),
           subtitle: Text(
             _historySubtitle(entry),
             style: theme.textTheme.bodySmall?.copyWith(
@@ -401,9 +426,29 @@ class _AutomationRulesSectionState
                         _ruleTypeIcon(rule.type),
                         color: rule.enabled ? scheme.primary : scheme.outline,
                       ),
-                      title: Text(rule.name),
+                      title: Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              rule.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (_ruleActionIcon(rule.action) != null) ...<Widget>[
+                            const SizedBox(width: 6),
+                            Icon(
+                              _ruleActionIcon(rule.action),
+                              size: 16,
+                              color: rule.enabled
+                                  ? scheme.primary
+                                  : scheme.outline,
+                              semanticLabel: rule.action.label,
+                            ),
+                          ],
+                        ],
+                      ),
                       subtitle: Text(
-                        '${rule.type.label} · ${rule.action.label} · ${rule.conditionLabel}',
+                        '${rule.type.label} · ${_actionDisplayLabel(rule.action)} · ${rule.conditionLabel}',
                         style: theme.textTheme.bodySmall,
                       ),
                       trailing: Row(
@@ -415,7 +460,7 @@ class _AutomationRulesSectionState
                             icon: const Icon(Icons.fact_check_outlined),
                           ),
                           Semantics(
-                            label: 'Правило ${rule.name}',
+                            label: context.tr('Правило ${rule.name}'),
                             child: Switch(
                               value: rule.enabled,
                               onChanged: (value) =>
@@ -576,6 +621,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
   final TextEditingController _scriptPath = TextEditingController();
   final TextEditingController _scriptArgs = TextEditingController();
   final TextEditingController _cooldown = TextEditingController(text: '0');
+  final TextEditingController _webhookUrl = TextEditingController();
 
   AutomationRuleType _type = AutomationRuleType.schedule;
   AutomationRuleAction _action = AutomationRuleAction.pause;
@@ -586,6 +632,12 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
   String _chatEventKind = '';
   bool _scriptApproved = false;
   bool _approvalBusy = false;
+  String _webhookMethod = 'POST';
+  List<String> _webhookAllowlist = const <String>[];
+  bool _allowlistLoaded = false;
+  String? _allowlistError;
+  Future<void>? _allowlistLoadFuture;
+  bool _submitting = false;
   String? _error;
   String? _cronError;
 
@@ -595,6 +647,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
   void initState() {
     super.initState();
     unawaited(_refreshApproval());
+    unawaited(_refreshAllowlist());
   }
 
   @override
@@ -612,7 +665,80 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     _scriptPath.dispose();
     _scriptArgs.dispose();
     _cooldown.dispose();
+    _webhookUrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshAllowlist() {
+    final inFlight = _allowlistLoadFuture;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final future = _loadAllowlist();
+    _allowlistLoadFuture = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_allowlistLoadFuture, future)) {
+          _allowlistLoadFuture = null;
+        }
+      }),
+    );
+    return future;
+  }
+
+  Future<void> _loadAllowlist() async {
+    try {
+      final list = await widget.engine.loadWebhookAllowlist();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _webhookAllowlist = List<String>.unmodifiable(list);
+        _allowlistLoaded = true;
+        _allowlistError = null;
+        if (_error == _webhookAllowlistLoadError) {
+          _error = null;
+        }
+      });
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _allowlistLoaded = false;
+        _allowlistError = _webhookAllowlistLoadError;
+      });
+    }
+  }
+
+  Future<void> _manageWebhookAllowlist() async {
+    if (!_allowlistLoaded) {
+      await _refreshAllowlist();
+      if (!mounted) {
+        return;
+      }
+      if (!_allowlistLoaded) {
+        _setError(_allowlistError ?? _webhookAllowlistLoadError);
+        return;
+      }
+    }
+    final updated = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _WebhookAllowlistDialog(
+        engine: widget.engine,
+        initialOrigins: _webhookAllowlist,
+        allowlistLoaded: _allowlistLoaded,
+      ),
+    );
+    if (!mounted || updated == null) {
+      return;
+    }
+    setState(() {
+      _webhookAllowlist = List<String>.unmodifiable(updated);
+      _allowlistLoaded = true;
+      _allowlistError = null;
+      _error = null;
+    });
   }
 
   Future<void> _refreshApproval() async {
@@ -720,135 +846,193 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
 
   bool get _isFilter => _type == AutomationRuleType.filter;
 
-  void _submit() {
-    final name = _name.text.trim().isEmpty
-        ? '${_type.label}: ${_action.label}'
-        : _name.text.trim();
-    var startMinute = -1;
-    var endMinute = -1;
-    if (_type == AutomationRuleType.schedule) {
-      final start = _parseTime(_start.text);
-      final end = _parseTime(_end.text);
-      if (_start.text.trim().isNotEmpty && start == null) {
-        setState(() => _error = 'Начало окна должно быть в формате ЧЧ:ММ');
-        return;
-      }
-      if (_end.text.trim().isNotEmpty && end == null) {
-        setState(() => _error = 'Конец окна должен быть в формате ЧЧ:ММ');
-        return;
-      }
-      startMinute = start ?? -1;
-      endMinute = end ?? -1;
-    }
-    final action = _isFilter && _action == AutomationRuleAction.pause
-        ? AutomationRuleAction.skip
-        : _action;
-    final minSize = int.tryParse(_minSize.text.trim()) ?? 0;
-    final maxSize = int.tryParse(_maxSize.text.trim()) ?? 0;
-    if (_type == AutomationRuleType.network &&
-        !_requireTrusted &&
-        _ssid.text.trim().isEmpty) {
-      setState(
-        () =>
-            _error = 'Укажите маску SSID или включите «Только доверенные сети»',
-      );
+  void _setError(String message) {
+    if (!mounted) {
       return;
     }
-    if (_type == AutomationRuleType.device &&
-        _device.text.trim().isEmpty &&
-        _platform.isEmpty) {
-      setState(() => _error = 'Укажите маску устройства или платформу');
-      return;
-    }
-    if (_type == AutomationRuleType.filter &&
-        _category.isEmpty &&
-        _pattern.text.trim().isEmpty &&
-        minSize <= 0 &&
-        maxSize <= 0) {
-      setState(() => _error = 'Задайте хотя бы одно условие фильтра файлов');
-      return;
-    }
-    if (minSize > 0 && maxSize > 0 && minSize > maxSize) {
-      setState(() => _error = 'Минимальный размер больше максимального');
-      return;
-    }
+    setState(() => _error = message);
+  }
 
-    var cronExpression = '';
-    if (_type == AutomationRuleType.cron) {
-      final rawCron = _cron.text.trim();
-      final cronError = CronExpression.validate(rawCron);
-      if (cronError != null) {
-        setState(() {
-          _cronError = cronError;
-          _error = null;
-        });
-        return;
-      }
-      cronExpression = rawCron;
+  Future<void> _submit() async {
+    if (_submitting) {
+      return;
     }
-
-    var cooldownSeconds = 0;
-    var message = '';
-    var chatEventKind = '';
-    final isEvent = _isEventType(_type);
-    if (isEvent) {
-      final rawCooldown = _cooldown.text.trim();
-      if (rawCooldown.isNotEmpty) {
-        final parsed = int.tryParse(rawCooldown);
-        if (parsed == null || parsed < 0 || parsed > 3600) {
-          setState(
-            () => _error = 'Пауза между срабатываниями должна быть числом от 0 до 3600 секунд',
-          );
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    var popped = false;
+    try {
+      final name = _name.text.trim().isEmpty
+          ? '${_type.label}: ${_action.label}'
+          : _name.text.trim();
+      var startMinute = -1;
+      var endMinute = -1;
+      if (_type == AutomationRuleType.schedule) {
+        final start = _parseTime(_start.text);
+        final end = _parseTime(_end.text);
+        if (_start.text.trim().isNotEmpty && start == null) {
+          _setError('Начало окна должно быть в формате ЧЧ:ММ');
           return;
         }
-        cooldownSeconds = parsed;
+        if (_end.text.trim().isNotEmpty && end == null) {
+          _setError('Конец окна должен быть в формате ЧЧ:ММ');
+          return;
+        }
+        startMinute = start ?? -1;
+        endMinute = end ?? -1;
       }
-      message = _message.text.trim();
-      if (_type == AutomationRuleType.chatEvent) {
-        chatEventKind = _chatEventKind;
-      }
-    }
-
-    var scriptPath = '';
-    var scriptArgs = '';
-    if (action == AutomationRuleAction.runScript) {
-      scriptPath = _scriptPath.text.trim();
-      if (scriptPath.isEmpty) {
-        setState(() => _error = 'Укажите путь к скрипту');
+      final action = _isFilter && _action == AutomationRuleAction.pause
+          ? AutomationRuleAction.skip
+          : _action;
+      final minSize = int.tryParse(_minSize.text.trim()) ?? 0;
+      final maxSize = int.tryParse(_maxSize.text.trim()) ?? 0;
+      if (_type == AutomationRuleType.network &&
+          !_requireTrusted &&
+          _ssid.text.trim().isEmpty) {
+        _setError('Укажите маску SSID или включите «Только доверенные сети»');
         return;
       }
-      scriptArgs = _scriptArgs.text.trim();
-    }
-    if (action == AutomationRuleAction.sendClipboard &&
-        _message.text.trim().isEmpty) {
-      setState(() => _error = 'Укажите текст для буфера обмена');
-      return;
-    }
+      if (_type == AutomationRuleType.device &&
+          _device.text.trim().isEmpty &&
+          _platform.isEmpty) {
+        _setError('Укажите маску устройства или платформу');
+        return;
+      }
+      if (_type == AutomationRuleType.filter &&
+          _category.isEmpty &&
+          _pattern.text.trim().isEmpty &&
+          minSize <= 0 &&
+          maxSize <= 0) {
+        _setError('Задайте хотя бы одно условие фильтра файлов');
+        return;
+      }
+      if (minSize > 0 && maxSize > 0 && minSize > maxSize) {
+        _setError('Минимальный размер больше максимального');
+        return;
+      }
 
-    final rule = AutomationRule(
-      id: '',
-      name: name,
-      type: _type,
-      action: action,
-      daysMask: _daysMask,
-      startMinute: startMinute,
-      endMinute: endMinute,
-      ssidPattern: _ssid.text.trim(),
-      requireTrusted: _requireTrusted,
-      devicePattern: _device.text.trim(),
-      platform: _platform,
-      category: _category,
-      pattern: _pattern.text.trim(),
-      minSizeMb: minSize,
-      maxSizeMb: maxSize,
-      cronExpression: cronExpression,
-      message: message,
-      scriptPath: scriptPath,
-      scriptArgs: scriptArgs,
-      cooldownSeconds: cooldownSeconds,
-      chatEventKind: chatEventKind,
-    );
-    Navigator.of(context).pop(rule);
+      var cronExpression = '';
+      if (_type == AutomationRuleType.cron) {
+        final rawCron = _cron.text.trim();
+        final cronError = CronExpression.validate(rawCron);
+        if (cronError != null) {
+          setState(() {
+            _cronError = cronError;
+            _error = null;
+          });
+          return;
+        }
+        cronExpression = rawCron;
+      }
+
+      var cooldownSeconds = 0;
+      var message = '';
+      var chatEventKind = '';
+      final isEvent = _isEventType(_type);
+      if (isEvent) {
+        final rawCooldown = _cooldown.text.trim();
+        if (rawCooldown.isNotEmpty) {
+          final parsed = int.tryParse(rawCooldown);
+          if (parsed == null || parsed < 0 || parsed > 3600) {
+            _setError(
+              'Пауза между срабатываниями должна быть числом от 0 до 3600 секунд',
+            );
+            return;
+          }
+          cooldownSeconds = parsed;
+        }
+        message = _message.text.trim();
+        if (_type == AutomationRuleType.chatEvent) {
+          chatEventKind = _chatEventKind;
+        }
+      }
+
+      var scriptPath = '';
+      var scriptArgs = '';
+      if (action == AutomationRuleAction.runScript) {
+        scriptPath = _scriptPath.text.trim();
+        if (scriptPath.isEmpty) {
+          _setError('Укажите путь к скрипту');
+          return;
+        }
+        scriptArgs = _scriptArgs.text.trim();
+      }
+      if (action == AutomationRuleAction.sendClipboard &&
+          _message.text.trim().isEmpty) {
+        _setError('Укажите текст для буфера обмена');
+        return;
+      }
+
+      var webhookUrl = '';
+      var webhookMethod = 'POST';
+      if (action == AutomationRuleAction.webhook) {
+        if (!isEvent) {
+          _setError('Действие webhook доступно только для событийных правил');
+          return;
+        }
+        final methodError = validateWebhookMethod(_webhookMethod);
+        if (methodError != null) {
+          _setError(methodError);
+          return;
+        }
+        if (!_allowlistLoaded) {
+          await _refreshAllowlist();
+          if (!mounted) {
+            return;
+          }
+        }
+        if (!_allowlistLoaded) {
+          _setError(_allowlistError ?? _webhookAllowlistLoadError);
+          return;
+        }
+        final check = validateWebhookUrl(
+          _webhookUrl.text,
+          allowlist: _webhookAllowlist,
+        );
+        if (!check.valid) {
+          _setError(check.error ?? 'Некорректный URL webhook');
+          return;
+        }
+        webhookUrl = check.normalizedUrl!;
+        webhookMethod = normalizeWebhookMethod(_webhookMethod);
+      }
+
+      final rule = AutomationRule(
+        id: '',
+        name: name,
+        type: _type,
+        action: action,
+        daysMask: _daysMask,
+        startMinute: startMinute,
+        endMinute: endMinute,
+        ssidPattern: _ssid.text.trim(),
+        requireTrusted: _requireTrusted,
+        devicePattern: _device.text.trim(),
+        platform: _platform,
+        category: _category,
+        pattern: _pattern.text.trim(),
+        minSizeMb: minSize,
+        maxSizeMb: maxSize,
+        cronExpression: cronExpression,
+        message: message,
+        scriptPath: scriptPath,
+        scriptArgs: scriptArgs,
+        cooldownSeconds: cooldownSeconds,
+        chatEventKind: chatEventKind,
+        webhookUrl: webhookUrl,
+        webhookMethod: webhookMethod,
+      );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(rule);
+      popped = true;
+    } finally {
+      if (!popped && mounted) {
+        setState(() => _submitting = false);
+      }
+    }
   }
 
   Widget _buildPlatformField() {
@@ -1115,9 +1299,126 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     }
   }
 
+  Widget _buildWebhookFields(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        TextField(
+          key: const ValueKey('rule-webhook-url'),
+          controller: _webhookUrl,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: context.tr('URL webhook'),
+            hintText: context.tr('https://hooks.example.com/...'),
+            prefixIcon: const Icon(Icons.link_rounded),
+          ),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('rule-webhook-method'),
+          initialValue: _webhookMethod,
+          decoration: InputDecoration(
+            labelText: context.tr('Метод HTTP'),
+            prefixIcon: const Icon(Icons.http_rounded),
+          ),
+          items: <DropdownMenuItem<String>>[
+            DropdownMenuItem<String>(
+              value: 'POST',
+              child: Text(context.tr('POST')),
+            ),
+            DropdownMenuItem<String>(
+              value: 'PUT',
+              child: Text(context.tr('PUT')),
+            ),
+          ],
+          onChanged: (value) {
+            if (value != null) {
+              setState(() => _webhookMethod = value);
+            }
+          },
+        ),
+        const SizedBox(height: 10),
+        _buildMessageField(
+          context.tr('Текст сообщения (тело HTTP-запроса)'),
+          context.tr('Пусто — стандартное сообщение для события'),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('webhook-allowlist-button'),
+                  onPressed: () => unawaited(_manageWebhookAllowlist()),
+                  icon: const Icon(Icons.security_rounded, size: 18),
+                  label: Text(context.tr('Разрешённые адреса webhook')),
+                ),
+              ),
+              const SizedBox(height: 4),
+              if (_allowlistError != null) ...<Widget>[
+                Text(
+                  _allowlistError!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('webhook-allowlist-retry'),
+                    onPressed: () => unawaited(_refreshAllowlist()),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(context.tr('Повторить')),
+                  ),
+                ),
+              ] else if (_webhookAllowlist.isEmpty)
+                Text(
+                  'Список пуст — добавьте домен перед сохранением правила.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: <Widget>[
+                    for (final origin in _webhookAllowlist)
+                      Chip(
+                        label: Text(origin),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Webhook отправляется только на домены из списка разрешённых адресов (HTTPS, порт 443, без query и fragment). Секреты и заголовки в правиле не хранятся.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget? _buildActionFields(ThemeData theme) {
     final scheme = theme.colorScheme;
     switch (_action) {
+      case AutomationRuleAction.webhook:
+        return _buildWebhookFields(theme);
       case AutomationRuleAction.pause:
       case AutomationRuleAction.allow:
       case AutomationRuleAction.skip:
@@ -1305,6 +1606,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                 children: <Widget>[
                   Expanded(
                     child: DropdownButtonFormField<AutomationRuleType>(
+                      key: const ValueKey('rule-type-dropdown'),
                       initialValue: _type,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Тип'),
@@ -1326,6 +1628,9 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                           if (value == AutomationRuleType.filter) {
                             if (_action == AutomationRuleAction.pause) {
                               _action = AutomationRuleAction.skip;
+                            } else if (_action ==
+                                AutomationRuleAction.webhook) {
+                              _action = AutomationRuleAction.skip;
                             }
                           } else if (_isEventType(value)) {
                             if (_isLegacyAction(_action)) {
@@ -1345,13 +1650,16 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: DropdownButtonFormField<AutomationRuleAction>(
+                      key: const ValueKey('rule-action-dropdown'),
                       initialValue: action,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Действие'),
                       items: <DropdownMenuItem<AutomationRuleAction>>[
                         for (final candidate in AutomationRuleAction.values)
-                          if (!_isFilter ||
-                              candidate != AutomationRuleAction.pause)
+                          if ((candidate != AutomationRuleAction.webhook ||
+                                  _isEventType(_type)) &&
+                              (!_isFilter ||
+                                  candidate != AutomationRuleAction.pause))
                             DropdownMenuItem<AutomationRuleAction>(
                               value: candidate,
                               child: Text(candidate.label),
@@ -1408,8 +1716,236 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
           child: const Text('Отмена'),
         ),
         FilledButton(
-          onPressed: _submit,
+          key: const ValueKey('rule-submit'),
+          onPressed: _submitting ? null : () => unawaited(_submit()),
           child: const Text('Сохранить правило'),
+        ),
+      ],
+    );
+  }
+}
+
+class _WebhookAllowlistDialog extends StatefulWidget {
+  const _WebhookAllowlistDialog({
+    required this.engine,
+    required this.initialOrigins,
+    required this.allowlistLoaded,
+  });
+
+  final RulesEngine engine;
+  final List<String> initialOrigins;
+  final bool allowlistLoaded;
+
+  @override
+  State<_WebhookAllowlistDialog> createState() =>
+      _WebhookAllowlistDialogState();
+}
+
+class _WebhookAllowlistDialogState extends State<_WebhookAllowlistDialog> {
+  final TextEditingController _origin = TextEditingController();
+  late List<String> _origins;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _origins = List<String>.of(widget.initialOrigins);
+  }
+
+  @override
+  void dispose() {
+    _origin.dispose();
+    super.dispose();
+  }
+
+  void _addOrigin() {
+    final normalized = RulesEngine.normalizeWebhookOrigin(_origin.text);
+    if (normalized == null) {
+      setState(() {
+        _error = 'Укажите адрес в формате https://host (только HTTPS, порт 443, без пути и параметров)';
+      });
+      return;
+    }
+    if (_origins.contains(normalized)) {
+      setState(() => _error = 'Этот адрес уже в списке');
+      return;
+    }
+    setState(() {
+      _origins = <String>[..._origins, normalized];
+      _error = null;
+    });
+    _origin.clear();
+  }
+
+  Future<void> _removeOrigin(String origin) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.delete_outline_rounded),
+        title: const Text('Удалить адрес из списка?'),
+        content: Text(origin),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _origins = _origins
+          .where((item) => item != origin)
+          .toList(growable: false);
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) {
+      return;
+    }
+    if (!widget.allowlistLoaded) {
+      setState(() => _error = _webhookAllowlistLoadError);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.engine.saveWebhookAllowlist(_origins);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(List<String>.unmodifiable(_origins));
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _error = 'Не удалось сохранить список разрешённых адресов webhook';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AlertDialog(
+      icon: const Icon(Icons.security_rounded),
+      title: const Text('Разрешённые адреса webhook'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Webhook-запросы отправляются только на эти домены. Указывайте origin в виде https://host — без пути, query, fragment и порта (кроме 443).',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              if (!widget.allowlistLoaded) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  _webhookAllowlistLoadError,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('webhook-allowlist-input'),
+                      controller: _origin,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        labelText: context.tr('Домен webhook'),
+                        hintText: 'https://hooks.example.com',
+                        prefixIcon: const Icon(Icons.link_rounded),
+                      ),
+                      onSubmitted: (_) => _addOrigin(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: FilledButton.icon(
+                      key: const ValueKey('webhook-allowlist-add'),
+                      onPressed: _saving ? null : _addOrigin,
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(context.tr('Добавить')),
+                    ),
+                  ),
+                ],
+              ),
+              if (_error != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              if (_origins.isEmpty)
+                Text(
+                  'Список разрешённых адресов пуст.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                for (final origin in _origins)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(
+                      Icons.language_rounded,
+                      size: 20,
+                      color: scheme.primary,
+                    ),
+                    title: Text(origin),
+                    trailing: IconButton(
+                      tooltip: context.tr('Удалить'),
+                      onPressed: _saving
+                          ? null
+                          : () => unawaited(_removeOrigin(origin)),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          key: const ValueKey('webhook-allowlist-save'),
+          onPressed: (_saving || !widget.allowlistLoaded)
+              ? null
+              : () => unawaited(_save()),
+          child: const Text('Сохранить'),
         ),
       ],
     );

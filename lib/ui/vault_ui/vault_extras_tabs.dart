@@ -770,7 +770,9 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
       return;
     }
     final vault = ref.read(appServicesProvider).vault;
-    String initialContent = template?.content ?? '';
+    String initialContent = template == null
+        ? ''
+        : context.tr(template.content);
     if (note != null) {
       try {
         initialContent = await vault.revealNoteContent(note.id);
@@ -785,7 +787,7 @@ class _VaultNotesTabState extends ConsumerState<VaultNotesTab> {
       return;
     }
     final titleController = TextEditingController(
-      text: note?.title ?? template?.title ?? '',
+      text: note?.title ?? (template == null ? '' : context.tr(template.title)),
     );
     final contentController = TextEditingController(text: initialContent);
     final saved = await showDialog<bool>(

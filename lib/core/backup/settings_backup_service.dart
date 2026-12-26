@@ -37,6 +37,7 @@ class SettingsBackupService {
     KvKeys.lockTimeoutMinutes,
     KvKeys.biometricsEnabled,
     KvKeys.clipboardAutoReceive,
+    KvKeys.clipboardAutoReceiveFiles,
     KvKeys.androidAutoStart,
     KvKeys.autoCheckUpdates,
     KvKeys.appLanguage,

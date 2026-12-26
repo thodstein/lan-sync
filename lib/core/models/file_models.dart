@@ -3,6 +3,7 @@ library;
 
 import 'dart:typed_data';
 
+import '../utils/clipboard_port.dart';
 import 'enums.dart';
 
 /// Запись манифеста, которой устройства обмениваются при синхронизации.
@@ -126,6 +127,60 @@ class RemoteFolderEntry {
           : DateTime.now().toUtc(),
     );
   }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'path': path,
+    'name': name,
+    'count': count,
+    'modifiedAt': modifiedAt.toUtc().millisecondsSinceEpoch,
+  };
+}
+
+/// Поле сортировки списка удалённого проводника.
+enum RemoteSortField {
+  name,
+  size,
+  modified;
+
+  String get wireName {
+    switch (this) {
+      case RemoteSortField.name:
+        return 'name';
+      case RemoteSortField.size:
+        return 'size';
+      case RemoteSortField.modified:
+        return 'modified';
+    }
+  }
+
+  static RemoteSortField parse(String value) {
+    switch (value) {
+      case 'name':
+        return RemoteSortField.name;
+      case 'size':
+        return RemoteSortField.size;
+      case 'modified':
+        return RemoteSortField.modified;
+    }
+    return RemoteSortField.modified;
+  }
+}
+
+/// Направление сортировки списка удалённого проводника.
+enum RemoteSortOrder {
+  asc,
+  desc;
+
+  String get wireName => name;
+
+  static RemoteSortOrder parse(String value, {RemoteSortOrder? fallback}) {
+    for (final order in RemoteSortOrder.values) {
+      if (order.name == value) {
+        return order;
+      }
+    }
+    return fallback ?? RemoteSortOrder.asc;
+  }
 }
 
 /// Содержимое одной папки удалённого проводника.
@@ -134,11 +189,125 @@ class RemoteListing {
     required this.entries,
     required this.folders,
     required this.total,
+    this.foldersTotal = 0,
+    this.entriesTotal = 0,
+    this.offset = 0,
+    this.limit = 200,
+    this.hasMore = false,
+    this.nextCursor,
+    this.sort = RemoteSortField.modified,
+    this.order = RemoteSortOrder.desc,
   });
 
   final List<RemoteFileEntry> entries;
   final List<RemoteFolderEntry> folders;
+
+  /// Всего элементов (папок и файлов) в текущей выдаче с учётом фильтров.
   final int total;
+
+  /// Всего папок в текущей выдаче с учётом фильтров.
+  final int foldersTotal;
+
+  /// Всего файлов в текущей выдаче с учётом фильтров.
+  final int entriesTotal;
+
+  /// Смещение, с которого получена текущая страница.
+  final int offset;
+
+  /// Максимальный размер страницы, запрошенный у сервера.
+  final int limit;
+
+  /// Есть ли ещё элементы после текущей страницы.
+  final bool hasMore;
+
+  /// Смещение следующей страницы (null, если элементов больше нет).
+  final int? nextCursor;
+
+  /// Активное поле сортировки.
+  final RemoteSortField sort;
+
+  /// Активное направление сортировки.
+  final RemoteSortOrder order;
+}
+
+/// Политика разрешения конфликта при скачивании файла с удалённого устройства.
+enum RemoteDownloadConflictPolicy {
+  overwrite,
+  rename,
+  skip;
+
+  String get wireName => name;
+
+  static RemoteDownloadConflictPolicy parse(String value) {
+    for (final policy in RemoteDownloadConflictPolicy.values) {
+      if (policy.name == value) {
+        return policy;
+      }
+    }
+    return RemoteDownloadConflictPolicy.overwrite;
+  }
+}
+
+/// Результат скачивания файла из удалённого проводника.
+class RemoteDownloadResult {
+  const RemoteDownloadResult({
+    required this.path,
+    required this.requestedPath,
+    this.skipped = false,
+    this.conflict = false,
+    this.renamed = false,
+  });
+
+  /// Фактический локальный путь файла (для skipped — путь существующего файла).
+  final String path;
+
+  /// Путь, в который файл был бы сохранён без разрешения конфликта.
+  final String requestedPath;
+
+  /// Скачивание пропущено, потому что файл уже существует (политика skip).
+  final bool skipped;
+
+  /// В целевом пути уже был файл до начала операции.
+  final bool conflict;
+
+  /// Файл сохранён под уникальным именем конфликта (политика rename).
+  final bool renamed;
+}
+
+/// Результат проверки локального пути перед скачиванием (для диалога конфликта).
+class RemoteDownloadProbe {
+  const RemoteDownloadProbe({
+    required this.targetPath,
+    required this.conflictPath,
+    required this.exists,
+  });
+
+  /// Обычный целевой путь скачивания.
+  final String targetPath;
+
+  /// Уникальное имя конфликта (актуально, когда [exists] == true).
+  final String conflictPath;
+
+  /// Существует ли уже файл по [targetPath].
+  final bool exists;
+}
+
+/// Метаданные ожидающей операции очереди удалённого проводника.
+class RemoteQueueMeta {
+  const RemoteQueueMeta({
+    this.attempts = 0,
+    this.nextAttemptAt,
+    this.lastError = '',
+  });
+
+  /// Количество неудачных попыток (для backoff).
+  final int attempts;
+
+  /// Время, раньше которого не нужно повторять операцию автоматически.
+  final DateTime? nextAttemptAt;
+
+  /// Последняя причина задержки/ошибки.
+  final String lastError;
 }
 
 /// Статус передачи в центре передач.
@@ -320,6 +489,9 @@ class SyncEngineSnapshot {
     this.limitNotice,
     this.lastSyncAt,
     this.lastError,
+    this.lastProgressAt,
+    this.stalled = false,
+    this.stallReason,
   });
 
   final EnginePhase phase;
@@ -340,6 +512,15 @@ class SyncEngineSnapshot {
   final String? limitNotice;
   final DateTime? lastSyncAt;
   final String? lastError;
+
+  /// Время последнего зафиксированного прогресса цикла/передачи.
+  final DateTime? lastProgressAt;
+
+  /// Watchdog зафиксировал зависание (нет прогресса дольше таймаута).
+  final bool stalled;
+
+  /// Причина зависания для отображения в UI и диагностике.
+  final String? stallReason;
 
   bool get isBusy =>
       phase == EnginePhase.scanning ||
@@ -375,6 +556,9 @@ class SyncEngineSnapshot {
     Object? limitNotice = _unset,
     Object? lastSyncAt = _unset,
     Object? lastError = _unset,
+    Object? lastProgressAt = _unset,
+    bool? stalled,
+    Object? stallReason = _unset,
   }) {
     return SyncEngineSnapshot(
       phase: phase ?? this.phase,
@@ -411,8 +595,69 @@ class SyncEngineSnapshot {
       lastError: identical(lastError, _unset)
           ? this.lastError
           : lastError as String?,
+      lastProgressAt: identical(lastProgressAt, _unset)
+          ? this.lastProgressAt
+          : lastProgressAt as DateTime?,
+      stalled: stalled ?? this.stalled,
+      stallReason: identical(stallReason, _unset)
+          ? this.stallReason
+          : stallReason as String?,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is SyncEngineSnapshot &&
+        other.phase == phase &&
+        other.peerId == peerId &&
+        other.peerName == peerName &&
+        other.peerIp == peerIp &&
+        other.peerPlatform == peerPlatform &&
+        other.currentFile == currentFile &&
+        other.currentCategory == currentCategory &&
+        other.filesTransferred == filesTransferred &&
+        other.filesTotal == filesTotal &&
+        other.filesRemaining == filesRemaining &&
+        other.bytesTransferred == bytesTransferred &&
+        other.totalBytes == totalBytes &&
+        other.speedBytesPerSecond == speedBytesPerSecond &&
+        other.paused == paused &&
+        other.pauseReason == pauseReason &&
+        other.limitNotice == limitNotice &&
+        other.lastSyncAt == lastSyncAt &&
+        other.lastError == lastError &&
+        other.lastProgressAt == lastProgressAt &&
+        other.stalled == stalled &&
+        other.stallReason == stallReason;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+    phase,
+    peerId,
+    peerName,
+    peerIp,
+    peerPlatform,
+    currentFile,
+    currentCategory,
+    filesTransferred,
+    filesTotal,
+    filesRemaining,
+    bytesTransferred,
+    totalBytes,
+    speedBytesPerSecond,
+    paused,
+    pauseReason,
+    limitNotice,
+    lastSyncAt,
+    lastError,
+    lastProgressAt,
+    stalled,
+    stallReason,
+  ]);
 
   static const Object _unset = Object();
 }
@@ -582,6 +827,11 @@ class ClipboardEvent {
     required this.outgoing,
     this.senderName,
     required this.autoClearedAfterSeconds,
+    this.kind = ClipboardPayloadKind.text,
+    this.imageName,
+    this.fileName,
+    this.fileCount = 0,
+    this.size,
   });
 
   final String text;
@@ -589,8 +839,16 @@ class ClipboardEvent {
   final bool outgoing;
   final String? senderName;
   final int autoClearedAfterSeconds;
+  final ClipboardPayloadKind kind;
+  final String? imageName;
+  final String? fileName;
+  final int fileCount;
+  final int? size;
 
   bool get isUrl {
+    if (kind != ClipboardPayloadKind.text) {
+      return false;
+    }
     final lower = text.trim().toLowerCase();
     return lower.startsWith('http://') || lower.startsWith('https://');
   }

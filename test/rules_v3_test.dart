@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -7,6 +9,7 @@ import 'package:lan_sync/core/database/app_database.dart';
 import 'package:lan_sync/core/models/enums.dart' as enums;
 import 'package:lan_sync/core/models/file_models.dart';
 import 'package:lan_sync/core/rules/rule_automation_service.dart';
+import 'package:lan_sync/core/rules/rule_webhook_client.dart';
 import 'package:lan_sync/core/rules/rules_engine.dart';
 
 class _Clock {
@@ -59,6 +62,8 @@ AutomationRule _rule(
   String chatKind = '',
   String ssidPattern = '',
   String pattern = '',
+  String webhookUrl = '',
+  String webhookMethod = 'POST',
 }) {
   return AutomationRule(
     id: id,
@@ -76,7 +81,105 @@ AutomationRule _rule(
     chatEventKind: chatKind,
     ssidPattern: ssidPattern,
     pattern: pattern,
+    webhookUrl: webhookUrl,
+    webhookMethod: webhookMethod,
   );
+}
+
+class _WebhookCall {
+  const _WebhookCall({
+    required this.url,
+    required this.address,
+    required this.method,
+    required this.headers,
+    required this.body,
+  });
+
+  final Uri url;
+  final InternetAddress address;
+  final String method;
+  final Map<String, String> headers;
+  final String body;
+}
+
+class _RecordingWebhookTransport implements RuleWebhookTransport {
+  _RecordingWebhookTransport({List<Object>? outcomes})
+    : _outcomes = List<Object>.of(outcomes ?? const <Object>[]);
+
+  final List<Object> _outcomes;
+  final List<_WebhookCall> calls = <_WebhookCall>[];
+
+  @override
+  Future<RuleWebhookHttpResponse> send({
+    required Uri url,
+    required InternetAddress address,
+    required String method,
+    required Map<String, String> headers,
+    required List<int> body,
+    required Duration timeout,
+    required int maxResponseBytes,
+  }) async {
+    calls.add(
+      _WebhookCall(
+        url: url,
+        address: address,
+        method: method,
+        headers: Map<String, String>.of(headers),
+        body: utf8.decode(body),
+      ),
+    );
+    final outcome = _outcomes.isEmpty ? 204 : _outcomes.removeAt(0);
+    if (outcome is Exception) {
+      throw outcome;
+    }
+    if (outcome is Error) {
+      throw outcome;
+    }
+    return RuleWebhookHttpResponse(statusCode: outcome as int);
+  }
+}
+
+class _ThrowingWebhookClient extends RuleWebhookClient {
+  _ThrowingWebhookClient(this.error)
+    : super(transport: _RecordingWebhookTransport());
+
+  final Object error;
+
+  @override
+  Future<RuleWebhookResult> send({
+    required AutomationRule rule,
+    required String trigger,
+    required DateTime at,
+    String? eventText,
+    List<String>? allowlist,
+  }) async {
+    throw error;
+  }
+}
+
+class _ExplodingHistoryResult extends RuleWebhookResult {
+  const _ExplodingHistoryResult()
+    : super(ok: true, statusCode: 204, host: 'hooks.example.com');
+
+  @override
+  String get historyMessage =>
+      throw StateError('https://hooks.example.com/hook?token=SECRET_HISTORY');
+}
+
+class _ExplodingHistoryWebhookClient extends RuleWebhookClient {
+  _ExplodingHistoryWebhookClient()
+    : super(transport: _RecordingWebhookTransport());
+
+  @override
+  Future<RuleWebhookResult> send({
+    required AutomationRule rule,
+    required String trigger,
+    required DateTime at,
+    String? eventText,
+    List<String>? allowlist,
+  }) async {
+    return const _ExplodingHistoryResult();
+  }
 }
 
 void main() {
@@ -138,6 +241,67 @@ void main() {
         isNotEmpty,
       );
       expect(templates.map((r) => r.id).toSet().length, templates.length);
+    });
+
+    test('webhook: модель, JSON, copyWith и метод', () {
+      final old = AutomationRule.fromJson(<String, dynamic>{
+        'id': 'w-old',
+        'name': 'Webhook',
+        'type': 'syncCompleted',
+        'action': 'webhook',
+      });
+      expect(old.action, AutomationRuleAction.webhook);
+      expect(old.action.label, 'HTTP-запрос (webhook)');
+      expect(old.webhookUrl, '');
+      expect(old.webhookMethod, 'POST');
+      expect(old.isEventTrigger, isTrue);
+
+      final full = AutomationRule(
+        id: 'w1',
+        name: 'Hook',
+        type: AutomationRuleType.cron,
+        action: AutomationRuleAction.webhook,
+        cronExpression: '0 9 * * *',
+        message: 'Текст',
+        webhookUrl: 'https://hooks.example.com/notify',
+        webhookMethod: 'PUT',
+      );
+      final roundTrip = AutomationRule.fromJson(full.toJson());
+      expect(roundTrip.action, AutomationRuleAction.webhook);
+      expect(roundTrip.webhookUrl, 'https://hooks.example.com/notify');
+      expect(roundTrip.webhookMethod, 'PUT');
+      expect(roundTrip.message, 'Текст');
+
+      final copied = full.copyWith(
+        webhookUrl: 'https://hooks.example.com/other',
+        webhookMethod: 'POST',
+      );
+      expect(copied.webhookUrl, 'https://hooks.example.com/other');
+      expect(copied.webhookMethod, 'POST');
+      expect(copied.cronExpression, '0 9 * * *');
+      expect(copied.id, 'w1');
+
+      expect(
+        AutomationRule.fromJson(<String, dynamic>{
+          'id': 'w2',
+          'action': 'webhook',
+          'webhookMethod': 'DELETE',
+        }).webhookMethod,
+        'POST',
+      );
+      expect(normalizeWebhookMethod(' put '), 'PUT');
+      expect(normalizeWebhookMethod(''), 'POST');
+      expect(validateWebhookMethod('POST'), isNull);
+      expect(validateWebhookMethod('put'), isNull);
+      expect(validateWebhookMethod('DELETE'), isNotNull);
+      // Неизвестное действие по-прежнему откатывается к pause.
+      expect(
+        AutomationRule.fromJson(<String, dynamic>{
+          'id': 'w3',
+          'action': 'nonsense',
+        }).action,
+        AutomationRuleAction.pause,
+      );
     });
 
     test(
@@ -284,10 +448,12 @@ void main() {
       })?
       notify,
       bool withCallbacks = true,
+      RuleWebhookClient? webhookClient,
     }) async {
       return RuleAutomationService(
         db: db,
         clock: clock.call,
+        webhookClient: webhookClient,
         notify:
             notify ??
             (withCallbacks
@@ -870,6 +1036,389 @@ void main() {
         clock.advance(const Duration(seconds: 31));
         await service.handleNetworkChanged('C');
         expect(notifications.length, 2);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('webhook: все событийные триггеры вызывают HTTP-действие', () async {
+      await engine.saveWebhookAllowlist(<String>['https://hooks.example.com']);
+      const hookUrl = 'https://hooks.example.com/notify';
+      await engine.saveRules(<AutomationRule>[
+        _rule(
+          'w-device',
+          AutomationRuleType.deviceConnected,
+          AutomationRuleAction.webhook,
+          name: 'Device hook',
+          devicePattern: 'Pixel*',
+          message: 'Device hook',
+          webhookUrl: hookUrl,
+        ),
+        _rule(
+          'w-network',
+          AutomationRuleType.networkChanged,
+          AutomationRuleAction.webhook,
+          name: 'Net hook',
+          ssidPattern: 'Office*',
+          message: 'Net hook',
+          webhookUrl: hookUrl,
+        ),
+        _rule(
+          'w-sync',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Sync hook',
+          message: 'Sync hook',
+          webhookUrl: hookUrl,
+        ),
+        _rule(
+          'w-cron',
+          AutomationRuleType.cron,
+          AutomationRuleAction.webhook,
+          name: 'Cron hook',
+          cron: '* * * * *',
+          message: 'Cron hook',
+          webhookUrl: hookUrl,
+        ),
+        _rule(
+          'w-chat',
+          AutomationRuleType.chatEvent,
+          AutomationRuleAction.webhook,
+          name: 'Chat hook',
+          message: 'Chat hook',
+          webhookUrl: hookUrl,
+        ),
+      ]);
+      final transport = _RecordingWebhookTransport();
+      final client = RuleWebhookClient(
+        engine: engine,
+        transport: transport,
+        clock: clock.call,
+        resolveHost: (_) async => <InternetAddress>[
+          InternetAddress('93.184.216.34'),
+        ],
+      );
+      final service = await build(webhookClient: client);
+      try {
+        service.handleDeviceConnected(
+          'peer-9',
+          peerName: 'Pixel 8',
+          platform: 'android',
+        );
+        await service.waitForEvents();
+        await service.handleNetworkChanged('Office-5G');
+        await service.handleSyncCompleted();
+        await service.evaluateCron(DateTime(2026, 12, 24, 6));
+        final chatMessage = await _insertChat(
+          db,
+          id: 'w-chat-1',
+          body: 'секретный текст чата',
+          senderName: 'Pixel',
+          peerId: 'peer-1',
+        );
+        await service.handleChatEvent(chatMessage);
+
+        expect(transport.calls, hasLength(5));
+        final payloads = transport.calls
+            .map((call) => jsonDecode(call.body) as Map<String, dynamic>)
+            .toList(growable: false);
+        expect(
+          payloads.map((json) => json['trigger']).toList(growable: false),
+          <String>[
+            'deviceConnected',
+            'networkChanged',
+            'syncCompleted',
+            'cron',
+            'chatEvent',
+          ],
+        );
+        expect(
+          payloads.map((json) => json['ruleId']).toList(growable: false),
+          <String>['w-device', 'w-network', 'w-sync', 'w-cron', 'w-chat'],
+        );
+        expect(
+          payloads.map((json) => json['message']).toList(growable: false),
+          <String>[
+            'Device hook',
+            'Net hook',
+            'Sync hook',
+            'Cron hook',
+            'Chat hook',
+          ],
+        );
+        for (final json in payloads) {
+          expect(json['at'], '2026-12-24T06:00:00.000Z');
+          expect(json['ruleName'], isA<String>());
+        }
+        for (final call in transport.calls) {
+          expect(call.method, 'POST');
+          expect(call.url.toString(), hookUrl);
+          expect(call.address.address, '93.184.216.34');
+          expect(call.headers, <String, String>{
+            'Content-Type': 'application/json; charset=utf-8',
+            'User-Agent': 'LanSync-Rules/1.0',
+          });
+          expect(call.body, isNot(contains('секретный текст чата')));
+          expect(call.body, isNot(contains('peer-1')));
+        }
+
+        final history = await service.loadHistory();
+        expect(history, hasLength(5));
+        for (final entry in history) {
+          expect(entry.action, 'webhook');
+          expect(entry.status, 'ok');
+          expect(entry.message, 'HTTP 204 · hooks.example.com');
+          expect(entry.message, isNot(contains('?')));
+          expect(entry.message, isNot(contains('секретный')));
+        }
+        expect(
+          history.map((entry) => entry.trigger).toList(growable: false),
+          <String>[
+            'chatEvent',
+            'cron',
+            'syncCompleted',
+            'networkChanged',
+            'deviceConnected',
+          ],
+        );
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('webhook: cooldown пропускает повторное срабатывание', () async {
+      await engine.saveWebhookAllowlist(<String>['https://hooks.example.com']);
+      await engine.saveRules(<AutomationRule>[
+        _rule(
+          'w-cd',
+          AutomationRuleType.networkChanged,
+          AutomationRuleAction.webhook,
+          message: 'cd',
+          cooldown: 60,
+          webhookUrl: 'https://hooks.example.com/hook',
+        ),
+      ]);
+      final transport = _RecordingWebhookTransport();
+      final client = RuleWebhookClient(
+        engine: engine,
+        transport: transport,
+        clock: clock.call,
+        resolveHost: (_) async => <InternetAddress>[
+          InternetAddress('93.184.216.34'),
+        ],
+      );
+      final service = await build(webhookClient: client);
+      try {
+        await service.handleNetworkChanged('A');
+        expect(transport.calls, hasLength(1));
+        clock.advance(const Duration(seconds: 30));
+        await service.handleNetworkChanged('B');
+        expect(transport.calls, hasLength(1));
+        clock.advance(const Duration(seconds: 31));
+        await service.handleNetworkChanged('C');
+        expect(transport.calls, hasLength(2));
+        final history = await service.loadHistory();
+        expect(history, hasLength(2));
+        expect(history.every((entry) => entry.status == 'ok'), isTrue);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('webhook: ошибки, allowlist и отсутствие утечек в историю', () async {
+      await engine.saveWebhookAllowlist(<String>['https://hooks.example.com']);
+      await engine.saveRules(<AutomationRule>[
+        _rule(
+          'w-500',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Ошибка сервера',
+          message: 'first',
+          webhookUrl: 'https://hooks.example.com/notify',
+        ),
+        _rule(
+          'w-timeout',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Таймаут',
+          message: 'second',
+          webhookUrl: 'https://hooks.example.com/timeout',
+        ),
+        _rule(
+          'w-query',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Query',
+          webhookUrl: 'https://hooks.example.com/hook?token=SECRET_QUERY',
+        ),
+        _rule(
+          'w-unlisted',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Unlisted',
+          webhookUrl: 'https://evil.example.com/hook',
+        ),
+        _rule(
+          'n-ok',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.notify,
+          name: 'Notify',
+          message: 'Notify still works',
+        ),
+      ]);
+      final transport = _RecordingWebhookTransport(
+        outcomes: <Object>[500, TimeoutException('secret timeout detail')],
+      );
+      final client = RuleWebhookClient(
+        engine: engine,
+        transport: transport,
+        clock: clock.call,
+        resolveHost: (_) async => <InternetAddress>[
+          InternetAddress('93.184.216.34'),
+        ],
+      );
+      final service = await build(webhookClient: client);
+      try {
+        await service.handleSyncCompleted();
+        expect(transport.calls, hasLength(2));
+        expect(notifications, hasLength(1));
+        expect(notifications.single.body, 'Notify still works');
+
+        final history = await service.loadHistory();
+        expect(history, hasLength(5));
+        RuleHistoryEntry entryFor(String ruleId) =>
+            history.firstWhere((entry) => entry.ruleId == ruleId);
+        expect(entryFor('w-500').status, 'error');
+        expect(entryFor('w-500').message, contains('HTTP 500'));
+        expect(entryFor('w-timeout').status, 'error');
+        expect(entryFor('w-timeout').message, contains('время ожидания'));
+        expect(entryFor('w-query').status, 'error');
+        expect(entryFor('w-query').message, contains('query'));
+        expect(entryFor('w-unlisted').status, 'error');
+        expect(entryFor('w-unlisted').message, contains('разрешённых'));
+        expect(entryFor('n-ok').status, 'ok');
+        for (final entry in history) {
+          expect(entry.message, isNot(contains('SECRET')));
+          expect(entry.message, isNot(contains('secret timeout')));
+          expect(entry.message, isNot(contains('token=')));
+          expect(entry.message, isNot(contains('evil.example.com')));
+        }
+
+        // Изменение allowlist в KV перепроверяется при следующем срабатывании.
+        await engine.saveWebhookAllowlist(<String>[]);
+        await engine.saveRules(<AutomationRule>[
+          _rule(
+            'w-500',
+            AutomationRuleType.syncCompleted,
+            AutomationRuleAction.webhook,
+            name: 'Ошибка сервера',
+            webhookUrl: 'https://hooks.example.com/notify',
+          ),
+        ]);
+        await service.handleSyncCompleted();
+        expect(transport.calls, hasLength(2));
+        final after = await service.loadHistory();
+        expect(after.first.ruleId, 'w-500');
+        expect(after.first.status, 'error');
+        expect(after.first.message, contains('разрешённых'));
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('webhook: сырые исключения с секретами не попадают в историю', () async {
+      await engine.saveRules(<AutomationRule>[
+        _rule(
+          'w-throw',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Throwing hook',
+          message: 'first',
+          webhookUrl: 'https://hooks.example.com/notify',
+        ),
+        _rule(
+          'c-throw',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.cleanup,
+          name: 'Throwing cleanup',
+        ),
+      ]);
+      cleanupError = Exception(
+        'cleanup failed at https://hooks.example.com/hook?token=SECRET_CLEANUP',
+      );
+      final throwingService = await build(
+        webhookClient: _ThrowingWebhookClient(
+          Exception(
+            'network error https://hooks.example.com/hook?token=SECRET_QUERY',
+          ),
+        ),
+      );
+      try {
+        await throwingService.handleSyncCompleted();
+        final history = await throwingService.loadHistory();
+        final webhookEntry = history.firstWhere(
+          (entry) => entry.ruleId == 'w-throw',
+        );
+        expect(webhookEntry.status, 'error');
+        expect(webhookEntry.message, 'Ошибка HTTP-запроса');
+        final cleanupEntry = history.firstWhere(
+          (entry) => entry.ruleId == 'c-throw',
+        );
+        expect(cleanupEntry.status, 'error');
+        expect(cleanupEntry.message, 'Ошибка выполнения действия');
+        for (final entry in history) {
+          expect(entry.message, isNot(contains('SECRET')));
+          expect(entry.message, isNot(contains('token=')));
+          expect(entry.message, isNot(contains('hooks.example.com/hook?')));
+        }
+      } finally {
+        await throwingService.dispose();
+      }
+
+      await engine.clearHistory();
+      await engine.saveRules(<AutomationRule>[
+        _rule(
+          'w-history',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          name: 'Exploding history hook',
+          message: 'second',
+          webhookUrl: 'https://hooks.example.com/other',
+        ),
+      ]);
+      final explodingService = await build(
+        webhookClient: _ExplodingHistoryWebhookClient(),
+      );
+      try {
+        await explodingService.handleSyncCompleted();
+        final history = await explodingService.loadHistory();
+        expect(history, hasLength(1));
+        expect(history.single.ruleId, 'w-history');
+        expect(history.single.status, 'error');
+        expect(history.single.message, 'Ошибка выполнения HTTP-запроса');
+        expect(history.single.message, isNot(contains('SECRET_HISTORY')));
+        expect(history.single.message, isNot(contains('token=')));
+      } finally {
+        await explodingService.dispose();
+      }
+    });
+
+    test('webhook: отсутствие клиента пишет ошибку в историю', () async {
+      await engine.saveRules(<AutomationRule>[
+        _rule(
+          'w-null',
+          AutomationRuleType.syncCompleted,
+          AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/hook',
+        ),
+      ]);
+      final service = await build(withCallbacks: false, webhookClient: null);
+      try {
+        await service.handleSyncCompleted();
+        final history = await service.loadHistory();
+        expect(history.single.ruleId, 'w-null');
+        expect(history.single.status, 'error');
+        expect(history.single.message, 'HTTP-действие не настроено');
       } finally {
         await service.dispose();
       }

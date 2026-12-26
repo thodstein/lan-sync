@@ -1,13 +1,14 @@
 import 'dart:io';
 
 import 'package:drift/native.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide EnginePhase;
 import 'package:lan_sync/core/crypto/crypto_service.dart';
 import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/database/app_database.dart';
 import 'package:lan_sync/core/database/db_encryption.dart';
 import 'package:lan_sync/core/health/health_check_service.dart';
 import 'package:lan_sync/core/health/self_healing_service.dart';
+import 'package:lan_sync/core/models/enums.dart';
 import 'package:lan_sync/core/models/file_models.dart';
 import 'package:lan_sync/network/diagnostics/network_diagnostics_service.dart';
 import 'package:lan_sync/network/discovery/discovery_service.dart';
@@ -88,6 +89,7 @@ HealthCheckService _buildService(
   Future<SelfHealReport> Function()? selfHeal,
   Future<PasswordHealthReport> Function()? vaultHealth,
   Future<bool> Function()? vaultInitialized,
+  Future<SyncEngineSnapshot?> Function()? syncState,
 }) {
   final clockNow = now ?? _fixedNow;
   return HealthCheckService(
@@ -135,6 +137,7 @@ HealthCheckService _buildService(
           minimumLength: 12,
         ),
     vaultInitializedProvider: vaultInitialized ?? () async => true,
+    syncStateProvider: syncState,
     clock: () => clockNow,
   );
 }
@@ -518,6 +521,122 @@ void main() {
         expect(_itemById(report, 'db_encryption')!.status, HealthStatus.ok);
         expect(_itemById(report, 'version')!.status, HealthStatus.ok);
         expect(report.errorCount, 3);
+      } finally {
+        await db.close();
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('sync_engine: ok / warning / error / stalled и детали', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final tempDir = await Directory.systemTemp.createTemp('lansync_health_');
+      try {
+        final env = await _HealthEnv.create(db: db, tempDir: tempDir);
+        await db.setKv(
+          KvKeys.selfHealLastAt,
+          '${_fixedNow.subtract(const Duration(days: 1)).millisecondsSinceEpoch}',
+        );
+        await db.setKv(
+          KvKeys.backupLastAt,
+          '${_fixedNow.subtract(const Duration(days: 2)).millisecondsSinceEpoch}',
+        );
+        await db.upsertPairedDevice(
+          name: 'Pixel 9',
+          platform: 'android',
+          publicKey: 'public-key-1',
+          pairedAt: _fixedNow.subtract(const Duration(days: 3)),
+        );
+        var snapshot = SyncEngineSnapshot(
+          phase: EnginePhase.idle,
+          lastProgressAt: _fixedNow.subtract(const Duration(minutes: 1)),
+        );
+        final service = _buildService(env, syncState: () async => snapshot);
+
+        var report = await service.runCheck();
+        expect(
+          report.items.map((item) => item.id).toList(),
+          contains('sync_engine'),
+        );
+        expect(report.items.last.id, 'sync_engine');
+        var item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.ok);
+        expect(item.summary, 'Синхронизация в порядке');
+        expect(item.details, contains('Фаза: Готово'));
+        expect(item.details, contains('Последний прогресс'));
+
+        snapshot = SyncEngineSnapshot(
+          phase: EnginePhase.paused,
+          paused: true,
+          pauseReason: 'Пауза пользователя',
+          lastProgressAt: _fixedNow,
+        );
+        report = await service.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.warning);
+        expect(item.summary, 'Синхронизация на паузе');
+        expect(item.details, contains('Пауза пользователя'));
+
+        snapshot = const SyncEngineSnapshot(phase: EnginePhase.noPeer);
+        report = await service.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.warning);
+        expect(item.summary, 'Нет сопряжённого устройства');
+
+        snapshot = SyncEngineSnapshot(
+          phase: EnginePhase.waitingForCharge,
+          lastError: 'Низкий заряд',
+        );
+        report = await service.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.warning);
+        expect(item.summary, 'Ожидание зарядки');
+        expect(item.details, contains('Низкий заряд'));
+
+        snapshot = SyncEngineSnapshot(
+          phase: EnginePhase.error,
+          lastError: 'Таймаут передачи: нет прогресса 5 мин',
+          lastProgressAt: _fixedNow.subtract(const Duration(minutes: 6)),
+        );
+        report = await service.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.error);
+        expect(item.summary, 'Ошибка синхронизации');
+        expect(item.details, contains('Таймаут передачи: нет прогресса 5 мин'));
+
+        snapshot = SyncEngineSnapshot(
+          phase: EnginePhase.idle,
+          stalled: true,
+          stallReason: 'Таймаут синхронизации: нет прогресса 15 мин',
+          lastError: 'Таймаут синхронизации: нет прогресса 15 мин',
+          lastProgressAt: _fixedNow.subtract(const Duration(minutes: 16)),
+        );
+        report = await service.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.error);
+        expect(item.summary, 'Обнаружено зависание синхронизации');
+        expect(
+          item.details,
+          contains('Таймаут синхронизации: нет прогресса 15 мин'),
+        );
+        expect(report.toPlainText(), contains('Обнаружено зависание'));
+
+        // Провайдер вернул null — предупреждение, отчёт не падает.
+        final nullService = _buildService(env, syncState: () async => null);
+        report = await nullService.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.warning);
+        expect(item.summary, 'Состояние недоступно');
+
+        // Исключение провайдера превращается в error-пункт.
+        final failing = _buildService(
+          env,
+          syncState: () async => throw StateError('sync boom'),
+        );
+        report = await failing.runCheck();
+        item = _itemById(report, 'sync_engine')!;
+        expect(item.status, HealthStatus.error);
+        expect(item.summary, 'Проверка не выполнена');
+        expect(item.details, contains('sync boom'));
       } finally {
         await db.close();
         await tempDir.delete(recursive: true);

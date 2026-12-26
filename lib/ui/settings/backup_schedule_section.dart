@@ -14,6 +14,7 @@ import '../../core/backup/backup_service.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import 'backup_targets_dialog.dart';
 
 const List<String> _weekdayLabels = <String>[
   'Пн',
@@ -66,6 +67,8 @@ class _BackupScheduleSectionState extends ConsumerState<BackupScheduleSection> {
   bool _storageLoading = true;
   String? _storageError;
   BackupStorageStatus? _storage;
+  final GlobalKey<BackupTargetsPanelState> _targetsPanelKey =
+      GlobalKey<BackupTargetsPanelState>();
 
   @override
   void initState() {
@@ -114,7 +117,7 @@ class _BackupScheduleSectionState extends ConsumerState<BackupScheduleSection> {
     await _refreshStorage();
   }
 
-  Future<void> _refreshStorage() async {
+  Future<void> _refreshStorage({bool reloadTargets = true}) async {
     if (!mounted) {
       return;
     }
@@ -140,6 +143,11 @@ class _BackupScheduleSectionState extends ConsumerState<BackupScheduleSection> {
         _storageError = 'Не удалось получить статус хранилищ: $error';
         _storageLoading = false;
       });
+    }
+    if (reloadTargets && mounted) {
+      try {
+        await _targetsPanelKey.currentState?.reload();
+      } catch (_) {}
     }
   }
 
@@ -743,6 +751,12 @@ class _BackupScheduleSectionState extends ConsumerState<BackupScheduleSection> {
           const SizedBox(height: 12),
           for (final destination in status.destinations)
             _buildDestinationCard(theme, destination),
+          const Divider(height: 26),
+          BackupTargetsPanel(
+            key: _targetsPanelKey,
+            service: ref.read(backupTargetServiceProvider),
+            onChanged: () => unawaited(_refreshStorage(reloadTargets: false)),
+          ),
         ],
       ],
     );

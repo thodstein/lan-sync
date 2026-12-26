@@ -404,6 +404,14 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
     }
   }
 
+  void _snackImportResult(VaultImportResult result) {
+    _snack(
+      '${context.tr('Добавлено')}: ${result.importedNew}, '
+      '${context.tr('заменено')}: ${result.replaced}, '
+      '${context.tr('пропущено')}: ${result.skipped}.',
+    );
+  }
+
   Future<void> _import1Pux() async {
     if (!_initialized) {
       _snack(
@@ -428,9 +436,28 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       }
       setState(() => _busy = true);
       final bytes = await file.readAsBytes();
-      final count = await ref.read(appServicesProvider).vault.import1Pux(bytes);
+      final vault = ref.read(appServicesProvider).vault;
+      final preview = await vault.preview1Pux(bytes);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _busy = false);
+      if (preview.total == 0) {
+        _snack(context.tr('В выбранном файле нет записей для импорта.'));
+        return;
+      }
+      final policy = await showDialog<VaultImportConflictPolicy>(
+        context: context,
+        builder: (_) =>
+            VaultImportPreviewDialog(fileName: file.name, preview: preview),
+      );
+      if (policy == null || !mounted) {
+        return;
+      }
+      setState(() => _busy = true);
+      final result = await vault.import1PuxWithResult(bytes, policy: policy);
       await _refreshStatus();
-      _snack('Импортировано записей из 1Password: $count');
+      _snackImportResult(result);
     } on VaultException catch (error) {
       await _showMessage('Ошибка импорта 1Password', error.message);
     } catch (error) {
@@ -464,21 +491,46 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
       if (file == null || !mounted) {
         return;
       }
-      final password = await showDialog<String>(
+      final credentials = await showDialog<_KdbxCredentials>(
         context: context,
         builder: (_) => const _KdbxPasswordDialog(),
       );
-      if (password == null || password.isEmpty || !mounted) {
+      if (credentials == null || !mounted) {
         return;
       }
       setState(() => _busy = true);
       final bytes = await file.readAsBytes();
-      final count = await ref
-          .read(appServicesProvider)
-          .vault
-          .importKdbx(bytes, password);
+      final vault = ref.read(appServicesProvider).vault;
+      final preview = await vault.previewKdbx(
+        bytes,
+        credentials.password,
+        keyfile: credentials.keyfileBytes,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => _busy = false);
+      if (preview.total == 0) {
+        _snack(context.tr('В выбранном файле нет записей для импорта.'));
+        return;
+      }
+      final policy = await showDialog<VaultImportConflictPolicy>(
+        context: context,
+        builder: (_) =>
+            VaultImportPreviewDialog(fileName: file.name, preview: preview),
+      );
+      if (policy == null || !mounted) {
+        return;
+      }
+      setState(() => _busy = true);
+      final result = await vault.importKdbxWithResult(
+        bytes,
+        credentials.password,
+        keyfile: credentials.keyfileBytes,
+        policy: policy,
+      );
       await _refreshStatus();
-      _snack('Импортировано записей из KeePass: $count');
+      _snackImportResult(result);
     } on VaultException catch (error) {
       await _showMessage('Ошибка импорта KeePass', error.message);
     } catch (error) {
@@ -1491,6 +1543,11 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
                   ],
                 ),
               ),
+              if (_busy)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
               const SizedBox(height: 6),
               Text(
                 'Копирование пароля кладёт его в буфер обмена с автоочисткой (по умолчанию 30 с). Экспорт и импорт требуют повторного подтверждения личности (биометрия или PIN).',
@@ -1846,6 +1903,13 @@ class _PasswordsTabState extends ConsumerState<_PasswordsTab> {
   }
 }
 
+class _KdbxCredentials {
+  const _KdbxCredentials({required this.password, this.keyfileBytes});
+
+  final String password;
+  final Uint8List? keyfileBytes;
+}
+
 class _KdbxPasswordDialog extends StatefulWidget {
   const _KdbxPasswordDialog();
 
@@ -1856,6 +1920,10 @@ class _KdbxPasswordDialog extends StatefulWidget {
 class _KdbxPasswordDialogState extends State<_KdbxPasswordDialog> {
   final TextEditingController _controller = TextEditingController();
   bool _obscure = true;
+  bool _pickingKeyfile = false;
+  Uint8List? _keyfileBytes;
+  String? _keyfileName;
+  String? _error;
 
   @override
   void dispose() {
@@ -1863,45 +1931,182 @@ class _KdbxPasswordDialogState extends State<_KdbxPasswordDialog> {
     super.dispose();
   }
 
+  Future<void> _pickKeyfile() async {
+    if (_pickingKeyfile) {
+      return;
+    }
+    setState(() {
+      _pickingKeyfile = true;
+      _error = null;
+    });
+    try {
+      final picked = await FilePicker.pickFile(
+        dialogTitle: context.tr('Выберите файл keyfile (необязательно)'),
+        type: FileType.any,
+      );
+      if (picked == null || !mounted) {
+        return;
+      }
+      int? knownSize;
+      try {
+        knownSize = picked.lengthSync() ?? await picked.length();
+      } catch (_) {
+        knownSize = null;
+      }
+      if (!mounted) {
+        return;
+      }
+      if (knownSize != null && knownSize > maxKdbxKeyfileBytes) {
+        setState(() {
+          _error = context.tr('Файл keyfile слишком большой (максимум 1 МиБ)');
+        });
+        return;
+      }
+      Uint8List bytes;
+      try {
+        bytes = await picked.readAsBytes();
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _error = context.tr('Не удалось прочитать файл keyfile');
+          });
+        }
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
+      if (bytes.isEmpty) {
+        setState(() {
+          _error = context.tr('Файл keyfile пуст');
+        });
+        return;
+      }
+      if (bytes.length > maxKdbxKeyfileBytes) {
+        setState(() {
+          _error = context.tr('Файл keyfile слишком большой (максимум 1 МиБ)');
+        });
+        return;
+      }
+      setState(() {
+        _keyfileBytes = bytes;
+        _keyfileName = picked.name;
+        _error = null;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _pickingKeyfile = false);
+      }
+    }
+  }
+
+  void _submit() {
+    final password = _controller.text;
+    if (password.isEmpty && _keyfileBytes == null) {
+      setState(() {
+        _error = context.tr('Введите пароль или выберите keyfile');
+      });
+      return;
+    }
+    Navigator.of(context)
+        .pop(_KdbxCredentials(password: password, keyfileBytes: _keyfileBytes));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return AlertDialog(
       icon: const Icon(Icons.lock_outline_rounded),
       title: const Text('Пароль базы KeePass'),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Text(
-              'Пароль используется только для локальной расшифровки .kdbx в памяти и нигде не сохраняется. Поддерживаются KDBX 3.1/4.x с AES-KDF, Argon2d и Argon2id.',
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              obscureText: _obscure,
-              autocorrect: false,
-              enableSuggestions: false,
-              onSubmitted: (value) => Navigator.of(context).pop(value),
-              decoration: InputDecoration(
-                labelText: context.tr('Пароль от базы KeePass (.kdbx)'),
-                prefixIcon: const Icon(Icons.key_rounded),
-                suffixIcon: IconButton(
-                  tooltip: _obscure
-                      ? context.tr('Показать пароль')
-                      : context.tr('Скрыть пароль'),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                  icon: Icon(
-                    _obscure
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'Пароль используется только для локальной расшифровки .kdbx в памяти и нигде не сохраняется. Можно указать keyfile (XML v1/v2, 32 байта, hex или любой файл). Поддерживаются KDBX 3.1/4.x с AES-KDF, Argon2d и Argon2id.',
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                obscureText: _obscure,
+                autocorrect: false,
+                enableSuggestions: false,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: context.tr('Пароль от базы KeePass (.kdbx)'),
+                  prefixIcon: const Icon(Icons.key_rounded),
+                  suffixIcon: IconButton(
+                    tooltip: _obscure
+                        ? context.tr('Показать пароль')
+                        : context.tr('Скрыть пароль'),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _pickingKeyfile ? null : _pickKeyfile,
+                icon: _pickingKeyfile
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.attach_file_rounded),
+                label: const Text('Выбрать keyfile (необязательно)'),
+              ),
+              if (_keyfileName != null) ...<Widget>[
+                const SizedBox(height: 6),
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.vpn_key_outlined,
+                      size: 16,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _keyfileName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Убрать keyfile'),
+                      onPressed: _pickingKeyfile
+                          ? null
+                          : () => setState(() {
+                              _keyfileBytes = null;
+                              _keyfileName = null;
+                              _error = null;
+                            }),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _error!,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: scheme.error),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
       actions: <Widget>[
@@ -1909,11 +2114,318 @@ class _KdbxPasswordDialogState extends State<_KdbxPasswordDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Отмена'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('Импортировать'),
+        FilledButton(onPressed: _submit, child: const Text('Импортировать')),
+      ],
+    );
+  }
+}
+
+/// Диалог предпросмотра импорта `.1pux`/`.kdbx` с выбором политики дубликатов.
+///
+/// Возвращает через `Navigator.pop` выбранную [VaultImportConflictPolicy]
+/// либо `null` при отмене. Пароли и заметки в диалог не передаются — только
+/// метаданные [VaultImportPreview].
+class VaultImportPreviewDialog extends StatefulWidget {
+  const VaultImportPreviewDialog({
+    super.key,
+    required this.fileName,
+    required this.preview,
+  });
+
+  final String fileName;
+  final VaultImportPreview preview;
+
+  @override
+  State<VaultImportPreviewDialog> createState() =>
+      _VaultImportPreviewDialogState();
+}
+
+class _VaultImportPreviewDialogState extends State<VaultImportPreviewDialog> {
+  VaultImportConflictPolicy _policy = VaultImportConflictPolicy.skipExisting;
+
+  int get _plannedApplied =>
+      widget.preview.newCount +
+      (_policy == VaultImportConflictPolicy.skipExisting
+          ? 0
+          : widget.preview.duplicateCount);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final preview = widget.preview;
+    final canImport = _plannedApplied > 0;
+    return AlertDialog(
+      icon: const Icon(Icons.fact_check_outlined),
+      title: const Text('Предпросмотр импорта'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.description_outlined,
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      widget.fileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  _PreviewCountBadge(
+                    label: 'Всего',
+                    value: preview.total,
+                    background: scheme.surfaceContainerHighest,
+                    foreground: scheme.onSurface,
+                  ),
+                  const SizedBox(width: 8),
+                  _PreviewCountBadge(
+                    label: 'Новых',
+                    value: preview.newCount,
+                    background: scheme.primaryContainer,
+                    foreground: scheme.onPrimaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  _PreviewCountBadge(
+                    label: 'Дубликатов',
+                    value: preview.duplicateCount,
+                    background: scheme.tertiaryContainer,
+                    foreground: scheme.onTertiaryContainer,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text('Записи в файле'),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 220,
+                child: Material(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: preview.items.isEmpty
+                      ? const Center(child: Text('Нет записей'))
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          itemCount: preview.items.length,
+                          separatorBuilder: (context, index) => Divider(
+                            height: 1,
+                            indent: 16,
+                            endIndent: 16,
+                            color: scheme.outlineVariant,
+                          ),
+                          itemBuilder: (context, index) =>
+                              _PreviewItemTile(item: preview.items[index]),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text('Политика для дубликатов'),
+              const SizedBox(height: 2),
+              Text(
+                'Дубликат определяется по совпадению названия, логина и URL (без учёта регистра и лишних пробелов).',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              RadioGroup<VaultImportConflictPolicy>(
+                groupValue: _policy,
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _policy = value);
+                  }
+                },
+                child: const Column(
+                  children: <Widget>[
+                    RadioListTile<VaultImportConflictPolicy>(
+                      value: VaultImportConflictPolicy.skipExisting,
+                      title: Text('Пропустить дубликаты'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    RadioListTile<VaultImportConflictPolicy>(
+                      value: VaultImportConflictPolicy.replaceExisting,
+                      title: Text('Заменить существующие'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    RadioListTile<VaultImportConflictPolicy>(
+                      value: VaultImportConflictPolicy.addAnyway,
+                      title: Text('Добавить всё равно'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+              if (!canImport)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Нет записей для применения с выбранной политикой.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton.icon(
+          onPressed: canImport
+              ? () => Navigator.of(context).pop(_policy)
+              : null,
+          icon: const Icon(Icons.file_download_done_rounded),
+          label: const Text('Импортировать'),
         ),
       ],
+    );
+  }
+}
+
+class _PreviewCountBadge extends StatelessWidget {
+  const _PreviewCountBadge({
+    required this.label,
+    required this.value,
+    required this.background,
+    required this.foreground,
+  });
+
+  final String label;
+  final int value;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: <Widget>[
+            Text(
+              '$value',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: foreground,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelSmall?.copyWith(color: foreground),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PreviewItemTile extends StatelessWidget {
+  const _PreviewItemTile({required this.item});
+
+  final VaultImportPreviewItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final subtitleParts = <String>[
+      if (item.username.isNotEmpty) item.username,
+      if (item.url.isNotEmpty) item.url,
+    ];
+    final subtitle = subtitleParts.isEmpty ? '—' : subtitleParts.join(' · ');
+    return ListTile(
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      leading: Icon(
+        item.isDuplicate
+            ? Icons.content_copy_rounded
+            : Icons.fiber_new_outlined,
+        size: 20,
+        color: item.isDuplicate ? scheme.tertiary : scheme.primary,
+      ),
+      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (item.hasPassword)
+            Tooltip(
+              message: context.tr('Есть пароль'),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Icon(
+                  Icons.key_rounded,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          if (item.hasNotes)
+            Tooltip(
+              message: context.tr('Есть заметки'),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Icon(
+                  Icons.notes_rounded,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          const SizedBox(width: 6),
+          if (item.isDuplicate)
+            Text(
+              'Дубликат',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.tertiary,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else
+            Text(
+              'Новый',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

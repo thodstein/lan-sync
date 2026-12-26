@@ -20,6 +20,7 @@ import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 import 'backup_schedule_section.dart';
+import 'backup_targets_dialog.dart';
 
 void _showSnack(BuildContext context, String message) {
   if (!context.mounted) {
@@ -831,9 +832,23 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
       if (!mounted) {
         return;
       }
+      final externalUploads = result.externalUploads;
+      final externalOk = externalUploads.where((upload) => upload.ok).length;
+      final externalFailed = externalUploads.length - externalOk;
+      String? firstExternalError;
+      for (final upload in externalUploads) {
+        if (!upload.ok && upload.error != null && upload.error!.isNotEmpty) {
+          firstExternalError = upload.error;
+          break;
+        }
+      }
+      final externalSummary = externalUploads.isEmpty
+          ? ''
+          : ' Внешние хранилища: успешно $externalOk, с ошибками $externalFailed.'
+                '${firstExternalError == null ? '' : ' Первая ошибка: $firstExternalError.'}';
       _showSnack(
         context,
-        'Резервная копия создана: копий ${result.copyCount}, размер ${formatBytes(result.sizeBytes)}. Файл: ${result.fileName}',
+        'Резервная копия создана: копий ${result.copyCount}, размер ${formatBytes(result.sizeBytes)}. Файл: ${result.fileName}.$externalSummary',
       );
       await _reload();
     } on BackupException catch (error) {
@@ -1076,6 +1091,21 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
               ),
       ),
       actions: <Widget>[
+        TextButton.icon(
+          onPressed: _busy
+              ? null
+              : () async {
+                  await showDialog<void>(
+                    context: context,
+                    builder: (_) => BackupTargetsManagerDialog(
+                      service: ref.read(backupTargetServiceProvider),
+                    ),
+                  );
+                  await _reload();
+                },
+          icon: const Icon(Icons.cloud_queue_rounded, size: 18),
+          label: const Text('Внешние хранилища'),
+        ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Закрыть'),

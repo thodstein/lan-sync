@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/core/auth/auth_service.dart';
 import 'package:lan_sync/core/backup/backup_scheduler_service.dart';
 import 'package:lan_sync/core/backup/backup_service.dart';
+import 'package:lan_sync/core/backup/backup_target_service.dart';
 import 'package:lan_sync/core/crypto/crypto_service.dart';
 import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/database/app_database.dart';
@@ -15,9 +16,11 @@ import 'package:lan_sync/core/diagnostics/crash_reporting_service.dart';
 import 'package:lan_sync/core/health/health_check_service.dart';
 import 'package:lan_sync/core/health/self_healing_service.dart';
 import 'package:lan_sync/core/rules/rule_automation_service.dart';
+import 'package:lan_sync/core/rules/rule_webhook_client.dart';
 import 'package:lan_sync/core/rules/rules_engine.dart';
 import 'package:lan_sync/core/security/security_audit_service.dart';
 import 'package:lan_sync/core/updates/update_service.dart';
+import 'package:lan_sync/core/utils/clipboard_port.dart';
 import 'package:lan_sync/network/diagnostics/network_diagnostics_service.dart';
 import 'package:lan_sync/network/discovery/discovery_service.dart';
 import 'package:lan_sync/network/discovery/wifi_direct_service.dart';
@@ -50,10 +53,11 @@ import 'package:lan_sync/vault/vault_bridge_service.dart';
 
 /// Полноценный контейнер сервисов с in-memory БД для виджет-тестов.
 class TestServices {
-  TestServices._(this.services, this.tempDir);
+  TestServices._(this.services, this.tempDir, this.clipboardPort);
 
   final AppServices services;
   final Directory tempDir;
+  final InMemoryClipboardPort clipboardPort;
 
   static Future<TestServices> create({
     bool isWindows = false,
@@ -135,7 +139,8 @@ class TestServices {
       await vault.createVault();
     }
     final contacts = ContactsSyncService(db: db, scanner: scanner);
-    final clipboard = LanClipboardService(db: db);
+    final clipboardPort = InMemoryClipboardPort();
+    final clipboard = LanClipboardService(db: db, clipboard: clipboardPort);
     final chat = LanChatService(db: db, localName: deviceName);
     final deviceControl = DeviceControlService(
       db: db,
@@ -168,10 +173,16 @@ class TestServices {
       db: db,
       crypto: crypto,
       deviceName: deviceName,
-      appVersion: '3.6.0',
+      appVersion: '3.7.0',
       secretStore: store,
       primaryDirProvider: () async => Directory('${tempDir.path}/backups'),
     );
+    final backupTargets = BackupTargetService(
+      db: db,
+      secretStore: store,
+      backup: backup,
+    );
+    backup.attachTargetUploader(backupTargets);
     final selfHealing = SelfHealingService(
       db: db,
       tempDirProvider: () async => tempDir,
@@ -193,6 +204,7 @@ class TestServices {
       selfHealing: selfHealing,
       encryption: dbEncryption,
       vault: vault,
+      syncStateProvider: () async => engine.snapshot,
     );
     final voiceCall = VoiceCallService(
       db: db,
@@ -210,7 +222,10 @@ class TestServices {
       deviceName: deviceName,
       platform: localPlatform,
     );
-    final ruleAutomation = RuleAutomationService(db: db);
+    final ruleAutomation = RuleAutomationService(
+      db: db,
+      webhookClient: RuleWebhookClient(engine: rules),
+    );
     engine.attachServices(
       passwordVault: vault,
       contactsSync: contacts,
@@ -225,7 +240,7 @@ class TestServices {
       engine: engine,
       discovery: discovery,
     );
-    final shareLinks = ShareLinkService(db: db);
+    final shareLinks = ShareLinkService(db: db, crypto: crypto);
     final webAccess = WebAccessService(
       db: db,
       scanner: scanner,
@@ -247,7 +262,7 @@ class TestServices {
     );
     final crashReporting = CrashReportingService(
       db: db,
-      appVersion: '3.6.0',
+      appVersion: '3.7.0',
       reportsDirProvider: () async => Directory('${tempDir.path}/reports'),
     );
     final services = AppServices(
@@ -297,7 +312,7 @@ class TestServices {
       isWindows: isWindows,
       onShutdown: () async {},
     );
-    return TestServices._(services, tempDir);
+    return TestServices._(services, tempDir, clipboardPort);
   }
 
   Future<void> dispose() async {

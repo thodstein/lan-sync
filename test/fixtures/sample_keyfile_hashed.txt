@@ -1,0 +1,1 @@
+lan-sync-test-arbitrary-keyfile-content (hashed with SHA-256)

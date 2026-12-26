@@ -2,7 +2,7 @@
 ///
 /// Обрабатывает триггеры `deviceConnected`, `networkChanged`, `syncCompleted`,
 /// `cron`, `chatEvent` и выполняет действия `notify`, `findDevice`, `syncNow`,
-/// `sendChat`, `sendClipboard`, `cleanup`, `runScript`. Старые правила
+/// `sendChat`, `sendClipboard`, `cleanup`, `runScript`, `webhook`. Старые правила
 /// (`schedule`/`network`/`device`/`filter`) и старые действия
 /// (`pause`/`allow`/`skip`) остаются за [RulesEngine] и здесь игнорируются.
 library;
@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 
 import '../database/app_database.dart';
 import '../models/file_models.dart';
+import 'rule_webhook_client.dart';
 import 'rules_engine.dart';
 
 /// Аргументы вызова внешнего скрипта (без shell-интерполяции).
@@ -180,6 +181,7 @@ class RuleAutomationService {
     this.cleanup,
     bool Function()? isWindowsProvider,
     this.scriptRunner,
+    this.webhookClient,
     this.connectionIdsProvider,
     this.ssidProvider,
     this.chatEvents,
@@ -227,6 +229,10 @@ class RuleAutomationService {
   /// проверяется (но разрешение пути и Windows-фильтр проверяются всегда).
   final Future<RuleScriptResult> Function(RuleScriptInvocation invocation)?
   scriptRunner;
+
+  /// Клиент действия `webhook`. Если не задан, правило с действием webhook
+  /// записывает ошибку «HTTP-действие не настроено» в историю.
+  RuleWebhookClient? webhookClient;
 
   // Источники событий/опросов.
   final Future<Set<String>> Function()? connectionIdsProvider;
@@ -428,11 +434,13 @@ class RuleAutomationService {
     DateTime? nowLocal,
     String? currentSsid,
     Set<String>? connectedPeerIds,
+    List<String>? webhookAllowlist,
   }) async {
     final errors = <String>[];
     final warnings = <String>[];
     final steps = <String>[];
     bool? wouldTriggerNow;
+    String? webhookPlan;
 
     if (rule.name.trim().isEmpty) {
       errors.add('Не задано название правила');
@@ -444,7 +452,7 @@ class RuleAutomationService {
         rule.action == AutomationRuleAction.skip;
     if (isEvent && legacyAction) {
       errors.add(
-        'Для событийного правила действие «${rule.action.label}» не выполняется — выберите уведомление, синхронизацию, отправку или скрипт',
+        'Для событийного правила действие «${rule.action.label}» не выполняется — выберите уведомление, синхронизацию, отправку, скрипт или HTTP-запрос',
       );
     }
     if (!isEvent && !legacyAction) {
@@ -567,6 +575,37 @@ class RuleAutomationService {
             );
           }
         }
+      case AutomationRuleAction.webhook:
+        final methodError = validateWebhookMethod(rule.webhookMethod);
+        if (methodError != null) {
+          errors.add(methodError);
+        }
+        final method = normalizeWebhookMethod(rule.webhookMethod);
+        List<String> allowlist;
+        if (webhookAllowlist != null) {
+          allowlist = webhookAllowlist;
+        } else {
+          try {
+            allowlist = await _engine.loadWebhookAllowlist();
+          } catch (_) {
+            allowlist = const <String>[];
+            warnings.add(
+              'Не удалось загрузить список разрешённых адресов webhook',
+            );
+          }
+        }
+        final urlCheck = validateWebhookUrl(
+          rule.webhookUrl,
+          allowlist: allowlist,
+        );
+        if (!urlCheck.valid) {
+          errors.add(urlCheck.error ?? 'Некорректный URL webhook');
+        } else {
+          webhookPlan = '$method ${urlCheck.normalizedUrl}';
+        }
+        if (webhookClient == null) {
+          warnings.add('HTTP-клиент webhook не настроен в этой среде');
+        }
       case AutomationRuleAction.pause:
       case AutomationRuleAction.allow:
       case AutomationRuleAction.skip:
@@ -575,6 +614,10 @@ class RuleAutomationService {
 
     steps.add('Триггер: ${rule.type.label} · ${rule.conditionLabel}');
     steps.add('Действие: ${rule.action.label}');
+    if (webhookPlan != null) {
+      steps.add('HTTP-запрос: $webhookPlan');
+      steps.add('Сетевые и DNS-запросы при dry-run не выполняются.');
+    }
     if (rule.message.trim().isNotEmpty) {
       final preview = _truncateText(rule.message.trim(), 160);
       steps.add('Текст действия: $preview');
@@ -1072,13 +1115,13 @@ class RuleAutomationService {
     _lastFiredAtMs[rule.id] = nowMs;
     try {
       await _runAction(rule, trigger, event);
-    } catch (error) {
-      await _recordHistory(
-        rule,
-        trigger,
-        'error',
-        'Ошибка выполнения действия: $error',
-      );
+    } catch (_) {
+      // Не пишем сырой текст исключения в историю: он может содержать URL
+      // с query-секретами, пути или иные чувствительные данные.
+      final message = rule.action == AutomationRuleAction.webhook
+          ? 'Ошибка выполнения HTTP-запроса'
+          : 'Ошибка выполнения действия';
+      await _recordHistory(rule, trigger, 'error', message);
     }
   }
 
@@ -1102,6 +1145,8 @@ class RuleAutomationService {
         await _actionCleanup(rule, trigger);
       case AutomationRuleAction.runScript:
         await _actionRunScript(rule, trigger);
+      case AutomationRuleAction.webhook:
+        await _actionWebhook(rule, trigger);
       case AutomationRuleAction.pause:
       case AutomationRuleAction.allow:
       case AutomationRuleAction.skip:
@@ -1381,6 +1426,37 @@ class RuleAutomationService {
         'Скрипт $scriptName завершился с ошибкой'
             '${code == null ? '' : ' (код $code)'}$suffix',
       );
+    }
+  }
+
+  Future<void> _actionWebhook(AutomationRule rule, String trigger) async {
+    final client = webhookClient;
+    if (client == null) {
+      await _recordHistory(
+        rule,
+        trigger,
+        'error',
+        'HTTP-действие не настроено',
+      );
+      return;
+    }
+    RuleWebhookResult result;
+    try {
+      result = await client.send(
+        rule: rule,
+        trigger: trigger,
+        at: _clock(),
+        // Содержимое чата/пути/секреты в webhook не передаём: тело берётся
+        // из сообщения правила или стандартного текста для события.
+      );
+    } catch (_) {
+      await _recordHistory(rule, trigger, 'error', 'Ошибка HTTP-запроса');
+      return;
+    }
+    if (result.ok) {
+      await _recordHistory(rule, trigger, 'ok', result.historyMessage);
+    } else {
+      await _recordHistory(rule, trigger, 'error', result.historyMessage);
     }
   }
 

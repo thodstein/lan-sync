@@ -60,6 +60,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var ringHandler: Handler? = null
     private var ringRunnable: Runnable? = null
     private var ringVibrator: Vibrator? = null
+    private var clipboardReadCacheKey: String? = null
+    private var clipboardReadCachePayload: Map<String, Any?>? = null
 
     // PCM-плеер голосового звонка (AudioTrack в отдельном потоке).
     private val pcmLock = Any()
@@ -163,6 +165,19 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     result.success(ok)
                 }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CLIPBOARD_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "readClipboard" -> readClipboard(result)
+                "writeClipboardText" -> writeClipboardText(call, result)
+                "writeClipboardImage" -> writeClipboardImage(call, result)
+                "writeClipboardFiles" -> writeClipboardFiles(call, result)
+                "clearClipboard" -> clearClipboard(result)
                 else -> result.notImplemented()
             }
         }
@@ -1177,10 +1192,804 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Буфер обмена 2.0: текст, изображения и файлы (канал lan_sync/clipboard)
+    // ---------------------------------------------------------------------
+
+    private fun clipboardManager(): ClipboardManager? = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+
+    private fun safeClipboardName(
+        raw: String?,
+        fallback: String,
+    ): String {
+        val source = (raw ?: "").substringAfterLast('/').substringAfterLast('\\')
+        var name = source.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), "_")
+        name = name.trim().trimEnd('.', ' ')
+        while (name.contains("..")) {
+            name = name.replace("..", "_")
+        }
+        if (name.isEmpty() || name == "." || name == "..") {
+            name = fallback
+        }
+        if (name.length > 120) {
+            val dot = name.lastIndexOf('.')
+            val ext = if (dot > 0 && name.length - dot <= 16) name.substring(dot) else ""
+            val stem = if (ext.isEmpty()) name else name.substring(0, dot)
+            name = stem.take(maxOf(1, 120 - ext.length)) + ext
+        }
+        return name.ifEmpty { fallback }
+    }
+
+    private fun deleteClipboardEntry(file: File) {
+        try {
+            if (file.isDirectory) {
+                file.listFiles()?.forEach { deleteClipboardEntry(it) }
+            }
+            file.delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun cleanupClipboardDir(
+        dir: File,
+        keep: File? = null,
+        maxEntries: Int = 30,
+    ) {
+        try {
+            if (!dir.exists() || !dir.isDirectory) {
+                return
+            }
+            val now = System.currentTimeMillis()
+            val entries = dir.listFiles() ?: return
+            val survivors = mutableListOf<File>()
+            for (entry in entries) {
+                if (keep != null && entry.absolutePath == keep.absolutePath) {
+                    survivors.add(entry)
+                    continue
+                }
+                if (now - entry.lastModified() > CLIPBOARD_TEMP_MAX_AGE_MS) {
+                    deleteClipboardEntry(entry)
+                } else {
+                    survivors.add(entry)
+                }
+            }
+            if (survivors.size > maxEntries) {
+                survivors.sortBy { it.lastModified() }
+                var excess = survivors.size - maxEntries
+                for (victim in survivors) {
+                    if (excess <= 0) {
+                        break
+                    }
+                    if (keep != null && victim.absolutePath == keep.absolutePath) {
+                        continue
+                    }
+                    deleteClipboardEntry(victim)
+                    excess--
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun escapeClipboardMime(raw: String?): String {
+        val mime = raw?.trim()?.lowercase() ?: ""
+        return if (mime.startsWith("image/")) mime else ""
+    }
+
+    private fun resolveImageMime(
+        requested: String?,
+        fileName: String,
+    ): String {
+        val explicit = escapeClipboardMime(requested)
+        if (explicit.isNotEmpty()) {
+            return explicit
+        }
+        val dot = fileName.lastIndexOf('.')
+        val ext = if (dot > 0) fileName.substring(dot + 1).lowercase() else ""
+        val guessed =
+            try {
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            } catch (_: Exception) {
+                null
+            }
+        return if (guessed != null && guessed.startsWith("image/")) guessed else "image/*"
+    }
+
+    private fun ensureImageExtension(
+        name: String,
+        mime: String,
+    ): String {
+        val preferred =
+            when (mime) {
+                "image/png" -> "png"
+                "image/jpeg" -> "jpg"
+                "image/gif" -> "gif"
+                "image/webp" -> "webp"
+                "image/bmp" -> "bmp"
+                else -> return name
+            }
+        val dot = name.lastIndexOf('.')
+        val current = if (dot > 0) name.substring(dot + 1).lowercase() else ""
+        if (current == preferred || (preferred == "jpg" && current == "jpeg")) {
+            return name
+        }
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        return "$stem.$preferred"
+    }
+
+    private fun writeClipboardText(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val text = call.argument<String>("text") ?: ""
+        runOnUiThread {
+            try {
+                val clipboard = clipboardManager()
+                if (clipboard == null) {
+                    result.error("CLIPBOARD_UNAVAILABLE", "Буфер обмена недоступен", null)
+                    return@runOnUiThread
+                }
+                clipboard.setPrimaryClip(ClipData.newPlainText("LAN Sync", text))
+                result.success(true)
+            } catch (error: Exception) {
+                result.error(
+                    "CLIPBOARD_ERROR",
+                    error.message ?: "Не удалось записать текст в буфер обмена",
+                    null,
+                )
+            }
+        }
+    }
+
+    private fun clearClipboard(result: MethodChannel.Result) {
+        runOnUiThread {
+            try {
+                val clipboard = clipboardManager()
+                if (clipboard == null) {
+                    result.success(false)
+                    return@runOnUiThread
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    clipboard.clearPrimaryClip()
+                } else {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+                result.success(true)
+            } catch (_: Exception) {
+                result.success(false)
+            }
+        }
+    }
+
+    private fun readClipboard(result: MethodChannel.Result) {
+        Thread {
+            val payload =
+                try {
+                    readClipboardInternal()
+                } catch (_: Exception) {
+                    null
+                }
+            runOnUiThread {
+                try {
+                    result.success(payload)
+                } catch (_: Exception) {
+                }
+            }
+        }.start()
+    }
+
+    private fun readClipboardInternal(): Map<String, Any?>? {
+        val clipboard = clipboardManager() ?: return null
+        if (!clipboard.hasPrimaryClip()) {
+            return null
+        }
+        val clip =
+            try {
+                clipboard.primaryClip
+            } catch (_: Exception) {
+                null
+            } ?: return null
+        if (clip.itemCount <= 0) {
+            return null
+        }
+        val cacheKey = buildClipboardCacheKey(clip)
+        if (cacheKey != null && cacheKey == clipboardReadCacheKey) {
+            val cached = clipboardReadCachePayload
+            if (cached != null && clipboardPayloadStillValid(cached)) {
+                return cached
+            }
+        }
+        val payload = readClipboardFromClip(clip)
+        if (payload != null && cacheKey != null) {
+            clipboardReadCacheKey = cacheKey
+            clipboardReadCachePayload = payload
+        }
+        return payload
+    }
+
+    private fun buildClipboardCacheKey(clip: ClipData): String? {
+        val timestamp =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                clip.description.timestamp
+            } else {
+                0L
+            }
+        if (timestamp <= 0L) {
+            return null
+        }
+        val builder = StringBuilder()
+        builder.append(timestamp).append(':').append(clip.itemCount)
+        val count = minOf(clip.itemCount, MAX_CLIPBOARD_FILES)
+        for (index in 0 until count) {
+            val item =
+                try {
+                    clip.getItemAt(index)
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+            val uri = item.uri
+            if (uri != null) {
+                builder.append('|').append(uri)
+            } else {
+                val text = item.text?.toString()
+                if (text != null) {
+                    builder
+                        .append('|')
+                        .append(text.length)
+                        .append(':')
+                        .append(text.hashCode())
+                }
+            }
+        }
+        return builder.toString()
+    }
+
+    private fun clipboardPayloadStillValid(payload: Map<String, Any?>): Boolean {
+        val kind = payload["kind"] as? String
+        if (kind == "text") {
+            return true
+        }
+        if (kind == "image") {
+            val image = payload["image"] as? Map<*, *> ?: return false
+            val path = image["path"] as? String ?: return false
+            return File(path).exists()
+        }
+        if (kind == "files") {
+            val files = payload["files"] as? List<*> ?: return false
+            if (files.isEmpty()) {
+                return false
+            }
+            for (entry in files) {
+                val map = entry as? Map<*, *> ?: return false
+                val path = map["path"] as? String ?: return false
+                if (!File(path).exists()) {
+                    return false
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun readClipboardFromClip(clip: ClipData): Map<String, Any?>? {
+        val text =
+            try {
+                val item = clip.getItemAt(0)
+                item.text?.toString() ?: item.htmlText?.toString()
+            } catch (_: Exception) {
+                null
+            }
+        val uris = mutableListOf<Pair<Uri, String?>>()
+        val count = minOf(clip.itemCount, MAX_CLIPBOARD_FILES)
+        for (index in 0 until count) {
+            val item =
+                try {
+                    clip.getItemAt(index)
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+            val uri = item.uri ?: continue
+            val mime =
+                try {
+                    contentResolver.getType(uri)
+                } catch (_: Exception) {
+                    null
+                }
+            uris.add(uri to mime)
+        }
+        if (uris.isEmpty()) {
+            if (!text.isNullOrEmpty()) {
+                return mapOf("kind" to "text", "text" to text)
+            }
+            return null
+        }
+        val incomingRoot = File(cacheDir, "clipboard_incoming")
+        cleanupClipboardDir(incomingRoot, maxEntries = 30)
+        val batchDir = File(incomingRoot, UUID.randomUUID().toString())
+        val copied = mutableListOf<Map<String, Any?>>()
+        var totalBytes = 0L
+        var allImages = true
+        for ((uri, mime) in uris) {
+            if (copied.size >= MAX_CLIPBOARD_FILES) {
+                break
+            }
+            val remainingTotal = MAX_CLIPBOARD_TOTAL_BYTES - totalBytes
+            if (remainingTotal <= 0L) {
+                break
+            }
+            val resolvedMime =
+                if (!mime.isNullOrBlank()) {
+                    mime
+                } else {
+                    guessClipboardMime(uri) ?: "application/octet-stream"
+                }
+            val isImage = resolvedMime.startsWith("image/")
+            val perItemLimit =
+                if (isImage) MAX_CLIPBOARD_IMAGE_BYTES else MAX_CLIPBOARD_FILE_BYTES
+            val limit = minOf(perItemLimit, remainingTotal)
+            val copy = copyUriToClipboardDir(uri, batchDir, limit, resolvedMime)
+            if (copy == null) {
+                if (uris.size == 1) {
+                    allImages = false
+                }
+                continue
+            }
+            if (!isImage) {
+                allImages = false
+            }
+            totalBytes += copy.second
+            copied.add(
+                mapOf(
+                    "path" to copy.first.absolutePath,
+                    "name" to copy.first.name,
+                    "size" to copy.second,
+                    "mime" to resolvedMime,
+                ),
+            )
+        }
+        if (copied.isEmpty()) {
+            deleteClipboardEntry(batchDir)
+            return null
+        }
+        if (copied.size == 1 && allImages) {
+            val only = copied[0]
+            return mapOf(
+                "kind" to "image",
+                "image" to
+                    mapOf(
+                        "path" to only["path"],
+                        "mime" to only["mime"],
+                        "size" to only["size"],
+                    ),
+            )
+        }
+        val files =
+            copied.map {
+                mapOf("path" to it["path"], "name" to it["name"], "size" to it["size"])
+            }
+        return mapOf("kind" to "files", "files" to files)
+    }
+
+    private fun guessClipboardMime(uri: Uri): String? {
+        try {
+            val name =
+                if (uri.scheme == "file") {
+                    uri.path
+                } else {
+                    uri.lastPathSegment
+                } ?: return null
+            val dot = name.lastIndexOf('.')
+            if (dot <= 0 || dot >= name.length - 1) {
+                return null
+            }
+            val ext = name.substring(dot + 1).lowercase()
+            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        } catch (_: Exception) {
+            return null
+        }
+    }
+
+    private fun copyUriToClipboardDir(
+        uri: Uri,
+        dir: File,
+        maxBytes: Long,
+        mime: String,
+    ): Pair<File, Long>? {
+        var dest: File? = null
+        var success = false
+        try {
+            var displayName: String? = null
+            var knownSize: Long? = null
+            if (uri.scheme == "file") {
+                val source = File(uri.path ?: return null)
+                if (!source.exists() || !source.isFile) {
+                    return null
+                }
+                displayName = source.name
+                knownSize = source.length()
+            } else {
+                try {
+                    contentResolver
+                        .query(
+                            uri,
+                            arrayOf(
+                                android.provider.OpenableColumns.DISPLAY_NAME,
+                                android.provider.OpenableColumns.SIZE,
+                            ),
+                            null,
+                            null,
+                            null,
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx =
+                                    cursor.getColumnIndex(
+                                        android.provider.OpenableColumns.DISPLAY_NAME,
+                                    )
+                                val sizeIdx =
+                                    cursor.getColumnIndex(
+                                        android.provider.OpenableColumns.SIZE,
+                                    )
+                                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                                    displayName = cursor.getString(nameIdx)
+                                }
+                                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                    knownSize = cursor.getLong(sizeIdx)
+                                }
+                            }
+                        }
+                } catch (_: Exception) {
+                }
+                if (displayName.isNullOrBlank()) {
+                    displayName = uri.lastPathSegment?.substringAfterLast('/')
+                }
+            }
+            val knownLength = knownSize
+            if (knownLength != null && knownLength > maxBytes) {
+                return null
+            }
+            if (!dir.exists() && !dir.mkdirs()) {
+                return null
+            }
+            val fallback = "clipboard_${System.currentTimeMillis()}"
+            var safeName = safeClipboardName(displayName, fallback)
+            if (mime.startsWith("image/")) {
+                safeName = ensureImageExtension(safeName, mime)
+            }
+            var candidate = File(dir, safeName)
+            var counter = 1
+            while (candidate.exists()) {
+                val dot = safeName.lastIndexOf('.')
+                val stem = if (dot > 0) safeName.substring(0, dot) else safeName
+                val ext = if (dot > 0) safeName.substring(dot) else ""
+                candidate = File(dir, "${stem}_$counter$ext")
+                counter++
+            }
+            val input =
+                try {
+                    contentResolver.openInputStream(uri)
+                } catch (_: Exception) {
+                    null
+                } ?: return null
+            dest = candidate
+            var total = 0L
+            input.use { stream ->
+                FileOutputStream(candidate).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read < 0) {
+                            break
+                        }
+                        total += read
+                        if (total > maxBytes) {
+                            return null
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            success = true
+            return Pair(candidate, total)
+        } catch (_: Exception) {
+            return null
+        } finally {
+            if (!success) {
+                dest?.let { deleteClipboardEntry(it) }
+            }
+        }
+    }
+
+    private fun writeClipboardImage(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val path = call.argument<String>("path")
+        val requestedMime = call.argument<String>("mime")
+        if (path.isNullOrBlank()) {
+            result.error("INVALID_ARGUMENT", "Не передан путь к изображению", null)
+            return
+        }
+        Thread {
+            var prepared: File? = null
+            var workDir: File? = null
+            var failure: String? = null
+            var resolvedMime = "image/*"
+            try {
+                val source = File(path)
+                if (!source.exists() || !source.isFile) {
+                    failure = "Файл изображения не найден"
+                } else if (source.length() > MAX_CLIPBOARD_IMAGE_BYTES) {
+                    failure = "Изображение больше 16 МБ"
+                } else {
+                    val baseName = safeClipboardName(source.name, "image")
+                    resolvedMime = resolveImageMime(requestedMime, baseName)
+                    val outRoot = File(cacheDir, "clipboard_out")
+                    cleanupClipboardDir(outRoot, maxEntries = 30)
+                    val dir = File(outRoot, UUID.randomUUID().toString())
+                    workDir = dir
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        failure = "Не удалось подготовить временный файл"
+                    } else {
+                        val name = ensureImageExtension(baseName, resolvedMime)
+                        val target = File(dir, name)
+                        var total = 0L
+                        var tooBig = false
+                        source.inputStream().use { input ->
+                            FileOutputStream(target).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) {
+                                        break
+                                    }
+                                    total += read
+                                    if (total > MAX_CLIPBOARD_IMAGE_BYTES) {
+                                        tooBig = true
+                                        break
+                                    }
+                                    output.write(buffer, 0, read)
+                                }
+                                output.flush()
+                            }
+                        }
+                        if (tooBig) {
+                            deleteClipboardEntry(dir)
+                            failure = "Изображение больше 16 МБ"
+                        } else {
+                            prepared = target
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                failure = error.message ?: "Не удалось подготовить изображение"
+            }
+            if (prepared == null) {
+                workDir?.let { deleteClipboardEntry(it) }
+            }
+            val imageFile = prepared
+            val errorText = failure
+            val mime = resolvedMime
+            runOnUiThread {
+                if (imageFile == null) {
+                    result.error(
+                        "CLIPBOARD_ERROR",
+                        errorText ?: "Не удалось записать изображение в буфер обмена",
+                        null,
+                    )
+                    return@runOnUiThread
+                }
+                try {
+                    val clipboard = clipboardManager()
+                    if (clipboard == null) {
+                        imageFile.parentFile?.let { deleteClipboardEntry(it) }
+                        result.error("CLIPBOARD_UNAVAILABLE", "Буфер обмена недоступен", null)
+                        return@runOnUiThread
+                    }
+                    val uri =
+                        FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            imageFile,
+                        )
+                    val uriClip = ClipData.newUri(contentResolver, "LAN Sync", uri)
+                    val description = uriClip.description
+                    val hasMime =
+                        description.mimeTypeCount > 0 &&
+                            !description.getMimeType(0).isNullOrBlank()
+                    val clip =
+                        if (hasMime) {
+                            uriClip
+                        } else {
+                            ClipData(
+                                ClipDescription("LAN Sync", arrayOf(mime)),
+                                ClipData.Item(uri),
+                            )
+                        }
+                    clipboard.setPrimaryClip(clip)
+                    cleanupClipboardDir(
+                        File(cacheDir, "clipboard_out"),
+                        keep = imageFile.parentFile,
+                        maxEntries = 30,
+                    )
+                    result.success(true)
+                } catch (error: Exception) {
+                    imageFile.parentFile?.let { deleteClipboardEntry(it) }
+                    result.error(
+                        "CLIPBOARD_ERROR",
+                        error.message ?: "Не удалось записать изображение в буфер обмена",
+                        null,
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun writeClipboardFiles(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val rawPaths =
+            call
+                .argument<List<*>>("paths")
+                ?.mapNotNull { it as? String }
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+        if (rawPaths.isEmpty()) {
+            result.error("INVALID_ARGUMENT", "Не переданы файлы", null)
+            return
+        }
+        if (rawPaths.size > MAX_CLIPBOARD_FILES) {
+            result.error("INVALID_ARGUMENT", "Можно передать не более 20 файлов", null)
+            return
+        }
+        Thread {
+            var batchDir: File? = null
+            val copied = mutableListOf<File>()
+            var failure: String? = null
+            try {
+                val sources = mutableListOf<File>()
+                var total = 0L
+                for (raw in rawPaths) {
+                    val source =
+                        if (raw.startsWith("file://")) {
+                            File(Uri.parse(raw).path ?: "")
+                        } else {
+                            File(raw)
+                        }
+                    if (!source.exists() || !source.isFile) {
+                        failure = "Файл не найден"
+                        break
+                    }
+                    val size = source.length()
+                    if (size > MAX_CLIPBOARD_FILE_BYTES) {
+                        failure = "Файл больше 100 МБ"
+                        break
+                    }
+                    total += size
+                    if (total > MAX_CLIPBOARD_TOTAL_BYTES) {
+                        failure = "Суммарный размер файлов больше 200 МБ"
+                        break
+                    }
+                    sources.add(source)
+                }
+                if (failure == null) {
+                    val outRoot = File(cacheDir, "clipboard_out")
+                    cleanupClipboardDir(outRoot, maxEntries = 30)
+                    val filesRoot = File(outRoot, "files")
+                    cleanupClipboardDir(filesRoot, maxEntries = 30)
+                    val dir = File(filesRoot, UUID.randomUUID().toString())
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        failure = "Не удалось подготовить временную папку"
+                    } else {
+                        batchDir = dir
+                        val usedNames = mutableSetOf<String>()
+                        for (source in sources) {
+                            val baseName = safeClipboardName(source.name, "file")
+                            var candidateName = baseName
+                            var counter = 1
+                            while (!usedNames.add(candidateName.lowercase())) {
+                                val dot = baseName.lastIndexOf('.')
+                                val stem = if (dot > 0) baseName.substring(0, dot) else baseName
+                                val ext = if (dot > 0) baseName.substring(dot) else ""
+                                candidateName = "${stem}_$counter$ext"
+                                counter++
+                            }
+                            val target = File(dir, candidateName)
+                            source.inputStream().use { input ->
+                                FileOutputStream(target).use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    var copiedBytes = 0L
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) {
+                                            break
+                                        }
+                                        copiedBytes += read
+                                        if (copiedBytes > MAX_CLIPBOARD_FILE_BYTES) {
+                                            failure = "Файл больше 100 МБ"
+                                            break
+                                        }
+                                        output.write(buffer, 0, read)
+                                    }
+                                    output.flush()
+                                }
+                            }
+                            if (failure != null) {
+                                break
+                            }
+                            copied.add(target)
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                failure = error.message ?: "Не удалось подготовить файлы"
+            }
+            val errorText = failure
+            val files = copied.toList()
+            val dir = batchDir
+            runOnUiThread {
+                if (errorText != null || files.isEmpty()) {
+                    dir?.let { deleteClipboardEntry(it) }
+                    result.error(
+                        "CLIPBOARD_ERROR",
+                        errorText ?: "Не удалось записать файлы в буфер обмена",
+                        null,
+                    )
+                    return@runOnUiThread
+                }
+                try {
+                    val clipboard = clipboardManager()
+                    if (clipboard == null) {
+                        dir?.let { deleteClipboardEntry(it) }
+                        result.error("CLIPBOARD_UNAVAILABLE", "Буфер обмена недоступен", null)
+                        return@runOnUiThread
+                    }
+                    val firstUri =
+                        FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            files[0],
+                        )
+                    val clip = ClipData.newUri(contentResolver, "LAN Sync files", firstUri)
+                    for (index in 1 until files.size) {
+                        val uri =
+                            FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                files[index],
+                            )
+                        clip.addItem(ClipData.Item(uri))
+                    }
+                    clipboard.setPrimaryClip(clip)
+                    cleanupClipboardDir(
+                        File(cacheDir, "clipboard_out"),
+                        keep = dir?.parentFile,
+                        maxEntries = 30,
+                    )
+                    result.success(true)
+                } catch (error: Exception) {
+                    dir?.let { deleteClipboardEntry(it) }
+                    result.error(
+                        "CLIPBOARD_ERROR",
+                        error.message ?: "Не удалось записать файлы в буфер обмена",
+                        null,
+                    )
+                }
+            }
+        }.start()
+    }
+
     companion object {
         private const val CHANNEL_NAME = "lan_sync/native"
+        private const val CLIPBOARD_CHANNEL = "lan_sync/clipboard"
         private const val NOTIFICATIONS_CHANNEL = "lan_sync/notifications"
         private const val WIFI_DIRECT_CHANNEL = "lan_sync/wifi_direct"
+        private const val MAX_CLIPBOARD_IMAGE_BYTES = 16L * 1024 * 1024
+        private const val MAX_CLIPBOARD_FILES = 20
+        private const val MAX_CLIPBOARD_FILE_BYTES = 100L * 1024 * 1024
+        private const val MAX_CLIPBOARD_TOTAL_BYTES = 200L * 1024 * 1024
+        private const val CLIPBOARD_TEMP_MAX_AGE_MS = 24L * 60 * 60 * 1000
         private const val MULTICAST_LOCK_TAG = "lan_sync_multicast_lock"
         private const val REQUEST_PICK_DIRECTORY = 4101
         private const val REQUEST_WIFI_DIRECT_PERMISSIONS = 4102

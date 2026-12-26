@@ -37,6 +37,11 @@ private:
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       native_channel_;
 
+  // MethodChannel "lan_sync/clipboard": текст, изображения (BMP/PNG) и файлы
+  // (CF_HDROP) системного буфера обмена.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      clipboard_channel_;
+
   // Потоковый PCM16-плеер голосового звонка (WinMM waveOut).
   std::unique_ptr<PcmPlayer> pcm_player_;
 };

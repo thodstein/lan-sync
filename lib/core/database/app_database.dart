@@ -142,6 +142,9 @@ class PasswordHistories extends Table {
 @DataClassName('ChatMessageRow')
 @TableIndex(name: 'idx_chat_messages_peer_sent', columns: {#peerId, #sentAt})
 @TableIndex(name: 'idx_chat_messages_group_sent', columns: {#groupId, #sentAt})
+@TableIndex(name: 'idx_chat_messages_pinned', columns: {#isPinned, #sentAt})
+@TableIndex(name: 'idx_chat_messages_kind_sent', columns: {#kind, #sentAt})
+@TableIndex(name: 'idx_chat_messages_sent_id', columns: {#sentAt, #id})
 class ChatMessages extends Table {
   TextColumn get id => text()();
   TextColumn get peerId => text().withDefault(const Constant(''))();
@@ -173,8 +176,105 @@ class ChatMessages extends Table {
   /// Время редактирования сообщения (null — не редактировалось).
   DateTimeColumn get editedAt => dateTime().nullable()();
 
+  /// Локальный флаг закрепления сообщения (не синхронизируется между
+  /// устройствами; пины живут только на этом устройстве).
+  BoolColumn get isPinned => boolean().withDefault(const Constant(false))();
+
+  /// Время закрепления сообщения (UTC); null — сообщение не закреплено.
+  DateTimeColumn get pinnedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
+}
+
+/// Локально закреплённые беседы (группы и личные чаты). Пины не
+/// синхронизируются между устройствами и не пересылаются по RPC.
+///
+/// Формат [threadKey] (см. [ChatThreadKey]):
+///  * `group:<groupId>` — групповой чат;
+///  * `direct:<peerId>` — личный чат с конкретным сопряжённым устройством;
+///  * `direct:` — общая лента личных сообщений (все собеседники).
+@DataClassName('ChatThreadPinRow')
+class ChatThreadPins extends Table {
+  TextColumn get threadKey => text()();
+  DateTimeColumn get pinnedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {threadKey};
+}
+
+/// Формат ключей закреплённых бесед в таблице [ChatThreadPins].
+class ChatThreadKey {
+  /// Общая лента личных сообщений (без привязки к конкретному устройству).
+  static const String directAll = 'direct:';
+
+  /// Ключ группового чата `group:<groupId>`.
+  static String group(String groupId) => 'group:${groupId.trim()}';
+
+  /// Ключ личного чата `direct:<peerId>`; пустой [peerId] — общая лента.
+  static String direct([String peerId = '']) => 'direct:${peerId.trim()}';
+
+  /// Ключ беседы по группе или личному собеседнику.
+  static String forConversation({String groupId = '', String peerId = ''}) {
+    final normalized = groupId.trim();
+    if (normalized.isNotEmpty) {
+      return group(normalized);
+    }
+    return direct(peerId);
+  }
+}
+
+/// Курсор keyset-пагинации сообщений: пара `(sentAt, id)` последнего
+/// загруженного сообщения (для более старых страниц — самого старого).
+class ChatMessageCursor {
+  const ChatMessageCursor({required this.sentAt, required this.id});
+
+  final DateTime sentAt;
+  final String id;
+}
+
+/// Страница истории сообщений (по возрастанию времени: старые → новые).
+class ChatMessagePage {
+  const ChatMessagePage({
+    required this.messages,
+    required this.hasMore,
+    required this.totalCount,
+    this.nextCursor,
+  });
+
+  /// Сообщения страницы в порядке возрастания `(sentAt, id)`.
+  final List<ChatMessageRow> messages;
+
+  /// Есть ли ещё более старые сообщения до начала страницы.
+  final bool hasMore;
+
+  /// Всего сообщений в беседе (с учётом фильтров, без учёта курсора/лимита).
+  final int totalCount;
+
+  /// Курсор для загрузки следующей (более старой) страницы.
+  final ChatMessageCursor? nextCursor;
+}
+
+/// Результат поиска/выборки вложений: сообщения по убыванию `(sentAt, id)`.
+class ChatMessageListResult {
+  const ChatMessageListResult({
+    required this.messages,
+    required this.hasMore,
+    required this.totalCount,
+    this.nextCursor,
+  });
+
+  /// Найденные сообщения в порядке убывания `(sentAt, id)` (новые сверху).
+  final List<ChatMessageRow> messages;
+
+  /// Есть ли ещё более старые результаты после этой страницы.
+  final bool hasMore;
+
+  /// Всего совпадений (без учёта курсора/лимита).
+  final int totalCount;
+
+  /// Курсор для загрузки следующей страницы результатов.
+  final ChatMessageCursor? nextCursor;
 }
 
 /// Записи passkeys (WebAuthn-совместимые ключи; приватный ключ шифруется Vault).
@@ -363,6 +463,11 @@ class KvKeys {
   static const String clipboardAutoSend = 'clipboard_auto_send';
   static const String clipboardAutoSendPaused = 'clipboard_auto_send_paused';
 
+  /// Clipboard 2.0: opt-in приём/отправка изображений и файлов.
+  static const String clipboardAutoReceiveFiles =
+      'clipboard_auto_receive_files';
+  static const String clipboardAutoSendFiles = 'clipboard_auto_send_files';
+
   /// Сохранённые шаблоны LAN Clipboard (JSON-список). Локальный ключ:
   /// содержимое не переносится с резервной копией настроек и не логируется.
   static const String clipboardSnippets = 'clipboard_snippets';
@@ -441,6 +546,12 @@ class KvKeys {
   static const String backupReminderEnabled = 'backup_reminder_enabled';
   static const String backupReminderLastAt = 'backup_reminder_last_at';
 
+  /// Внешние цели бэкапа 3-2-1 (WebDAV/S3): конфигурация без секретов,
+  /// кэш статусов и очередь повторной отправки. Секреты — только в SecretStore.
+  static const String backupTargets = 'backup_targets_v1';
+  static const String backupTargetStatus = 'backup_targets_status_v1';
+  static const String backupOutbox = 'backup_outbox_v1';
+
   /// Активные ссылки для безопасного скачивания файлов (JSON-список).
   /// Не является переносимым параметром (содержит одноразовые токены).
   static const String shareLinks = 'share_links';
@@ -453,6 +564,10 @@ class KvKeys {
   /// пути внешних скриптов (не переносятся между устройствами).
   static const String automationHistory = 'automation_history';
   static const String automationApprovedScripts = 'automation_approved_scripts';
+
+  /// Rules Engine 3.0: разрешённые origin для webhook (локальная политика).
+  static const String automationWebhookAllowlist =
+      'automation_webhook_allowlist_v1';
 
   /// Сохранённые профили генератора паролей/парольных фраз Vault.
   static const String vaultGeneratorProfiles = 'vault_generator_profiles';
@@ -506,6 +621,7 @@ const List<String> defaultIgnorePatterns = <String>[
     KeyValueStore,
     PasswordHistories,
     ChatMessages,
+    ChatThreadPins,
     TotpEntries,
     PasskeyEntries,
     VaultNotes,
@@ -565,7 +681,10 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
+
+  /// Максимальное число закреплённых сообщений в одной беседе.
+  static const int maxChatPinnedMessages = 50;
 
   @override
   MigrationStrategy get migration {
@@ -574,6 +693,20 @@ class AppDatabase extends _$AppDatabase {
         await m.createAll();
       },
       onUpgrade: (m, from, to) async {
+        Future<void> ensureTable(
+          String name,
+          TableInfo<Table, Object?> table,
+        ) async {
+          final rows = await customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name = ?",
+            variables: <Variable<Object>>[Variable.withString(name)],
+          ).get();
+          if (rows.isEmpty) {
+            await m.createTable(table);
+          }
+        }
+
         if (from < 2) {
           await m.createTable(totpEntries);
           await m.createTable(passwordHistories);
@@ -649,20 +782,6 @@ class AppDatabase extends _$AppDatabase {
           // v9: индексы для ускорения частых запросов (поиск в индексе
           // файлов, чат по беседе, журнал, история передач). На случай
           // неполной старой схемы сначала гарантируем наличие таблиц.
-          Future<void> ensureTable(
-            String name,
-            TableInfo<Table, Object?> table,
-          ) async {
-            final rows = await customSelect(
-              "SELECT name FROM sqlite_master WHERE type = 'table' "
-              "AND name = ?",
-              variables: <Variable<Object>>[Variable.withString(name)],
-            ).get();
-            if (rows.isEmpty) {
-              await m.createTable(table);
-            }
-          }
-
           await ensureTable('chat_messages', chatMessages);
           await ensureTable('file_index', fileIndex);
           await ensureTable('sync_logs', syncLogs);
@@ -694,6 +813,48 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(
             'CREATE INDEX IF NOT EXISTS idx_transfer_history_status '
             'ON transfer_history (status)',
+          );
+        }
+        if (from < 10) {
+          // v10: локальные закреплённые сообщения и беседы, индексы для
+          // пагинации/поиска/вложений. chat_messages создана в v2 с актуальной
+          // схемой, поэтому колонки добавляем только при обновлении с v2–v9.
+          await ensureTable('chat_messages', chatMessages);
+          // Проверяем фактическое наличие колонок: на неполной старой схеме
+          // таблица могла быть создана выше уже с актуальными колонками.
+          final chatColumns = await customSelect(
+            'PRAGMA table_info("chat_messages")',
+          ).get();
+          final existingChatColumns = chatColumns
+              .map((row) => '${row.data['name']}')
+              .toSet();
+          if (!existingChatColumns.contains('is_pinned')) {
+            await m.addColumn(chatMessages, chatMessages.isPinned);
+          }
+          if (!existingChatColumns.contains('pinned_at')) {
+            await m.addColumn(chatMessages, chatMessages.pinnedAt);
+          }
+          await ensureTable('chat_thread_pins', chatThreadPins);
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_pinned '
+            'ON chat_messages (is_pinned, sent_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_kind_sent '
+            'ON chat_messages (kind, sent_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_sent_id '
+            'ON chat_messages (sent_at, id)',
+          );
+          // Гарантируем индексы v9 и на неполной старой схеме v9.
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_peer_sent '
+            'ON chat_messages (peer_id, sent_at)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_messages_group_sent '
+            'ON chat_messages (group_id, sent_at)',
           );
         }
       },
@@ -1414,9 +1575,620 @@ class AppDatabase extends _$AppDatabase {
   Future<void> clearChatMessages({String? peerId}) async {
     if (peerId == null || peerId.isEmpty) {
       await delete(chatMessages).go();
+      // Сообщений не осталось — закреплённые беседы больше не актуальны.
+      await delete(chatThreadPins).go();
       return;
     }
     await (delete(chatMessages)..where((t) => t.peerId.equals(peerId))).go();
+    await (delete(
+      chatThreadPins,
+    )..where((t) => t.threadKey.equals(ChatThreadKey.direct(peerId)))).go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // ChatMessages: keyset-пагинация, поиск, вложения, закрепления
+  // ---------------------------------------------------------------------------
+
+  /// Экранирует спецсимволы `LIKE` (`%`, `_`, `\`) для поиска с `ESCAPE '\'`.
+  static String escapeChatLike(String value) {
+    return value
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+  }
+
+  static final RegExp _chatCyrillicPattern = RegExp('[\u0400-\u04FF]');
+
+  static const List<(String, String)> _cyrillicLowerMap = <(String, String)>[
+    ('А', 'а'),
+    ('Б', 'б'),
+    ('В', 'в'),
+    ('Г', 'г'),
+    ('Д', 'д'),
+    ('Е', 'е'),
+    ('Ё', 'ё'),
+    ('Ж', 'ж'),
+    ('З', 'з'),
+    ('И', 'и'),
+    ('Й', 'й'),
+    ('К', 'к'),
+    ('Л', 'л'),
+    ('М', 'м'),
+    ('Н', 'н'),
+    ('О', 'о'),
+    ('П', 'п'),
+    ('Р', 'р'),
+    ('С', 'с'),
+    ('Т', 'т'),
+    ('У', 'у'),
+    ('Ф', 'ф'),
+    ('Х', 'х'),
+    ('Ц', 'ц'),
+    ('Ч', 'ч'),
+    ('Ш', 'ш'),
+    ('Щ', 'щ'),
+    ('Ъ', 'ъ'),
+    ('Ы', 'ы'),
+    ('Ь', 'ь'),
+    ('Э', 'э'),
+    ('Ю', 'ю'),
+    ('Я', 'я'),
+    ('І', 'і'),
+    ('Ї', 'ї'),
+    ('Є', 'є'),
+    ('Ґ', 'ґ'),
+  ];
+
+  /// Приводит колонку к нижнему регистру в SQL: встроенный `lower()` в SQLite
+  /// понижает только ASCII, поэтому кириллица дополнительно обрабатывается
+  /// цепочкой `replace()` (без ICU и без изменения схемы БД).
+  static String _caseInsensitiveChatColumn(String column) {
+    var expression = 'lower($column)';
+    for (final entry in _cyrillicLowerMap) {
+      expression = "replace($expression, '${entry.$1}', '${entry.$2}')";
+    }
+    return expression;
+  }
+
+  static const List<String> _chatImageExtensions = <String>[
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.heic',
+    '.heif',
+    '.tif',
+    '.tiff',
+  ];
+
+  static const List<String> _chatVideoExtensions = <String>[
+    '.mp4',
+    '.mov',
+    '.mkv',
+    '.avi',
+    '.webm',
+    '.m4v',
+    '.3gp',
+    '.wmv',
+    '.flv',
+    '.mpg',
+    '.mpeg',
+  ];
+
+  static String _extensionSql(String column, List<String> extensions) {
+    return extensions
+        .map((extension) => "lower($column) LIKE '%$extension'")
+        .join(' OR ');
+  }
+
+  void _addChatConversationWhere(
+    List<String> where,
+    List<Variable<Object>> vars, {
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+  }) {
+    final group = groupId?.trim() ?? '';
+    if (group.isNotEmpty) {
+      where.add('group_id = ?');
+      vars.add(Variable<String>(group));
+    } else if (personalOnly) {
+      where.add("group_id = ''");
+    }
+    final peer = peerId?.trim() ?? '';
+    if (peer.isNotEmpty) {
+      where.add('peer_id = ?');
+      vars.add(Variable<String>(peer));
+    }
+  }
+
+  void _addChatKindWhere(
+    List<String> where,
+    List<Variable<Object>> vars,
+    String? kind,
+  ) {
+    final value = kind?.trim().toLowerCase() ?? '';
+    switch (value) {
+      case '':
+        return;
+      case 'text':
+        where.add("kind = 'text' AND attachment_name = ''");
+      case 'file':
+        where.add("attachment_name <> '' AND kind <> 'voice'");
+      case 'voice':
+        where.add("kind = 'voice'");
+      case 'system':
+        where.add("kind = 'system'");
+      default:
+        where.add('kind = ?');
+        vars.add(Variable<String>(value));
+    }
+  }
+
+  Future<int> _countChatWhere(
+    String whereSql,
+    List<Variable<Object>> vars,
+  ) async {
+    final rows = await customSelect(
+      'SELECT COUNT(*) AS c FROM chat_messages '
+      '${whereSql.isEmpty ? '' : 'WHERE $whereSql'}',
+      variables: vars,
+    ).get();
+    return (rows.single.data['c'] as num?)?.toInt() ?? 0;
+  }
+
+  List<ChatMessageRow> _mapChatRows(List<QueryRow> rows) {
+    return rows
+        .map((row) => chatMessages.map(row.data))
+        .toList(growable: false);
+  }
+
+  /// Keyset-пагинация истории беседы (страница по возрастанию времени).
+  ///
+  /// [groupId] — групповой чат; [personalOnly] — только личные сообщения
+  /// (`group_id = ''`); [peerId] — дополнительный фильтр по устройству.
+  /// [before] задаёт курсор `(sentAt, id)` самого старого сообщения уже
+  /// загруженной страницы — возвращаются сообщения строго старше него.
+  /// [pinnedOnly]/[kind] позволяют фильтровать выборку.
+  Future<ChatMessagePage> getChatMessagesPage({
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+    bool pinnedOnly = false,
+    String? kind,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) async {
+    final pageLimit = limit.clamp(1, 500);
+    final where = <String>[];
+    final vars = <Variable<Object>>[];
+    _addChatConversationWhere(
+      where,
+      vars,
+      peerId: peerId,
+      groupId: groupId,
+      personalOnly: personalOnly,
+    );
+    if (pinnedOnly) {
+      where.add('is_pinned = 1');
+    }
+    _addChatKindWhere(where, vars, kind);
+    final totalCount = await _countChatWhere(where.join(' AND '), vars);
+    final pageWhere = List<String>.of(where);
+    final pageVars = List<Variable<Object>>.of(vars);
+    if (before != null) {
+      pageWhere.add('(sent_at < ? OR (sent_at = ? AND id < ?))');
+      pageVars
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<String>(before.id));
+    }
+    pageVars.add(Variable<int>(pageLimit + 1));
+    final sql =
+        'SELECT * FROM chat_messages'
+        '${pageWhere.isEmpty ? '' : ' WHERE ${pageWhere.join(' AND ')}'}'
+        ' ORDER BY sent_at DESC, id DESC LIMIT ?';
+    final rows = await customSelect(sql, variables: pageVars).get();
+    final fetched = _mapChatRows(rows);
+    final hasMore = fetched.length > pageLimit;
+    final pageDesc = hasMore ? fetched.sublist(0, pageLimit) : fetched;
+    final ascending = pageDesc.reversed.toList(growable: false);
+    return ChatMessagePage(
+      messages: ascending,
+      hasMore: hasMore,
+      totalCount: totalCount,
+      nextCursor: hasMore && ascending.isNotEmpty
+          ? ChatMessageCursor(
+              sentAt: ascending.first.sentAt,
+              id: ascending.first.id,
+            )
+          : null,
+    );
+  }
+
+  /// Полнотекстовый поиск по истории чата (SQL `LIKE ... ESCAPE '\'`).
+  ///
+  /// Ищет по `body`, `attachment_name` и `sender_name`. Поддерживает фильтры:
+  /// беседа ([groupId]/[personalOnly]/[peerId]), [kind], точное имя отправителя
+  /// [senderName], направление [outgoing], диапазон дат `[from, to]` (включительно),
+  /// только закреплённые [pinnedOnly] и только с вложениями
+  /// [withAttachmentsOnly]. Сортировка — `sent_at DESC, id DESC`.
+  Future<ChatMessageListResult> searchChatMessages({
+    String query = '',
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+    String? kind,
+    String? senderName,
+    bool? outgoing,
+    DateTime? from,
+    DateTime? to,
+    bool pinnedOnly = false,
+    bool withAttachmentsOnly = false,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) async {
+    final pageLimit = limit.clamp(1, 500);
+    final where = <String>[];
+    final vars = <Variable<Object>>[];
+    _addChatConversationWhere(
+      where,
+      vars,
+      peerId: peerId,
+      groupId: groupId,
+      personalOnly: personalOnly,
+    );
+    _addChatKindWhere(where, vars, kind);
+    final trimmedQuery = query.trim();
+    if (trimmedQuery.isNotEmpty) {
+      final pattern = '%${escapeChatLike(trimmedQuery.toLowerCase())}%';
+      final hasCyrillic = _chatCyrillicPattern.hasMatch(trimmedQuery);
+      final bodyExpr = hasCyrillic
+          ? _caseInsensitiveChatColumn('body')
+          : 'body';
+      final attachmentExpr = hasCyrillic
+          ? _caseInsensitiveChatColumn('attachment_name')
+          : 'attachment_name';
+      final senderExpr = hasCyrillic
+          ? _caseInsensitiveChatColumn('sender_name')
+          : 'sender_name';
+      where.add(
+        "($bodyExpr LIKE ? ESCAPE '\\' OR $attachmentExpr LIKE ? ESCAPE '\\' "
+        "OR $senderExpr LIKE ? ESCAPE '\\')",
+      );
+      vars
+        ..add(Variable<String>(pattern))
+        ..add(Variable<String>(pattern))
+        ..add(Variable<String>(pattern));
+    }
+    final sender = senderName?.trim() ?? '';
+    if (sender.isNotEmpty) {
+      where.add('sender_name = ?');
+      vars.add(Variable<String>(sender));
+    }
+    if (outgoing != null) {
+      where.add('outgoing = ?');
+      vars.add(Variable<int>(outgoing ? 1 : 0));
+    }
+    if (from != null) {
+      where.add('sent_at >= ?');
+      vars.add(Variable<DateTime>(from));
+    }
+    if (to != null) {
+      where.add('sent_at <= ?');
+      vars.add(Variable<DateTime>(to));
+    }
+    if (pinnedOnly) {
+      where.add('is_pinned = 1');
+    }
+    if (withAttachmentsOnly) {
+      where.add("attachment_name <> ''");
+    }
+    final totalCount = await _countChatWhere(where.join(' AND '), vars);
+    final pageWhere = List<String>.of(where);
+    final pageVars = List<Variable<Object>>.of(vars);
+    if (before != null) {
+      pageWhere.add('(sent_at < ? OR (sent_at = ? AND id < ?))');
+      pageVars
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<String>(before.id));
+    }
+    pageVars.add(Variable<int>(pageLimit + 1));
+    final sql =
+        'SELECT * FROM chat_messages'
+        '${pageWhere.isEmpty ? '' : ' WHERE ${pageWhere.join(' AND ')}'}'
+        ' ORDER BY sent_at DESC, id DESC LIMIT ?';
+    final rows = await customSelect(sql, variables: pageVars).get();
+    final fetched = _mapChatRows(rows);
+    final hasMore = fetched.length > pageLimit;
+    final page = hasMore ? fetched.sublist(0, pageLimit) : fetched;
+    return ChatMessageListResult(
+      messages: page,
+      hasMore: hasMore,
+      totalCount: totalCount,
+      nextCursor: hasMore && page.isNotEmpty
+          ? ChatMessageCursor(sentAt: page.last.sentAt, id: page.last.id)
+          : null,
+    );
+  }
+
+  /// Вложения беседы (все сообщения с непустым `attachment_name`), новые сверху.
+  ///
+  /// [kind]: пусто/`all` — все вложения; `image`/`video` — по расширению;
+  /// `file` — документы и прочие файлы (кроме изображений, видео и голосовых);
+  /// `voice` — голосовые сообщения. Поддерживает keyset-курсор [before].
+  Future<ChatMessageListResult> getChatAttachments({
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+    String? kind,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) async {
+    final pageLimit = limit.clamp(1, 500);
+    final where = <String>[];
+    final vars = <Variable<Object>>[];
+    _addChatConversationWhere(
+      where,
+      vars,
+      peerId: peerId,
+      groupId: groupId,
+      personalOnly: personalOnly,
+    );
+    final filter = kind?.trim().toLowerCase() ?? '';
+    final imageSql = _extensionSql('attachment_name', _chatImageExtensions);
+    final videoSql = _extensionSql('attachment_name', _chatVideoExtensions);
+    switch (filter) {
+      case '':
+      case 'all':
+        where.add("attachment_name <> ''");
+      case 'image':
+        where.add("attachment_name <> '' AND kind <> 'voice' AND ($imageSql)");
+      case 'video':
+        where.add("attachment_name <> '' AND kind <> 'voice' AND ($videoSql)");
+      case 'file':
+        where.add(
+          "attachment_name <> '' AND kind <> 'voice' "
+          "AND NOT ($imageSql) AND NOT ($videoSql)",
+        );
+      case 'voice':
+        where.add("kind = 'voice' AND attachment_name <> ''");
+      default:
+        where.add("attachment_name <> '' AND kind = ?");
+        vars.add(Variable<String>(filter));
+    }
+    final whereSql = where.join(' AND ');
+    final totalCount = await _countChatWhere(whereSql, vars);
+    final pageWhere = List<String>.of(where);
+    final pageVars = List<Variable<Object>>.of(vars);
+    if (before != null) {
+      pageWhere.add('(sent_at < ? OR (sent_at = ? AND id < ?))');
+      pageVars
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<String>(before.id));
+    }
+    pageVars.add(Variable<int>(pageLimit + 1));
+    final rows = await customSelect(
+      'SELECT * FROM chat_messages WHERE ${pageWhere.join(' AND ')} '
+      'ORDER BY sent_at DESC, id DESC LIMIT ?',
+      variables: pageVars,
+    ).get();
+    final fetched = _mapChatRows(rows);
+    final hasMore = fetched.length > pageLimit;
+    final page = hasMore ? fetched.sublist(0, pageLimit) : fetched;
+    return ChatMessageListResult(
+      messages: page,
+      hasMore: hasMore,
+      totalCount: totalCount,
+      nextCursor: hasMore && page.isNotEmpty
+          ? ChatMessageCursor(sentAt: page.last.sentAt, id: page.last.id)
+          : null,
+    );
+  }
+
+  /// Количество сообщений по фильтрам (без пагинации).
+  Future<int> countChatMessages({
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+    bool pinnedOnly = false,
+    String? kind,
+    bool withAttachmentsOnly = false,
+  }) async {
+    final where = <String>[];
+    final vars = <Variable<Object>>[];
+    _addChatConversationWhere(
+      where,
+      vars,
+      peerId: peerId,
+      groupId: groupId,
+      personalOnly: personalOnly,
+    );
+    if (pinnedOnly) {
+      where.add('is_pinned = 1');
+    }
+    if (withAttachmentsOnly) {
+      where.add("attachment_name <> ''");
+    }
+    _addChatKindWhere(where, vars, kind);
+    return _countChatWhere(where.join(' AND '), vars);
+  }
+
+  /// Уникальные имена отправителей в беседе (для фильтра поиска).
+  Future<List<String>> getChatMessageSenders({
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+  }) async {
+    final where = <String>["sender_name <> ''"];
+    final vars = <Variable<Object>>[];
+    _addChatConversationWhere(
+      where,
+      vars,
+      peerId: peerId,
+      groupId: groupId,
+      personalOnly: personalOnly,
+    );
+    final rows = await customSelect(
+      'SELECT DISTINCT sender_name FROM chat_messages '
+      'WHERE ${where.join(' AND ')} '
+      'ORDER BY sender_name COLLATE NOCASE ASC',
+      variables: vars,
+    ).get();
+    return rows
+        .map((row) => '${row.data['sender_name'] ?? ''}')
+        .where((name) => name.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// Все сообщения беседы без ограничения (для экспорта). Сортировка по
+  /// возрастанию `(sentAt, id)`.
+  Future<List<ChatMessageRow>> getAllChatMessagesForConversation({
+    String groupId = '',
+    String? peerId,
+  }) async {
+    final query = select(chatMessages)
+      ..orderBy(<OrderClauseGenerator<$ChatMessagesTable>>[
+        (t) => OrderingTerm(expression: t.sentAt),
+        (t) => OrderingTerm(expression: t.id),
+      ]);
+    final group = groupId.trim();
+    if (group.isNotEmpty) {
+      query.where((t) => t.groupId.equals(group));
+    } else {
+      query.where((t) => t.groupId.equals(''));
+      final peer = peerId?.trim() ?? '';
+      if (peer.isNotEmpty) {
+        query.where((t) => t.peerId.equals(peer));
+      }
+    }
+    return query.get();
+  }
+
+  /// Закреплённые сообщения беседы (сначала недавно закреплённые).
+  Future<List<ChatMessageRow>> getPinnedChatMessages({
+    String? peerId,
+    String? groupId,
+    bool personalOnly = false,
+    int limit = AppDatabase.maxChatPinnedMessages,
+  }) async {
+    final pageLimit = limit.clamp(1, 500);
+    final where = <String>['is_pinned = 1'];
+    final vars = <Variable<Object>>[];
+    _addChatConversationWhere(
+      where,
+      vars,
+      peerId: peerId,
+      groupId: groupId,
+      personalOnly: personalOnly,
+    );
+    final rows = await customSelect(
+      'SELECT * FROM chat_messages WHERE ${where.join(' AND ')} '
+      'ORDER BY pinned_at DESC, sent_at DESC, id DESC LIMIT ?',
+      variables: <Variable<Object>>[...vars, Variable<int>(pageLimit)],
+    ).get();
+    return _mapChatRows(rows);
+  }
+
+  /// Закрепляет или открепляет сообщение (локально). Возвращает `false`, если
+  /// сообщение не найдено или достигнут лимит [maxChatPinnedMessages] на беседу.
+  Future<bool> setChatMessagePinned(
+    String id,
+    bool pinned, {
+    DateTime? pinnedAt,
+  }) async {
+    final message = await getChatMessage(id);
+    if (message == null) {
+      return false;
+    }
+    if (!pinned) {
+      await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+        const ChatMessagesCompanion(
+          isPinned: Value(false),
+          pinnedAt: Value<DateTime?>(null),
+        ),
+      );
+      return true;
+    }
+    if (message.isPinned) {
+      return true;
+    }
+    final pinnedCount = await countChatMessages(
+      groupId: message.groupId.isEmpty ? null : message.groupId,
+      personalOnly: message.groupId.isEmpty,
+      pinnedOnly: true,
+    );
+    if (pinnedCount >= maxChatPinnedMessages) {
+      return false;
+    }
+    final now = (pinnedAt ?? DateTime.now()).toUtc();
+    await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+      ChatMessagesCompanion(
+        isPinned: const Value(true),
+        pinnedAt: Value<DateTime?>(now),
+      ),
+    );
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // ChatThreadPins: локально закреплённые беседы
+  // ---------------------------------------------------------------------------
+
+  /// Все закреплённые беседы (недавно закреплённые сверху).
+  Future<List<ChatThreadPinRow>> getChatThreadPins() {
+    return (select(chatThreadPins)
+          ..orderBy(<OrderClauseGenerator<$ChatThreadPinsTable>>[
+            (t) =>
+                OrderingTerm(expression: t.pinnedAt, mode: OrderingMode.desc),
+            (t) => OrderingTerm(expression: t.threadKey),
+          ]))
+        .get();
+  }
+
+  Future<bool> isChatThreadPinned(String threadKey) async {
+    final key = threadKey.trim();
+    if (key.isEmpty) {
+      return false;
+    }
+    final row = await (select(
+      chatThreadPins,
+    )..where((t) => t.threadKey.equals(key))).getSingleOrNull();
+    return row != null;
+  }
+
+  /// Закрепляет/открепляет беседу ([threadKey] — см. [ChatThreadKey]).
+  Future<void> setChatThreadPinned(
+    String threadKey,
+    bool pinned, {
+    DateTime? pinnedAt,
+  }) async {
+    final key = threadKey.trim();
+    if (key.isEmpty) {
+      return;
+    }
+    if (!pinned) {
+      await (delete(
+        chatThreadPins,
+      )..where((t) => t.threadKey.equals(key))).go();
+      return;
+    }
+    final existing = await (select(
+      chatThreadPins,
+    )..where((t) => t.threadKey.equals(key))).getSingleOrNull();
+    if (existing != null) {
+      return;
+    }
+    await into(chatThreadPins).insert(
+      ChatThreadPinsCompanion.insert(
+        threadKey: key,
+        pinnedAt: (pinnedAt ?? DateTime.now()).toUtc(),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1653,9 +2425,16 @@ class AppDatabase extends _$AppDatabase {
     return rows;
   }
 
-  /// Удаляет сообщения группы во всех направлениях.
+  /// Удаляет сообщения группы во всех направлениях и локальный пин группы.
   Future<void> deleteGroupChatMessages(String groupId) async {
-    await (delete(chatMessages)..where((t) => t.groupId.equals(groupId))).go();
+    final group = groupId.trim();
+    if (group.isEmpty) {
+      return;
+    }
+    await (delete(chatMessages)..where((t) => t.groupId.equals(group))).go();
+    await (delete(
+      chatThreadPins,
+    )..where((t) => t.threadKey.equals(ChatThreadKey.group(group)))).go();
   }
 
   // ---------------------------------------------------------------------------

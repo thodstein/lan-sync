@@ -14,6 +14,7 @@ import 'app.dart';
 import 'core/auth/auth_service.dart';
 import 'core/backup/backup_service.dart';
 import 'core/backup/backup_scheduler_service.dart';
+import 'core/backup/backup_target_service.dart';
 import 'core/crypto/crypto_service.dart';
 import 'core/crypto/secret_store.dart';
 import 'core/database/app_database.dart';
@@ -23,6 +24,7 @@ import 'core/health/self_healing_service.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart';
 import 'core/rules/rule_automation_service.dart';
+import 'core/rules/rule_webhook_client.dart';
 import 'core/rules/rules_engine.dart';
 import 'core/security/security_audit_service.dart';
 import 'core/updates/update_service.dart';
@@ -240,6 +242,12 @@ Future<AppServices> _bootstrapLanSync({
     appVersion: AppVersion.version,
     secretStore: secretStore,
   );
+  final backupTargets = BackupTargetService(
+    db: db,
+    secretStore: secretStore,
+    backup: backup,
+  );
+  backup.attachTargetUploader(backupTargets);
   final selfHealing = SelfHealingService(db: db);
   final backupScheduler = BackupSchedulerService(
     db: db,
@@ -258,6 +266,7 @@ Future<AppServices> _bootstrapLanSync({
     selfHealing: selfHealing,
     encryption: dbEncryption,
     vault: vault,
+    syncStateProvider: () async => engine.snapshot,
   );
 
   Future<PairedPeer?> resolveRulePeer({String? peerId, String? pattern}) async {
@@ -307,6 +316,7 @@ Future<AppServices> _bootstrapLanSync({
   );
   final ruleAutomation = RuleAutomationService(
     db: db,
+    webhookClient: RuleWebhookClient(engine: rules),
     notify: ({required String title, required String body, int id = 48721}) =>
         NativeBridge.showSystemNotification(title: title, body: body, id: id),
     findDevice:
@@ -425,7 +435,7 @@ Future<AppServices> _bootstrapLanSync({
     engine: engine,
     discovery: discovery,
   );
-  final shareLinkService = ShareLinkService(db: db);
+  final shareLinkService = ShareLinkService(db: db, crypto: crypto);
   final webAccess = WebAccessService(
     db: db,
     scanner: scanner,
@@ -486,6 +496,16 @@ Future<AppServices> _bootstrapLanSync({
       } catch (_) {
         // Планировщик не должен ломать обслуживание.
       }
+      try {
+        await backup.flushExternalOutbox();
+      } catch (_) {
+        // Очередь внешних хранилищ повторяется при следующем обслуживании.
+      }
+      try {
+        await webAccess.pruneShareLinks();
+      } catch (_) {
+        // Очистка временных ссылок не должна ломать обслуживание.
+      }
       if (await vault.isBreachMonitorEnabled()) {
         final lastCheck = await vault.lastBreachCheckAt();
         if (lastCheck == null ||
@@ -504,6 +524,7 @@ Future<AppServices> _bootstrapLanSync({
 
   Future<void> shutdown() async {
     autoSync.stop();
+    await backupTargets.dispose();
     await ruleAutomation.dispose();
     await voiceCall.dispose();
     await photoBackup.dispose();

@@ -158,6 +158,7 @@ ChatMessageRow _row({
     kind: kind,
     voiceDurationMs: voiceDurationMs,
     groupId: groupId,
+    isPinned: false,
   );
 }
 

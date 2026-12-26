@@ -1,16 +1,126 @@
 part of 'sync_engine.dart';
 
+class _RemoteFolderInfo {
+  _RemoteFolderInfo({
+    required this.path,
+    required this.name,
+    required this.count,
+    required this.modifiedAt,
+  });
+
+  final String path;
+  final String name;
+  final int count;
+  final DateTime modifiedAt;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'path': path,
+    'name': name,
+    'count': count,
+    'modifiedAt': modifiedAt.toUtc().millisecondsSinceEpoch,
+  };
+}
+
 /// Удалённый проводник, офлайн-очередь и проверка файлов на ПК (part).
 extension SyncEngineRemotePart on SyncEngine {
   // ---------------------------------------------------------------------------
   // Удалённый проводник: список файлов партнёра и скачивание по требованию
   // ---------------------------------------------------------------------------
 
-  String _normalizeRemoteFolder(String raw) {
-    final segments = PathSanitizer.splitRelativeSegments(raw)
-        .map(PathSanitizer.sanitizeFileName)
-        .toList(growable: false);
+  /// Строгая валидация относительного пути папки/файла из RPC: запрещает
+  /// абсолютные пути, `..`, пустые сегменты и выход за пределы корня.
+  String? _safeRemoteFolderOrNull(String raw, {bool allowEmpty = true}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return allowEmpty ? '' : null;
+    }
+    final normalized = trimmed.replaceAll('\\', '/');
+    if (!PathSanitizer.isSafeRelativePath(normalized)) {
+      return null;
+    }
+    final segments = <String>[];
+    for (final rawSegment in normalized.split('/')) {
+      final segment = rawSegment.trim();
+      if (segment.isEmpty || segment == '.') {
+        continue;
+      }
+      if (segment == '..') {
+        return null;
+      }
+      final safe = PathSanitizer.sanitizeFileName(segment);
+      if (safe.isEmpty || safe == 'unnamed') {
+        return null;
+      }
+      segments.add(safe);
+    }
+    if (segments.isEmpty) {
+      return allowEmpty ? '' : null;
+    }
     return segments.join('/');
+  }
+
+  /// Валидация относительного пути существующего файла/папки (без
+  /// переименования сегментов, чтобы совпадать с записями индекса).
+  String? _safeRemoteRelativePathOrNull(String raw, {bool allowEmpty = false}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return allowEmpty ? '' : null;
+    }
+    final normalized = trimmed.replaceAll('\\', '/');
+    if (!PathSanitizer.isSafeRelativePath(normalized)) {
+      return null;
+    }
+    final segments = <String>[];
+    for (final segment in normalized.split('/')) {
+      if (segment.isEmpty || segment == '.') {
+        continue;
+      }
+      if (segment == '..') {
+        return null;
+      }
+      segments.add(segment);
+    }
+    if (segments.isEmpty) {
+      return allowEmpty ? '' : null;
+    }
+    return segments.join('/');
+  }
+
+  String _normalizeForPathCompare(String path) {
+    final normalized = p.normalize(path).replaceAll('\\', '/');
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  bool _isRemotePathInsideRoot(String root, String absolutePath) {
+    if (root.trim().isEmpty) {
+      return false;
+    }
+    final normalizedRoot = _normalizeForPathCompare(root);
+    final normalizedTarget = _normalizeForPathCompare(absolutePath);
+    if (normalizedRoot == normalizedTarget) {
+      return true;
+    }
+    final prefix = normalizedRoot.endsWith('/')
+        ? normalizedRoot
+        : '$normalizedRoot/';
+    return normalizedTarget.startsWith(prefix);
+  }
+
+  bool _isProtectedRemoteFolder(String folder) {
+    final normalized = folder.replaceAll('\\', '/').toLowerCase();
+    return normalized == '.lansync_trash' ||
+        normalized.startsWith('.lansync_trash/');
+  }
+
+  int _paramInt(Map<String, dynamic> params, String key, {int? fallback}) {
+    final raw = params[key];
+    if (raw is num) {
+      return raw.toInt();
+    }
+    if (raw is String) {
+      return int.tryParse(raw.trim()) ?? fallback ?? 0;
+    }
+    return fallback ?? 0;
   }
 
   Future<Map<String, dynamic>> _handleRemoteList(
@@ -21,6 +131,22 @@ extension SyncEngineRemotePart on SyncEngine {
     final categoryFilter = _paramString(params, 'category').trim();
     final hasFolder = params.containsKey('folder');
     final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
+    final sortRaw = _paramString(params, 'sort').trim().toLowerCase();
+    final sort = sortRaw.isEmpty
+        ? RemoteSortField.modified
+        : RemoteSortField.parse(sortRaw);
+    final defaultOrder = sort == RemoteSortField.modified
+        ? RemoteSortOrder.desc
+        : RemoteSortOrder.asc;
+    final orderRaw = _paramString(params, 'order').trim().toLowerCase();
+    final order = orderRaw.isEmpty
+        ? defaultOrder
+        : RemoteSortOrder.parse(orderRaw, fallback: defaultOrder);
+    final rawOffset = _paramInt(params, 'offset');
+    final offset = rawOffset < 0 ? 0 : rawOffset;
+    final rawLimit = _paramInt(params, 'limit', fallback: 200);
+    final limit = rawLimit < 1 ? 1 : (rawLimit > 200 ? 200 : rawLimit);
+
     final rules = await _rulesForPeer(peerId);
     final enabledCategories = <String>{
       for (final rule in rules)
@@ -45,7 +171,30 @@ extension SyncEngineRemotePart on SyncEngine {
       }
       matching.add(row);
     }
-    matching.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+
+    int compareRows(FileIndexEntry a, FileIndexEntry b) {
+      int cmp;
+      switch (sort) {
+        case RemoteSortField.name:
+          cmp = PathSanitizer.fileNameOf(a.relativePath)
+              .toLowerCase()
+              .compareTo(
+                PathSanitizer.fileNameOf(b.relativePath).toLowerCase(),
+              );
+        case RemoteSortField.size:
+          cmp = a.size.compareTo(b.size);
+        case RemoteSortField.modified:
+          cmp = a.modifiedAt.compareTo(b.modifiedAt);
+      }
+      if (cmp == 0) {
+        cmp = a.relativePath.toLowerCase().compareTo(
+          b.relativePath.toLowerCase(),
+        );
+      }
+      return order == RemoteSortOrder.asc ? cmp : -cmp;
+    }
+
+    matching.sort(compareRows);
 
     // Старый формат (без параметра folder): плоский список всех файлов.
     if (!hasFolder) {
@@ -58,8 +207,8 @@ extension SyncEngineRemotePart on SyncEngine {
       };
     }
 
-    final folders = <String, ({int count, DateTime modifiedAt})>{};
-    final entries = <Map<String, dynamic>>[];
+    final folders = <String, _RemoteFolderInfo>{};
+    final entries = <FileIndexEntry>[];
     for (final row in matching) {
       final relative = row.relativePath.replaceAll('\\', '/');
       String remainder;
@@ -77,15 +226,25 @@ extension SyncEngineRemotePart on SyncEngine {
         final childName = remainder.substring(0, slash);
         final childPath = folder.isEmpty ? childName : '$folder/$childName';
         final existing = folders[childPath];
-        folders[childPath] = (
-          count: (existing?.count ?? 0) + 1,
-          modifiedAt:
-              existing == null || row.modifiedAt.isAfter(existing.modifiedAt)
-              ? row.modifiedAt
-              : existing.modifiedAt,
-        );
+        if (existing == null) {
+          folders[childPath] = _RemoteFolderInfo(
+            path: childPath,
+            name: childName,
+            count: 1,
+            modifiedAt: row.modifiedAt,
+          );
+        } else {
+          folders[childPath] = _RemoteFolderInfo(
+            path: childPath,
+            name: existing.name,
+            count: existing.count + 1,
+            modifiedAt: row.modifiedAt.isAfter(existing.modifiedAt)
+                ? row.modifiedAt
+                : existing.modifiedAt,
+          );
+        }
       } else if (remainder.isNotEmpty) {
-        entries.add(_remoteFileJson(row));
+        entries.add(row);
       }
     }
     // Физические подпапки (включая только что созданные пустые).
@@ -106,9 +265,20 @@ extension SyncEngineRemotePart on SyncEngine {
               continue;
             }
             final childPath = folder.isEmpty ? name : '$folder/$name';
-            folders.putIfAbsent(
-              childPath,
-              () => (count: 0, modifiedAt: _clock()),
+            if (folders.containsKey(childPath)) {
+              continue;
+            }
+            if (categoryFilter.isNotEmpty) {
+              continue;
+            }
+            if (query.isNotEmpty && !name.toLowerCase().contains(query)) {
+              continue;
+            }
+            folders[childPath] = _RemoteFolderInfo(
+              path: childPath,
+              name: name,
+              count: 0,
+              modifiedAt: _clock(),
             );
           }
         }
@@ -116,34 +286,65 @@ extension SyncEngineRemotePart on SyncEngine {
     } catch (_) {
       // Физический каталог недоступен — показываем только индекс.
     }
-    final folderList =
-        folders.entries
-            .map(
-              (entry) => <String, dynamic>{
-                'path': entry.key,
-                'name': entry.key.contains('/')
-                    ? entry.key.substring(entry.key.lastIndexOf('/') + 1)
-                    : entry.key,
-                'count': entry.value.count,
-                'modifiedAt': entry.value.modifiedAt
-                    .toUtc()
-                    .millisecondsSinceEpoch,
-              },
-            )
-            .toList()
-          ..sort(
-            (a, b) => '${a['name']}'.toLowerCase().compareTo(
-              '${b['name']}'.toLowerCase(),
-            ),
-          );
-    if (entries.length > 1000) {
-      entries.removeRange(1000, entries.length);
+
+    final folderList = folders.values.toList(growable: false);
+    folderList.sort((a, b) {
+      int cmp;
+      switch (sort) {
+        case RemoteSortField.name:
+          cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        case RemoteSortField.size:
+          cmp = a.count.compareTo(b.count);
+        case RemoteSortField.modified:
+          cmp = a.modifiedAt.compareTo(b.modifiedAt);
+      }
+      if (cmp == 0) {
+        cmp = a.path.toLowerCase().compareTo(b.path.toLowerCase());
+      }
+      return order == RemoteSortOrder.asc ? cmp : -cmp;
+    });
+
+    final foldersTotal = folderList.length;
+    final entriesTotal = entries.length;
+    final total = foldersTotal + entriesTotal;
+    final pageFolders = <Map<String, dynamic>>[];
+    final pageEntries = <Map<String, dynamic>>[];
+    if (offset < total) {
+      var remaining = limit;
+      if (offset < foldersTotal) {
+        final folderEnd = offset + remaining > foldersTotal
+            ? foldersTotal
+            : offset + remaining;
+        for (var i = offset; i < folderEnd; i++) {
+          pageFolders.add(folderList[i].toJson());
+        }
+        remaining -= folderEnd - offset;
+      }
+      if (remaining > 0) {
+        final entryStart = offset <= foldersTotal ? 0 : offset - foldersTotal;
+        final entryEnd = entryStart + remaining > entriesTotal
+            ? entriesTotal
+            : entryStart + remaining;
+        for (var i = entryStart; i < entryEnd; i++) {
+          pageEntries.add(_remoteFileJson(entries[i]));
+        }
+      }
     }
+    final pageCount = pageFolders.length + pageEntries.length;
+    final hasMore = offset + pageCount < total;
     return <String, dynamic>{
       'folder': folder,
-      'folders': folderList,
-      'entries': entries,
-      'total': folderList.length + entries.length,
+      'folders': pageFolders,
+      'entries': pageEntries,
+      'total': total,
+      'foldersTotal': foldersTotal,
+      'entriesTotal': entriesTotal,
+      'offset': offset,
+      'limit': limit,
+      'sort': sort.wireName,
+      'order': order.wireName,
+      'hasMore': hasMore,
+      'nextCursor': hasMore ? offset + pageCount : null,
     };
   }
 
@@ -155,102 +356,6 @@ extension SyncEngineRemotePart on SyncEngine {
       'modifiedAt': row.modifiedAt.toUtc().millisecondsSinceEpoch,
       'sha256': row.sha256,
     };
-  }
-
-  /// Запрашивает содержимое папки на сопряжённом устройстве.
-  Future<RemoteListing> browseRemoteDirectory({
-    String? peerId,
-    String folder = '',
-    String query = '',
-    String? category,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_list',
-      params: <String, dynamic>{
-        'folder': _normalizeRemoteFolder(folder),
-        'query': query.trim(),
-        'category': category ?? '',
-      },
-      timeout: const Duration(seconds: 20),
-    );
-    final entries = <RemoteFileEntry>[];
-    final rawEntries = response['entries'];
-    if (rawEntries is List) {
-      for (final item in rawEntries) {
-        if (item is Map) {
-          try {
-            final entry = RemoteFileEntry.fromJson(
-              Map<String, dynamic>.from(item),
-            );
-            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
-              entries.add(entry);
-            }
-          } catch (_) {
-            // Повреждённая запись пропускается.
-          }
-        }
-      }
-    }
-    final folders = <RemoteFolderEntry>[];
-    final rawFolders = response['folders'];
-    if (rawFolders is List) {
-      for (final item in rawFolders) {
-        if (item is Map) {
-          try {
-            final folderEntry = RemoteFolderEntry.fromJson(
-              Map<String, dynamic>.from(item),
-            );
-            if (folderEntry.path.isNotEmpty) {
-              folders.add(folderEntry);
-            }
-          } catch (_) {}
-        }
-      }
-    }
-    return RemoteListing(
-      entries: entries,
-      folders: folders,
-      total:
-          (response['total'] as num?)?.toInt() ??
-          entries.length + folders.length,
-    );
-  }
-
-  /// Запрашивает список файлов на сопряжённом устройстве (плоский список).
-  Future<List<RemoteFileEntry>> browseRemoteFiles({
-    String? peerId,
-    String query = '',
-    String? category,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_list',
-      params: <String, dynamic>{
-        'query': query.trim(),
-        'category': category ?? '',
-      },
-      timeout: const Duration(seconds: 20),
-    );
-    final result = <RemoteFileEntry>[];
-    final raw = response['entries'];
-    if (raw is List) {
-      for (final item in raw) {
-        if (item is Map) {
-          try {
-            final entry = RemoteFileEntry.fromJson(
-              Map<String, dynamic>.from(item),
-            );
-            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
-              result.add(entry);
-            }
-          } catch (_) {
-            // Повреждённая запись пропускается.
-          }
-        }
-      }
-    }
-    return result;
   }
 
   Future<FileIndexEntry?> _findRemoteRow(String relativePath) async {
@@ -268,10 +373,16 @@ extension SyncEngineRemotePart on SyncEngine {
   Future<Map<String, dynamic>> _handleRemoteMkdir(
     Map<String, dynamic> params,
   ) async {
-    final folder = _normalizeRemoteFolder(_paramString(params, 'folder'));
+    final folder = _safeRemoteFolderOrNull(_paramString(params, 'folder'));
+    if (folder == null) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
+    }
     final rawName = _paramString(params, 'name').trim();
     if (rawName.isEmpty) {
       return <String, dynamic>{'ok': false, 'error': 'Не указано имя папки'};
+    }
+    if (!PathSanitizer.isSafeRelativePath(rawName)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
     }
     final safeName = PathSanitizer.sanitizeFileName(rawName);
     if (safeName.isEmpty || safeName == 'unnamed') {
@@ -289,10 +400,17 @@ extension SyncEngineRemotePart on SyncEngine {
       safeName,
     ];
     final relativePath = relativeParts.join('/');
+    if (_isProtectedRemoteFolder(relativePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
+    }
     final absolutePath = PathSanitizer.joinAbsolute(root, relativeParts);
+    if (!_isRemotePathInsideRoot(root, absolutePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
+    }
     try {
       final dir = Directory(_ioPath(absolutePath));
-      if (await dir.exists()) {
+      final file = File(_ioPath(absolutePath));
+      if (await dir.exists() || await file.exists()) {
         return <String, dynamic>{'ok': false, 'error': 'Папка уже существует'};
       }
       await dir.create(recursive: true);
@@ -312,23 +430,44 @@ extension SyncEngineRemotePart on SyncEngine {
   Future<Map<String, dynamic>> _handleRemoteRename(
     Map<String, dynamic> params,
   ) async {
-    final relativePath = _paramString(
-      params,
-      'relativePath',
-    ).replaceAll('\\', '/');
+    final relativePath = _safeRemoteRelativePathOrNull(
+      _paramString(params, 'relativePath'),
+    );
     final rawName = _paramString(params, 'newName').trim();
-    if (relativePath.isEmpty || rawName.isEmpty) {
+    if (relativePath == null || rawName.isEmpty) {
       return <String, dynamic>{
         'ok': false,
-        'error': 'Не указан файл или новое имя',
+        'error': relativePath == null
+            ? 'Недопустимый путь файла'
+            : 'Не указан файл или новое имя',
       };
+    }
+    final kind = _paramString(params, 'kind').trim().toLowerCase();
+    if (kind == 'folder') {
+      return _handleRemoteFolderRename(relativePath, rawName);
     }
     final row = await _findRemoteRow(relativePath);
     if (row == null) {
+      if (kind.isEmpty) {
+        final root = await _scanner.resolveRootFolderPath();
+        if (root.trim().isNotEmpty) {
+          final candidate = PathSanitizer.joinAbsolute(
+            root,
+            relativePath.split('/'),
+          );
+          if (_isRemotePathInsideRoot(root, candidate) &&
+              await Directory(_ioPath(candidate)).exists()) {
+            return _handleRemoteFolderRename(relativePath, rawName);
+          }
+        }
+      }
       return <String, dynamic>{
         'ok': false,
         'error': 'Файл не найден в индексе',
       };
+    }
+    if (!PathSanitizer.isSafeRelativePath(rawName)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя файла'};
     }
     final safeName = PathSanitizer.sanitizeFileName(rawName);
     if (safeName.isEmpty || safeName == 'unnamed') {
@@ -348,6 +487,16 @@ extension SyncEngineRemotePart on SyncEngine {
         'error': 'Файл с таким именем уже существует в индексе',
       };
     }
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.trim().isEmpty) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Корневая папка не выбрана',
+      };
+    }
+    if (!_isRemotePathInsideRoot(root, row.absolutePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь файла'};
+    }
     final source = File(_ioPath(row.absolutePath));
     if (!await source.exists()) {
       return <String, dynamic>{
@@ -356,6 +505,9 @@ extension SyncEngineRemotePart on SyncEngine {
       };
     }
     final newAbsolute = p.join(p.dirname(row.absolutePath), safeName);
+    if (!_isRemotePathInsideRoot(root, newAbsolute)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь файла'};
+    }
     if (await File(_ioPath(newAbsolute)).exists()) {
       return <String, dynamic>{
         'ok': false,
@@ -388,22 +540,195 @@ extension SyncEngineRemotePart on SyncEngine {
     }
   }
 
+  Future<Map<String, dynamic>> _handleRemoteFolderRename(
+    String relativePath,
+    String rawName,
+  ) async {
+    if (!PathSanitizer.isSafeRelativePath(rawName)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
+    }
+    final safeName = PathSanitizer.sanitizeFileName(rawName);
+    if (safeName.isEmpty || safeName == 'unnamed') {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
+    }
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.trim().isEmpty) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Корневая папка не выбрана',
+      };
+    }
+    if (_isProtectedRemoteFolder(relativePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
+    }
+    final sourcePath = PathSanitizer.joinAbsolute(
+      root,
+      relativePath.split('/'),
+    );
+    if (!_isRemotePathInsideRoot(root, sourcePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
+    }
+    final parentRelative = PathSanitizer.directoryOf(relativePath);
+    final newRelative = parentRelative.isEmpty
+        ? safeName
+        : '$parentRelative/$safeName';
+    if (newRelative == relativePath) {
+      return <String, dynamic>{'ok': true, 'relativePath': relativePath};
+    }
+    if (_isProtectedRemoteFolder(newRelative)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя папки'};
+    }
+    final targetPath = PathSanitizer.joinAbsolute(root, newRelative.split('/'));
+    if (!_isRemotePathInsideRoot(root, targetPath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
+    }
+    try {
+      if (await FileSystemEntity.isLink(sourcePath) ||
+          await FileSystemEntity.isLink(targetPath)) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Символические ссылки не поддерживаются',
+        };
+      }
+      final sourceDir = Directory(_ioPath(sourcePath));
+      if (!await sourceDir.exists()) {
+        return <String, dynamic>{'ok': false, 'error': 'Папка не найдена'};
+      }
+      if (await Directory(_ioPath(targetPath)).exists() ||
+          await File(_ioPath(targetPath)).exists()) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Папка с таким именем уже существует',
+        };
+      }
+      final allRows = await _db.getAllIndexEntries();
+      final newPrefix = '$newRelative/';
+      final oldPrefix = '$relativePath/';
+      final affected = <FileIndexEntry>[];
+      for (final row in allRows) {
+        if (row.syncState == SyncFileState.deleted.name) {
+          continue;
+        }
+        final rel = row.relativePath.replaceAll('\\', '/');
+        if (rel == newRelative || rel.startsWith(newPrefix)) {
+          return <String, dynamic>{
+            'ok': false,
+            'error': 'Папка с таким именем уже существует в индексе',
+          };
+        }
+        if (rel == relativePath || rel.startsWith(oldPrefix)) {
+          affected.add(row);
+        }
+      }
+      await sourceDir.rename(_ioPath(targetPath));
+      final updated =
+          <({FileIndexEntry row, String oldRelative, String oldAbsolute})>[];
+      try {
+        for (final row in affected) {
+          final oldRelative = row.relativePath.replaceAll('\\', '/');
+          final suffix = oldRelative == relativePath
+              ? ''
+              : oldRelative.substring(oldPrefix.length);
+          final newRel = suffix.isEmpty ? newRelative : '$newRelative/$suffix';
+          final newAbsolute = PathSanitizer.joinAbsolute(
+            root,
+            newRel.split('/'),
+          );
+          updated.add((
+            row: row,
+            oldRelative: row.relativePath,
+            oldAbsolute: row.absolutePath,
+          ));
+          await _db.renameIndexEntry(
+            row.id,
+            relativePath: newRel,
+            absolutePath: newAbsolute,
+            category: row.category,
+          );
+        }
+      } catch (error) {
+        for (final item in updated.reversed) {
+          try {
+            await _db.renameIndexEntry(
+              item.row.id,
+              relativePath: item.oldRelative,
+              absolutePath: item.oldAbsolute,
+              category: item.row.category,
+            );
+          } catch (_) {}
+        }
+        try {
+          await Directory(_ioPath(targetPath)).rename(_ioPath(sourcePath));
+        } catch (_) {}
+        return <String, dynamic>{'ok': false, 'error': '$error'};
+      }
+      await _log(
+        category: FileCategory.custom.name,
+        fileName: safeName,
+        direction: 'remote',
+        status: SyncLogStatus.success.name,
+        message:
+            'Папка переименована через удалённый проводник: $relativePath → $newRelative',
+      );
+      return <String, dynamic>{
+        'ok': true,
+        'relativePath': newRelative,
+        'absolutePath': targetPath,
+        'movedEntries': affected.length,
+      };
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
+    }
+  }
+
   Future<Map<String, dynamic>> _handleRemoteDelete(
     Map<String, dynamic> params,
   ) async {
-    final relativePath = _paramString(
-      params,
-      'relativePath',
-    ).replaceAll('\\', '/');
-    if (relativePath.isEmpty) {
-      return <String, dynamic>{'ok': false, 'error': 'Не указан файл'};
+    final relativePath = _safeRemoteRelativePathOrNull(
+      _paramString(params, 'relativePath'),
+    );
+    if (relativePath == null) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь файла'};
+    }
+    final kind = _paramString(params, 'kind').trim().toLowerCase();
+    if (kind == 'folder') {
+      return _handleRemoteFolderDelete(
+        relativePath,
+        recursive: params['recursive'] == true,
+      );
     }
     final row = await _findRemoteRow(relativePath);
     if (row == null) {
+      if (kind.isEmpty) {
+        final root = await _scanner.resolveRootFolderPath();
+        if (root.trim().isNotEmpty) {
+          final candidate = PathSanitizer.joinAbsolute(
+            root,
+            relativePath.split('/'),
+          );
+          if (_isRemotePathInsideRoot(root, candidate) &&
+              await Directory(_ioPath(candidate)).exists()) {
+            return _handleRemoteFolderDelete(
+              relativePath,
+              recursive: params['recursive'] == true,
+            );
+          }
+        }
+      }
       return <String, dynamic>{
         'ok': false,
         'error': 'Файл не найден в индексе',
       };
+    }
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.trim().isEmpty) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Корневая папка не выбрана',
+      };
+    }
+    if (!_isRemotePathInsideRoot(root, row.absolutePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь файла'};
     }
     try {
       final absolute = row.absolutePath;
@@ -430,60 +755,117 @@ extension SyncEngineRemotePart on SyncEngine {
     }
   }
 
-  /// Создаёт папку на сопряжённом устройстве через удалённый проводник.
-  Future<String> createRemoteFolder({
-    required String parentFolder,
-    required String name,
-    String? peerId,
+  Future<Map<String, dynamic>> _handleRemoteFolderDelete(
+    String relativePath, {
+    required bool recursive,
   }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_mkdir',
-      params: <String, dynamic>{'folder': parentFolder, 'name': name},
-      timeout: const Duration(seconds: 15),
-    );
-    if (response['ok'] != true) {
-      throw SyncException('${response['error'] ?? 'Не удалось создать папку'}');
+    if (_isProtectedRemoteFolder(relativePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
     }
-    return '${response['path'] ?? name}';
-  }
-
-  /// Переименовывает файл на сопряжённом устройстве.
-  Future<String> renameRemoteEntry({
-    required RemoteFileEntry entry,
-    required String newName,
-    String? peerId,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_rename',
-      params: <String, dynamic>{
-        'relativePath': entry.relativePath,
-        'newName': newName,
-      },
-      timeout: const Duration(seconds: 15),
+    final root = await _scanner.resolveRootFolderPath();
+    if (root.trim().isEmpty) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Корневая папка не выбрана',
+      };
+    }
+    final sourcePath = PathSanitizer.joinAbsolute(
+      root,
+      relativePath.split('/'),
     );
-    if (response['ok'] != true) {
-      throw SyncException(
-        '${response['error'] ?? 'Не удалось переименовать файл'}',
+    if (!_isRemotePathInsideRoot(root, sourcePath)) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимый путь папки'};
+    }
+    try {
+      if (await FileSystemEntity.isLink(sourcePath)) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Символические ссылки не поддерживаются',
+        };
+      }
+      final sourceDir = Directory(_ioPath(sourcePath));
+      if (!await sourceDir.exists()) {
+        return <String, dynamic>{'ok': false, 'error': 'Папка не найдена'};
+      }
+      final allRows = await _db.getAllIndexEntries();
+      final prefix = '$relativePath/';
+      final affectedRows = <FileIndexEntry>[];
+      for (final row in allRows) {
+        if (row.syncState == SyncFileState.deleted.name ||
+            row.syncState == SyncFileState.failed.name) {
+          continue;
+        }
+        final rel = row.relativePath.replaceAll('\\', '/');
+        if (rel == relativePath || rel.startsWith(prefix)) {
+          affectedRows.add(row);
+        }
+      }
+      var hasPhysicalChildren = false;
+      await for (final _ in sourceDir.list(followLinks: false)) {
+        hasPhysicalChildren = true;
+        break;
+      }
+      final nonEmpty = hasPhysicalChildren || affectedRows.isNotEmpty;
+      if (nonEmpty && !recursive) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Папка не пуста. Подтвердите удаление со всем содержимым',
+          'code': 'folder_not_empty',
+        };
+      }
+      if (recursive && hasPhysicalChildren) {
+        final files = <FileSystemEntity>[];
+        final dirs = <Directory>[];
+        await for (final entity in sourceDir.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is Directory) {
+            dirs.add(entity);
+          } else {
+            files.add(entity);
+          }
+        }
+        for (final entity in files) {
+          if (entity is Link) {
+            await entity.delete();
+            continue;
+          }
+          if (entity is File) {
+            if (_localIsPc) {
+              await _moveToTrash(
+                PathSanitizer.stripWindowsLongPathPrefix(entity.path),
+              );
+            } else {
+              await entity.delete();
+            }
+          }
+        }
+        dirs.sort((a, b) => b.path.length.compareTo(a.path.length));
+        for (final dir in dirs) {
+          if (await dir.exists()) {
+            await dir.delete();
+          }
+        }
+      }
+      await sourceDir.delete();
+      for (final row in affectedRows) {
+        await _db.markIndexDeleted(row.id);
+      }
+      await _log(
+        category: FileCategory.custom.name,
+        fileName: PathSanitizer.fileNameOf(relativePath),
+        direction: 'remote',
+        status: SyncLogStatus.success.name,
+        message:
+            'Папка удалена через удалённый проводник: $relativePath${_localIsPc ? ' (содержимое перемещено в корзину версий)' : ''}',
       );
-    }
-    return '${response['relativePath'] ?? entry.relativePath}';
-  }
-
-  /// Удаляет файл на сопряжённом устройстве (на ПК — в корзину версий).
-  Future<void> deleteRemoteEntry(
-    RemoteFileEntry entry, {
-    String? peerId,
-  }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final response = await connection.request(
-      'remote_delete',
-      params: <String, dynamic>{'relativePath': entry.relativePath},
-      timeout: const Duration(seconds: 15),
-    );
-    if (response['ok'] != true) {
-      throw SyncException('${response['error'] ?? 'Не удалось удалить файл'}');
+      return <String, dynamic>{
+        'ok': true,
+        'deletedEntries': affectedRows.length,
+      };
+    } catch (error) {
+      return <String, dynamic>{'ok': false, 'error': '$error'};
     }
   }
 

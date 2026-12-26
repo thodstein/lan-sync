@@ -1,8 +1,29 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/core/database/app_database.dart';
 import 'package:lan_sync/core/rules/rule_automation_service.dart';
+import 'package:lan_sync/core/rules/rule_webhook_client.dart';
 import 'package:lan_sync/core/rules/rules_engine.dart';
+
+class _DryRunWebhookTransport implements RuleWebhookTransport {
+  int calls = 0;
+
+  @override
+  Future<RuleWebhookHttpResponse> send({
+    required Uri url,
+    required InternetAddress address,
+    required String method,
+    required Map<String, String> headers,
+    required List<int> body,
+    required Duration timeout,
+    required int maxResponseBytes,
+  }) async {
+    calls++;
+    return const RuleWebhookHttpResponse(statusCode: 204);
+  }
+}
 
 AutomationRule _rule({
   String id = 'r1',
@@ -26,6 +47,8 @@ AutomationRule _rule({
   int minSizeMb = 0,
   int maxSizeMb = 0,
   bool requireTrusted = false,
+  String webhookUrl = '',
+  String webhookMethod = 'POST',
 }) {
   return AutomationRule(
     id: id,
@@ -49,6 +72,8 @@ AutomationRule _rule({
     minSizeMb: minSizeMb,
     maxSizeMb: maxSizeMb,
     requireTrusted: requireTrusted,
+    webhookUrl: webhookUrl,
+    webhookMethod: webhookMethod,
   );
 }
 
@@ -59,10 +84,14 @@ void main() {
   late DateTime fixedNow;
   var notificationCalls = 0;
 
-  RuleAutomationService makeService({bool isWindows = false}) {
+  RuleAutomationService makeService({
+    bool isWindows = false,
+    RuleWebhookClient? webhookClient,
+  }) {
     return RuleAutomationService(
       db: db,
       clock: () => fixedNow,
+      webhookClient: webhookClient,
       notify:
           ({
             required String title,
@@ -465,6 +494,157 @@ void main() {
       expect(result.steps.join(), contains('Проверочное уведомление'));
     } finally {
       await service.dispose();
+    }
+  });
+
+  test('webhook: dry-run проверяет URL, allowlist, метод и триггер', () async {
+    final engine = RulesEngine(db: db);
+    await engine.saveWebhookAllowlist(<String>['https://hooks.example.com']);
+    final transport = _DryRunWebhookTransport();
+    var resolverCalls = 0;
+    final client = RuleWebhookClient(
+      engine: engine,
+      transport: transport,
+      resolveHost: (_) async {
+        resolverCalls++;
+        return <InternetAddress>[InternetAddress('93.184.216.34')];
+      },
+    );
+    final service = makeService(webhookClient: client);
+    try {
+      final valid = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/notify',
+          message: 'Готово',
+        ),
+      );
+      expect(valid.valid, isTrue);
+      expect(valid.errors, isEmpty);
+      expect(
+        valid.steps.join('\n'),
+        contains('POST https://hooks.example.com/notify'),
+      );
+      expect(valid.steps.join('\n'), contains('dry-run'));
+      expect(transport.calls, 0);
+      expect(resolverCalls, 0);
+      expect(await engine.loadHistory(), isEmpty);
+
+      final put = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.cron,
+          cronExpression: '* * * * *',
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/notify',
+          webhookMethod: 'PUT',
+        ),
+      );
+      expect(put.valid, isTrue);
+      expect(
+        put.steps.join('\n'),
+        contains('PUT https://hooks.example.com/notify'),
+      );
+      expect(transport.calls, 0);
+      expect(resolverCalls, 0);
+
+      final legacy = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.schedule,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/notify',
+          startMinute: 600,
+          endMinute: 1200,
+        ),
+      );
+      expect(legacy.valid, isFalse);
+      expect(legacy.errors, isNotEmpty);
+
+      final httpUrl = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'http://hooks.example.com/notify',
+        ),
+      );
+      expect(httpUrl.valid, isFalse);
+      expect(httpUrl.errors.join(), contains('https'));
+
+      final query = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/notify?token=SECRET',
+        ),
+      );
+      expect(query.valid, isFalse);
+      expect(query.errors.join(), contains('query'));
+      expect(query.errors.join(), isNot(contains('SECRET')));
+
+      final ip = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://93.184.216.34/notify',
+        ),
+      );
+      expect(ip.valid, isFalse);
+      expect(ip.errors.join(), contains('IP'));
+
+      final unlisted = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://evil.example.com/notify',
+        ),
+      );
+      expect(unlisted.valid, isFalse);
+      expect(unlisted.errors.join(), contains('разрешённых'));
+
+      final badMethod = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/notify',
+          webhookMethod: 'DELETE',
+        ),
+      );
+      expect(badMethod.valid, isFalse);
+      expect(badMethod.errors.join(), contains('POST или PUT'));
+
+      final explicitAllowlist = await service.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://other.example.com/hook',
+        ),
+        webhookAllowlist: <String>['https://other.example.com'],
+      );
+      expect(explicitAllowlist.valid, isTrue);
+      expect(
+        explicitAllowlist.steps.join('\n'),
+        contains('POST https://other.example.com/hook'),
+      );
+      expect(transport.calls, 0);
+      expect(resolverCalls, 0);
+      expect(await engine.loadHistory(), isEmpty);
+    } finally {
+      await service.dispose();
+    }
+
+    final noClient = makeService();
+    try {
+      final result = await noClient.dryRunRule(
+        _rule(
+          type: AutomationRuleType.syncCompleted,
+          action: AutomationRuleAction.webhook,
+          webhookUrl: 'https://hooks.example.com/notify',
+        ),
+      );
+      expect(result.valid, isTrue);
+      expect(result.warnings.join(), contains('HTTP-клиент webhook'));
+    } finally {
+      await noClient.dispose();
     }
   });
 }

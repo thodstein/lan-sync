@@ -112,6 +112,12 @@ String _translateWithDictionary(
 /// Нормализует русские единицы/множественные формы в динамических строках
 /// de/es, если точный перевод не найден (аналог правил `_translateEnglish`).
 String _normalizeDynamicUnits(String result, String languageCode) {
+  result = result.replaceAllMapped(
+    RegExp(r'(\d+)\s+в\s+(\d+)\s+групп\(ах\)'),
+    (m) => languageCode == 'de'
+        ? '${m[1]} in ${m[2]} Gruppen'
+        : '${m[1]} en ${m[2]} grupos',
+  );
   result = result
       .replaceAllMapped(
         RegExp(r'(\d+)\s*ч\s*(\d+)\s*мин'),
@@ -122,6 +128,10 @@ String _normalizeDynamicUnits(String result, String languageCode) {
       .replaceAllMapped(
         RegExp(r'(\d+)\s*мин\s*(\d+)\s*с'),
         (m) => '${m[1]} min ${m[2]} s',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*мин(?=[\s.,;:)!?]|$)'),
+        (m) => languageCode == 'de' ? '${m[1]} Min.' : '${m[1]} min',
       )
       .replaceAllMapped(
         RegExp(r'(\d+)\s*дн\.\s*назад'),
@@ -150,6 +160,10 @@ String _normalizeDynamicUnits(String result, String languageCode) {
       .replaceAllMapped(
         RegExp(r'(\d+)\s*раз(?=[\s.,;:)!?]|$)'),
         (m) => languageCode == 'de' ? '${m[1]} Mal' : '${m[1]} veces',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s+файлов(?=[\s.,;:)!?·]|$)'),
+        (m) => languageCode == 'de' ? '${m[1]} Dateien' : '${m[1]} archivos',
       );
   const List<List<String>> units = <List<String>>[
     <String>['ТБ', 'TB'],
@@ -199,6 +213,10 @@ String _translateEnglish(String source) {
       .replaceAllMapped(
         RegExp(r'(\d+)\s*мин\s*(\d+)\s*с'),
         (m) => '${m[1]} min ${m[2]} s',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s*мин(?=[\s.,;:)!?]|$)'),
+        (m) => '${m[1]} min',
       );
   const List<List<String>> units = <List<String>>[
     <String>['ТБ', 'TB'],
@@ -234,6 +252,10 @@ String _translateEnglish(String source) {
       .replaceAllMapped(
         RegExp(r'(\d+)\s*раз(?=[\s.,;:)!?]|$)'),
         (m) => '${m[1]} times',
+      )
+      .replaceAllMapped(
+        RegExp(r'(\d+)\s+файлов(?=[\s.,;:)!?·]|$)'),
+        (m) => '${m[1]} files',
       );
   // Простые подстановки для динамических строк интерфейса.
   result = result

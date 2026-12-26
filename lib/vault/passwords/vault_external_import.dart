@@ -5,16 +5,17 @@
 /// устройство и не логируется. Поддерживаются:
 /// - `.1pux`: ZIP-контейнер с `export.data` (JSON), структура 1Password 8;
 /// - `.kdbx`: AES-256-CBC, ChaCha20; KDBX4 — AES-KDF, Argon2d, Argon2id,
-///   gzip; KDBX3.1 — AES-KDF; защищённые поля Salsa20/ChaCha20.
-/// Двухфакторная (Twofish) и keyfile-защита не поддерживаются — для них
-/// выбрасывается понятная ошибка.
+///   gzip; KDBX3.1 — AES-KDF; защищённые поля Salsa20/ChaCha20; keyfile
+///   KeePass (XML v1/v2, 32 байта, hex, произвольный файл через SHA-256).
+/// Двухфакторная (Twofish) не поддерживается — для неё выбрасывается
+/// понятная ошибка.
 library;
 
 import 'dart:convert';
-import 'dart:io' show gzip;
+import 'dart:io' show ZLibDecoder, gzip;
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart' show ZipDecoder;
+import 'package:archive/archive.dart' show CompressionType, ZipDecoder, ZipFile;
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:pointycastle/export.dart' as pc;
 import 'package:xml/xml.dart';
@@ -45,6 +46,101 @@ class ExternalVaultItem {
   final String url;
   final String notes;
 }
+
+/// Политика обработки дубликатов при импорте записей во Vault.
+///
+/// Дубликатом считается запись, у которой нормализованные (trim, нижний
+/// регистр, схлопнутые пробелы) название, логин и URL совпадают с
+/// существующей неудалённой записью Vault.
+enum VaultImportConflictPolicy {
+  /// Пропускать записи, совпадающие с уже существующими.
+  skipExisting,
+
+  /// Заменять совпадающие записи данными из импортируемого файла.
+  replaceExisting,
+
+  /// Добавлять все записи как новые, даже если они совпадают с существующими.
+  addAnyway,
+}
+
+/// Краткая информация о записи для предпросмотра импорта.
+///
+/// Намеренно не содержит пароль и текст заметок — только флаги их наличия,
+/// чтобы UI предпросмотра не раскрывал секреты.
+class VaultImportPreviewItem {
+  const VaultImportPreviewItem({
+    required this.title,
+    required this.username,
+    required this.url,
+    required this.hasPassword,
+    required this.hasNotes,
+    required this.isDuplicate,
+  });
+
+  final String title;
+  final String username;
+  final String url;
+  final bool hasPassword;
+  final bool hasNotes;
+  final bool isDuplicate;
+}
+
+/// Результат предпросмотра импорта внешнего хранилища.
+class VaultImportPreview {
+  const VaultImportPreview({
+    required this.total,
+    required this.newCount,
+    required this.duplicateCount,
+    required this.items,
+  });
+
+  /// Всего записей, пригодных к импорту.
+  final int total;
+
+  /// Записей, которых ещё нет в Vault.
+  final int newCount;
+
+  /// Записей, совпадающих с существующими неудалёнными записями Vault.
+  final int duplicateCount;
+
+  /// Метаданные записей в порядке файла (без паролей и заметок).
+  final List<VaultImportPreviewItem> items;
+
+  bool get hasDuplicates => duplicateCount > 0;
+}
+
+/// Итог импорта записей во Vault.
+class VaultImportResult {
+  const VaultImportResult({
+    required this.importedNew,
+    required this.replaced,
+    required this.skipped,
+  });
+
+  static const VaultImportResult empty = VaultImportResult(
+    importedNew: 0,
+    replaced: 0,
+    skipped: 0,
+  );
+
+  /// Добавлено новых записей.
+  final int importedNew;
+
+  /// Заменено существующих записей (политика `replaceExisting`).
+  final int replaced;
+
+  /// Пропущено дубликатов (политика `skipExisting`).
+  final int skipped;
+
+  /// Сколько записей реально применено (новые + заменённые).
+  int get applied => importedNew + replaced;
+
+  /// Всего обработано записей файла (применено + пропущено).
+  int get total => applied + skipped;
+}
+
+/// Максимальный размер файла keyfile (1 МиБ).
+const int maxKdbxKeyfileBytes = 1024 * 1024;
 
 const int _maxImportBytes = 50 * 1024 * 1024;
 const int _maxImportItems = 20000;
@@ -163,8 +259,17 @@ const List<int> _aesKdfId = <int>[
 ];
 
 /// Разбирает `.1pux` (1Password 8) и возвращает записи входа.
-List<ExternalVaultItem> parse1Pux(Uint8List bytes) {
-  if (bytes.isEmpty || bytes.length > _maxImportBytes) {
+///
+/// [maxBytes] ограничивает как размер архива, так и распакованный
+/// `export.data` (защита от zip-bomb; по умолчанию 50 МиБ).
+List<ExternalVaultItem> parse1Pux(
+  Uint8List bytes, {
+  int maxBytes = _maxImportBytes,
+}) {
+  if (maxBytes <= 0) {
+    throw const VaultImportException('Некорректный лимит размера .1pux');
+  }
+  if (bytes.isEmpty || bytes.length > maxBytes) {
     throw const VaultImportException('Файл .1pux пуст или слишком большой');
   }
   final String jsonText;
@@ -176,9 +281,41 @@ List<ExternalVaultItem> parse1Pux(Uint8List bytes) {
         'В архиве .1pux не найден export.data',
       ),
     );
-    final data = entry.readBytes();
-    if (data == null || data.isEmpty) {
+    if (entry.size > maxBytes) {
+      throw const VaultImportException(
+        'Файл export.data в .1pux слишком большой (превышен лимит)',
+      );
+    }
+    final raw = entry.rawContent;
+    final Uint8List data;
+    if (raw is ZipFile) {
+      if (raw.compressionMethod == CompressionType.none) {
+        data = raw.getRawContent();
+      } else if (raw.compressionMethod == CompressionType.deflate) {
+        data = _inflateRawBounded(
+          raw.getRawContent(),
+          maxBytes,
+          'Файл export.data в .1pux слишком большой (превышен лимит)',
+        );
+      } else {
+        throw const VaultImportException(
+          'Неподдерживаемый метод сжатия export.data в .1pux',
+        );
+      }
+    } else {
+      final bytes = entry.readBytes();
+      if (bytes == null || bytes.isEmpty) {
+        throw const VaultImportException('Файл export.data пуст');
+      }
+      data = bytes;
+    }
+    if (data.isEmpty) {
       throw const VaultImportException('Файл export.data пуст');
+    }
+    if (data.length > maxBytes) {
+      throw const VaultImportException(
+        'Файл export.data в .1pux слишком большой (превышен лимит)',
+      );
     }
     jsonText = utf8.decode(data, allowMalformed: false);
   } on VaultImportException {
@@ -358,21 +495,38 @@ ExternalVaultItem? _parse1PuxItem(Map<String, dynamic> item) {
   );
 }
 
-/// Разбирает `.kdbx` (KDBX 3.1/4.x) с паролем и возвращает записи входа.
-List<ExternalVaultItem> parseKdbx(Uint8List bytes, String password) {
+/// Разбирает `.kdbx` (KDBX 3.1/4.x) с паролем и/или keyfile.
+///
+/// [password] может быть пустым, если передан [keyfile]. [keyfile] — любые
+/// байты файла ключа KeePass: XML v1 (`<Version>1.00</Version>`, base64
+/// 32 байта), XML v2 (`<Version>2.0</Version>`, hex 32 байта с проверкой
+/// атрибута `Hash` = первые 4 байта SHA-256; как совместимость принимается
+/// и base64), ровно 32 сырых байта, 64 hex-символа или произвольный файл
+/// (хешируется SHA-256). Составной ключ KDBX: SHA-256(SHA-256(password) ||
+/// keyfileKey); без keyfile — SHA-256(SHA-256(password)), только keyfile —
+/// SHA-256(keyfileKey).
+List<ExternalVaultItem> parseKdbx(
+  Uint8List bytes,
+  String password, {
+  Uint8List? keyfile,
+}) {
   if (bytes.isEmpty || bytes.length > _maxImportBytes) {
     throw const VaultImportException('Файл .kdbx пуст или слишком большой');
   }
-  if (password.isEmpty) {
-    throw const VaultImportException('Введите пароль от базы .kdbx');
+  if (password.isEmpty && keyfile == null) {
+    throw const VaultImportException(
+      'Введите пароль от базы .kdbx или выберите keyfile',
+    );
   }
   try {
+    final keyfileKey = keyfile == null ? null : parseKdbxKeyfile(keyfile);
+    final composite = _compositeKey(password, keyfileKey);
     final major = _u16(bytes, 10);
     if (major == 4) {
-      return _parseKdbx4(bytes, password);
+      return _parseKdbx4(bytes, composite);
     }
     if (major == 3) {
-      return _parseKdbx3(bytes, password);
+      return _parseKdbx3(bytes, composite);
     }
     throw VaultImportException(
       'Неподдерживаемая версия KDBX: $major (поддерживаются 3.x и 4.x)',
@@ -388,6 +542,168 @@ List<ExternalVaultItem> parseKdbx(Uint8List bytes, String password) {
   }
 }
 
+/// Извлекает 32-байтный ключ из файла keyfile KeePass.
+///
+/// Поддерживаются все форматы, которые понимает KeePass 2.x:
+/// - XML v1 (`<KeyFile><Meta><Version>1.00</Version></Meta><Key><Data>` —
+///   base64 32 байта);
+/// - XML v2 (`<Version>2.0</Version>`, `<Data Hash="XXXXXXXX">` — hex
+///   32 байта; `Hash` — первые 4 байта SHA-256 от данных; для нестандартных
+///   генераторов допускается base64 в `Data`);
+/// - ровно 32 сырых байта — используются как ключ;
+/// - ровно 64 hex-символа — декодируются в 32 байта;
+/// - любой другой файл — SHA-256 от его содержимого.
+///
+/// Если XML-данные декодируются не в 32 байта (нестандартный keyfile),
+/// ключом становится SHA-256 от декодированных данных.
+Uint8List parseKdbxKeyfile(Uint8List bytes) {
+  if (bytes.isEmpty) {
+    throw const VaultImportException('Файл keyfile пуст');
+  }
+  if (bytes.length > maxKdbxKeyfileBytes) {
+    throw const VaultImportException(
+      'Файл keyfile слишком большой (максимум 1 МиБ)',
+    );
+  }
+  final xmlKey = _parseXmlKeyfile(bytes);
+  if (xmlKey != null) {
+    return xmlKey;
+  }
+  if (bytes.length == 32) {
+    return Uint8List.fromList(bytes);
+  }
+  if (bytes.length == 64) {
+    final decoded = _decodeHex(String.fromCharCodes(bytes));
+    if (decoded != null) {
+      return decoded;
+    }
+  }
+  return _sha256(bytes);
+}
+
+/// Возвращает ключ из XML keyfile или `null`, если файл не является
+/// XML-документом с корнем `<KeyFile>` (тогда применяются обычные правила).
+Uint8List? _parseXmlKeyfile(Uint8List bytes) {
+  String text;
+  try {
+    text = utf8.decode(bytes, allowMalformed: false);
+  } catch (_) {
+    return null;
+  }
+  if (text.startsWith('\uFEFF')) {
+    text = text.substring(1);
+  }
+  if (!text.trimLeft().startsWith('<')) {
+    return null;
+  }
+  final XmlDocument document;
+  try {
+    document = XmlDocument.parse(text);
+  } catch (_) {
+    return null;
+  }
+  final root = document.rootElement;
+  if (root.name.local != 'KeyFile') {
+    return null;
+  }
+  final version =
+      root.getElement('Meta')?.getElement('Version')?.innerText.trim() ?? '';
+  final dataElement = root.getElement('Key')?.getElement('Data');
+  if (version.isEmpty || dataElement == null) {
+    throw const VaultImportException(
+      'Повреждён keyfile: отсутствуют Meta/Version или Key/Data',
+    );
+  }
+  final rawData = dataElement.innerText;
+  final compact = rawData.replaceAll(RegExp(r'\s+'), '');
+  if (compact.isEmpty) {
+    throw const VaultImportException('Повреждён keyfile: пустые данные ключа');
+  }
+  if (version.startsWith('1.0')) {
+    final Uint8List decoded;
+    try {
+      decoded = Uint8List.fromList(base64Decode(compact));
+    } catch (_) {
+      throw const VaultImportException(
+        'Повреждён keyfile: некорректный base64 в XML v1',
+      );
+    }
+    return _keyfileKeyFromDecodedData(decoded);
+  }
+  if (version.startsWith('2.0')) {
+    Uint8List? decoded = _decodeHex(compact);
+    if (decoded == null) {
+      // Совместимость с нестандартными генераторами, пишущими base64 в v2.
+      try {
+        decoded = Uint8List.fromList(base64Decode(compact));
+      } catch (_) {
+        decoded = null;
+      }
+    }
+    if (decoded == null || decoded.isEmpty) {
+      throw const VaultImportException(
+        'Повреждён keyfile: некорректные данные XML v2',
+      );
+    }
+    final hashAttribute =
+        dataElement.getAttribute('Hash') ?? dataElement.getAttribute('hash');
+    if (hashAttribute != null && hashAttribute.trim().isNotEmpty) {
+      final expected = _decodeHex(hashAttribute.replaceAll(RegExp(r'\s+'), ''));
+      if (expected == null || expected.length < 4) {
+        throw const VaultImportException(
+          'Повреждён keyfile: некорректный атрибут Hash',
+        );
+      }
+      final actual = _sha256(decoded);
+      if (!_constantTimeEquals(expected.sublist(0, 4), actual.sublist(0, 4))) {
+        throw const VaultImportException(
+          'Повреждён keyfile: хеш XML v2 не совпадает (файл изменён)',
+        );
+      }
+    }
+    return _keyfileKeyFromDecodedData(decoded);
+  }
+  throw VaultImportException(
+    'Неподдерживаемая версия keyfile: $version (ожидалась 1.00 или 2.0)',
+  );
+}
+
+Uint8List _keyfileKeyFromDecodedData(Uint8List data) {
+  if (data.length == 32) {
+    return Uint8List.fromList(data);
+  }
+  return _sha256(data);
+}
+
+Uint8List? _decodeHex(String text) {
+  if (text.isEmpty || text.length.isOdd) {
+    return null;
+  }
+  final out = Uint8List(text.length ~/ 2);
+  for (var i = 0; i < out.length; i++) {
+    final hi = _hexNibble(text.codeUnitAt(i * 2));
+    final lo = _hexNibble(text.codeUnitAt(i * 2 + 1));
+    if (hi < 0 || lo < 0) {
+      return null;
+    }
+    out[i] = (hi << 4) | lo;
+  }
+  return out;
+}
+
+int _hexNibble(int codeUnit) {
+  if (codeUnit >= 0x30 && codeUnit <= 0x39) {
+    return codeUnit - 0x30;
+  }
+  if (codeUnit >= 0x41 && codeUnit <= 0x46) {
+    return codeUnit - 0x41 + 10;
+  }
+  if (codeUnit >= 0x61 && codeUnit <= 0x66) {
+    return codeUnit - 0x61 + 10;
+  }
+  return -1;
+}
+
 bool _hasSignature(Uint8List bytes) {
   if (bytes.length < 16) {
     return false;
@@ -400,7 +716,7 @@ bool _hasSignature(Uint8List bytes) {
   return true;
 }
 
-List<ExternalVaultItem> _parseKdbx4(Uint8List bytes, String password) {
+List<ExternalVaultItem> _parseKdbx4(Uint8List bytes, Uint8List composite) {
   if (!_hasSignature(bytes)) {
     throw const VaultImportException('Файл не является базой KeePass (.kdbx)');
   }
@@ -451,7 +767,6 @@ List<ExternalVaultItem> _parseKdbx4(Uint8List bytes, String password) {
   final cipher = _cipherKind(cipherId);
   final compressed = _u32(compression, 0) != 0;
   final kdf = _parseVariantDictionary(kdfRaw);
-  final composite = _compositeKey(password);
   final transformed = _deriveKdbx4Key(kdf, composite);
   final masterKey = _sha256(<int>[...masterSeed, ...transformed]);
 
@@ -564,7 +879,7 @@ List<ExternalVaultItem> _parseKdbx4(Uint8List bytes, String password) {
   return _parseKdbxXml(xmlBytes, streamId ?? 0, streamKey);
 }
 
-List<ExternalVaultItem> _parseKdbx3(Uint8List bytes, String password) {
+List<ExternalVaultItem> _parseKdbx3(Uint8List bytes, Uint8List composite) {
   if (!_hasSignature(bytes)) {
     throw const VaultImportException('Файл не является базой KeePass (.kdbx)');
   }
@@ -617,7 +932,6 @@ List<ExternalVaultItem> _parseKdbx3(Uint8List bytes, String password) {
   if (rounds <= 0 || rounds > 50000000) {
     throw const VaultImportException('Некорректное число раундов KDF в .kdbx');
   }
-  final composite = _compositeKey(password);
   final transformed = _aesKdf(composite, transformSeed, rounds);
   final masterKey = _sha256(<int>[...masterSeed, ...transformed]);
   final encryptedPayload = Uint8List.sublistView(bytes, offset);
@@ -801,9 +1115,21 @@ _KdbxCipher _cipherKind(Uint8List id) {
   throw const VaultImportException('Неизвестный шифр в .kdbx');
 }
 
-Uint8List _compositeKey(String password) {
-  final passwordHash = _sha256(utf8.encode(password));
-  return _sha256(passwordHash);
+/// Составной ключ KDBX (KeePass composite key).
+///
+/// Компонента пароля — SHA-256(password) (UTF-8); компонента keyfile —
+/// 32-байтный ключ, извлечённый из файла. Итог — SHA-256 от конкатенации
+/// компонент. Пустой пароль при наличии keyfile означает keyfile-only базу
+/// (компонента пароля отсутствует), поэтому без keyfile результат совпадает
+/// с прежним SHA-256(SHA-256(password)).
+Uint8List _compositeKey(String password, [Uint8List? keyfileKey]) {
+  final passwordHash = password.isEmpty && keyfileKey != null
+      ? null
+      : _sha256(utf8.encode(password));
+  if (keyfileKey == null) {
+    return _sha256(passwordHash!);
+  }
+  return _sha256(<int>[...?passwordHash, ...keyfileKey]);
 }
 
 Uint8List _aesKdf(Uint8List composite, Uint8List seed, int rounds) {
@@ -874,10 +1200,61 @@ Uint8List _chacha20Decrypt(Uint8List key, Uint8List iv, Uint8List data) {
 
 Uint8List _gunzip(List<int> data) {
   try {
-    return Uint8List.fromList(gzip.decode(data));
+    final sink = _BoundedBytesSink(
+      _maxImportBytes,
+      'Распакованные данные .kdbx слишком велики',
+    );
+    final decoder = gzip.decoder.startChunkedConversion(sink);
+    for (var offset = 0; offset < data.length; offset += 65536) {
+      final end = offset + 65536 > data.length ? data.length : offset + 65536;
+      decoder.add(data.sublist(offset, end));
+    }
+    decoder.close();
+    return sink.takeBytes();
+  } on VaultImportException {
+    rethrow;
   } catch (_) {
     throw const VaultImportException('Повреждённые сжатые данные .kdbx');
   }
+}
+
+Uint8List _inflateRawBounded(
+  List<int> data,
+  int maxBytes,
+  String limitMessage,
+) {
+  final sink = _BoundedBytesSink(maxBytes, limitMessage);
+  final decoder = ZLibDecoder(raw: true).startChunkedConversion(sink);
+  final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+  for (var offset = 0; offset < bytes.length; offset += 65536) {
+    final end = offset + 65536 > bytes.length ? bytes.length : offset + 65536;
+    decoder.add(Uint8List.sublistView(bytes, offset, end));
+  }
+  decoder.close();
+  return sink.takeBytes();
+}
+
+class _BoundedBytesSink implements Sink<List<int>> {
+  _BoundedBytesSink(this.maxBytes, this.limitMessage);
+
+  final int maxBytes;
+  final String limitMessage;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+  int _total = 0;
+
+  @override
+  void add(List<int> data) {
+    _total += data.length;
+    if (_total > maxBytes) {
+      throw VaultImportException(limitMessage);
+    }
+    _builder.add(data);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
 }
 
 List<ExternalVaultItem> _parseKdbxXml(

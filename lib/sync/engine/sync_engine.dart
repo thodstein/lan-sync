@@ -93,6 +93,38 @@ class _IncomingChatUpload {
   final SecureConnection connection;
 }
 
+class _IncomingClipboardUpload {
+  const _IncomingClipboardUpload({
+    required this.future,
+    required this.control,
+    required this.kind,
+    required this.fileName,
+    required this.mime,
+    required this.sha256,
+    required this.size,
+    required this.senderName,
+    required this.connection,
+    required this.targetPath,
+    this.batchId,
+    this.batchIndex,
+    this.batchTotal,
+  });
+
+  final Future<ReceivedFile> future;
+  final TransferControl control;
+  final String kind;
+  final String fileName;
+  final String mime;
+  final String sha256;
+  final int size;
+  final String senderName;
+  final SecureConnection connection;
+  final String targetPath;
+  final String? batchId;
+  final int? batchIndex;
+  final int? batchTotal;
+}
+
 class _IncomingUpload {
   const _IncomingUpload({
     required this.future,
@@ -209,6 +241,10 @@ class SyncEngine {
     PowerInfoProvider? powerInfo,
     DiskSpaceService? diskSpace,
     DateTime Function()? clock,
+    Future<Directory?> Function()? downloadsDirProvider,
+    this.transferIdleTimeout = const Duration(minutes: 5),
+    this.transferWatchdogInterval = const Duration(seconds: 15),
+    this.syncCycleIdleTimeout = const Duration(minutes: 15),
   }) : _db = db,
        _crypto = crypto,
        _scanner = scanner,
@@ -220,7 +256,18 @@ class SyncEngine {
        _localIsPc = localIsPcOverride ?? Platform.isWindows,
        _power = powerInfo ?? BatteryPowerInfoProvider(),
        _diskSpace = diskSpace ?? DiskSpaceService(),
+       _downloadsDirProvider = downloadsDirProvider,
        _clock = clock ?? DateTime.now;
+
+  /// Тайм-аут отсутствия прогресса активной передачи (watchdog).
+  final Duration transferIdleTimeout;
+
+  /// Интервал опроса watchdog (таймер цикла/передач).
+  final Duration transferWatchdogInterval;
+
+  /// Тайм-аут отсутствия прогресса всего цикла синхронизации (скан,
+  /// подключение, манифест, Vault и т.п.).
+  final Duration syncCycleIdleTimeout;
 
   final AppDatabase _db;
   final CryptoService _crypto;
@@ -233,6 +280,7 @@ class SyncEngine {
   final bool _localIsPc;
   final PowerInfoProvider _power;
   final DiskSpaceService _diskSpace;
+  final Future<Directory?> Function()? _downloadsDirProvider;
   final DateTime Function() _clock;
 
   PasswordVaultService? _passwordVault;
@@ -250,14 +298,34 @@ class SyncEngine {
   final List<TransferRecord> _transfers = <TransferRecord>[];
   final Map<String, TransferControl> _transferControls =
       <String, TransferControl>{};
+  final Map<SecureConnection, Map<String, TransferControl>> _pullControls =
+      <SecureConnection, Map<String, TransferControl>>{};
+  final Map<TransferControl, DateTime> _controlActivityAt =
+      <TransferControl, DateTime>{};
+  final Map<String, SecureConnection> _transferConnections =
+      <String, SecureConnection>{};
+  final Set<TransferControl> _watchdogReportedControls =
+      Set<TransferControl>.identity();
+  final Map<TransferControl, Timer> _watchdogCloseTimers =
+      <TransferControl, Timer>{};
   final Map<String, DateTime> _lastTransferPersistAt = <String, DateTime>{};
   final Map<String, _IncomingUpload> _incomingUploads =
       <String, _IncomingUpload>{};
   final Map<String, _IncomingChatUpload> _incomingChatUploads =
       <String, _IncomingChatUpload>{};
+  final Map<String, _IncomingClipboardUpload> _incomingClipboardUploads =
+      <String, _IncomingClipboardUpload>{};
   static const int _maxTransferHistory = 150;
   bool _historyLoaded = false;
   bool _cancelRequested = false;
+  bool _watchdogAbort = false;
+  String? _watchdogAbortReason;
+  bool _stalledInCycle = false;
+  String? _stallReason;
+  bool _cycleWatchdogActive = false;
+  DateTime? _lastCycleProgressAt;
+  Timer? _watchdogTimer;
+  bool _watchdogCheckRunning = false;
 
   /// Сглаженная оценка скорости транспорта (байт/с) для адаптивного чанка.
   double _measuredSpeedBytesPerSec = 0;
@@ -271,6 +339,7 @@ class SyncEngine {
   bool _disposed = false;
   bool _paused = false;
   Completer<void>? _resumeCompleter;
+  Completer<void> _pauseAbortCompleter = Completer<void>();
   Future<void>? _activeSync;
   SecureConnection? _lastActiveConnection;
 
@@ -290,6 +359,421 @@ class SyncEngine {
 
   bool get isPaused => _paused;
   bool get isSyncing => _activeSync != null;
+
+  // ---------------------------------------------------------------------------
+  // Watchdog и учёт активности передач
+  // ---------------------------------------------------------------------------
+
+  /// Регистрирует управляющий control активной передачи во внутренних картах
+  /// и запускает/поддерживает таймер watchdog.
+  void _registerTransferControl(
+    String transferId,
+    TransferControl control, {
+    SecureConnection? connection,
+  }) {
+    _transferControls[transferId] = control;
+    if (connection != null) {
+      _transferConnections[transferId] = connection;
+    }
+    _controlActivityAt[control] = _clock();
+    _syncWatchdogTimer();
+  }
+
+  void _unregisterTransferControl(String transferId, TransferControl control) {
+    if (identical(_transferControls[transferId], control)) {
+      _transferControls.remove(transferId);
+    }
+    _transferConnections.remove(transferId);
+    _controlActivityAt.remove(control);
+    _watchdogCloseTimers.remove(control)?.cancel();
+    _watchdogReportedControls.remove(control);
+    _lastTransferPersistAt.remove(transferId);
+    _syncWatchdogTimer();
+  }
+
+  void _registerPullControl(
+    SecureConnection connection,
+    String transferId,
+    TransferControl control,
+  ) {
+    final existing = _pullControls.putIfAbsent(
+      connection,
+      () => <String, TransferControl>{},
+    )[transferId];
+    if (existing != null && !identical(existing, control)) {
+      existing.cancel(reason: 'Передача перезапущена получателем');
+      _controlActivityAt.remove(existing);
+      _watchdogCloseTimers.remove(existing)?.cancel();
+      _watchdogReportedControls.remove(existing);
+    }
+    _pullControls.putIfAbsent(
+      connection,
+      () => <String, TransferControl>{},
+    )[transferId] = control;
+    _controlActivityAt[control] = _clock();
+    _syncWatchdogTimer();
+  }
+
+  void _unregisterPullControl(
+    SecureConnection connection,
+    String transferId,
+    TransferControl control,
+  ) {
+    final perConnection = _pullControls[connection];
+    if (perConnection != null &&
+        identical(perConnection[transferId], control)) {
+      perConnection.remove(transferId);
+      if (perConnection.isEmpty) {
+        _pullControls.remove(connection);
+      }
+    }
+    _controlActivityAt.remove(control);
+    _watchdogCloseTimers.remove(control)?.cancel();
+    _watchdogReportedControls.remove(control);
+    _syncWatchdogTimer();
+  }
+
+  void _cancelPullControlsForConnection(
+    SecureConnection connection, {
+    String? reason,
+    bool timedOut = false,
+  }) {
+    final perConnection = _pullControls.remove(connection);
+    if (perConnection == null) {
+      return;
+    }
+    for (final control in perConnection.values) {
+      control.cancel(reason: reason, timedOut: timedOut);
+      _controlActivityAt.remove(control);
+      _watchdogCloseTimers.remove(control)?.cancel();
+      _watchdogReportedControls.remove(control);
+    }
+    _syncWatchdogTimer();
+  }
+
+  Iterable<TransferControl> get _allPullControlValues sync* {
+    for (final perConnection in _pullControls.values) {
+      yield* perConnection.values;
+    }
+  }
+
+  void _markControlActivity(TransferControl control) {
+    if (_controlActivityAt.containsKey(control)) {
+      _controlActivityAt[control] = _clock();
+    }
+  }
+
+  void _markCycleProgress([DateTime? now]) {
+    _lastCycleProgressAt = now ?? _clock();
+  }
+
+  void _syncWatchdogTimer() {
+    if (_disposed) {
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
+      return;
+    }
+    final hasTransfers =
+        _transferControls.isNotEmpty ||
+        _pullControls.values.any((map) => map.isNotEmpty);
+    final needed = _cycleWatchdogActive || hasTransfers;
+    if (!needed || transferWatchdogInterval <= Duration.zero) {
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
+      return;
+    }
+    if (_watchdogTimer != null) {
+      return;
+    }
+    _watchdogTimer = Timer.periodic(transferWatchdogInterval, (_) {
+      unawaited(runWatchdogCheck());
+    });
+  }
+
+  void _beginWatchdogCycle() {
+    _watchdogAbort = false;
+    _watchdogAbortReason = null;
+    _stalledInCycle = false;
+    _stallReason = null;
+    _cycleWatchdogActive = true;
+    _lastCycleProgressAt = _clock();
+    _snapshot = _snapshot.copyWith(stalled: false, stallReason: null);
+    _syncWatchdogTimer();
+  }
+
+  void _endWatchdogCycle() {
+    _cycleWatchdogActive = false;
+    for (final timer in _watchdogCloseTimers.values.toList(growable: false)) {
+      timer.cancel();
+    }
+    _watchdogCloseTimers.clear();
+    _syncWatchdogTimer();
+  }
+
+  Future<void> _closeConnectionForWatchdog(
+    SecureConnection? connection,
+    String reason,
+  ) async {
+    final targets = <SecureConnection>{?connection, ?_lastActiveConnection};
+    for (final target in targets) {
+      if (!target.isClosed) {
+        try {
+          await target.close(reason: reason);
+        } catch (_) {
+          // Соединение уже закрыто.
+        }
+      }
+    }
+  }
+
+  Future<bool> _tripStalledTransfer({
+    required TransferControl control,
+    required SecureConnection? connection,
+    required String? recordId,
+    required DateTime now,
+  }) async {
+    if (control.isCancelled || _watchdogReportedControls.contains(control)) {
+      return false;
+    }
+    final record = recordId == null ? null : _findTransfer(recordId);
+    final fileName =
+        record?.fileName ?? _snapshot.currentFile ?? 'передача файла';
+    final message =
+        'Таймаут передачи: нет прогресса ${_formatDuration(transferIdleTimeout)} ($fileName)';
+    control.cancel(reason: message, timedOut: true);
+    _watchdogReportedControls.add(control);
+    _stalledInCycle = true;
+    _stallReason = message;
+    if (record != null) {
+      _updateTransfer(
+        record.id,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.failed,
+          paused: false,
+          speedBytesPerSecond: 0,
+          updatedAt: now,
+          error: message,
+        ),
+      );
+    }
+    _emit(
+      _snapshot.copyWith(
+        phase: _cycleWatchdogActive || record != null
+            ? EnginePhase.error
+            : _snapshot.phase,
+        speedBytesPerSecond: 0,
+        paused: _paused,
+        lastError: message,
+        lastProgressAt: _lastCycleProgressAt,
+        stalled: true,
+        stallReason: message,
+      ),
+    );
+    // Даём worker'у шанс завершиться после отмены control; если передача
+    // действительно зависла в RPC/сокете, по истечении grace-интервала
+    // закрываем соединение, чтобы разбудить pending request.
+    _scheduleWatchdogConnectionClose(control, connection, message);
+    final category = record?.category.name ?? 'system';
+    final direction = record == null
+        ? 'pull'
+        : (record.incoming ? 'receive' : 'upload');
+    await _log(
+      category: category,
+      fileName: fileName,
+      direction: direction,
+      status: SyncLogStatus.error.name,
+      message: message,
+    );
+    return true;
+  }
+
+  void _scheduleWatchdogConnectionClose(
+    TransferControl control,
+    SecureConnection? connection,
+    String reason,
+  ) {
+    _watchdogCloseTimers.remove(control)?.cancel();
+    final target = connection ?? _lastActiveConnection;
+    if (target == null || target.isClosed) {
+      return;
+    }
+    _watchdogCloseTimers[control] = Timer(
+      const Duration(milliseconds: 400),
+      () {
+        _watchdogCloseTimers.remove(control);
+        if (_disposed) {
+          return;
+        }
+        final stillActive =
+            _transferControls.values.any((c) => identical(c, control)) ||
+            _allPullControlValues.any((c) => identical(c, control));
+        if (stillActive) {
+          unawaited(_closeConnectionForWatchdog(target, reason));
+        }
+      },
+    );
+  }
+
+  /// Фиксирует тайм-аут передачи в записи центра передач и в исходе цикла.
+  bool _recordTimedOutTransfer(
+    String transferId,
+    String fileName,
+    TransferControl control,
+    _SyncOutcome outcome,
+  ) {
+    if (!control.isTimedOut) {
+      return false;
+    }
+    final message = control.cancelReason ?? 'Таймаут передачи: нет прогресса';
+    _updateTransfer(
+      transferId,
+      (current) => current.copyWith(
+        status: TransferRecordStatus.failed,
+        paused: false,
+        speedBytesPerSecond: 0,
+        updatedAt: _clock(),
+        error: message,
+      ),
+    );
+    if (!outcome.errors.any((item) => item.contains(message))) {
+      outcome.errors.add(message);
+    }
+    outcome.phase = EnginePhase.error;
+    return true;
+  }
+
+  /// Проверяет тайм-ауты watchdog. Возвращает true, если сработал хотя бы один
+  /// тайм-аут. [now] позволяет детерминированно проверять в тестах.
+  Future<bool> runWatchdogCheck([DateTime? now]) async {
+    if (_disposed || _watchdogCheckRunning) {
+      return false;
+    }
+    final checkNow = now ?? _clock();
+    if (_paused) {
+      // Время паузы не считается простоем.
+      _lastCycleProgressAt = checkNow;
+      for (final control in _controlActivityAt.keys.toList(growable: false)) {
+        _controlActivityAt[control] = checkNow;
+      }
+      return false;
+    }
+    _watchdogCheckRunning = true;
+    var tripped = false;
+    try {
+      if (transferIdleTimeout > Duration.zero) {
+        final candidates =
+            <
+              ({
+                String? recordId,
+                TransferControl control,
+                SecureConnection? connection,
+              })
+            >[];
+        for (final entry in _transferControls.entries.toList(growable: false)) {
+          candidates.add((
+            recordId: entry.key,
+            control: entry.value,
+            connection:
+                _transferConnections[entry.key] ?? _lastActiveConnection,
+          ));
+        }
+        for (final entry in _pullControls.entries.toList(growable: false)) {
+          for (final item in entry.value.entries.toList(growable: false)) {
+            candidates.add((
+              recordId: null,
+              control: item.value,
+              connection: entry.key,
+            ));
+          }
+        }
+        for (final candidate in candidates) {
+          final control = candidate.control;
+          if (control.isCancelled ||
+              _watchdogReportedControls.contains(control)) {
+            continue;
+          }
+          if (control.isPaused) {
+            _controlActivityAt[control] = checkNow;
+            continue;
+          }
+          final last = _controlActivityAt[control] ?? checkNow;
+          if (checkNow.difference(last) < transferIdleTimeout) {
+            continue;
+          }
+          final didTrip = await _tripStalledTransfer(
+            control: control,
+            connection: candidate.connection,
+            recordId: candidate.recordId,
+            now: checkNow,
+          );
+          if (didTrip) {
+            tripped = true;
+          }
+        }
+      }
+      final hasPausedTransfer =
+          _transferControls.values.any(
+            (control) => !control.isCancelled && control.isPaused,
+          ) ||
+          _allPullControlValues.any(
+            (control) => !control.isCancelled && control.isPaused,
+          );
+      if (hasPausedTransfer) {
+        // Пауза отдельной передачи не должна приводить к таймауту цикла.
+        _lastCycleProgressAt = checkNow;
+      }
+      if (!tripped &&
+          !hasPausedTransfer &&
+          _cycleWatchdogActive &&
+          syncCycleIdleTimeout > Duration.zero &&
+          !_watchdogAbort) {
+        final lastProgress = _lastCycleProgressAt ?? checkNow;
+        if (checkNow.difference(lastProgress) >= syncCycleIdleTimeout) {
+          final message =
+              'Таймаут синхронизации: нет прогресса ${_formatDuration(syncCycleIdleTimeout)}';
+          _watchdogAbort = true;
+          _watchdogAbortReason = message;
+          _stalledInCycle = true;
+          _stallReason = message;
+          _signalPauseAbort();
+          final controls = <TransferControl>[
+            ..._transferControls.values,
+            ..._allPullControlValues,
+          ];
+          for (final control in controls) {
+            control.cancel(reason: message, timedOut: true);
+            _watchdogReportedControls.add(control);
+            _controlActivityAt.remove(control);
+          }
+          _emit(
+            _snapshot.copyWith(
+              phase: EnginePhase.error,
+              speedBytesPerSecond: 0,
+              currentFile: null,
+              currentCategory: null,
+              paused: _paused,
+              lastError: message,
+              lastProgressAt: _lastCycleProgressAt,
+              stalled: true,
+              stallReason: message,
+            ),
+          );
+          await _log(
+            category: 'system',
+            fileName: _snapshot.peerName ?? 'Синхронизация',
+            direction: 'local',
+            status: SyncLogStatus.error.name,
+            message: message,
+          );
+          await _closeConnectionForWatchdog(_lastActiveConnection, message);
+          tripped = true;
+        }
+      }
+      return tripped;
+    } finally {
+      _watchdogCheckRunning = false;
+    }
+  }
 
   void _emitTransfers() {
     if (!_disposed && !_transfersController.isClosed) {
@@ -696,13 +1180,52 @@ class SyncEngine {
     );
   }
 
+  /// Обновляет запись передачи при отмене/тайм-ауте control. Возвращает true,
+  /// если запись уже обработана (тайм-аут => failed, обычная отмена => cancelled).
+  bool _handleTransferControlTermination(
+    String transferId,
+    TransferControl control,
+  ) {
+    if (control.isTimedOut) {
+      final message = control.cancelReason ?? 'Таймаут передачи: нет прогресса';
+      _updateTransfer(
+        transferId,
+        (current) => current.copyWith(
+          status: TransferRecordStatus.failed,
+          paused: false,
+          speedBytesPerSecond: 0,
+          updatedAt: _clock(),
+          error: message,
+        ),
+      );
+      return true;
+    }
+    if (control.isCancelled) {
+      _markTransferCancelled(transferId);
+      return true;
+    }
+    return false;
+  }
+
   /// Отменяет текущую синхронизацию (активный файл прерывается, .part
   /// сохраняется для докачки при следующем запуске).
   Future<void> cancelCurrentSync() async {
     _cancelRequested = true;
+    _signalPauseAbort();
     for (final control in _transferControls.values) {
       control.cancel();
     }
+    for (final perConnection in _pullControls.values) {
+      for (final control in perConnection.values) {
+        control.cancel(reason: 'Синхронизация отменена пользователем');
+      }
+    }
+    for (final timer in _watchdogCloseTimers.values.toList(growable: false)) {
+      timer.cancel();
+    }
+    _watchdogCloseTimers.clear();
+    _stalledInCycle = false;
+    _stallReason = null;
     final active = _transfers
         .where((item) => item.status == TransferRecordStatus.active)
         .toList(growable: false);
@@ -719,12 +1242,15 @@ class SyncEngine {
     }
     _emit(
       _snapshot.copyWith(
+        phase: EnginePhase.idle,
         speedBytesPerSecond: 0,
         currentFile: null,
         currentCategory: null,
         pauseReason: 'Синхронизация отменена пользователем',
         lastError: null,
         paused: _paused,
+        stalled: false,
+        stallReason: null,
       ),
     );
     final connection = _lastActiveConnection;
@@ -733,6 +1259,17 @@ class SyncEngine {
         await connection.close(reason: 'cancelled');
       } catch (_) {
         // Соединение уже закрыто.
+      }
+    }
+    final runningSync = _activeSync;
+    if (runningSync != null && !_disposed) {
+      try {
+        await runningSync.timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Цикл завершится сам после закрытия соединения/отмены control.
+      }
+      if (identical(_activeSync, runningSync)) {
+        _activeSync = null;
       }
     }
   }
@@ -811,7 +1348,7 @@ class SyncEngine {
       // При появлении соединения отправляем накопленную очередь чата.
       unawaited(chat.flushPendingMessages());
     }
-    unawaited(processRemoteQueue(peerId: connection.remoteDeviceId));
+    unawaited(_autoProcessRemoteQueue(connection.remoteDeviceId));
   }
 
   /// Возвращает защищённое соединение с сопряжённым устройством (при
@@ -910,6 +1447,15 @@ class SyncEngine {
       'file_pull',
       (params) => _handleFilePull(connection, params),
     );
+    connection.registerMethodHandler('file_pull_cancel', (params) async {
+      final transferId = _paramString(params, 'transferId');
+      final control = _pullControls[connection]?[transferId];
+      if (control == null) {
+        return <String, dynamic>{'ok': true, 'cancelled': false};
+      }
+      control.cancel(reason: 'Передача отменена получателем');
+      return <String, dynamic>{'ok': true, 'cancelled': true};
+    });
     connection.registerMethodHandler('vault_snapshot', (params) async {
       final vault = _passwordVault;
       if (vault == null) {
@@ -999,6 +1545,18 @@ class SyncEngine {
       await clipboard.handleIncomingPush(connection, params);
       return <String, dynamic>{'ok': true};
     });
+    connection.registerMethodHandler(
+      'clipboard_file_begin',
+      (params) => _handleClipboardFileBegin(connection, params),
+    );
+    connection.registerMethodHandler(
+      'clipboard_file_finish',
+      (params) => _handleClipboardFileFinish(connection, params),
+    );
+    connection.registerMethodHandler(
+      'clipboard_file_abort',
+      (params) => _handleClipboardFileAbort(params),
+    );
     connection.registerMethodHandler('chat_push', (params) async {
       final chat = _chatService;
       if (chat == null) {
@@ -1160,12 +1718,28 @@ class SyncEngine {
     unawaited(
       connection.done.whenComplete(() {
         _attachedConnections.remove(connection);
+        _cancelPullControlsForConnection(
+          connection,
+          reason: 'Соединение закрыто',
+        );
         _incomingUploads.removeWhere(
           (_, upload) => upload.connection == connection,
         );
         _incomingChatUploads.removeWhere(
           (_, upload) => upload.connection == connection,
         );
+        final clipboardUploads = <_IncomingClipboardUpload>[];
+        _incomingClipboardUploads.removeWhere((_, upload) {
+          if (upload.connection == connection) {
+            clipboardUploads.add(upload);
+            return true;
+          }
+          return false;
+        });
+        for (final upload in clipboardUploads) {
+          upload.control.cancel(reason: 'Соединение закрыто');
+          unawaited(_deleteIncomingClipboardFile(upload.targetPath));
+        }
         if (_lastActiveConnection == connection) {
           _lastActiveConnection = null;
           final fallback = activeConnection;
@@ -1178,9 +1752,15 @@ class SyncEngine {
   }
 
   void _emit(SyncEngineSnapshot next) {
-    _snapshot = next;
+    if (_cycleWatchdogActive && !_paused) {
+      _lastCycleProgressAt = _clock();
+    }
+    final effective = _lastCycleProgressAt == null
+        ? next
+        : next.copyWith(lastProgressAt: _lastCycleProgressAt);
+    _snapshot = effective;
     if (!_disposed && !_stateController.isClosed) {
-      _stateController.add(next);
+      _stateController.add(effective);
     }
   }
 
@@ -1257,14 +1837,25 @@ class SyncEngine {
     }
   }
 
+  void _resetPauseAbortSignal() {
+    if (_pauseAbortCompleter.isCompleted) {
+      _pauseAbortCompleter = Completer<void>();
+    }
+  }
+
+  void _signalPauseAbort() {
+    if (!_pauseAbortCompleter.isCompleted) {
+      _pauseAbortCompleter.complete();
+    }
+  }
+
   Future<void> _waitIfPaused() async {
-    while (_paused) {
-      final completer = _resumeCompleter;
-      if (completer != null) {
-        await completer.future;
-      } else {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      }
+    while (_paused && !_cancelRequested && !_watchdogAbort && !_disposed) {
+      final completer = _resumeCompleter ??= Completer<void>();
+      await Future.any<void>(<Future<void>>[
+        completer.future,
+        _pauseAbortCompleter.future,
+      ]);
     }
   }
 
@@ -1312,9 +1903,19 @@ class SyncEngine {
 
   Future<bool> _prepareSyncCycle({required bool auto}) async {
     _cancelRequested = false;
+    _watchdogAbort = false;
+    _watchdogAbortReason = null;
+    _stalledInCycle = false;
+    _stallReason = null;
+    _resetPauseAbortSignal();
     if (_paused) {
       _emit(
-        _snapshot.copyWith(paused: true, pauseReason: 'Пауза пользователя'),
+        _snapshot.copyWith(
+          paused: true,
+          pauseReason: 'Пауза пользователя',
+          stalled: false,
+          stallReason: null,
+        ),
       );
       return false;
     }
@@ -1436,135 +2037,157 @@ class SyncEngine {
     int? manualPort,
     required bool auto,
   }) async {
-    if (!await _prepareSyncCycle(auto: auto)) {
-      return;
-    }
-    final startedAt = _clock();
+    _beginWatchdogCycle();
     try {
-      await _scanner.scan();
-      if (_localIsPc) {
-        await cleanupTrash();
+      if (!await _prepareSyncCycle(auto: auto)) {
+        return;
       }
-      _emit(_snapshot.copyWith(phase: EnginePhase.connecting));
-      final session = await _obtainConnection(
-        peerId: peerId,
-        manualHost: manualHost,
-        manualPort: manualPort,
-      );
-      await _syncWithSession(session, startedAt);
-    } catch (error) {
-      await _handleSyncError(error, '');
+      final startedAt = _clock();
+      try {
+        await _scanner.scan();
+        _markCycleProgress();
+        if (_localIsPc) {
+          await cleanupTrash();
+        }
+        if (_watchdogAbort) {
+          throw SyncException(
+            _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса',
+          );
+        }
+        _emit(_snapshot.copyWith(phase: EnginePhase.connecting));
+        final session = await _obtainConnection(
+          peerId: peerId,
+          manualHost: manualHost,
+          manualPort: manualPort,
+        );
+        await _syncWithSession(session, startedAt);
+      } catch (error) {
+        await _handleSyncError(error, '');
+      }
+    } finally {
+      _endWatchdogCycle();
     }
   }
 
   Future<void> _syncAllPeersInternal({required bool auto}) async {
-    if (!await _prepareSyncCycle(auto: auto)) {
-      return;
-    }
-    final startedAt = _clock();
+    _beginWatchdogCycle();
     try {
-      await _scanner.scan();
-      if (_localIsPc) {
-        await cleanupTrash();
+      if (!await _prepareSyncCycle(auto: auto)) {
+        return;
       }
-      _emit(_snapshot.copyWith(phase: EnginePhase.connecting));
-      final endpoints = await _discovery.discoverPairedPeers(
-        timeout: const Duration(seconds: 4),
-      );
-      final candidates = <DiscoveredPeer>[];
-      final seen = <String>{};
-      for (final endpoint in endpoints) {
-        if (!(endpoint.paired || endpoint.deviceId.startsWith('manual:'))) {
-          continue;
+      final startedAt = _clock();
+      try {
+        await _scanner.scan();
+        _markCycleProgress();
+        if (_localIsPc) {
+          await cleanupTrash();
         }
-        final key = endpoint.deviceId.isNotEmpty
-            ? endpoint.deviceId
-            : '${endpoint.ip}:${endpoint.port}';
-        if (seen.add(key)) {
-          candidates.add(endpoint);
+        if (_watchdogAbort) {
+          throw SyncException(
+            _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса',
+          );
         }
-      }
-      if (candidates.isEmpty) {
-        throw const SyncException(
-          'Нет доступных сопряжённых устройств. Сопрягите устройства по QR-коду или добавьте подключение ПК по IP в разделе «Устройства и безопасность».',
+        _emit(_snapshot.copyWith(phase: EnginePhase.connecting));
+        final endpoints = await _discovery.discoverPairedPeers(
+          timeout: const Duration(seconds: 4),
         );
-      }
-      final failures = <String>[];
-      var succeeded = 0;
-      // Подключения ко всем сопряжённым устройствам устанавливаются параллельно,
-      // затем синхронизация выполняется по каждому доступному пиру.
-      final attempts = await Future.wait<_PeerConnectResult>(
-        candidates.map((endpoint) async {
-          final existing =
-              endpoint.deviceId.isNotEmpty &&
-                  !endpoint.deviceId.startsWith('manual:')
-              ? _findConnectionForPeer(endpoint.deviceId)
-              : null;
-          try {
-            final session = existing != null
-                ? _ConnectionSession(
-                    connection: existing,
-                    host: endpoint.ip,
-                    port: endpoint.port,
-                    reused: true,
-                  )
-                : await _connectEndpoint(endpoint);
-            return _PeerConnectResult(endpoint: endpoint, session: session);
-          } catch (error) {
-            return _PeerConnectResult(endpoint: endpoint, error: error);
+        final candidates = <DiscoveredPeer>[];
+        final seen = <String>{};
+        for (final endpoint in endpoints) {
+          if (!(endpoint.paired || endpoint.deviceId.startsWith('manual:'))) {
+            continue;
           }
-        }),
-      );
-      for (final attempt in attempts) {
-        if (_cancelRequested) {
-          break;
+          final key = endpoint.deviceId.isNotEmpty
+              ? endpoint.deviceId
+              : '${endpoint.ip}:${endpoint.port}';
+          if (seen.add(key)) {
+            candidates.add(endpoint);
+          }
         }
-        final endpoint = attempt.endpoint;
-        final session = attempt.session;
-        if (session == null) {
-          final error = attempt.error;
-          final message = error is SyncException ? error.message : '$error';
-          failures.add('${endpoint.name}: $message');
-          await _log(
-            category: 'system',
-            fileName: endpoint.name,
-            direction: 'local',
-            status: SyncLogStatus.error.name,
-            message: 'Ошибка подключения к ${endpoint.name}: $message',
-          );
-          continue;
-        }
-        try {
-          await _syncWithSession(session, startedAt);
-          succeeded++;
-        } catch (error) {
-          final message = error is SyncException ? error.message : '$error';
-          failures.add('${endpoint.name}: $message');
-          await _log(
-            category: 'system',
-            fileName: endpoint.name,
-            direction: 'local',
-            status: SyncLogStatus.error.name,
-            message: 'Ошибка синхронизации с ${endpoint.name}: $message',
+        if (candidates.isEmpty) {
+          throw const SyncException(
+            'Нет доступных сопряжённых устройств. Сопрягите устройства по QR-коду или добавьте подключение ПК по IP в разделе «Устройства и безопасность».',
           );
         }
-      }
-      if (failures.isNotEmpty && succeeded > 0) {
-        _emit(_snapshot.copyWith(lastError: failures.first));
-      } else if (failures.isNotEmpty && succeeded == 0) {
-        _emit(
-          _snapshot.copyWith(
-            phase: EnginePhase.error,
-            speedBytesPerSecond: 0,
-            currentFile: null,
-            currentCategory: null,
-            paused: _paused,
-            lastError: failures.first,
-          ),
+        final failures = <String>[];
+        var succeeded = 0;
+        // Подключения ко всем сопряжённым устройствам устанавливаются параллельно,
+        // затем синхронизация выполняется по каждому доступному пиру.
+        final attempts = await Future.wait<_PeerConnectResult>(
+          candidates.map((endpoint) async {
+            final existing =
+                endpoint.deviceId.isNotEmpty &&
+                    !endpoint.deviceId.startsWith('manual:')
+                ? _findConnectionForPeer(endpoint.deviceId)
+                : null;
+            try {
+              final session = existing != null
+                  ? _ConnectionSession(
+                      connection: existing,
+                      host: endpoint.ip,
+                      port: endpoint.port,
+                      reused: true,
+                    )
+                  : await _connectEndpoint(endpoint);
+              return _PeerConnectResult(endpoint: endpoint, session: session);
+            } catch (error) {
+              return _PeerConnectResult(endpoint: endpoint, error: error);
+            }
+          }),
         );
+        for (final attempt in attempts) {
+          if (_cancelRequested || _watchdogAbort) {
+            break;
+          }
+          final endpoint = attempt.endpoint;
+          final session = attempt.session;
+          if (session == null) {
+            final error = attempt.error;
+            final message = error is SyncException ? error.message : '$error';
+            failures.add('${endpoint.name}: $message');
+            await _log(
+              category: 'system',
+              fileName: endpoint.name,
+              direction: 'local',
+              status: SyncLogStatus.error.name,
+              message: 'Ошибка подключения к ${endpoint.name}: $message',
+            );
+            continue;
+          }
+          try {
+            await _syncWithSession(session, startedAt);
+            succeeded++;
+          } catch (error) {
+            final message = error is SyncException ? error.message : '$error';
+            failures.add('${endpoint.name}: $message');
+            await _log(
+              category: 'system',
+              fileName: endpoint.name,
+              direction: 'local',
+              status: SyncLogStatus.error.name,
+              message: 'Ошибка синхронизации с ${endpoint.name}: $message',
+            );
+          }
+        }
+        if (failures.isNotEmpty && succeeded > 0) {
+          _emit(_snapshot.copyWith(lastError: failures.first));
+        } else if (failures.isNotEmpty && succeeded == 0) {
+          _emit(
+            _snapshot.copyWith(
+              phase: EnginePhase.error,
+              speedBytesPerSecond: 0,
+              currentFile: null,
+              currentCategory: null,
+              paused: _paused,
+              lastError: failures.first,
+            ),
+          );
+        }
+      } catch (error) {
+        await _handleSyncError(error, '');
       }
-    } catch (error) {
-      await _handleSyncError(error, '');
+    } finally {
+      _endWatchdogCycle();
     }
   }
 
@@ -1616,7 +2239,7 @@ class SyncEngine {
 
     final outcome = await _runSync(connection, limits);
     final now = _clock();
-    if (outcome.cancelled || _cancelRequested) {
+    if ((outcome.cancelled || _cancelRequested) && !_watchdogAbort) {
       await _log(
         category: 'system',
         fileName: peer.name,
@@ -1639,9 +2262,19 @@ class SyncEngine {
           pauseReason: 'Синхронизация отменена пользователем',
           lastError: null,
           lastSyncAt: now,
+          stalled: false,
+          stallReason: null,
         ),
       );
       return;
+    }
+    if (_watchdogAbort) {
+      final reason =
+          _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса';
+      if (!outcome.errors.any((item) => item.contains(reason))) {
+        outcome.errors.add(reason);
+      }
+      outcome.phase = EnginePhase.error;
     }
     try {
       await _db.setKv(KvKeys.lastSyncAt, '${now.millisecondsSinceEpoch}');
@@ -1650,7 +2283,9 @@ class SyncEngine {
     final hasConnectionDrop = connection.isClosed && outcome.errors.isNotEmpty;
     final phase = outcome.phase != EnginePhase.idle
         ? outcome.phase
-        : (hasConnectionDrop ? EnginePhase.error : EnginePhase.idle);
+        : (hasConnectionDrop || _stalledInCycle
+              ? EnginePhase.error
+              : EnginePhase.idle);
     final summaryParts = <String>[
       'получено файлов: ${outcome.pulled}',
       if (outcome.deleted > 0) 'удалено: ${outcome.deleted}',
@@ -1697,11 +2332,39 @@ class SyncEngine {
                         : (outcome.reason ?? limits))),
         lastSyncAt: now,
         lastError: outcome.errors.isEmpty ? null : outcome.errors.first,
+        stalled: _stalledInCycle,
+        stallReason: _stalledInCycle ? _stallReason : null,
       ),
     );
   }
 
   Future<void> _handleSyncError(Object error, String fileName) async {
+    if (_watchdogAbort) {
+      final message =
+          _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса';
+      await _log(
+        category: 'system',
+        fileName: fileName.isEmpty
+            ? (_snapshot.peerName ?? 'Синхронизация')
+            : fileName,
+        direction: 'local',
+        status: SyncLogStatus.error.name,
+        message: message,
+      );
+      _emit(
+        _snapshot.copyWith(
+          phase: EnginePhase.error,
+          speedBytesPerSecond: 0,
+          currentFile: null,
+          currentCategory: null,
+          paused: _paused,
+          lastError: message,
+          stalled: true,
+          stallReason: message,
+        ),
+      );
+      return;
+    }
     if (_cancelRequested) {
       _emit(
         _snapshot.copyWith(
@@ -1712,6 +2375,8 @@ class SyncEngine {
           paused: _paused,
           pauseReason: 'Синхронизация отменена пользователем',
           lastError: null,
+          stalled: false,
+          stallReason: null,
         ),
       );
       return;
@@ -1941,6 +2606,13 @@ class SyncEngine {
     String? limits,
   ) async {
     final outcome = _SyncOutcome();
+    if (_watchdogAbort) {
+      outcome.phase = EnginePhase.error;
+      outcome.errors.add(
+        _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса',
+      );
+      return outcome;
+    }
     if (_cancelRequested) {
       outcome.cancelled = true;
       return outcome;
@@ -2010,6 +2682,7 @@ class SyncEngine {
         },
         timeout: const Duration(seconds: 30),
       );
+      _markCycleProgress();
       final remoteEntries = <ManifestEntry>[];
       final rawEntries = response['entries'];
       if (rawEntries is List) {
@@ -2132,6 +2805,15 @@ class SyncEngine {
 
     Future<void> worker() async {
       while (true) {
+        if (_watchdogAbort) {
+          outcome.phase = EnginePhase.error;
+          final reason =
+              _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса';
+          if (!outcome.errors.any((item) => item.contains(reason))) {
+            outcome.errors.add(reason);
+          }
+          break;
+        }
         if (_cancelRequested ||
             outcome.phase != EnginePhase.idle ||
             connection.isClosed) {
@@ -2147,10 +2829,20 @@ class SyncEngine {
         nextIndex++;
         final item = plan.items[index];
         await _waitIfPaused();
+        if (_watchdogAbort) {
+          outcome.phase = EnginePhase.error;
+          final reason =
+              _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса';
+          if (!outcome.errors.any((item) => item.contains(reason))) {
+            outcome.errors.add(reason);
+          }
+          break;
+        }
         if (_cancelRequested) {
           outcome.cancelled = true;
           break;
         }
+        _markCycleProgress();
         final itemGate = await _evaluateBatteryGate(settings);
         if (itemGate.pauseAll) {
           outcome.phase = EnginePhase.waitingForCharge;
@@ -2233,7 +2925,7 @@ class SyncEngine {
           final transferId = '${_crypto.randomHex(8)}-$index-$shortSha';
           final transferStartedAt = _clock();
           final control = TransferControl(transferId: transferId);
-          _transferControls[transferId] = control;
+          _registerTransferControl(transferId, control, connection: connection);
           _upsertTransfer(
             TransferRecord(
               id: transferId,
@@ -2283,6 +2975,8 @@ class SyncEngine {
                 if (control.isCancelled) {
                   return;
                 }
+                _markControlActivity(control);
+                _markCycleProgress();
                 _updateTransfer(
                   transferId,
                   (current) => current.copyWith(
@@ -2379,6 +3073,14 @@ class SyncEngine {
               outcome.cancelled = true;
               break;
             }
+            if (_recordTimedOutTransfer(
+              transferId,
+              entry.fileName,
+              control,
+              outcome,
+            )) {
+              break;
+            }
             if (control.isCancelled) {
               _markTransferCancelled(transferId);
             } else {
@@ -2405,6 +3107,14 @@ class SyncEngine {
             if (_cancelRequested) {
               _markTransferCancelled(transferId);
               outcome.cancelled = true;
+              break;
+            }
+            if (_recordTimedOutTransfer(
+              transferId,
+              entry.fileName,
+              control,
+              outcome,
+            )) {
               break;
             }
             if (control.isCancelled) {
@@ -2455,6 +3165,14 @@ class SyncEngine {
               outcome.cancelled = true;
               break;
             }
+            if (_recordTimedOutTransfer(
+              transferId,
+              entry.fileName,
+              control,
+              outcome,
+            )) {
+              break;
+            }
             if (control.isCancelled) {
               _markTransferCancelled(transferId);
             } else {
@@ -2481,8 +3199,7 @@ class SyncEngine {
               }
             }
           } finally {
-            _transferControls.remove(transferId);
-            _lastTransferPersistAt.remove(transferId);
+            _unregisterTransferControl(transferId, control);
           }
         }
 
@@ -2515,14 +3232,26 @@ class SyncEngine {
       List<Future<void>>.generate(workerCount, (_) => worker()),
     );
 
+    if (_watchdogAbort) {
+      outcome.phase = EnginePhase.error;
+      final reason =
+          _watchdogAbortReason ?? 'Таймаут синхронизации: нет прогресса';
+      if (!outcome.errors.any((item) => item.contains(reason))) {
+        outcome.errors.add(reason);
+      }
+    }
     if (outcome.phase == EnginePhase.idle &&
         !outcome.cancelled &&
-        !_cancelRequested) {
+        !_cancelRequested &&
+        !_watchdogAbort &&
+        !_stalledInCycle) {
       await _syncVaultServices(connection, rules, outcome);
     }
     if (outcome.phase == EnginePhase.idle &&
         !outcome.cancelled &&
         !_cancelRequested &&
+        !_watchdogAbort &&
+        !_stalledInCycle &&
         outcome.errors.isEmpty) {
       await _markPeerLastSync(connection);
     }
@@ -3012,27 +3741,734 @@ class SyncEngine {
   }
 
   // ---------------------------------------------------------------------------
+  // Клиент удалённого проводника
+  // ---------------------------------------------------------------------------
+
+  String _normalizeRemoteFolder(String raw) {
+    final segments = PathSanitizer.splitRelativeSegments(raw)
+        .map(PathSanitizer.sanitizeFileName)
+        .toList(growable: false);
+    return segments.join('/');
+  }
+
+  /// Запрашивает содержимое папки на сопряжённом устройстве.
+  Future<RemoteListing> browseRemoteDirectory({
+    String? peerId,
+    String folder = '',
+    String query = '',
+    String? category,
+    RemoteSortField? sort,
+    RemoteSortOrder? order,
+    int offset = 0,
+    int limit = 200,
+  }) async {
+    final effectiveSort = sort ?? RemoteSortField.modified;
+    final effectiveOrder =
+        order ??
+        (effectiveSort == RemoteSortField.size ||
+                effectiveSort == RemoteSortField.name
+            ? RemoteSortOrder.asc
+            : RemoteSortOrder.desc);
+    final effectiveOffset = offset < 0 ? 0 : offset;
+    final effectiveLimit = limit < 1 ? 1 : (limit > 200 ? 200 : limit);
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_list',
+      params: <String, dynamic>{
+        'folder': _normalizeRemoteFolder(folder),
+        'query': query.trim(),
+        'category': category ?? '',
+        'sort': effectiveSort.wireName,
+        'order': effectiveOrder.wireName,
+        'offset': effectiveOffset,
+        'limit': effectiveLimit,
+      },
+      timeout: const Duration(seconds: 20),
+    );
+    final entries = <RemoteFileEntry>[];
+    final rawEntries = response['entries'];
+    if (rawEntries is List) {
+      for (final item in rawEntries) {
+        if (item is Map) {
+          try {
+            final entry = RemoteFileEntry.fromJson(
+              Map<String, dynamic>.from(item),
+            );
+            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
+              entries.add(entry);
+            }
+          } catch (_) {
+            // Повреждённая запись пропускается.
+          }
+        }
+      }
+    }
+    final folders = <RemoteFolderEntry>[];
+    final rawFolders = response['folders'];
+    if (rawFolders is List) {
+      for (final item in rawFolders) {
+        if (item is Map) {
+          try {
+            final folderEntry = RemoteFolderEntry.fromJson(
+              Map<String, dynamic>.from(item),
+            );
+            if (folderEntry.path.isNotEmpty) {
+              folders.add(folderEntry);
+            }
+          } catch (_) {}
+        }
+      }
+    }
+    final rawCursor = response['nextCursor'];
+    final nextCursor = rawCursor is num
+        ? rawCursor.toInt()
+        : int.tryParse('${rawCursor ?? ''}');
+    final rawHasMore = response['hasMore'];
+    final foldersTotal = (response['foldersTotal'] as num?)?.toInt();
+    final entriesTotal = (response['entriesTotal'] as num?)?.toInt();
+    final responseLimit = (response['limit'] as num?)?.toInt();
+    final responseOffset = (response['offset'] as num?)?.toInt();
+    return RemoteListing(
+      entries: entries,
+      folders: folders,
+      total:
+          (response['total'] as num?)?.toInt() ??
+          entries.length + folders.length,
+      foldersTotal: foldersTotal ?? folders.length,
+      entriesTotal: entriesTotal ?? entries.length,
+      offset: responseOffset ?? effectiveOffset,
+      limit: responseLimit ?? effectiveLimit,
+      hasMore: rawHasMore is bool ? rawHasMore : false,
+      nextCursor: nextCursor,
+      sort: RemoteSortField.parse(
+        '${response['sort'] ?? effectiveSort.wireName}',
+      ),
+      order: RemoteSortOrder.parse(
+        '${response['order'] ?? effectiveOrder.wireName}',
+        fallback: effectiveOrder,
+      ),
+    );
+  }
+
+  /// Запрашивает список файлов на сопряжённом устройстве (плоский список).
+  Future<List<RemoteFileEntry>> browseRemoteFiles({
+    String? peerId,
+    String query = '',
+    String? category,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_list',
+      params: <String, dynamic>{
+        'query': query.trim(),
+        'category': category ?? '',
+      },
+      timeout: const Duration(seconds: 20),
+    );
+    final result = <RemoteFileEntry>[];
+    final raw = response['entries'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          try {
+            final entry = RemoteFileEntry.fromJson(
+              Map<String, dynamic>.from(item),
+            );
+            if (entry.relativePath.isNotEmpty && entry.sha256.isNotEmpty) {
+              result.add(entry);
+            }
+          } catch (_) {
+            // Повреждённая запись пропускается.
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Создаёт папку на сопряжённом устройстве через удалённый проводник.
+  Future<String> createRemoteFolder({
+    required String parentFolder,
+    required String name,
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_mkdir',
+      params: <String, dynamic>{'folder': parentFolder, 'name': name},
+      timeout: const Duration(seconds: 15),
+    );
+    if (response['ok'] != true) {
+      throw SyncException('${response['error'] ?? 'Не удалось создать папку'}');
+    }
+    return '${response['path'] ?? name}';
+  }
+
+  /// Переименовывает файл на сопряжённом устройстве.
+  Future<String> renameRemoteEntry({
+    required RemoteFileEntry entry,
+    required String newName,
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_rename',
+      params: <String, dynamic>{
+        'relativePath': entry.relativePath,
+        'newName': newName,
+      },
+      timeout: const Duration(seconds: 15),
+    );
+    if (response['ok'] != true) {
+      throw SyncException(
+        '${response['error'] ?? 'Не удалось переименовать файл'}',
+      );
+    }
+    return '${response['relativePath'] ?? entry.relativePath}';
+  }
+
+  /// Переименовывает папку на сопряжённом устройстве (диск + индекс).
+  Future<String> renameRemoteFolder({
+    required String path,
+    required String newName,
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_rename',
+      params: <String, dynamic>{
+        'relativePath': path,
+        'newName': newName,
+        'kind': 'folder',
+      },
+      timeout: const Duration(seconds: 20),
+    );
+    if (response['ok'] != true) {
+      throw SyncException(
+        '${response['error'] ?? 'Не удалось переименовать папку'}',
+      );
+    }
+    return '${response['relativePath'] ?? path}';
+  }
+
+  /// Удаляет файл на сопряжённом устройстве (на ПК — в корзину версий).
+  Future<void> deleteRemoteEntry(
+    RemoteFileEntry entry, {
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_delete',
+      params: <String, dynamic>{'relativePath': entry.relativePath},
+      timeout: const Duration(seconds: 15),
+    );
+    if (response['ok'] != true) {
+      throw SyncException('${response['error'] ?? 'Не удалось удалить файл'}');
+    }
+  }
+
+  /// Удаляет папку на сопряжённом устройстве. Непустую папку можно удалить
+  /// только с явным [recursive] = true (на ПК файлы перемещаются в корзину).
+  Future<void> deleteRemoteFolder({
+    required String path,
+    bool recursive = false,
+    String? peerId,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final response = await connection.request(
+      'remote_delete',
+      params: <String, dynamic>{
+        'relativePath': path,
+        'kind': 'folder',
+        'recursive': recursive,
+      },
+      timeout: const Duration(seconds: 30),
+    );
+    if (response['ok'] != true) {
+      throw SyncException('${response['error'] ?? 'Не удалось удалить папку'}');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Офлайн-очередь удалённого проводника
   // ---------------------------------------------------------------------------
 
   bool _processingRemoteQueue = false;
 
+  static const Set<String> _remoteQueueTypes = <String>{
+    'upload',
+    'download',
+    'mkdir',
+    'rename',
+    'delete',
+    'rename_folder',
+    'delete_folder',
+  };
+  static const int _maxRemoteQueuePayloadBytes = 64 * 1024;
+  static const int _maxRemoteQueueAttempts = 5;
+  static const String _remoteQueueRetryPrefix = '__lansync_retry__:';
+
+  bool _isValidRemoteQueueType(String type) => _remoteQueueTypes.contains(type);
+
+  Object? _canonicalQueueJsonValue(Object? value) {
+    if (value is Map) {
+      final keys = value.keys.map((key) => '$key').toList()..sort();
+      return <String, dynamic>{
+        for (final key in keys) key: _canonicalQueueJsonValue(value[key]),
+      };
+    }
+    if (value is List) {
+      return value.map(_canonicalQueueJsonValue).toList(growable: false);
+    }
+    return value;
+  }
+
+  String _canonicalQueuePayload(Map<String, dynamic> payload) {
+    return jsonEncode(_canonicalQueueJsonValue(payload));
+  }
+
+  void _validateRemoteQueuePeerId(String peerId) {
+    if (peerId.length > 200) {
+      throw ArgumentError('Идентификатор устройства в очереди слишком длинный');
+    }
+    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(peerId)) {
+      throw ArgumentError('Недопустимые символы в идентификаторе устройства');
+    }
+  }
+
+  /// Проверяет, включён ли автоматический запуск очереди удалённого проводника
+  /// при появлении соединения (`KvKeys.remoteQueueAuto`, по умолчанию включён).
+  Future<bool> isRemoteQueueAutoEnabled() async {
+    try {
+      return (await _db.getKv(KvKeys.remoteQueueAuto, defaultValue: 'true')) !=
+          'false';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> _autoProcessRemoteQueue(String? peerId) async {
+    try {
+      if (!await isRemoteQueueAutoEnabled()) {
+        return;
+      }
+      await processRemoteQueue(peerId: peerId, ignoreBackoff: true);
+    } catch (_) {
+      // Автозапуск очереди не должен ломать установление соединения.
+    }
+  }
+
+  /// Декодирует метаданные ожидающей операции очереди (попытки/backoff),
+  /// закодированные в поле `error` без изменения схемы БД.
+  RemoteQueueMeta remoteQueueEntryMeta(RemoteQueueEntry row) {
+    if (row.status == 'failed') {
+      return RemoteQueueMeta(lastError: row.error);
+    }
+    final raw = row.error;
+    if (raw.startsWith(_remoteQueueRetryPrefix)) {
+      try {
+        final decoded = jsonDecode(
+          raw.substring(_remoteQueueRetryPrefix.length),
+        );
+        if (decoded is Map) {
+          final attempts = (decoded['attempts'] as num?)?.toInt() ?? 0;
+          final nextRaw = decoded['nextAt'];
+          final nextAt = nextRaw is num
+              ? DateTime.fromMillisecondsSinceEpoch(
+                  nextRaw.toInt(),
+                  isUtc: true,
+                )
+              : null;
+          return RemoteQueueMeta(
+            attempts: attempts,
+            nextAttemptAt: nextAt,
+            lastError: '${decoded['error'] ?? ''}',
+          );
+        }
+      } catch (_) {
+        // Повреждённые метаданные — показываем исходную строку ошибки.
+      }
+    }
+    return RemoteQueueMeta(lastError: raw);
+  }
+
+  Duration _remoteQueueBackoff(int attempts) {
+    const base = Duration(seconds: 5);
+    const maxDelay = Duration(minutes: 5);
+    var delay = base;
+    for (var i = 1; i < attempts; i++) {
+      delay *= 2;
+      if (delay >= maxDelay) {
+        return maxDelay;
+      }
+    }
+    return delay;
+  }
+
+  Future<void> _deferRemoteQueueRow(
+    RemoteQueueEntry row,
+    RemoteQueueMeta meta,
+    String error, {
+    int? attemptsOverride,
+  }) async {
+    final rawAttempts = attemptsOverride ?? (meta.attempts + 1);
+    final attempts = rawAttempts > 999 ? 999 : rawAttempts;
+    final nextAt = _clock().toUtc().add(_remoteQueueBackoff(attempts));
+    final encoded =
+        '$_remoteQueueRetryPrefix${jsonEncode(<String, dynamic>{'attempts': attempts, 'nextAt': nextAt.millisecondsSinceEpoch, 'error': error})}';
+    await _db.updateRemoteQueueEntry(row.id, status: 'pending', error: encoded);
+  }
+
+  bool _isOfflineRemoteError(Object error) {
+    if (error is SocketException || error is LanHandshakeException) {
+      return true;
+    }
+    if (error is SyncException) {
+      final message = error.message.toLowerCase();
+      return message.contains('нет соединения') ||
+          message.contains('нет доступных') ||
+          message.contains('не найдено в сети') ||
+          message.contains('не удалось подключиться') ||
+          message.contains('соединение закрыто');
+    }
+    return false;
+  }
+
+  bool _isTransientRemoteError(Object error) {
+    if (error is FileTransferException) {
+      final message = error.message.toLowerCase();
+      final permanent =
+          message.contains('отсутствует') ||
+          message.contains('не найден') ||
+          message.contains('контрольная сумма') ||
+          message.contains('не совпадает') ||
+          message.contains('отклонил') ||
+          message.contains('не подтвердил') ||
+          message.contains('превышает');
+      return !permanent;
+    }
+    return error is TimeoutException ||
+        error is SocketException ||
+        error is LanHandshakeException ||
+        error is RemoteCallException;
+  }
+
+  Map<String, dynamic> _decodeRemoteQueuePayload(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('Повреждённые данные операции очереди');
+    }
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  Future<SecureConnection?> _remoteQueueConnection(String? peerId) async {
+    final target = (peerId ?? '').trim();
+    if (target.isNotEmpty) {
+      final existing = _findConnectionForPeer(target);
+      if (existing != null &&
+          existing.isHandshakeComplete &&
+          !existing.isClosed) {
+        return existing;
+      }
+      final active = activeConnection;
+      if (active != null && active.remoteDeviceId == target) {
+        return active;
+      }
+      return null;
+    }
+    return activeConnection;
+  }
+
   Future<int> enqueueRemoteOperation({
     String? peerId,
     required String type,
     required Map<String, dynamic> payload,
-  }) {
+  }) async {
+    final normalizedType = type.trim();
+    if (!_isValidRemoteQueueType(normalizedType)) {
+      throw ArgumentError.value(
+        type,
+        'type',
+        'Неизвестный тип операции очереди',
+      );
+    }
+    final normalizedPeer = (peerId ?? '').trim();
+    _validateRemoteQueuePeerId(normalizedPeer);
+    final canonical = _canonicalQueuePayload(payload);
+    if (utf8.encode(canonical).length > _maxRemoteQueuePayloadBytes) {
+      throw ArgumentError.value(
+        'payload',
+        'payload',
+        'Операция очереди превышает допустимый размер',
+      );
+    }
+    final existingRows = await _db.getRemoteQueueEntries(
+      peerId: normalizedPeer.isEmpty ? null : normalizedPeer,
+    );
+    for (final row in existingRows) {
+      if (row.peerId != normalizedPeer ||
+          row.type != normalizedType ||
+          row.status == 'done') {
+        continue;
+      }
+      String existingCanonical;
+      try {
+        final decoded = jsonDecode(row.payloadJson);
+        existingCanonical = decoded is Map
+            ? _canonicalQueuePayload(Map<String, dynamic>.from(decoded))
+            : row.payloadJson;
+      } catch (_) {
+        existingCanonical = row.payloadJson;
+      }
+      if (existingCanonical != canonical) {
+        continue;
+      }
+      if (row.status == 'failed') {
+        await _db.updateRemoteQueueEntry(row.id, status: 'pending', error: '');
+      }
+      return row.id;
+    }
     return _db.insertRemoteQueueEntry(
-      peerId: peerId ?? '',
-      type: type,
-      payloadJson: jsonEncode(payload),
+      peerId: normalizedPeer,
+      type: normalizedType,
+      payloadJson: canonical,
       createdAt: _clock(),
     );
+  }
+
+  Future<String?> _validateRemoteQueuePayload(
+    String type,
+    Map<String, dynamic> payload,
+  ) async {
+    switch (type) {
+      case 'upload':
+        final localPath = '${payload['localPath'] ?? ''}'.trim();
+        if (localPath.isEmpty) {
+          return 'Не указан локальный файл для загрузки';
+        }
+        final folderRaw = '${payload['folder'] ?? ''}'.trim();
+        if (folderRaw.isNotEmpty &&
+            !PathSanitizer.isSafeRelativePath(folderRaw)) {
+          return 'Недопустимый путь целевой папки';
+        }
+        return null;
+      case 'download':
+        final entry = RemoteFileEntry.fromJson(payload);
+        if (entry.relativePath.trim().isEmpty ||
+            !PathSanitizer.isSafeRelativePath(entry.relativePath)) {
+          return 'Недопустимый путь файла в операции скачивания';
+        }
+        return null;
+      case 'mkdir':
+        if ('${payload['name'] ?? ''}'.trim().isEmpty) {
+          return 'Не указано имя папки';
+        }
+        final folderRaw = '${payload['folder'] ?? ''}'.trim();
+        if (folderRaw.isNotEmpty &&
+            !PathSanitizer.isSafeRelativePath(folderRaw)) {
+          return 'Недопустимый путь папки';
+        }
+        return null;
+      case 'rename':
+        final entry = RemoteFileEntry.fromJson(payload);
+        if (entry.relativePath.trim().isEmpty ||
+            !PathSanitizer.isSafeRelativePath(entry.relativePath)) {
+          return 'Недопустимый путь файла';
+        }
+        if ('${payload['newName'] ?? ''}'.trim().isEmpty) {
+          return 'Не указано новое имя';
+        }
+        return null;
+      case 'delete':
+        final entry = RemoteFileEntry.fromJson(payload);
+        if (entry.relativePath.trim().isEmpty ||
+            !PathSanitizer.isSafeRelativePath(entry.relativePath)) {
+          return 'Недопустимый путь файла';
+        }
+        return null;
+      case 'rename_folder':
+        final path = '${payload['relativePath'] ?? ''}'.trim();
+        if (path.isEmpty || !PathSanitizer.isSafeRelativePath(path)) {
+          return 'Недопустимый путь папки';
+        }
+        if ('${payload['newName'] ?? ''}'.trim().isEmpty) {
+          return 'Не указано новое имя папки';
+        }
+        return null;
+      case 'delete_folder':
+        final path = '${payload['relativePath'] ?? ''}'.trim();
+        if (path.isEmpty || !PathSanitizer.isSafeRelativePath(path)) {
+          return 'Недопустимый путь папки';
+        }
+        return null;
+    }
+    return 'Неизвестный тип операции очереди';
+  }
+
+  Future<void> _executeRemoteQueueOperation(
+    String type,
+    Map<String, dynamic> payload,
+    String? targetPeer,
+  ) async {
+    switch (type) {
+      case 'upload':
+        final localPath = '${payload['localPath'] ?? ''}'.trim();
+        if (!await File(localPath).exists()) {
+          throw SyncException('Файл не найден: $localPath');
+        }
+        final folderValue = payload.containsKey('folder')
+            ? '${payload['folder'] ?? ''}'
+            : null;
+        await uploadFileToRemote(
+          localPath: localPath,
+          peerId: targetPeer,
+          category: _categoryFromName('${payload['category'] ?? ''}'),
+          targetFolder: folderValue,
+        );
+      case 'download':
+        final entry = RemoteFileEntry.fromJson(payload);
+        final policy = RemoteDownloadConflictPolicy.parse(
+          '${payload['policy'] ?? ''}',
+        );
+        await downloadRemoteFileWithPolicy(
+          entry,
+          peerId: targetPeer,
+          policy: policy,
+        );
+      case 'mkdir':
+        await createRemoteFolder(
+          parentFolder: '${payload['folder'] ?? ''}',
+          name: '${payload['name'] ?? ''}',
+          peerId: targetPeer,
+        );
+      case 'rename':
+        final entry = RemoteFileEntry.fromJson(payload);
+        await renameRemoteEntry(
+          entry: entry,
+          newName: '${payload['newName'] ?? ''}',
+          peerId: targetPeer,
+        );
+      case 'delete':
+        final entry = RemoteFileEntry.fromJson(payload);
+        await deleteRemoteEntry(entry, peerId: targetPeer);
+      case 'rename_folder':
+        await renameRemoteFolder(
+          path: '${payload['relativePath'] ?? ''}',
+          newName: '${payload['newName'] ?? ''}',
+          peerId: targetPeer,
+        );
+      case 'delete_folder':
+        await deleteRemoteFolder(
+          path: '${payload['relativePath'] ?? ''}',
+          recursive: payload['recursive'] == true,
+          peerId: targetPeer,
+        );
+      default:
+        throw SyncException('Неизвестный тип операции очереди: $type');
+    }
+  }
+
+  Future<bool> _processRemoteQueueRow(
+    RemoteQueueEntry row, {
+    required bool ignoreBackoff,
+  }) async {
+    final now = _clock();
+    final meta = remoteQueueEntryMeta(row);
+    final nextAt = meta.nextAttemptAt;
+    if (!ignoreBackoff &&
+        nextAt != null &&
+        nextAt.toUtc().isAfter(now.toUtc())) {
+      return false;
+    }
+    if (!_isValidRemoteQueueType(row.type)) {
+      await _db.updateRemoteQueueEntry(
+        row.id,
+        status: 'failed',
+        error: 'Неизвестный тип операции очереди: ${row.type}',
+      );
+      return false;
+    }
+    Map<String, dynamic> payload;
+    try {
+      payload = _decodeRemoteQueuePayload(row.payloadJson);
+    } catch (_) {
+      await _db.updateRemoteQueueEntry(
+        row.id,
+        status: 'failed',
+        error: 'Повреждённые данные операции очереди',
+      );
+      return false;
+    }
+    try {
+      final validationError = await _validateRemoteQueuePayload(
+        row.type,
+        payload,
+      );
+      if (validationError != null) {
+        await _db.updateRemoteQueueEntry(
+          row.id,
+          status: 'failed',
+          error: validationError,
+        );
+        return false;
+      }
+      final targetPeer = row.peerId.isEmpty ? null : row.peerId;
+      final connection = await _remoteQueueConnection(targetPeer);
+      if (connection == null) {
+        await _deferRemoteQueueRow(row, meta, 'Нет соединения с устройством');
+        return false;
+      }
+      try {
+        await _executeRemoteQueueOperation(row.type, payload, targetPeer);
+        await _db.deleteRemoteQueueEntry(row.id);
+        return true;
+      } catch (error) {
+        final stillConnected = await _remoteQueueConnection(targetPeer) != null;
+        final offline = !stillConnected || _isOfflineRemoteError(error);
+        if (offline) {
+          await _deferRemoteQueueRow(row, meta, '$error');
+          return false;
+        }
+        if (_isTransientRemoteError(error)) {
+          final nextAttempts = meta.attempts + 1;
+          if (nextAttempts >= _maxRemoteQueueAttempts) {
+            await _db.updateRemoteQueueEntry(
+              row.id,
+              status: 'failed',
+              error: '$error',
+            );
+            return false;
+          }
+          await _deferRemoteQueueRow(
+            row,
+            meta,
+            '$error',
+            attemptsOverride: nextAttempts,
+          );
+          return false;
+        }
+        await _db.updateRemoteQueueEntry(
+          row.id,
+          status: 'failed',
+          error: '$error',
+        );
+        return false;
+      }
+    } catch (error) {
+      // Неожиданная ошибка валидации/обработки — операция не должна зависать.
+      await _db.updateRemoteQueueEntry(
+        row.id,
+        status: 'failed',
+        error: '$error',
+      );
+      return false;
+    }
   }
 
   Future<int> processRemoteQueue({
     String? peerId,
     bool includeFailed = false,
+    bool ignoreBackoff = false,
   }) async {
     if (_processingRemoteQueue) {
       return 0;
@@ -3050,53 +4486,13 @@ class SyncEngine {
         status: 'pending',
         peerId: filterPeer.isEmpty ? null : filterPeer,
       );
+      final effectiveIgnoreBackoff = ignoreBackoff || includeFailed;
       for (final row in rows) {
-        final targetPeer = filterPeer.isNotEmpty
-            ? filterPeer
-            : (row.peerId.isEmpty ? null : row.peerId);
-        try {
-          final payload = Map<String, dynamic>.from(
-            jsonDecode(row.payloadJson) as Map,
-          );
-          switch (row.type) {
-            case 'upload':
-              await uploadFileToRemote(
-                localPath: '${payload['localPath'] ?? ''}',
-                peerId: targetPeer,
-                category: _categoryFromName('${payload['category'] ?? ''}'),
-              );
-            case 'download':
-              final entry = RemoteFileEntry.fromJson(payload);
-              await downloadRemoteFile(entry, peerId: targetPeer);
-            case 'mkdir':
-              await createRemoteFolder(
-                parentFolder: '${payload['folder'] ?? ''}',
-                name: '${payload['name'] ?? ''}',
-                peerId: targetPeer,
-              );
-            case 'rename':
-              final entry = RemoteFileEntry.fromJson(payload);
-              await renameRemoteEntry(
-                entry: entry,
-                newName: '${payload['newName'] ?? ''}',
-                peerId: targetPeer,
-              );
-            case 'delete':
-              final entry = RemoteFileEntry.fromJson(payload);
-              await deleteRemoteEntry(entry, peerId: targetPeer);
-            default:
-              throw SyncException(
-                'Неизвестный тип операции очереди: ${row.type}',
-              );
-          }
-          await _db.deleteRemoteQueueEntry(row.id);
+        if (await _processRemoteQueueRow(
+          row,
+          ignoreBackoff: effectiveIgnoreBackoff,
+        )) {
           done++;
-        } catch (error) {
-          await _db.updateRemoteQueueEntry(
-            row.id,
-            status: 'failed',
-            error: '$error',
-          );
         }
       }
       if (done > 0) {
@@ -3112,6 +4508,46 @@ class SyncEngine {
       _processingRemoteQueue = false;
     }
     return done;
+  }
+
+  /// Повторяет одну операцию очереди: сбрасывает `failed`/backoff в `pending`
+  /// и (при [runNow]) пытается выполнить её немедленно.
+  Future<bool> retryRemoteQueueEntry(int id, {bool runNow = true}) async {
+    final rows = await _db.getRemoteQueueEntries();
+    RemoteQueueEntry? row;
+    for (final candidate in rows) {
+      if (candidate.id == id) {
+        row = candidate;
+        break;
+      }
+    }
+    if (row == null) {
+      return false;
+    }
+    await _db.updateRemoteQueueEntry(id, status: 'pending', error: '');
+    if (!runNow) {
+      return true;
+    }
+    if (_processingRemoteQueue) {
+      return true;
+    }
+    _processingRemoteQueue = true;
+    try {
+      final refreshedRows = await _db.getRemoteQueueEntries();
+      RemoteQueueEntry? refreshed;
+      for (final candidate in refreshedRows) {
+        if (candidate.id == id) {
+          refreshed = candidate;
+          break;
+        }
+      }
+      if (refreshed == null) {
+        return true;
+      }
+      return await _processRemoteQueueRow(refreshed, ignoreBackoff: true);
+    } finally {
+      _processingRemoteQueue = false;
+    }
   }
 
   FileCategory? _categoryFromName(String name) {
@@ -3207,8 +4643,26 @@ class SyncEngine {
       };
     }
     final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
+    final hasFolderParam = params.containsKey('folder');
+    final folderRaw = _paramString(params, 'folder');
+    String? targetFolder;
+    if (hasFolderParam) {
+      targetFolder = _safeRemoteFolderOrNull(folderRaw);
+      if (targetFolder == null) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Недопустимый путь целевой папки',
+        };
+      }
+    }
     try {
       final safeName = PathSanitizer.sanitizeFileName(fileNameRaw);
+      if (safeName.isEmpty || safeName == 'unnamed') {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Недопустимое имя файла',
+        };
+      }
       final rules = await _rulesForPeer(connection.remoteDeviceId);
       SyncRule? rule;
       for (final candidate in rules) {
@@ -3241,11 +4695,15 @@ class SyncEngine {
       }
       final rulesEngine = RulesEngine(db: _db, clock: _clock);
       final automationRules = await rulesEngine.loadRules();
+      final contextRelativePath =
+          targetFolder != null && targetFolder.isNotEmpty
+          ? '$targetFolder/$safeName'
+          : safeName;
       final ruleContext = FileRuleContext(
         peerName: senderName,
         peerPlatform: connection.peer?.platform ?? '',
         category: category.name,
-        relativePath: safeName,
+        relativePath: contextRelativePath,
         sizeBytes: size,
       );
       if (!rulesEngine.allowsPeer(automationRules, ruleContext) ||
@@ -3256,31 +4714,72 @@ class SyncEngine {
         };
       }
       final now = _clock();
-      final entry = ManifestEntry(
-        relativePath: safeName,
-        category: category,
-        size: size,
-        modifiedAt: now,
-        sha256: sha256,
-      );
-      final target = await _computeTargetPath(
-        entry: entry,
-        category: category,
-        rule: rule,
-        timestamp: now,
-      );
-      var absolutePath = target.absolutePath;
-      var relativePath = target.indexRelativePath;
+      late String absolutePath;
+      late String relativePath;
+      if (targetFolder != null && targetFolder.isNotEmpty) {
+        final root = await _scanner.resolveRootFolderPath();
+        if (root.trim().isEmpty) {
+          return <String, dynamic>{
+            'ok': false,
+            'error': 'Корневая папка не выбрана',
+          };
+        }
+        if (_isProtectedRemoteFolder(targetFolder)) {
+          return <String, dynamic>{
+            'ok': false,
+            'error': 'Недопустимый путь целевой папки',
+          };
+        }
+        final parts = <String>[...targetFolder.split('/'), safeName];
+        absolutePath = PathSanitizer.joinAbsolute(root, parts);
+        if (!_isRemotePathInsideRoot(root, absolutePath)) {
+          return <String, dynamic>{
+            'ok': false,
+            'error': 'Недопустимый путь целевой папки',
+          };
+        }
+        relativePath = parts.join('/');
+      } else {
+        final entry = ManifestEntry(
+          relativePath: safeName,
+          category: category,
+          size: size,
+          modifiedAt: now,
+          sha256: sha256,
+        );
+        final target = await _computeTargetPath(
+          entry: entry,
+          category: category,
+          rule: rule,
+          timestamp: now,
+        );
+        absolutePath = target.absolutePath;
+        relativePath = target.indexRelativePath;
+      }
       if (await File(_ioPath(absolutePath)).exists() ||
           await File('${_ioPath(absolutePath)}.part').exists()) {
-        final altName = PathSanitizer.sanitizeFileName(
+        final baseAlt = PathSanitizer.sanitizeFileName(
           PathSanitizer.conflictFileName(
             PathSanitizer.fileNameOf(absolutePath),
             senderName,
             now.toLocal(),
           ),
         );
-        absolutePath = p.join(p.dirname(absolutePath), altName);
+        var altName = baseAlt;
+        var candidateAbsolute = p.join(p.dirname(absolutePath), altName);
+        var counter = 1;
+        while (await File(_ioPath(candidateAbsolute)).exists() ||
+            await File('${_ioPath(candidateAbsolute)}.part').exists()) {
+          final dot = baseAlt.lastIndexOf('.');
+          final stem = dot > 0 ? baseAlt.substring(0, dot) : baseAlt;
+          final extension = dot > 0 ? baseAlt.substring(dot) : '';
+          altName = PathSanitizer.sanitizeFileName(
+            '${stem}_$counter$extension',
+          );
+          candidateAbsolute = p.join(p.dirname(absolutePath), altName);
+          counter++;
+        }
+        absolutePath = candidateAbsolute;
         final relativeDir = PathSanitizer.directoryOf(relativePath);
         relativePath = relativeDir.isEmpty ? altName : '$relativeDir/$altName';
       }
@@ -3489,6 +4988,272 @@ class SyncEngine {
     }
   }
 
+  Future<Directory> _clipboardIncomingRoot() async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      return Directory(p.join(support.path, 'clipboard_incoming'));
+    } catch (_) {
+      return Directory(
+        p.join(Directory.systemTemp.path, 'lan_sync_clipboard_incoming'),
+      );
+    }
+  }
+
+  Future<void> _deleteIncomingClipboardFile(String targetPath) async {
+    if (targetPath.trim().isEmpty) {
+      return;
+    }
+    try {
+      final file = File(_ioPath(targetPath));
+      if (await file.exists()) {
+        await file.delete();
+      }
+      final part = File(_ioPath('$targetPath.part'));
+      if (await part.exists()) {
+        await part.delete();
+      }
+      final parent = Directory(p.dirname(targetPath));
+      if (await parent.exists()) {
+        final empty = await parent.list(followLinks: false).isEmpty;
+        if (empty) {
+          await parent.delete();
+        }
+      }
+    } catch (_) {
+      // Временный файл мог быть уже удалён сервисом.
+    }
+  }
+
+  /// RPC: принимающая сторона начинает приём изображения/файла LAN Clipboard.
+  Future<Map<String, dynamic>> _handleClipboardFileBegin(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final clipboard = _clipboardService;
+    if (clipboard == null) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'LAN Clipboard недоступен',
+      };
+    }
+    final transferId = _paramString(params, 'transferId').trim();
+    final kind = _paramString(params, 'kind').trim();
+    final fileNameRaw = _paramString(params, 'fileName').trim();
+    final mimeRaw = _paramString(params, 'mime').trim();
+    final sha256 = _paramString(params, 'sha256').trim().toLowerCase();
+    final size = (params['size'] as num?)?.toInt() ?? -1;
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(transferId)) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Некорректный идентификатор передачи',
+      };
+    }
+    if (kind != 'image' && kind != 'file') {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Некорректный тип файла буфера обмена',
+      };
+    }
+    if (fileNameRaw.isEmpty ||
+        fileNameRaw == '.' ||
+        fileNameRaw == '..' ||
+        fileNameRaw.contains('/') ||
+        fileNameRaw.contains('\\') ||
+        fileNameRaw.contains('\x00')) {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя файла'};
+    }
+    if (sha256.length != 64 || !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256)) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Некорректная контрольная сумма файла',
+      };
+    }
+    if (size < 0) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Некорректный размер файла',
+      };
+    }
+    if (kind == 'image' && size > LanClipboardService.maxClipboardImageBytes) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Изображение больше 16 МБ отклонено',
+      };
+    }
+    if (kind == 'file' && size > LanClipboardService.maxClipboardFileBytes) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Файл больше 100 МБ отклонён',
+      };
+    }
+    if (_incomingClipboardUploads.length >=
+        LanClipboardService.maxClipboardFiles) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Слишком много одновременных передач в буфер обмена',
+      };
+    }
+    if (_incomingClipboardUploads.containsKey(transferId)) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Передача с таким идентификатором уже существует',
+      };
+    }
+    final autoReceive = await clipboard.isAutoReceiveFilesEnabled();
+    if (!autoReceive) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Приём файлов в буфер обмена отключён в настройках',
+      };
+    }
+    final safeName = PathSanitizer.sanitizeFileName(fileNameRaw);
+    if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+      return <String, dynamic>{'ok': false, 'error': 'Недопустимое имя файла'};
+    }
+    String? batchId;
+    int? batchIndex;
+    int? batchTotal;
+    final batchIdRaw = _paramString(params, 'batchId').trim();
+    if (batchIdRaw.isNotEmpty) {
+      if (!RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(batchIdRaw)) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Некорректный идентификатор пакета файлов',
+        };
+      }
+      batchIndex = (params['batchIndex'] as num?)?.toInt() ?? 0;
+      batchTotal = (params['batchTotal'] as num?)?.toInt() ?? 1;
+      if (batchIndex < 0 ||
+          batchTotal < 1 ||
+          batchTotal > LanClipboardService.maxClipboardFiles ||
+          batchIndex >= batchTotal) {
+        return <String, dynamic>{
+          'ok': false,
+          'error': 'Некорректные параметры пакета файлов',
+        };
+      }
+      batchId = batchIdRaw;
+    }
+    try {
+      final mime = mimeRaw.isEmpty
+          ? LanClipboardService.mimeForClipboardFileName(safeName, kind: kind)
+          : mimeRaw;
+      final senderName = connection.peer?.name ?? 'Сопряжённое устройство';
+      final safeSender = PathSanitizer.sanitizeFileName(senderName);
+      final root = await _clipboardIncomingRoot();
+      final dir = Directory(p.join(root.path, safeSender, transferId));
+      await dir.create(recursive: true);
+      final targetPath = p.join(dir.path, safeName);
+      final control = TransferControl(transferId: transferId);
+      final future = FilePushReceiver.receive(
+        connection: connection,
+        crypto: _crypto,
+        transferId: transferId,
+        expectedSha256: sha256,
+        expectedSize: size,
+        targetAbsolutePath: _ioPath(targetPath),
+        control: control,
+      );
+      // Ошибка станет известна в clipboard_file_finish; подавляем unhandled.
+      unawaited(future.then((_) {}, onError: (Object _) {}));
+      _incomingClipboardUploads[transferId] = _IncomingClipboardUpload(
+        future: future,
+        control: control,
+        kind: kind,
+        fileName: safeName,
+        mime: mime,
+        sha256: sha256,
+        size: size,
+        senderName: senderName,
+        connection: connection,
+        targetPath: targetPath,
+        batchId: batchId,
+        batchIndex: batchIndex,
+        batchTotal: batchTotal,
+      );
+      return <String, dynamic>{'ok': true};
+    } catch (_) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Не удалось начать приём файла в буфер обмена',
+      };
+    }
+  }
+
+  /// RPC: завершение приёма файла LAN Clipboard и запись в буфер получателя.
+  Future<Map<String, dynamic>> _handleClipboardFileFinish(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final transferId = _paramString(params, 'transferId').trim();
+    final upload = _incomingClipboardUploads.remove(transferId);
+    if (upload == null) {
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Передача файла не найдена',
+      };
+    }
+    final clipboard = _clipboardService;
+    if (clipboard == null) {
+      await _deleteIncomingClipboardFile(upload.targetPath);
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'LAN Clipboard недоступен',
+      };
+    }
+    try {
+      final received = await upload.future.timeout(
+        const Duration(minutes: 2),
+        onTimeout: () => throw const FileTransferException(
+          'Не удалось завершить приём файла в буфер обмена',
+        ),
+      );
+      final savedPath = PathSanitizer.stripWindowsLongPathPrefix(received.path);
+      await clipboard.handleIncomingFile(
+        connection,
+        filePath: savedPath,
+        kind: upload.kind,
+        fileName: upload.fileName,
+        mime: upload.mime,
+        size: upload.size,
+        sha256: upload.sha256,
+        batchId: upload.batchId,
+        batchIndex: upload.batchIndex,
+        batchTotal: upload.batchTotal,
+      );
+      return <String, dynamic>{'ok': true, 'size': received.size};
+    } on ClipboardException catch (error) {
+      await _deleteIncomingClipboardFile(upload.targetPath);
+      return <String, dynamic>{'ok': false, 'error': error.message};
+    } catch (_) {
+      await _deleteIncomingClipboardFile(upload.targetPath);
+      await _log(
+        category: FileCategory.custom.name,
+        fileName: PathSanitizer.sanitizeFileName(upload.fileName),
+        direction: 'clipboard',
+        status: SyncLogStatus.error.name,
+        message: 'Ошибка приёма файла LAN Clipboard от ${upload.senderName}',
+      );
+      return <String, dynamic>{
+        'ok': false,
+        'error': 'Не удалось принять файл в буфер обмена',
+      };
+    }
+  }
+
+  /// RPC: отмена приёма файла LAN Clipboard.
+  Future<Map<String, dynamic>> _handleClipboardFileAbort(
+    Map<String, dynamic> params,
+  ) async {
+    final transferId = _paramString(params, 'transferId').trim();
+    final upload = _incomingClipboardUploads.remove(transferId);
+    if (upload != null) {
+      upload.control.cancel(reason: 'Передача отменена отправителем');
+      await _deleteIncomingClipboardFile(upload.targetPath);
+    }
+    return <String, dynamic>{'ok': true};
+  }
+
   /// Загружает вложение чата по push-протоколу на удалённое устройство.
   Future<void> _uploadChatAttachment(
     SecureConnection connection,
@@ -3510,7 +5275,7 @@ class SyncEngine {
     final transferId = 'chat-$messageId-${_crypto.randomHex(4)}';
     final startedAt = _clock();
     final control = TransferControl(transferId: transferId);
-    _transferControls[transferId] = control;
+    _registerTransferControl(transferId, control, connection: connection);
     _upsertTransfer(
       TransferRecord(
         id: transferId,
@@ -3564,6 +5329,7 @@ class SyncEngine {
           if (control.isCancelled) {
             return;
           }
+          _markControlActivity(control);
           final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
           final speed = seconds > 0 ? sentBytes / seconds : 0.0;
           _updateTransfer(
@@ -3601,9 +5367,7 @@ class SyncEngine {
         ),
       );
     } catch (error) {
-      if (control.isCancelled) {
-        _markTransferCancelled(transferId);
-      } else {
+      if (!_handleTransferControlTermination(transferId, control)) {
         _updateTransfer(
           transferId,
           (current) => current.copyWith(
@@ -3626,8 +5390,7 @@ class SyncEngine {
       }
       rethrow;
     } finally {
-      _transferControls.remove(transferId);
-      _lastTransferPersistAt.remove(transferId);
+      _unregisterTransferControl(transferId, control);
     }
   }
 
@@ -3638,6 +5401,7 @@ class SyncEngine {
     required String localPath,
     String? peerId,
     FileCategory? category,
+    String? targetFolder,
     void Function(int sentBytes, int totalBytes, double speed)? onProgress,
   }) async {
     final file = File(localPath);
@@ -3647,6 +5411,18 @@ class SyncEngine {
     final size = await file.length();
     final sha256 = await _crypto.sha256File(file.path);
     final targetCategory = category ?? _inferCategoryFromPath(localPath);
+    String? normalizedFolder;
+    if (targetFolder != null) {
+      final rawFolder = targetFolder.trim();
+      if (rawFolder.isNotEmpty &&
+          !PathSanitizer.isSafeRelativePath(rawFolder)) {
+        throw const SyncException('Недопустимый путь целевой папки');
+      }
+      normalizedFolder = _safeRemoteFolderOrNull(rawFolder);
+      if (normalizedFolder == null) {
+        throw const SyncException('Недопустимый путь целевой папки');
+      }
+    }
     final connection = await _ensureServiceConnection(peerId: peerId);
     final peerName = connection.peer?.name ?? 'peer';
     final fileName = p.basename(localPath);
@@ -3658,7 +5434,7 @@ class SyncEngine {
       await _chunkCompressionEnabled(),
     );
     final control = TransferControl(transferId: transferId);
-    _transferControls[transferId] = control;
+    _registerTransferControl(transferId, control, connection: connection);
     _upsertTransfer(
       TransferRecord(
         id: transferId,
@@ -3680,15 +5456,19 @@ class SyncEngine {
     );
     var began = false;
     try {
+      final beginParams = <String, dynamic>{
+        'transferId': transferId,
+        'fileName': fileName,
+        'category': targetCategory.name,
+        'size': size,
+        'sha256': sha256,
+      };
+      if (normalizedFolder != null) {
+        beginParams['folder'] = normalizedFolder;
+      }
       final begin = await connection.request(
         'remote_upload_begin',
-        params: <String, dynamic>{
-          'transferId': transferId,
-          'fileName': fileName,
-          'category': targetCategory.name,
-          'size': size,
-          'sha256': sha256,
-        },
+        params: beginParams,
         timeout: const Duration(seconds: 20),
       );
       if (begin['ok'] != true) {
@@ -3712,6 +5492,7 @@ class SyncEngine {
           if (control.isCancelled) {
             return;
           }
+          _markControlActivity(control);
           final seconds = stopwatch.elapsedMicroseconds / 1000000.0;
           final speed = seconds > 0 ? sentBytes / seconds : 0.0;
           _updateTransfer(
@@ -3761,9 +5542,7 @@ class SyncEngine {
       );
       return relativePath;
     } catch (error) {
-      if (control.isCancelled) {
-        _markTransferCancelled(transferId);
-      } else {
+      if (!_handleTransferControlTermination(transferId, control)) {
         _updateTransfer(
           transferId,
           (current) => current.copyWith(
@@ -3786,35 +5565,199 @@ class SyncEngine {
       }
       rethrow;
     } finally {
-      _transferControls.remove(transferId);
-      _lastTransferPersistAt.remove(transferId);
+      _unregisterTransferControl(transferId, control);
     }
   }
 
-  /// Скачивает выбранный файл с сопряжённого устройства в папку
-  /// `Загрузки/LAN Sync Remote/<устройство>/<категория>/...` с докачкой.
-  Future<String> downloadRemoteFile(
-    RemoteFileEntry entry, {
-    String? peerId,
-    void Function(int receivedBytes, int totalBytes, double speed)? onProgress,
+  /// Отменяет активную передачу удалённого проводника по удалённому пути
+  /// (скачивание) или локальному пути (загрузка).
+  Future<bool> cancelActiveRemoteTransfer({
+    String? remoteRelativePath,
+    String? localPath,
   }) async {
-    final connection = await _ensureServiceConnection(peerId: peerId);
-    final remoteName = connection.peer?.name ?? 'peer';
+    final remotePath = (remoteRelativePath ?? '').trim();
+    final local = (localPath ?? '').trim();
+    for (final record in _transfers) {
+      if (record.status != TransferRecordStatus.active) {
+        continue;
+      }
+      final matchesRemote =
+          remotePath.isNotEmpty && record.remoteRelativePath == remotePath;
+      final matchesLocal =
+          local.isNotEmpty &&
+          (record.localPath == local ||
+              (record.localPath.isNotEmpty &&
+                  p.normalize(record.localPath) == p.normalize(local)));
+      if (matchesRemote || matchesLocal) {
+        return cancelTransfer(record.id);
+      }
+    }
+    return false;
+  }
+
+  Future<String> _remotePeerDisplayName(String? peerId) async {
+    final target = (peerId ?? '').trim();
+    SecureConnection? connection;
+    if (target.isEmpty) {
+      connection = activeConnection;
+    } else {
+      connection = _findConnectionForPeer(target);
+      final active = activeConnection;
+      if (connection == null &&
+          active != null &&
+          active.remoteDeviceId == target) {
+        connection = active;
+      }
+    }
+    if (connection != null) {
+      final peer = connection.peer;
+      if (peer != null) {
+        final peerName = peer.name.trim();
+        if (peerName.isNotEmpty) {
+          return peerName;
+        }
+      }
+    }
+    if (target.isNotEmpty) {
+      try {
+        final paired = await lookupPairedPeer(_db, target);
+        if (paired != null && paired.name.trim().isNotEmpty) {
+          return paired.name;
+        }
+      } catch (_) {}
+    }
+    return 'peer';
+  }
+
+  Future<Directory> _resolveRemoteDownloadBaseDir() async {
+    Directory? base;
+    try {
+      base = await _downloadsDirProvider?.call();
+    } catch (_) {
+      base = null;
+    }
+    if (base == null) {
+      try {
+        base = await getDownloadsDirectory();
+      } catch (_) {
+        base = null;
+      }
+    }
+    if (base == null && Platform.isAndroid) {
+      try {
+        base = await getExternalStorageDirectory();
+      } catch (_) {
+        base = null;
+      }
+    }
+    if (base == null) {
+      try {
+        base = await getApplicationDocumentsDirectory();
+      } catch (_) {
+        base = null;
+      }
+    }
+    return base ?? Directory.systemTemp;
+  }
+
+  Future<String> _remoteDownloadTargetPath(
+    RemoteFileEntry entry,
+    String remoteName,
+  ) async {
     final safePeer = PathSanitizer.sanitizeFileName(remoteName);
     final safeRelative = PathSanitizer.sanitizeRelativePath(entry.relativePath);
-    Directory? base = await getDownloadsDirectory();
-    if (base == null && Platform.isAndroid) {
-      base = await getExternalStorageDirectory();
-    }
-    base ??= await getApplicationDocumentsDirectory();
+    final base = await _resolveRemoteDownloadBaseDir();
     final dir = Directory(
       p.join(base.path, 'LAN Sync Remote', safePeer, entry.category.name),
     );
-    await dir.create(recursive: true);
-    final targetPath = PathSanitizer.joinAbsolute(
+    return PathSanitizer.joinAbsolute(
       dir.path,
       PathSanitizer.splitRelativeSegments(safeRelative.sanitizedPath),
     );
+  }
+
+  Future<String> _uniqueRemoteConflictPath(
+    String targetPath,
+    String remoteName,
+  ) async {
+    final dir = p.dirname(targetPath);
+    final originalName = PathSanitizer.sanitizeFileName(p.basename(targetPath));
+    final baseAlt = PathSanitizer.sanitizeFileName(
+      PathSanitizer.conflictFileName(
+        originalName,
+        remoteName,
+        _clock().toLocal(),
+      ),
+    );
+    var altName = baseAlt;
+    var candidate = p.join(dir, altName);
+    var counter = 1;
+    while (await File(_ioPath(candidate)).exists() ||
+        await File('${_ioPath(candidate)}.part').exists()) {
+      final dot = baseAlt.lastIndexOf('.');
+      final stem = dot > 0 ? baseAlt.substring(0, dot) : baseAlt;
+      final extension = dot > 0 ? baseAlt.substring(dot) : '';
+      altName = PathSanitizer.sanitizeFileName('${stem}_$counter$extension');
+      candidate = p.join(dir, altName);
+      counter++;
+    }
+    return candidate;
+  }
+
+  /// Проверяет, существует ли уже локальный файл для [entry], и возвращает
+  /// путь + уникальное имя конфликта (для диалога выбора политики в UI).
+  Future<RemoteDownloadProbe> probeRemoteDownload(
+    RemoteFileEntry entry, {
+    String? peerId,
+  }) async {
+    final remoteName = await _remotePeerDisplayName(peerId);
+    final targetPath = await _remoteDownloadTargetPath(entry, remoteName);
+    final exists = await File(_ioPath(targetPath)).exists();
+    final conflictPath = exists
+        ? await _uniqueRemoteConflictPath(targetPath, remoteName)
+        : targetPath;
+    return RemoteDownloadProbe(
+      targetPath: PathSanitizer.stripWindowsLongPathPrefix(targetPath),
+      conflictPath: PathSanitizer.stripWindowsLongPathPrefix(conflictPath),
+      exists: exists,
+    );
+  }
+
+  /// Скачивает выбранный файл с сопряжённого устройства в папку
+  /// `Загрузки/LAN Sync Remote/<устройство>/<категория>/...` с докачкой и
+  /// выбранной политикой разрешения конфликта локального файла.
+  Future<RemoteDownloadResult> downloadRemoteFileWithPolicy(
+    RemoteFileEntry entry, {
+    String? peerId,
+    void Function(int receivedBytes, int totalBytes, double speed)? onProgress,
+    RemoteDownloadConflictPolicy policy =
+        RemoteDownloadConflictPolicy.overwrite,
+  }) async {
+    final connection = await _ensureServiceConnection(peerId: peerId);
+    final remoteName = connection.peer?.name ?? 'peer';
+    final requestedPath = await _remoteDownloadTargetPath(entry, remoteName);
+    final existingBefore = await File(_ioPath(requestedPath)).exists();
+    var targetPath = requestedPath;
+    if (existingBefore && policy == RemoteDownloadConflictPolicy.skip) {
+      await _log(
+        category: entry.category.name,
+        fileName: entry.fileName,
+        direction: 'download',
+        status: SyncLogStatus.success.name,
+        message:
+            'Файл уже существует — скачивание из удалённого проводника пропущено: $requestedPath',
+      );
+      return RemoteDownloadResult(
+        path: PathSanitizer.stripWindowsLongPathPrefix(requestedPath),
+        requestedPath: PathSanitizer.stripWindowsLongPathPrefix(requestedPath),
+        skipped: true,
+        conflict: true,
+      );
+    }
+    if (existingBefore && policy == RemoteDownloadConflictPolicy.rename) {
+      targetPath = await _uniqueRemoteConflictPath(requestedPath, remoteName);
+    }
+    await Directory(p.dirname(targetPath)).create(recursive: true);
     final shortSha = entry.sha256.length >= 8
         ? entry.sha256.substring(0, 8)
         : entry.sha256;
@@ -3825,7 +5768,7 @@ class SyncEngine {
       await _chunkCompressionEnabled(),
     );
     final control = TransferControl(transferId: transferId);
-    _transferControls[transferId] = control;
+    _registerTransferControl(transferId, control, connection: connection);
     _upsertTransfer(
       TransferRecord(
         id: transferId,
@@ -3862,6 +5805,7 @@ class SyncEngine {
           if (control.isCancelled) {
             return;
           }
+          _markControlActivity(control);
           _updateTransfer(
             transferId,
             (current) => current.copyWith(
@@ -3891,19 +5835,23 @@ class SyncEngine {
         await File(_ioPath(targetPath))
             .setLastModified(entry.modifiedAt.toLocal());
       } catch (_) {}
+      final finalPath = PathSanitizer.stripWindowsLongPathPrefix(received.path);
       await _log(
         category: entry.category.name,
         fileName: entry.fileName,
         direction: 'download',
         status: SyncLogStatus.success.name,
         message:
-            'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): ${received.path}',
+            'Скачан по требованию из удалённого проводника (${_formatBytes(entry.size)}): $finalPath',
       );
-      return received.path;
+      return RemoteDownloadResult(
+        path: finalPath,
+        requestedPath: PathSanitizer.stripWindowsLongPathPrefix(requestedPath),
+        conflict: existingBefore,
+        renamed: targetPath != requestedPath,
+      );
     } catch (error) {
-      if (control.isCancelled) {
-        _markTransferCancelled(transferId);
-      } else {
+      if (!_handleTransferControlTermination(transferId, control)) {
         _updateTransfer(
           transferId,
           (current) => current.copyWith(
@@ -3917,9 +5865,29 @@ class SyncEngine {
       }
       rethrow;
     } finally {
-      _transferControls.remove(transferId);
-      _lastTransferPersistAt.remove(transferId);
+      _unregisterTransferControl(transferId, control);
     }
+  }
+
+  /// Скачивает выбранный файл с сопряжённого устройства в папку
+  /// `Загрузки/LAN Sync Remote/<устройство>/<категория>/...` с докачкой.
+  /// Возвращает фактический локальный путь (для skipped — путь существующего
+  /// файла). Для получения подробного результата используйте
+  /// [downloadRemoteFileWithPolicy].
+  Future<String> downloadRemoteFile(
+    RemoteFileEntry entry, {
+    String? peerId,
+    void Function(int receivedBytes, int totalBytes, double speed)? onProgress,
+    RemoteDownloadConflictPolicy policy =
+        RemoteDownloadConflictPolicy.overwrite,
+  }) async {
+    final result = await downloadRemoteFileWithPolicy(
+      entry,
+      peerId: peerId,
+      onProgress: onProgress,
+      policy: policy,
+    );
+    return result.path;
   }
 
   /// Скачивает файл с сопряжённого устройства во временную папку для
@@ -3957,7 +5925,7 @@ class SyncEngine {
       await _chunkCompressionEnabled(),
     );
     final control = TransferControl(transferId: transferId);
-    _transferControls[transferId] = control;
+    _registerTransferControl(transferId, control, connection: connection);
     _upsertTransfer(
       TransferRecord(
         id: transferId,
@@ -3994,6 +5962,7 @@ class SyncEngine {
           if (control.isCancelled) {
             return;
           }
+          _markControlActivity(control);
           _updateTransfer(
             transferId,
             (current) => current.copyWith(
@@ -4021,9 +5990,7 @@ class SyncEngine {
       );
       return PathSanitizer.stripWindowsLongPathPrefix(received.path);
     } catch (error) {
-      if (control.isCancelled) {
-        _markTransferCancelled(transferId);
-      } else {
+      if (!_handleTransferControlTermination(transferId, control)) {
         _updateTransfer(
           transferId,
           (current) => current.copyWith(
@@ -4037,8 +6004,7 @@ class SyncEngine {
       }
       rethrow;
     } finally {
-      _transferControls.remove(transferId);
-      _lastTransferPersistAt.remove(transferId);
+      _unregisterTransferControl(transferId, control);
     }
   }
 
@@ -4079,12 +6045,59 @@ class SyncEngine {
 
   /// Останавливает слушателей и освобождает поток состояния.
   Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
     _disposed = true;
+    _cancelRequested = true;
+    _signalPauseAbort();
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
+    _cycleWatchdogActive = false;
+    for (final timer in _watchdogCloseTimers.values.toList(growable: false)) {
+      timer.cancel();
+    }
+    _watchdogCloseTimers.clear();
     for (final control in _transferControls.values) {
       control.cancel();
     }
     _transferControls.clear();
+    _transferConnections.clear();
+    for (final upload in _incomingClipboardUploads.values) {
+      upload.control.cancel(reason: 'Движок остановлен');
+      unawaited(_deleteIncomingClipboardFile(upload.targetPath));
+    }
+    _incomingClipboardUploads.clear();
+    for (final perConnection in _pullControls.values) {
+      for (final control in perConnection.values) {
+        control.cancel(reason: 'Движок остановлен');
+      }
+    }
+    _pullControls.clear();
+    _controlActivityAt.clear();
+    _watchdogReportedControls.clear();
     _lastTransferPersistAt.clear();
+    // Закрываем соединения, чтобы разбудить зависшие RPC и завершить worker'ы.
+    final connections = <SecureConnection>{
+      ..._attachedConnections,
+      ?_lastActiveConnection,
+    };
+    for (final connection in connections) {
+      if (!connection.isClosed) {
+        try {
+          await connection.close(reason: 'Движок остановлен');
+        } catch (_) {}
+      }
+    }
+    _attachedConnections.clear();
+    _lastActiveConnection = null;
+    final active = _activeSync;
+    if (active != null) {
+      try {
+        await active.timeout(const Duration(seconds: 5));
+      } catch (_) {}
+      _activeSync = null;
+    }
     await _serverConnectionSubscription?.cancel();
     _serverConnectionSubscription = null;
     for (final subscription in _subscriptions) {

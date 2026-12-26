@@ -168,6 +168,9 @@ class LanChatService {
   /// Максимальная длина названия группы (символов).
   static const int maxGroupNameLength = 80;
 
+  /// Максимальное число закреплённых сообщений в одной беседе.
+  static const int maxPinnedMessages = AppDatabase.maxChatPinnedMessages;
+
   /// Максимальное число участников группы.
   static const int maxGroupMembers = 50;
 
@@ -834,6 +837,8 @@ class LanChatService {
       kind: 'system',
       voiceDurationMs: 0,
       groupId: groupId,
+      isPinned: false,
+      pinnedAt: null,
     );
   }
 
@@ -1146,6 +1151,8 @@ class LanChatService {
       kind: kind,
       voiceDurationMs: voiceDurationMs,
       groupId: groupId,
+      isPinned: false,
+      pinnedAt: null,
     );
   }
 
@@ -1167,6 +1174,8 @@ class LanChatService {
       kind: Value(message.kind),
       voiceDurationMs: Value(message.voiceDurationMs),
       groupId: Value(message.groupId),
+      isPinned: Value(message.isPinned),
+      pinnedAt: Value(message.pinnedAt),
     );
   }
 
@@ -1939,6 +1948,9 @@ class LanChatService {
       kind: kind,
       voiceDurationMs: voiceDurationMs,
       groupId: groupId,
+      // Локальное закрепление не перезаписывается входящей синхронизацией.
+      isPinned: existing?.isPinned ?? false,
+      pinnedAt: existing?.pinnedAt,
     );
     await _db.upsertChatMessage(_toCompanion(message));
     _emitMessage(message);
@@ -2296,6 +2308,196 @@ class LanChatService {
         }
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chat 2.1: пагинация, поиск по истории, вложения и закрепления
+  // ---------------------------------------------------------------------------
+
+  /// Ключ группового чата для [ChatThreadPins]: `group:<groupId>`.
+  static String threadKeyForGroup(String groupId) =>
+      ChatThreadKey.group(groupId);
+
+  /// Ключ личного чата для [ChatThreadPins]: `direct:<peerId>` (без [peerId] —
+  /// общая лента личных сообщений `direct:`).
+  static String threadKeyForDirect({String peerId = ''}) =>
+      ChatThreadKey.direct(peerId);
+
+  /// Страница истории беседы (keyset-пагинация, старые сообщения — через
+  /// [before] = курсор самого старого загруженного сообщения).
+  Future<ChatMessagePage> loadMessagesPage({
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+    bool pinnedOnly = false,
+    String? kind,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) {
+    return _db.getChatMessagesPage(
+      groupId: groupId,
+      peerId: peerId,
+      personalOnly: personalOnly,
+      pinnedOnly: pinnedOnly,
+      kind: kind,
+      limit: limit,
+      before: before,
+    );
+  }
+
+  /// Поиск по всей истории беседы (SQL `LIKE` с экранированием `% _ \`).
+  Future<ChatMessageListResult> searchMessages(
+    String query, {
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+    String? kind,
+    String? senderName,
+    bool? outgoing,
+    DateTime? from,
+    DateTime? to,
+    bool pinnedOnly = false,
+    bool withAttachmentsOnly = false,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) {
+    return _db.searchChatMessages(
+      query: query,
+      groupId: groupId,
+      peerId: peerId,
+      personalOnly: personalOnly,
+      kind: kind,
+      senderName: senderName,
+      outgoing: outgoing,
+      from: from,
+      to: to,
+      pinnedOnly: pinnedOnly,
+      withAttachmentsOnly: withAttachmentsOnly,
+      limit: limit,
+      before: before,
+    );
+  }
+
+  /// Вложения беседы (новые сверху), фильтр [kind]: `all`/`image`/`video`/
+  /// `file`/`voice`.
+  Future<ChatMessageListResult> loadAttachments({
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+    String? kind,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) {
+    return _db.getChatAttachments(
+      groupId: groupId,
+      peerId: peerId,
+      personalOnly: personalOnly,
+      kind: kind,
+      limit: limit,
+      before: before,
+    );
+  }
+
+  /// Закреплённые сообщения беседы (сначала недавно закреплённые).
+  Future<List<ChatMessageRow>> getPinnedMessages({
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+    int limit = 50,
+  }) {
+    return _db.getPinnedChatMessages(
+      groupId: groupId,
+      peerId: peerId,
+      personalOnly: personalOnly,
+      limit: limit,
+    );
+  }
+
+  /// Закрепляет/открепляет сообщение локально (не синхронизируется).
+  ///
+  /// Бросает [ChatException], если сообщение не найдено или превышен лимит
+  /// [maxPinnedMessages] закреплённых сообщений в беседе.
+  Future<void> setMessagePinned(String messageId, bool pinned) async {
+    final message = await _db.getChatMessage(messageId);
+    if (message == null) {
+      throw const ChatException('Сообщение не найдено');
+    }
+    final ok = await _db.setChatMessagePinned(messageId, pinned);
+    if (!ok) {
+      if (pinned) {
+        throw ChatException(
+          'Достигнут лимит закреплённых сообщений '
+          '(${AppDatabase.maxChatPinnedMessages})',
+        );
+      }
+      throw const ChatException('Не удалось изменить закрепление сообщения');
+    }
+    final updated = await _db.getChatMessage(messageId);
+    if (updated != null) {
+      _emitMessage(updated);
+    }
+  }
+
+  String _normalizeThreadKey(String raw) {
+    final key = raw.trim();
+    if (key.startsWith('group:')) {
+      final groupId = key.substring('group:'.length).trim();
+      if (groupId.isEmpty) {
+        throw const ChatException('Некорректный идентификатор беседы');
+      }
+      return ChatThreadKey.group(groupId);
+    }
+    if (key.startsWith('direct:')) {
+      final peerId = key.substring('direct:'.length).trim();
+      return ChatThreadKey.direct(peerId);
+    }
+    throw const ChatException('Некорректный идентификатор беседы');
+  }
+
+  /// Закрепляет беседу локально ([threadKey] — см. [threadKeyForGroup] /
+  /// [threadKeyForDirect]). Пины бесед не синхронизируются.
+  Future<void> pinThread(String threadKey) async {
+    final key = _normalizeThreadKey(threadKey);
+    await _db.setChatThreadPinned(key, true, pinnedAt: _clock().toUtc());
+  }
+
+  /// Снимает локальное закрепление беседы.
+  Future<void> unpinThread(String threadKey) async {
+    final key = threadKey.trim();
+    if (key.isEmpty) {
+      return;
+    }
+    await _db.setChatThreadPinned(key, false);
+  }
+
+  /// Все локально закреплённые беседы (недавно закреплённые сверху).
+  Future<List<ChatThreadPinRow>> loadPinnedThreads() => _db.getChatThreadPins();
+
+  Future<bool> isThreadPinned(String threadKey) =>
+      _db.isChatThreadPinned(threadKey.trim());
+
+  /// Все сообщения беседы без ограничения по количеству (для экспорта).
+  Future<List<ChatMessageRow>> loadAllConversationMessages({
+    String groupId = '',
+    String? peerId,
+  }) {
+    return _db.getAllChatMessagesForConversation(
+      groupId: groupId,
+      peerId: peerId,
+    );
+  }
+
+  /// Уникальные отправители беседы (для фильтра поиска).
+  Future<List<String>> loadSenders({
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+  }) {
+    return _db.getChatMessageSenders(
+      groupId: groupId,
+      peerId: peerId,
+      personalOnly: personalOnly,
+    );
   }
 
   /// Очищает историю переписки (всю или с конкретным устройством).

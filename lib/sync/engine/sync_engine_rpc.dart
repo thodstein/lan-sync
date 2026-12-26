@@ -149,33 +149,67 @@ extension SyncEngineRpcPart on SyncEngine {
     }
     // Адаптивное сжатие: уже сжатые форматы не пережимаем gzip даже по запросу.
     final compress = shouldCompressFile(row.relativePath, requestedCompress);
-    final result = await FileTransferSender.sendFile(
-      connection: connection,
-      transferId: transferId,
-      file: file,
-      remoteRelativePath: row.relativePath,
-      category: category,
-      sha256: sha256,
-      size: row.size,
-      startOffset: offset,
-      chunkSize: requestedChunkSize,
-      compress: compress,
-      deltaBlockHashes: deltaHashes,
-      deltaBlockSize: deltaBlockSize,
-    );
-    final deltaNote = result['deltaUsed'] == true
-        ? ', дельта: переиспользовано ${_formatBytes((result['bytesReused'] as num?)?.toInt() ?? 0)}'
-        : '';
-    await _log(
-      category: row.category,
-      fileName: PathSanitizer.fileNameOf(row.relativePath),
-      direction: _localIsPc
-          ? SyncDirection.pcToPhone.name
-          : SyncDirection.phoneToPc.name,
-      status: SyncLogStatus.success.name,
-      message: 'Отправлен файл (${_formatBytes(row.size)})$deltaNote',
-    );
-    return result;
+    final control = TransferControl(transferId: transferId);
+    _registerPullControl(connection, transferId, control);
+    final categoryName = row.category;
+    final remoteName = PathSanitizer.fileNameOf(row.relativePath);
+    final direction = _localIsPc
+        ? SyncDirection.pcToPhone.name
+        : SyncDirection.phoneToPc.name;
+    try {
+      final result = await FileTransferSender.sendFile(
+        connection: connection,
+        transferId: transferId,
+        file: file,
+        remoteRelativePath: row.relativePath,
+        category: category,
+        sha256: sha256,
+        size: row.size,
+        startOffset: offset,
+        chunkSize: requestedChunkSize,
+        compress: compress,
+        deltaBlockHashes: deltaHashes,
+        deltaBlockSize: deltaBlockSize,
+        control: control,
+        onProgress: (sentBytes, totalBytes, chunkIndex) {
+          _markControlActivity(control);
+          _markCycleProgress();
+        },
+      );
+      final deltaNote = result['deltaUsed'] == true
+          ? ', дельта: переиспользовано ${_formatBytes((result['bytesReused'] as num?)?.toInt() ?? 0)}'
+          : '';
+      await _log(
+        category: categoryName,
+        fileName: remoteName,
+        direction: direction,
+        status: SyncLogStatus.success.name,
+        message: 'Отправлен файл (${_formatBytes(row.size)})$deltaNote',
+      );
+      return result;
+    } on FileTransferException catch (error) {
+      await _log(
+        category: categoryName,
+        fileName: remoteName,
+        direction: direction,
+        status: SyncLogStatus.error.name,
+        message: 'Ошибка отдачи файла: ${error.message}',
+      );
+      return <String, dynamic>{'ok': false, 'error': error.message};
+    } on LanHandshakeException catch (error) {
+      if (!connection.isClosed) {
+        await _log(
+          category: categoryName,
+          fileName: remoteName,
+          direction: direction,
+          status: SyncLogStatus.error.name,
+          message: 'Ошибка отдачи файла: ${error.message}',
+        );
+      }
+      return <String, dynamic>{'ok': false, 'error': error.message};
+    } finally {
+      _unregisterPullControl(connection, transferId, control);
+    }
   }
 
   String _paramString(Map<String, dynamic> params, String key) {

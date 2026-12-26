@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/core/crypto/crypto_service.dart';
@@ -95,6 +96,49 @@ void main() {
         () => parse1Pux(Uint8List.fromList(_zipWithExportData('{not json'))),
         throwsA(isA<VaultImportException>()),
       );
+    });
+
+    test(
+      'parse1Pux ограничивает размер архива и распакованного export.data',
+      () {
+        final bytes = _fixture('sample_1pux.1pux');
+        expect(
+          () => parse1Pux(bytes, maxBytes: 64),
+          throwsA(isA<VaultImportException>()),
+        );
+        expect(
+          () => parse1Pux(bytes, maxBytes: bytes.length),
+          throwsA(isA<VaultImportException>()),
+        );
+        expect(
+          () => parse1Pux(bytes, maxBytes: 0),
+          throwsA(isA<VaultImportException>()),
+        );
+      },
+    );
+
+    test('parse1Pux ограничивает распакованный deflate export.data (zip-bomb)', () {
+      final bombJson =
+          '{"accounts":[{"vaults":[{"items":[]}]}],"pad":"${'A' * (2 * 1024 * 1024)}"}';
+      final bombArchive = Archive()
+        ..addFile(ArchiveFile.string('export.data', bombJson));
+      final bombZip = ZipEncoder().encode(bombArchive);
+      expect(bombZip.length, lessThan(bombJson.length ~/ 4));
+      expect(
+        () => parse1Pux(Uint8List.fromList(bombZip), maxBytes: 4096),
+        throwsA(
+          isA<VaultImportException>().having(
+            (error) => error.message,
+            'message',
+            contains('слишком большой'),
+          ),
+        ),
+      );
+
+      final validArchive = Archive()
+        ..addFile(ArchiveFile.string('export.data', '{"accounts":[]}'));
+      final validZip = ZipEncoder().encode(validArchive);
+      expect(parse1Pux(Uint8List.fromList(validZip)), isEmpty);
     });
   });
 

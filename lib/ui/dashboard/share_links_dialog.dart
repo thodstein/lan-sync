@@ -30,6 +30,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
   List<ShareLinkView> _links = const <ShareLinkView>[];
   bool _loading = true;
   bool _mutating = false;
+  bool _includeInactive = false;
   String? _error;
 
   @override
@@ -62,7 +63,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
       final views = await ref
           .read(appServicesProvider)
           .webAccess
-          .listShareLinks();
+          .listShareLinks(includeInactive: _includeInactive);
       if (!mounted) {
         return;
       }
@@ -79,6 +80,196 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
         _loading = false;
       });
     }
+  }
+
+  void _setIncludeInactive(bool value) {
+    if (_loading || value == _includeInactive) {
+      return;
+    }
+    setState(() => _includeInactive = value);
+    unawaited(_load());
+  }
+
+  Future<void> _openQr(ShareLinkView view) async {
+    final url = view.urls.isNotEmpty ? view.urls.first : '';
+    if (url.isEmpty) {
+      _snack('Ссылка неактивна — QR-код недоступен');
+      return;
+    }
+    final link = view.link;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final scheme = theme.colorScheme;
+        final screen = MediaQuery.sizeOf(dialogContext);
+        final width = (screen.width - 112).clamp(220.0, 400.0);
+        return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 16,
+          ),
+          icon: Icon(Icons.qr_code_2_rounded, color: scheme.primary),
+          title: const Text('QR-код ссылки'),
+          content: SizedBox(
+            width: width,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    link.fileName,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Semantics(
+                    label: context.tr('QR-код для открытия ссылки'),
+                    image: true,
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: QrImageView(
+                        data: url,
+                        version: QrVersions.auto,
+                        size: 180,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: SelectableText(
+                      url,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontFamily: 'monospace'),
+                    ),
+                  ),
+                  if (link.hasPassword) ...<Widget>[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(
+                          Icons.lock_rounded,
+                          size: 16,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Ссылка защищена паролем: сообщите пароль получателю отдельно — в QR-коде его нет.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            FilledButton.tonalIcon(
+              onPressed: () => unawaited(_copy(url)),
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              label: const Text('Копировать ссылку'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _openJournal(ShareLinkView view) async {
+    final link = view.link;
+    final entries = link.accessLog.reversed.toList(growable: false);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final scheme = theme.colorScheme;
+        final screen = MediaQuery.sizeOf(dialogContext);
+        final width = (screen.width - 112).clamp(220.0, 460.0);
+        final height = (screen.height - 300).clamp(180.0, 380.0);
+        return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 16,
+          ),
+          icon: Icon(Icons.history_rounded, color: scheme.primary),
+          title: const Text('Журнал доступа'),
+          content: SizedBox(
+            width: width,
+            height: height,
+            child: entries.isEmpty
+                ? Center(
+                    child: Text(
+                      'Журнал доступа пока пуст',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: entries.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (_, index) {
+                      final entry = entries[index];
+                      final label = _accessEventLabel(
+                        dialogContext,
+                        entry.event,
+                      );
+                      final subtitle = StringBuffer(
+                        formatDateTime(entry.at.toLocal()),
+                      );
+                      final ip = entry.ip;
+                      if (ip != null && ip.isNotEmpty) {
+                        subtitle.write(' · IP $ip');
+                      }
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          _iconForAccessEvent(entry.event),
+                          size: 20,
+                          color: scheme.primary,
+                        ),
+                        title: Text(label),
+                        subtitle: Text(
+                          subtitle.toString(),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Закрыть'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _copy(String url) async {
@@ -231,11 +422,32 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
   Widget _buildLinkCard(ShareLinkView view, ThemeData theme) {
     final scheme = theme.colorScheme;
     final link = view.link;
+    final now = DateTime.now().toUtc();
+    final active = link.isActive(now);
     final url = view.urls.isNotEmpty ? view.urls.first : '';
     final expires = formatDateTime(link.expiresAt.toLocal());
     final downloads = link.isUnlimited
         ? 'Скачано: ${link.downloadCount} · без ограничения'
         : 'Скачано: ${link.downloadCount} из ${link.maxDownloads}';
+    final lastAccessAt = link.lastAccessAt;
+    final lastAccessIp = link.lastAccessIp;
+    final lockedWarning =
+        view.locked ||
+        link.failedUnlockCount >= ShareLinkService.maxConsecutiveFailedUnlocks;
+    String? effectiveReason = link.revokedReason;
+    if (effectiveReason == null) {
+      if (link.revoked) {
+        effectiveReason = ShareLinkRevokeReason.manual;
+      } else if (link.isExpired(now)) {
+        effectiveReason = ShareLinkRevokeReason.expired;
+      } else if (!link.isUnlimited && link.downloadCount >= link.maxDownloads) {
+        effectiveReason = ShareLinkRevokeReason.limit;
+      }
+    }
+    final reason = effectiveReason;
+    final reasonLabel = reason == null
+        ? context.tr('Неактивна')
+        : _revokeReasonLabel(context, reason);
     return Card(
       elevation: 0,
       color: scheme.surfaceContainerLow,
@@ -248,7 +460,10 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(_iconForCategory(link.category), color: scheme.primary),
+                Icon(
+                  _iconForCategory(link.category),
+                  color: active ? scheme.primary : scheme.onSurfaceVariant,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -258,6 +473,45 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
                     style: theme.textTheme.titleSmall,
                   ),
                 ),
+                if (link.hasPassword) ...<Widget>[
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: context.tr('Ссылка защищена паролем'),
+                    child: Icon(
+                      Icons.lock_rounded,
+                      size: 18,
+                      color: active ? scheme.primary : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: <Widget>[
+                if (link.hasPassword)
+                  _InfoBadge(
+                    icon: Icons.lock_outline_rounded,
+                    label: context.tr('Пароль'),
+                    background: scheme.secondaryContainer,
+                    foreground: scheme.onSecondaryContainer,
+                  ),
+                if (!active)
+                  _InfoBadge(
+                    icon: Icons.block_rounded,
+                    label: reasonLabel,
+                    background: scheme.errorContainer,
+                    foreground: scheme.onErrorContainer,
+                  ),
+                if (active && lockedWarning)
+                  _InfoBadge(
+                    icon: Icons.lock_clock_rounded,
+                    label: context.tr('Временная блокировка'),
+                    background: scheme.tertiaryContainer,
+                    foreground: scheme.onTertiaryContainer,
+                  ),
               ],
             ),
             const SizedBox(height: 6),
@@ -273,22 +527,87 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
                 color: scheme.onSurfaceVariant,
               ),
             ),
+            if (lastAccessAt != null)
+              Text(
+                'Последний доступ: ${formatDateTime(lastAccessAt.toLocal())}'
+                '${lastAccessIp != null && lastAccessIp.isNotEmpty ? ' · IP $lastAccessIp' : ''}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            if (link.hasPassword)
+              Text(
+                'Разблокировок: ${link.unlockCount} · '
+                'ошибок ввода: ${link.failedUnlockCount} · '
+                '${link.sessionTtlMinutes == 0 ? 'сессия до конца ссылки' : 'сессия ${link.sessionTtlMinutes} мин'}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            if (!active && link.revokedAt != null)
+              Text(
+                'Причина: $reasonLabel · '
+                '${formatDateTime(link.revokedAt!.toLocal())}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            if (active && lockedWarning) ...<Widget>[
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: scheme.error,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Временная блокировка ввода пароля после серии неверных попыток.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: <Widget>[
                 FilledButton.tonalIcon(
-                  onPressed: url.isEmpty ? null : () => unawaited(_copy(url)),
+                  onPressed: url.isEmpty || !active
+                      ? null
+                      : () => unawaited(_copy(url)),
                   icon: const Icon(Icons.copy_rounded, size: 18),
                   label: const Text('Копировать ссылку'),
                 ),
                 TextButton.icon(
-                  onPressed: _mutating ? null : () => unawaited(_revoke(view)),
-                  icon: const Icon(Icons.link_off_rounded, size: 18),
-                  label: const Text('Отозвать'),
-                  style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  onPressed: url.isEmpty || !active
+                      ? null
+                      : () => unawaited(_openQr(view)),
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  label: const Text('QR-код'),
                 ),
+                TextButton.icon(
+                  onPressed: () => unawaited(_openJournal(view)),
+                  icon: const Icon(Icons.history_rounded, size: 18),
+                  label: const Text('Журнал'),
+                ),
+                if (active)
+                  TextButton.icon(
+                    onPressed: _mutating
+                        ? null
+                        : () => unawaited(_revoke(view)),
+                    icon: const Icon(Icons.link_off_rounded, size: 18),
+                    label: const Text('Отозвать'),
+                    style: TextButton.styleFrom(foregroundColor: scheme.error),
+                  ),
               ],
             ),
           ],
@@ -346,8 +665,10 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Нет активных временных ссылок. Создайте ссылку на файл из '
-                'индекса синхронизации.',
+                _includeInactive
+                    ? 'Временных ссылок пока нет.'
+                    : 'Нет активных временных ссылок. Создайте ссылку на файл '
+                          'из индекса синхронизации.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium,
               ),
@@ -384,7 +705,7 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
     final scheme = theme.colorScheme;
     final screen = MediaQuery.sizeOf(context);
     final width = (screen.width - 112).clamp(220.0, 540.0);
-    final height = (screen.height - 340).clamp(200.0, 400.0);
+    final height = (screen.height - 280).clamp(220.0, 460.0);
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       icon: Icon(Icons.link_rounded, color: scheme.primary),
@@ -403,7 +724,22 @@ class _ShareLinksDialogState extends ConsumerState<ShareLinksDialog> {
                 color: scheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 10),
+            SwitchListTile(
+              key: const Key('share_links_include_inactive'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Показать неактивные'),
+              subtitle: Text(
+                'Отозванные, истёкшие и исчерпавшие лимит',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              value: _includeInactive,
+              onChanged: _loading ? null : _setIncludeInactive,
+            ),
+            const SizedBox(height: 4),
             Expanded(child: _buildBody(theme, scheme)),
           ],
         ),
@@ -440,12 +776,17 @@ class _CreateShareLinkDialog extends ConsumerStatefulWidget {
 class _CreateShareLinkDialogState
     extends ConsumerState<_CreateShareLinkDialog> {
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
   List<FileIndexEntry> _entries = const <FileIndexEntry>[];
   FileIndexEntry? _selected;
   Duration _ttl = const Duration(hours: 24);
   int _maxDownloads = 0;
+  bool _passwordEnabled = false;
+  bool _obscurePassword = true;
+  int _sessionTtlMinutes = ShareLinkService.defaultSessionTtlMinutes;
   bool _loadingEntries = true;
   bool _creating = false;
+  bool _tlsActive = false;
   String? _entriesError;
   String? _createError;
 
@@ -454,12 +795,33 @@ class _CreateShareLinkDialogState
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadEntries());
+      unawaited(_loadTransportSecurity());
     });
+  }
+
+  Future<void> _loadTransportSecurity() async {
+    if (!mounted) {
+      return;
+    }
+    final web = ref.read(appServicesProvider).webAccess;
+    var secure = web.isTlsActive;
+    if (!secure && !web.isRunning) {
+      try {
+        secure = await web.isTlsEnabled();
+      } catch (_) {
+        secure = false;
+      }
+    }
+    if (!mounted || _tlsActive == secure) {
+      return;
+    }
+    setState(() => _tlsActive = secure);
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
@@ -516,6 +878,12 @@ class _CreateShareLinkDialogState
     if (entry == null || _creating) {
       return;
     }
+    final password = _passwordEnabled ? _passwordController.text : null;
+    final passwordError = ShareLinkService.passwordValidationError(password);
+    if (passwordError != null) {
+      setState(() => _createError = passwordError);
+      return;
+    }
     setState(() {
       _creating = true;
       _createError = null;
@@ -529,6 +897,8 @@ class _CreateShareLinkDialogState
             category: entry.category,
             ttl: _ttl,
             maxDownloads: _maxDownloads,
+            password: password,
+            sessionTtlMinutes: _sessionTtlMinutes,
           );
       if (!mounted) {
         return;
@@ -636,115 +1006,229 @@ class _CreateShareLinkDialogState
     final scheme = theme.colorScheme;
     final screen = MediaQuery.sizeOf(context);
     final width = (screen.width - 112).clamp(220.0, 500.0);
-    final height = (screen.height - 280).clamp(240.0, 460.0);
+    final maxHeight = (screen.height - 280).clamp(220.0, 520.0);
+    final entriesHeight = (screen.height * 0.22).clamp(110.0, 200.0);
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       icon: const Icon(Icons.add_link_rounded),
       title: const Text('Новая ссылка на файл'),
       content: SizedBox(
         width: width,
-        height: height,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            TextField(
-              controller: _searchController,
-              onChanged: (_) {
-                if (mounted) {
-                  setState(() {});
-                }
-              },
-              decoration: InputDecoration(
-                labelText: context.tr('Поиск файла'),
-                hintText: context.tr('Начните вводить имя или путь'),
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: context.tr('Очистить'),
-                        onPressed: () {
-                          setState(() => _searchController.clear());
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                TextField(
+                  controller: _searchController,
+                  onChanged: (_) {
+                    if (mounted) {
+                      setState(() {});
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: context.tr('Поиск файла'),
+                    hintText: context.tr('Начните вводить имя или путь'),
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: context.tr('Очистить'),
+                            onPressed: () {
+                              setState(() => _searchController.clear());
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: entriesHeight,
+                  child: _buildEntries(theme, scheme),
+                ),
+                if (_selected != null) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Выбран файл: ${_selected!.relativePath}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.primary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                DropdownButtonFormField<Duration>(
+                  initialValue: _ttl,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Срок действия'),
+                    prefixIcon: const Icon(Icons.schedule_rounded),
+                  ),
+                  items: const <DropdownMenuItem<Duration>>[
+                    DropdownMenuItem<Duration>(
+                      value: Duration(minutes: 5),
+                      child: Text('5 минут'),
+                    ),
+                    DropdownMenuItem<Duration>(
+                      value: Duration(hours: 1),
+                      child: Text('1 час'),
+                    ),
+                    DropdownMenuItem<Duration>(
+                      value: Duration(hours: 24),
+                      child: Text('24 часа'),
+                    ),
+                    DropdownMenuItem<Duration>(
+                      value: Duration(days: 7),
+                      child: Text('7 дней'),
+                    ),
+                  ],
+                  onChanged: _creating
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _ttl = value);
+                          }
                         },
-                        icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  initialValue: _maxDownloads,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Лимит скачиваний'),
+                    prefixIcon: const Icon(Icons.download_for_offline_outlined),
+                  ),
+                  items: const <DropdownMenuItem<int>>[
+                    DropdownMenuItem<int>(value: 1, child: Text('1 раз')),
+                    DropdownMenuItem<int>(value: 3, child: Text('3 раза')),
+                    DropdownMenuItem<int>(
+                      value: 0,
+                      child: Text('Без ограничения'),
+                    ),
+                  ],
+                  onChanged: _creating
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _maxDownloads = value);
+                          }
+                        },
+                ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  key: const Key('share_link_password_switch'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Защитить паролем'),
+                  subtitle: Text(
+                    'Пароль вводится на странице ссылки и не попадает в QR-код',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  value: _passwordEnabled,
+                  onChanged: _creating
+                      ? null
+                      : (value) {
+                          setState(() {
+                            _passwordEnabled = value;
+                            if (!value) {
+                              _passwordController.clear();
+                              _obscurePassword = true;
+                            }
+                          });
+                        },
+                ),
+                if (_passwordEnabled) ...<Widget>[
+                  const SizedBox(height: 4),
+                  TextField(
+                    key: const Key('share_link_password_field'),
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    enabled: !_creating,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    autofillHints: const <String>[AutofillHints.newPassword],
+                    onChanged: (_) {
+                      if (_createError != null) {
+                        setState(() => _createError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: context.tr('Пароль (от 8 до 128 символов)'),
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? context.tr('Показать пароль')
+                            : context.tr('Скрыть пароль'),
+                        onPressed: () {
+                          setState(() => _obscurePassword = !_obscurePassword);
+                        },
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                       ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(child: _buildEntries(theme, scheme)),
-            if (_selected != null) ...<Widget>[
-              const SizedBox(height: 6),
-              Text(
-                'Выбран файл: ${_selected!.relativePath}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.primary,
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            DropdownButtonFormField<Duration>(
-              initialValue: _ttl,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: context.tr('Срок действия'),
-                prefixIcon: const Icon(Icons.schedule_rounded),
-              ),
-              items: const <DropdownMenuItem<Duration>>[
-                DropdownMenuItem<Duration>(
-                  value: Duration(minutes: 5),
-                  child: Text('5 минут'),
-                ),
-                DropdownMenuItem<Duration>(
-                  value: Duration(hours: 1),
-                  child: Text('1 час'),
-                ),
-                DropdownMenuItem<Duration>(
-                  value: Duration(hours: 24),
-                  child: Text('24 часа'),
-                ),
-                DropdownMenuItem<Duration>(
-                  value: Duration(days: 7),
-                  child: Text('7 дней'),
-                ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Пароль хранится только в виде хеша и не попадает в QR-код. '
+                    'Получатель введёт его на странице ссылки.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (!_tlsActive) ...<Widget>[
+                    const SizedBox(height: 6),
+                    const _PlainHttpShareWarning(
+                      key: Key('share_link_plain_http_warning_create'),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int>(
+                    key: const Key('share_link_session_ttl'),
+                    initialValue: _sessionTtlMinutes,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: context.tr('Сессия после ввода пароля'),
+                      prefixIcon: const Icon(Icons.lock_clock_outlined),
+                    ),
+                    items: const <DropdownMenuItem<int>>[
+                      DropdownMenuItem<int>(value: 5, child: Text('5 минут')),
+                      DropdownMenuItem<int>(value: 15, child: Text('15 минут')),
+                      DropdownMenuItem<int>(value: 30, child: Text('30 минут')),
+                      DropdownMenuItem<int>(value: 60, child: Text('1 час')),
+                      DropdownMenuItem<int>(
+                        value: 0,
+                        child: Text('До конца ссылки'),
+                      ),
+                    ],
+                    onChanged: _creating
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _sessionTtlMinutes = value);
+                            }
+                          },
+                  ),
+                ],
+                if (_createError != null) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(
+                    _createError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
+                  ),
+                ],
               ],
-              onChanged: _creating
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() => _ttl = value);
-                      }
-                    },
             ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<int>(
-              initialValue: _maxDownloads,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: context.tr('Лимит скачиваний'),
-                prefixIcon: const Icon(Icons.download_for_offline_outlined),
-              ),
-              items: const <DropdownMenuItem<int>>[
-                DropdownMenuItem<int>(value: 1, child: Text('1 раз')),
-                DropdownMenuItem<int>(value: 3, child: Text('3 раза')),
-                DropdownMenuItem<int>(value: 0, child: Text('Без ограничения')),
-              ],
-              onChanged: _creating
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() => _maxDownloads = value);
-                      }
-                    },
-            ),
-            if (_createError != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(
-                _createError!,
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
       actions: <Widget>[
@@ -845,6 +1329,55 @@ class _ShareLinkResultDialogState extends State<_ShareLinkResultDialog> {
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+              if (link.hasPassword) ...<Widget>[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        Icons.lock_rounded,
+                        size: 18,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              'Ссылка защищена паролем',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Сообщите пароль получателю отдельно: он не '
+                              'содержится в QR-коде и не показывается здесь.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!widget.created.tlsActive) ...<Widget>[
+                  const SizedBox(height: 8),
+                  const _PlainHttpShareWarning(
+                    key: Key('share_link_plain_http_warning_result'),
+                  ),
+                ],
+              ],
               const SizedBox(height: 12),
               if (url.isNotEmpty)
                 Container(
@@ -904,5 +1437,149 @@ class _ShareLinkResultDialogState extends State<_ShareLinkResultDialog> {
         ),
       ],
     );
+  }
+}
+
+/// Честное предупреждение для парольных ссылок по открытому HTTP: пароль и
+/// cookie сессии передаются по локальной сети без шифрования.
+class _PlainHttpShareWarning extends StatelessWidget {
+  const _PlainHttpShareWarning({super.key});
+
+  static const String message =
+      'Пароль и cookie передаются по сети; без HTTPS в локальной сети трафик '
+      'не шифруется — включите HTTPS в настройках веб-доступа.';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: scheme.onErrorContainer,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onErrorContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoBadge extends StatelessWidget {
+  const _InfoBadge({
+    required this.icon,
+    required this.label,
+    required this.background,
+    required this.foreground,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: label,
+      child: ExcludeSemantics(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 13, color: foreground),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+IconData _iconForAccessEvent(String event) {
+  switch (event) {
+    case ShareLinkAccessEvent.unlocked:
+      return Icons.lock_open_rounded;
+    case ShareLinkAccessEvent.download:
+      return Icons.download_rounded;
+    case ShareLinkAccessEvent.denied:
+      return Icons.password_rounded;
+    case ShareLinkAccessEvent.locked:
+      return Icons.lock_clock_rounded;
+    case ShareLinkAccessEvent.revoked:
+      return Icons.link_off_rounded;
+    case ShareLinkAccessEvent.expired:
+      return Icons.timer_off_outlined;
+    default:
+      return Icons.history_rounded;
+  }
+}
+
+String _revokeReasonLabel(BuildContext context, String reason) {
+  switch (reason) {
+    case ShareLinkRevokeReason.manual:
+      return context.tr('Отозвана');
+    case ShareLinkRevokeReason.limit:
+      return context.tr('Лимит скачиваний исчерпан');
+    case ShareLinkRevokeReason.expired:
+      return context.tr('Срок действия истёк');
+    case ShareLinkRevokeReason.locked:
+      return context.tr('Заблокирована');
+    case ShareLinkRevokeReason.replaced:
+      return context.tr('Заменена');
+    default:
+      return context.tr('Неактивна');
+  }
+}
+
+String _accessEventLabel(BuildContext context, String event) {
+  switch (event) {
+    case ShareLinkAccessEvent.unlocked:
+      return context.tr('Разблокировка');
+    case ShareLinkAccessEvent.download:
+      return context.tr('Скачивание');
+    case ShareLinkAccessEvent.denied:
+      return context.tr('Неверный пароль');
+    case ShareLinkAccessEvent.locked:
+      return context.tr('Блокировка');
+    case ShareLinkAccessEvent.revoked:
+      return context.tr('Отзыв ссылки');
+    case ShareLinkAccessEvent.expired:
+      return context.tr('Срок действия истёк');
+    default:
+      return event;
   }
 }

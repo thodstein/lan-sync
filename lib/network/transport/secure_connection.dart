@@ -20,6 +20,15 @@ typedef MethodHandler = FutureOr<Map<String, dynamic>> Function(
   Map<String, dynamic> params,
 );
 
+/// Минимальный сигнал отмены передачи, который транспорт проверяет во время
+/// ожидания слива буфера сокета (реализуется [TransferControl]).
+abstract interface class TransferCancelSignal {
+  bool get isCancelled;
+  String get cancellationMessage;
+  Future<void> get whenCancelled;
+  void throwIfCancelled();
+}
+
 /// Информация об удалённой стороне установленного соединения.
 class SecurePeerInfo {
   const SecurePeerInfo({
@@ -52,21 +61,71 @@ class SecureConnection {
     String? expectedDeviceId,
     BandwidthLimiter? bandwidthLimiter,
     Duration handshakeTimeout = LanSyncProtocol.handshakeTimeout,
-  })  : _channel = channel,
-        _crypto = crypto,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _lookupPairedPeer = lookupPairedPeer,
-        _isServer = isServer,
-        _expectedDeviceId = expectedDeviceId,
-        _bandwidthLimiter = bandwidthLimiter,
-        _handshakeTimeout = handshakeTimeout {
+    int Function()? bufferedAmountProvider,
+    int maxBufferedBytes = defaultMaxBufferedBytes,
+    Duration backpressurePollInterval = const Duration(milliseconds: 25),
+    Duration backpressureTimeout = const Duration(seconds: 60),
+  }) : _channel = channel,
+       _crypto = crypto,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _lookupPairedPeer = lookupPairedPeer,
+       _isServer = isServer,
+       _expectedDeviceId = expectedDeviceId,
+       _bandwidthLimiter = bandwidthLimiter,
+       _handshakeTimeout = handshakeTimeout,
+       _bufferedAmountProvider = bufferedAmountProvider,
+       maxBufferedBytes = maxBufferedBytes,
+       backpressurePollInterval = backpressurePollInterval,
+       backpressureTimeout = backpressureTimeout {
     _handshakeTimer = Timer(_handshakeTimeout, () {
       _failHandshake('Тайм-аут рукопожатия');
     });
     unawaited(_runReadLoop());
     if (!_isServer) {
       unawaited(_startClientHandshake());
+    }
+  }
+
+  /// Порог исходящего буфера по умолчанию (16 МиБ), после которого отправка
+  /// кадра чанка ждёт слива сокета, чтобы не копить данные в памяти.
+  static const int defaultMaxBufferedBytes = 16 * 1024 * 1024;
+
+  /// Порог исходящего буфера (байт). 0 или отрицательное значение отключает
+  /// ожидание backpressure.
+  int maxBufferedBytes;
+
+  /// Интервал опроса буфера сокета во время ожидания.
+  Duration backpressurePollInterval;
+
+  /// Максимальное время ожидания слива буфера; по истечении бросается
+  /// [FileTransferException] с понятной причиной.
+  Duration backpressureTimeout;
+
+  int Function()? _bufferedAmountProvider;
+
+  /// Провайдер фактического объёма буфера исходящих данных WebSocket.
+  ///
+  /// `WebSocketChannel` из `web_socket_channel` 3.x не предоставляет
+  /// `bufferedAmount` (он доступен только у `dart:io` `WebSocket`), поэтому
+  /// транспорт принимает провайдер извне. Пока провайдер не задан, считается,
+  /// что буфер пуст (loopback/небольшие передачи не тормозятся искусственно).
+  int Function()? get bufferedAmountProvider => _bufferedAmountProvider;
+  set bufferedAmountProvider(int Function()? provider) {
+    _bufferedAmountProvider = provider;
+  }
+
+  /// Текущее значение буфера исходящих данных в байтах (0, если неизвестно).
+  int get bufferedAmount {
+    final provider = _bufferedAmountProvider;
+    if (provider == null) {
+      return 0;
+    }
+    try {
+      final value = provider();
+      return value > 0 ? value : 0;
+    } catch (_) {
+      return 0;
     }
   }
 
@@ -81,7 +140,8 @@ class SecureConnection {
 
   BandwidthLimiter? _bandwidthLimiter;
 
-  final Completer<SecurePeerInfo> _handshakeCompleter = Completer<SecurePeerInfo>();
+  final Completer<SecurePeerInfo> _handshakeCompleter =
+      Completer<SecurePeerInfo>();
   final Completer<void> _doneCompleter = Completer<void>();
   final Map<int, Completer<Map<String, dynamic>>> _pending =
       <int, Completer<Map<String, dynamic>>>{};
@@ -124,7 +184,8 @@ class SecureConnection {
   /// Поток входящих расшифрованных чанков (синхронная доставка).
   Stream<ChunkFrame> get incomingChunks => _incomingChunksController.stream;
 
-  set bandwidthLimiter(BandwidthLimiter? limiter) => _bandwidthLimiter = limiter;
+  set bandwidthLimiter(BandwidthLimiter? limiter) =>
+      _bandwidthLimiter = limiter;
   BandwidthLimiter? get bandwidthLimiter => _bandwidthLimiter;
 
   /// Регистрирует обработчик RPC-метода.
@@ -167,16 +228,23 @@ class SecureConnection {
       return;
     }
     if (raw is! List<int>) {
-      _shutdown(error: const LanHandshakeException('Получен незашифрованный кадр после рукопожатия'));
+      _shutdown(
+        error: const LanHandshakeException(
+          'Получен незашифрованный кадр после рукопожатия',
+        ),
+      );
       return;
     }
-    final Uint8List envelope =
-        raw is Uint8List ? raw : Uint8List.fromList(raw);
+    final Uint8List envelope = raw is Uint8List ? raw : Uint8List.fromList(raw);
     List<int> plaintext;
     try {
       plaintext = await _crypto.decryptBytes(envelope, key);
     } catch (_) {
-      _shutdown(error: const LanHandshakeException('Не удалось расшифровать кадр (неверный ключ или повреждение)'));
+      _shutdown(
+        error: const LanHandshakeException(
+          'Не удалось расшифровать кадр (неверный ключ или повреждение)',
+        ),
+      );
       return;
     }
     if (plaintext.isEmpty) {
@@ -452,7 +520,9 @@ class SecureConnection {
   Future<void> _clientHandleAck(Map<String, dynamic> ack) async {
     try {
       if (ack['type'] == 'hello_reject') {
-        _failHandshake('Сервер отклонил подключение: ${ack['reason'] ?? 'причина не указана'}');
+        _failHandshake(
+          'Сервер отклонил подключение: ${ack['reason'] ?? 'причина не указана'}',
+        );
         return;
       }
       if (ack['type'] != 'hello_ack') {
@@ -656,8 +726,63 @@ class SecureConnection {
     }
   }
 
-  /// Шифрует и отправляет чанк файла (с учётом Token Bucket лимита).
-  Future<void> sendChunkFrame(Map<String, dynamic> header, List<int> data) async {
+  /// Ждёт, пока объём исходящего буфера сокета опустится до допустимого.
+  ///
+  /// Пока данных в буфере больше [maxBufferedBytes], кадр не шифруется и не
+  /// добавляется в sink. Во время ожидания проверяются отмена передачи,
+  /// закрытие соединения и таймаут [backpressureTimeout].
+  Future<void> _waitForSendBuffer(TransferCancelSignal? control) async {
+    final provider = _bufferedAmountProvider;
+    if (provider == null || maxBufferedBytes <= 0) {
+      return;
+    }
+    int current() {
+      try {
+        final value = provider();
+        return value > 0 ? value : 0;
+      } catch (_) {
+        return 0;
+      }
+    }
+
+    if (current() <= maxBufferedBytes) {
+      return;
+    }
+    final watch = Stopwatch()..start();
+    final poll = backpressurePollInterval > Duration.zero
+        ? backpressurePollInterval
+        : const Duration(milliseconds: 10);
+    while (current() > maxBufferedBytes) {
+      if (_closed) {
+        throw const LanHandshakeException('Соединение закрыто');
+      }
+      control?.throwIfCancelled();
+      if (backpressureTimeout > Duration.zero &&
+          watch.elapsed >= backpressureTimeout) {
+        throw FileTransferException(
+          'Таймаут отправки: буфер сокета переполнен '
+          '(${current()} байт при пороге $maxBufferedBytes)',
+        );
+      }
+      await Future.any<void>(<Future<void>>[
+        Future<void>.delayed(poll),
+        _doneCompleter.future,
+        if (control != null) control.whenCancelled,
+      ]);
+    }
+    if (_closed) {
+      throw const LanHandshakeException('Соединение закрыто');
+    }
+    control?.throwIfCancelled();
+  }
+
+  /// Шифрует и отправляет чанк файла (с учётом Token Bucket лимита и
+  /// backpressure исходящего буфера сокета).
+  Future<void> sendChunkFrame(
+    Map<String, dynamic> header,
+    List<int> data, {
+    TransferCancelSignal? control,
+  }) async {
     if (!_handshakeCompleter.isCompleted) {
       await handshakeFuture;
     }
@@ -674,14 +799,17 @@ class SecureConnection {
     if (_closed) {
       throw const LanHandshakeException('Соединение закрыто');
     }
+    await _waitForSendBuffer(control);
+    if (_closed) {
+      throw const LanHandshakeException('Соединение закрыто');
+    }
+    control?.throwIfCancelled();
     _channel.sink.add(envelope);
   }
 
   /// Закрывает соединение и освобождает ресурсы.
   Future<void> close({String? reason}) async {
-    _shutdown(
-      error: LanHandshakeException(reason ?? 'Соединение закрыто'),
-    );
+    _shutdown(error: LanHandshakeException(reason ?? 'Соединение закрыто'));
     await _closeSink();
   }
 

@@ -95,11 +95,9 @@ Future<int> _userVersion(AppDatabase db) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'миграция v1 → v9: все таблицы, колонки и индексы создаются, сиды на месте',
-    () async {
-      final db = _openLegacy(<String>[
-        '''
+  test('миграция v1 → v10: все таблицы, колонки и индексы создаются, сиды на месте', () async {
+    final db = _openLegacy(<String>[
+      '''
 CREATE TABLE app_settings (
   id INTEGER NOT NULL DEFAULT 1,
   battery_threshold INTEGER NOT NULL DEFAULT 20,
@@ -110,7 +108,7 @@ CREATE TABLE app_settings (
   clipboard_auto_clear_seconds INTEGER NOT NULL DEFAULT 30,
   PRIMARY KEY (id)
 )''',
-        '''
+      '''
 CREATE TABLE password_entries (
   id TEXT NOT NULL PRIMARY KEY,
   title TEXT NOT NULL DEFAULT '',
@@ -121,7 +119,7 @@ CREATE TABLE password_entries (
   updated_at INTEGER NOT NULL,
   is_deleted INTEGER NOT NULL DEFAULT 0
 )''',
-        '''
+      '''
 CREATE TABLE contact_records (
   id TEXT NOT NULL PRIMARY KEY,
   display_name TEXT NOT NULL DEFAULT '',
@@ -134,114 +132,113 @@ CREATE TABLE contact_records (
   updated_at INTEGER NOT NULL,
   is_deleted INTEGER NOT NULL DEFAULT 0
 )''',
-        _legacyPairedDevices,
-        _legacySyncRules,
-        _legacyIgnorePatterns,
-        'PRAGMA user_version = 1;',
-      ]);
-      try {
-        final settings = await db.getSettings();
-        expect(settings.batteryThreshold, 20);
-        expect(await _userVersion(db), 9);
+      _legacyPairedDevices,
+      _legacySyncRules,
+      _legacyIgnorePatterns,
+      'PRAGMA user_version = 1;',
+    ]);
+    try {
+      final settings = await db.getSettings();
+      expect(settings.batteryThreshold, 20);
+      expect(await _userVersion(db), 10);
 
-        final tables =
-            (await db
-                    .customSelect(
-                      "SELECT name FROM sqlite_master WHERE type='table'",
-                    )
-                    .get())
-                .map((row) => '${row.data['name']}')
-                .toSet();
-        expect(
-          tables,
-          containsAll(<String>[
-            'totp_entries',
-            'password_histories',
-            'passkey_entries',
-            'vault_notes',
-            'vault_note_attachments',
-            'remote_queue_entries',
-            'notification_entries',
-            'transfer_history',
-            'chat_messages',
-          ]),
-        );
+      final tables =
+          (await db
+                  .customSelect(
+                    "SELECT name FROM sqlite_master WHERE type='table'",
+                  )
+                  .get())
+              .map((row) => '${row.data['name']}')
+              .toSet();
+      expect(
+        tables,
+        containsAll(<String>[
+          'totp_entries',
+          'password_histories',
+          'passkey_entries',
+          'vault_notes',
+          'vault_note_attachments',
+          'remote_queue_entries',
+          'notification_entries',
+          'transfer_history',
+          'chat_messages',
+        ]),
+      );
 
-        expect(
-          await _columns(db, 'password_entries'),
-          containsAll(<String>['category', 'tags', 'is_favorite']),
-        );
-        expect(
-          await _columns(db, 'contact_records'),
-          containsAll(<String>[
-            'address',
-            'birthday',
-            'website',
-            'groups_json',
-            'photo_base64',
-          ]),
-        );
-        expect(
-          await _columns(db, 'app_settings'),
-          contains('parallel_transfers'),
-        );
-        expect(await _columns(db, 'chat_messages'), contains('edited_at'));
-        expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
-        expect(
-          await _columns(db, 'transfer_history'),
-          containsAll(<String>[
-            'id',
-            'peer_id',
-            'status',
-            'updated_at',
-            'remote_relative_path',
-          ]),
-        );
+      expect(
+        await _columns(db, 'password_entries'),
+        containsAll(<String>['category', 'tags', 'is_favorite']),
+      );
+      expect(
+        await _columns(db, 'contact_records'),
+        containsAll(<String>[
+          'address',
+          'birthday',
+          'website',
+          'groups_json',
+          'photo_base64',
+        ]),
+      );
+      expect(
+        await _columns(db, 'app_settings'),
+        contains('parallel_transfers'),
+      );
+      expect(await _columns(db, 'chat_messages'), contains('edited_at'));
+      expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
+      expect(
+        await _columns(db, 'transfer_history'),
+        containsAll(<String>[
+          'id',
+          'peer_id',
+          'status',
+          'updated_at',
+          'remote_relative_path',
+        ]),
+      );
 
-        // Сиды: 6 категорий правил и ignore-паттерны по умолчанию.
-        final rules = await db.getRules();
-        expect(rules.length, 6);
-        expect(await db.getIgnorePatterns(), isNotEmpty);
+      // Сиды: 6 категорий правил и ignore-паттерны по умолчанию.
+      final rules = await db.getRules();
+      expect(rules.length, 6);
+      expect(await db.getIgnorePatterns(), isNotEmpty);
 
-        // Новые операции работают после миграции.
-        await db.upsertPairedDevice(
-          name: 'OldPhone',
-          platform: 'android',
-          publicKey: 'legacy-key',
-          lastIp: '127.0.0.1',
-          port: 48720,
-        );
-        final paired = (await db.getPairedDevices()).single;
-        expect(paired.lastSyncAt, isNull);
-        await db.renamePairedDevice(paired.id, 'NewPhone');
-        final syncedAt = DateTime.utc(2026, 12, 23, 1, 2, 3);
-        await db.setPairedDeviceLastSync(paired.id, syncedAt);
-        final renamed = (await db.getPairedDevices()).single;
-        expect(renamed.name, 'NewPhone');
-        expect(renamed.lastSyncAt, isNotNull);
+      // Новые операции работают после миграции.
+      await db.upsertPairedDevice(
+        name: 'OldPhone',
+        platform: 'android',
+        publicKey: 'legacy-key',
+        lastIp: '127.0.0.1',
+        port: 48720,
+      );
+      final paired = (await db.getPairedDevices()).single;
+      expect(paired.lastSyncAt, isNull);
+      await db.renamePairedDevice(paired.id, 'NewPhone');
+      final syncedAt = DateTime.utc(2026, 12, 23, 1, 2, 3);
+      await db.setPairedDeviceLastSync(paired.id, syncedAt);
+      final renamed = (await db.getPairedDevices()).single;
+      expect(renamed.name, 'NewPhone');
+      expect(renamed.lastSyncAt, isNotNull);
 
-        await db.upsertTransferHistory(
-          TransferHistoryCompanion.insert(
-            id: 'legacy-transfer',
-            peerName: const Value('OldPhone'),
-            fileName: const Value('doc.pdf'),
-            receivedBytes: const Value(10),
-            totalBytes: const Value(20),
-            status: const Value('completed'),
-            startedAt: DateTime.utc(2026, 12, 23),
-            updatedAt: DateTime.utc(2026, 12, 23),
-          ),
-        );
-        final history = await db.getTransferHistory();
-        expect(history.single.id, 'legacy-transfer');
-      } finally {
-        await db.close();
-      }
-    },
-  );
+      await db.upsertTransferHistory(
+        TransferHistoryCompanion.insert(
+          id: 'legacy-transfer',
+          peerName: const Value('OldPhone'),
+          fileName: const Value('doc.pdf'),
+          receivedBytes: const Value(10),
+          totalBytes: const Value(20),
+          status: const Value('completed'),
+          startedAt: DateTime.utc(2026, 12, 23),
+          updatedAt: DateTime.utc(2026, 12, 23),
+        ),
+      );
+      final history = await db.getTransferHistory();
+      expect(history.single.id, 'legacy-transfer');
+    } finally {
+      await db.close();
+    }
+  });
 
   test(
-    'миграция v5 → v9: edited_at, last_sync_at и transfer_history',
+    'миграция v5 → v10: edited_at, last_sync_at и transfer_history',
     () async {
       final db = _openLegacy(<String>[
         ..._baseLegacyTables,
@@ -269,7 +266,7 @@ CREATE TABLE chat_messages (
         'PRAGMA user_version = 5;',
       ]);
       try {
-        expect(await _userVersion(db), 9);
+        expect(await _userVersion(db), 10);
         expect(await _columns(db, 'chat_messages'), contains('edited_at'));
         expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
         final tables =
@@ -299,7 +296,7 @@ CREATE TABLE chat_messages (
   );
 
   test(
-    'миграция v6 → v9 сохраняет данные и добавляет историю передач',
+    'миграция v6 → v10 сохраняет данные и добавляет историю передач',
     () async {
       final db = _openLegacy(<String>[
         ..._baseLegacyTables,
@@ -308,7 +305,7 @@ CREATE TABLE chat_messages (
         'PRAGMA user_version = 6;',
       ]);
       try {
-        expect(await _userVersion(db), 9);
+        expect(await _userVersion(db), 10);
         expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
         final tables =
             (await db
@@ -349,7 +346,7 @@ CREATE TABLE chat_messages (
     },
   );
 
-  test('миграция v7 → v9 добавляет remote_relative_path, индексы и сохраняет историю', () async {
+  test('миграция v7 → v10 добавляет remote_relative_path, индексы и сохраняет историю', () async {
     final db = _openLegacy(<String>[
       ..._baseLegacyTables,
       _legacyPairedDevices,
@@ -358,7 +355,7 @@ CREATE TABLE chat_messages (
       'PRAGMA user_version = 7;',
     ]);
     try {
-      expect(await _userVersion(db), 9);
+      expect(await _userVersion(db), 10);
       expect(
         await _columns(db, 'transfer_history'),
         contains('remote_relative_path'),

@@ -5,6 +5,7 @@ library;
 
 import '../database/app_database.dart';
 import '../database/db_encryption.dart';
+import '../models/enums.dart';
 import '../models/file_models.dart';
 import '../updates/update_service.dart';
 import '../utils/native_bridge.dart';
@@ -97,6 +98,7 @@ class HealthCheckService {
     Future<SelfHealReport> Function()? selfHealRunner,
     Future<PasswordHealthReport> Function()? vaultHealthProvider,
     Future<bool> Function()? vaultInitializedProvider,
+    Future<SyncEngineSnapshot?> Function()? syncStateProvider,
     DateTime Function()? clock,
   }) : _db = db,
        _selfHealing = selfHealing,
@@ -110,6 +112,7 @@ class HealthCheckService {
            vaultHealthProvider ?? (() => vault.analyzeHealth()),
        _vaultInitializedProvider =
            vaultInitializedProvider ?? (() => vault.isInitialized()),
+       _syncStateProvider = syncStateProvider,
        _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
@@ -121,6 +124,7 @@ class HealthCheckService {
   final Future<SelfHealReport> Function() _selfHealRunner;
   final Future<PasswordHealthReport> Function() _vaultHealthProvider;
   final Future<bool> Function() _vaultInitializedProvider;
+  final Future<SyncEngineSnapshot?> Function()? _syncStateProvider;
   final DateTime Function() _clock;
 
   static Future<int?> _defaultFreeSpace() => NativeBridge.getFreeSpace();
@@ -444,6 +448,110 @@ class HealthCheckService {
         checkedAt: now,
       );
     });
+
+    // 9. Состояние движка синхронизации (если провайдер подключён).
+    final syncStateProvider = _syncStateProvider;
+    if (syncStateProvider != null) {
+      await add('sync_engine', 'Движок синхронизации', () async {
+        final snapshot = await syncStateProvider();
+        if (snapshot == null) {
+          return HealthCheckItem(
+            id: 'sync_engine',
+            title: 'Движок синхронизации',
+            summary: 'Состояние недоступно',
+            status: HealthStatus.warning,
+            details: 'Движок синхронизации ещё не инициализирован.',
+            hint: 'Откройте главный экран и повторите проверку.',
+            checkedAt: now,
+          );
+        }
+        final phase = snapshot.phase;
+        final lastError = snapshot.lastError?.trim() ?? '';
+        final stallReason = snapshot.stallReason?.trim() ?? '';
+        final pauseReason = snapshot.pauseReason?.trim() ?? '';
+        final progressAt = snapshot.lastProgressAt;
+        final progressText = progressAt == null
+            ? 'нет данных'
+            : _formatHealthDateTime(progressAt);
+        final detailsParts = <String>[
+          'Фаза: ${phase.label}.',
+          if (stallReason.isNotEmpty) 'Причина зависания: $stallReason.',
+          if (lastError.isNotEmpty) 'Последняя ошибка: $lastError.',
+          if (pauseReason.isNotEmpty) 'Причина паузы: $pauseReason.',
+          'Последний прогресс: $progressText.',
+          if (snapshot.currentFile != null && snapshot.currentFile!.isNotEmpty)
+            'Текущий файл: ${snapshot.currentFile}.',
+        ];
+        final details = detailsParts.join(' ');
+        if (snapshot.stalled || phase == EnginePhase.error) {
+          return HealthCheckItem(
+            id: 'sync_engine',
+            title: 'Движок синхронизации',
+            summary: snapshot.stalled
+                ? 'Обнаружено зависание синхронизации'
+                : 'Ошибка синхронизации',
+            status: HealthStatus.error,
+            details: details,
+            hint: 'Проверьте соединение и журнал операций; при необходимости запустите синхронизацию повторно.',
+            checkedAt: now,
+          );
+        }
+        if (snapshot.paused ||
+            phase == EnginePhase.paused ||
+            phase == EnginePhase.waitingForCharge ||
+            phase == EnginePhase.lowDisk ||
+            phase == EnginePhase.noPeer) {
+          final String summary;
+          switch (phase) {
+            case EnginePhase.waitingForCharge:
+              summary = 'Ожидание зарядки';
+            case EnginePhase.lowDisk:
+              summary = 'Мало места на диске';
+            case EnginePhase.noPeer:
+              summary = 'Нет сопряжённого устройства';
+            default:
+              summary = snapshot.paused || phase == EnginePhase.paused
+                  ? 'Синхронизация на паузе'
+                  : 'Синхронизация ожидает условий';
+          }
+          return HealthCheckItem(
+            id: 'sync_engine',
+            title: 'Движок синхронизации',
+            summary: summary,
+            status: HealthStatus.warning,
+            details: details,
+            hint: 'Проверьте условия синхронизации и при необходимости снимите паузу.',
+            checkedAt: now,
+          );
+        }
+        if (phase == EnginePhase.idle && lastError.isNotEmpty) {
+          return HealthCheckItem(
+            id: 'sync_engine',
+            title: 'Движок синхронизации',
+            summary: 'Последняя синхронизация завершилась с ошибкой',
+            status: HealthStatus.warning,
+            details: details,
+            hint: 'Откройте журнал операций и центр передач, чтобы повторить проблемную передачу.',
+            checkedAt: now,
+          );
+        }
+        final inProgress =
+            phase == EnginePhase.scanning ||
+            phase == EnginePhase.connecting ||
+            phase == EnginePhase.syncing;
+        return HealthCheckItem(
+          id: 'sync_engine',
+          title: 'Движок синхронизации',
+          summary: inProgress
+              ? 'Синхронизация выполняется'
+              : 'Синхронизация в порядке',
+          status: HealthStatus.ok,
+          details: details,
+          hint: null,
+          checkedAt: now,
+        );
+      });
+    }
 
     return HealthCheckReport(
       generatedAt: now,

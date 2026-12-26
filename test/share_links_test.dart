@@ -39,6 +39,8 @@ Future<FileIndexEntry> _addIndexedFile(
   );
 }
 
+enum _MissingField { value }
+
 void main() {
   group('Безопасные ссылки для скачивания', () {
     test(
@@ -677,5 +679,626 @@ void main() {
         }
       }
     });
+  });
+
+  group('Share Links 2.0: модель, пароль, журнал и причины', () {
+    test('JSON обратно совместим, битые типы безопасны, copyWith сбрасывает nullable', () {
+      final oldJson = <String, dynamic>{
+        'id': 'link-old',
+        'token': 'a' * 32,
+        'relativePath': 'documents/2026/12/report.txt',
+        'category': 'documents',
+        'fileName': 'report.txt',
+        'sizeBytes': 10,
+        'createdAt': '2026-12-22T12:00:00.000Z',
+        'expiresAt': '2026-12-23T12:00:00.000Z',
+        'maxDownloads': 3,
+        'downloadCount': 1,
+        'revoked': false,
+        'lastDownloadedAt': null,
+      };
+      final old = ShareLink.fromJson(oldJson);
+      expect(old.id, 'link-old');
+      expect(old.hasPassword, isFalse);
+      expect(old.password, isNull);
+      expect(old.passwordSetAt, isNull);
+      expect(old.sessionTtlMinutes, ShareLinkService.defaultSessionTtlMinutes);
+      expect(old.revokedAt, isNull);
+      expect(old.revokedReason, isNull);
+      expect(old.lastAccessAt, isNull);
+      expect(old.lastAccessIp, isNull);
+      expect(old.unlockCount, 0);
+      expect(old.failedUnlockCount, 0);
+      expect(old.accessLog, isEmpty);
+      expect(old.isActive(DateTime.utc(2026, 12, 22, 13)), isTrue);
+
+      final weird = ShareLink.fromJson(<String, dynamic>{
+        ...oldJson,
+        'sessionTtlMinutes': 'not-a-number',
+        'revoked': 'yes',
+        'downloadCount': 'oops',
+        'unlockCount': -3,
+        'failedUnlockCount': 'oops',
+        'lastAccessIp': 42,
+        'revokedReason': 'unknown',
+        'revokedAt': 'not-a-date',
+        'password': 'plain-string-not-record',
+        'passwordSetAt': 77,
+        'accessLog': <dynamic>[
+          null,
+          7,
+          <String, dynamic>{'event': 'download'},
+          <String, dynamic>{
+            'at': '2026-12-22T12:05:00Z',
+            'event': 'download',
+            'ip': '10.0.0.1',
+          },
+          <String, dynamic>{'at': 'bad', 'event': 'denied'},
+          <String, dynamic>{'at': '2026-12-22T12:06:00Z', 'event': ''},
+          123,
+          'string-entry',
+        ],
+      });
+      // Невалидный непустой password — fail-closed: флаг passwordBroken,
+      // hasPassword true, ссылка неактивна и не открывается без пароля.
+      expect(weird.password, isNull);
+      expect(weird.passwordBroken, isTrue);
+      expect(weird.hasPassword, isTrue);
+      expect(weird.isActive(DateTime.utc(2026, 12, 22, 13)), isFalse);
+      expect(weird.passwordSetAt, isNull);
+      expect(
+        weird.sessionTtlMinutes,
+        ShareLinkService.defaultSessionTtlMinutes,
+      );
+      expect(weird.revoked, isFalse);
+      expect(weird.downloadCount, 0);
+      expect(weird.unlockCount, 0);
+      expect(weird.failedUnlockCount, 0);
+      expect(weird.lastAccessIp, isNull);
+      expect(weird.revokedReason, isNull);
+      expect(weird.revokedAt, isNull);
+      expect(weird.accessLog, hasLength(1));
+      expect(weird.accessLog.single.event, 'download');
+      expect(weird.accessLog.single.ip, '10.0.0.1');
+      expect(weird.accessLog.single.at, DateTime.utc(2026, 12, 22, 12, 5));
+      // Fail-closed сохраняется после сериализации/повторного чтения.
+      final weirdRoundTrip = ShareLink.fromJson(weird.toJson());
+      expect(weirdRoundTrip.passwordBroken, isTrue);
+      expect(weirdRoundTrip.password, isNull);
+      expect(weirdRoundTrip.hasPassword, isTrue);
+      expect(weirdRoundTrip.isActive(DateTime.utc(2026, 12, 22, 13)), isFalse);
+
+      // Другие варианты повреждённого password тоже fail-closed; отсутствие
+      // поля или null — обычная ссылка без пароля.
+      for (final brokenPassword in <Object?>[
+        'plain-string-not-record',
+        123,
+        <String>['a'],
+        <String, dynamic>{},
+        <String, dynamic>{
+          'algorithm': 'argon2id',
+          'salt': '',
+          'hash': 'aGFzaA==',
+        },
+        <String, dynamic>{
+          'algorithm': '',
+          'salt': 'c2FsdA==',
+          'hash': 'aGFzaA==',
+        },
+        <String, dynamic>{
+          'algorithm': 'argon2id',
+          'salt': 'c2FsdA==',
+          'hash': '',
+        },
+        <String, dynamic>{
+          'algorithm': 'argon2id',
+          'salt': 'c2FsdA==',
+          'hash': 'aGFzaA==',
+          'iterations': 'oops',
+        },
+        <String, dynamic>{
+          'algorithm': 'argon2id',
+          'salt': '!!!not-base64!!!',
+          'hash': 'aGFzaA==',
+        },
+        <String, dynamic>{'algorithm': 'argon2id', 'salt': '', 'hash': ''},
+      ]) {
+        final broken = ShareLink.fromJson(<String, dynamic>{
+          ...oldJson,
+          'password': brokenPassword,
+        });
+        expect(broken.passwordBroken, isTrue, reason: '$brokenPassword');
+        expect(broken.password, isNull, reason: '$brokenPassword');
+        expect(broken.hasPassword, isTrue, reason: '$brokenPassword');
+        expect(
+          broken.isActive(DateTime.utc(2026, 12, 22, 13)),
+          isFalse,
+          reason: '$brokenPassword',
+        );
+      }
+      for (final noPassword in <Object?>[null, _MissingField.value]) {
+        final json = <String, dynamic>{...oldJson};
+        if (noPassword is _MissingField) {
+          json.remove('password');
+        } else {
+          json['password'] = null;
+        }
+        final plain = ShareLink.fromJson(json);
+        expect(plain.passwordBroken, isFalse);
+        expect(plain.password, isNull);
+        expect(plain.hasPassword, isFalse);
+        expect(plain.isActive(DateTime.utc(2026, 12, 22, 13)), isTrue);
+      }
+      expect(old.passwordBroken, isFalse);
+      expect(old.hasPassword, isFalse);
+
+      // Битые обязательные даты не приводят к исключению.
+      final brokenDates = ShareLink.fromJson(<String, dynamic>{
+        'id': 'link-broken',
+        'token': 'b' * 32,
+        'createdAt': 123,
+        'expiresAt': 'bad-date',
+        'relativePath': 'documents/x.txt',
+        'category': 'documents',
+        'fileName': 'x.txt',
+        'sizeBytes': 'oops',
+      });
+      expect(brokenDates.token, 'b' * 32);
+      expect(brokenDates.sizeBytes, 0);
+      expect(brokenDates.expiresAt, brokenDates.createdAt);
+      expect(brokenDates.isActive(DateTime.utc(2026, 1, 1)), isFalse);
+
+      const record = PinHashRecord(
+        algorithm: 'argon2id',
+        saltBase64: 'c2FsdA==',
+        hashBase64: 'aGFzaA==',
+        iterations: 2,
+        memoryKb: 19456,
+        parallelism: 1,
+        hashLength: 32,
+      );
+      final t0 = DateTime.utc(2026, 12, 22, 12);
+      final base = ShareLink(
+        id: 'link-base',
+        token: 'c' * 32,
+        relativePath: 'documents/a.txt',
+        category: 'documents',
+        fileName: 'a.txt',
+        sizeBytes: 12,
+        createdAt: t0,
+        expiresAt: t0.add(const Duration(hours: 1)),
+      );
+      final filled = base.copyWith(
+        downloadCount: 2,
+        lastDownloadedAt: t0,
+        password: record,
+        passwordSetAt: t0,
+        sessionTtlMinutes: 15,
+        revokedAt: t0,
+        revokedReason: ShareLinkRevokeReason.manual,
+        lastAccessAt: t0,
+        lastAccessIp: '10.0.0.5',
+        unlockCount: 4,
+        failedUnlockCount: 1,
+        accessLog: <ShareLinkAccessLogEntry>[
+          ShareLinkAccessLogEntry(at: t0, event: 'unlocked', ip: '10.0.0.5'),
+        ],
+      );
+      expect(filled.hasPassword, isTrue);
+      expect(filled.password!.saltBase64, 'c2FsdA==');
+      expect(filled.passwordSetAt, t0);
+      expect(filled.sessionTtlMinutes, 15);
+      expect(filled.revokedAt, t0);
+      expect(filled.revokedReason, ShareLinkRevokeReason.manual);
+      expect(filled.lastAccessAt, t0);
+      expect(filled.lastAccessIp, '10.0.0.5');
+      expect(filled.lastDownloadedAt, t0);
+      expect(filled.accessLog, hasLength(1));
+
+      // copyWith без nullable-полей сохраняет их (sentinel).
+      final preserved = filled.copyWith(downloadCount: 3);
+      expect(preserved.password, record);
+      expect(preserved.revokedReason, ShareLinkRevokeReason.manual);
+      expect(preserved.lastAccessIp, '10.0.0.5');
+      expect(preserved.lastDownloadedAt, t0);
+      expect(preserved.accessLog, hasLength(1));
+
+      // Явный null сбрасывает nullable-поля.
+      final cleared = filled.copyWith(
+        lastAccessAt: null,
+        lastAccessIp: null,
+        revokedReason: null,
+        revokedAt: null,
+        password: null,
+        passwordSetAt: null,
+        lastDownloadedAt: null,
+      );
+      expect(cleared.hasPassword, isFalse);
+      expect(cleared.password, isNull);
+      expect(cleared.passwordSetAt, isNull);
+      expect(cleared.revokedReason, isNull);
+      expect(cleared.revokedAt, isNull);
+      expect(cleared.lastAccessAt, isNull);
+      expect(cleared.lastAccessIp, isNull);
+      expect(cleared.lastDownloadedAt, isNull);
+      expect(cleared.downloadCount, 2);
+      expect(cleared.sessionTtlMinutes, 15);
+      expect(cleared.unlockCount, 4);
+
+      // Журнал в JSON и обратно.
+      final roundTrip = ShareLink.fromJson(filled.toJson());
+      expect(roundTrip.password!.hashBase64, 'aGFzaA==');
+      expect(roundTrip.passwordSetAt, t0);
+      expect(roundTrip.sessionTtlMinutes, 15);
+      expect(roundTrip.revokedReason, ShareLinkRevokeReason.manual);
+      expect(roundTrip.revokedAt, t0);
+      expect(roundTrip.lastAccessAt, t0);
+      expect(roundTrip.lastAccessIp, '10.0.0.5');
+      expect(roundTrip.unlockCount, 4);
+      expect(roundTrip.failedUnlockCount, 1);
+      expect(roundTrip.accessLog.single.event, 'unlocked');
+    });
+
+    test('пароль: валидация, уникальная соль, verifyPassword без мутации и без crypto', () async {
+      final dir = await Directory.systemTemp.createTemp('lansync_share_v2_');
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(() async {
+        await db.close();
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
+      });
+      var now = DateTime.utc(2026, 12, 22, 12);
+      final entry = await _addIndexedFile(db, dir);
+
+      final noCrypto = ShareLinkService(db: db, clock: () => now);
+      expect(noCrypto.supportsPasswords, isFalse);
+      await expectLater(
+        noCrypto.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          password: 'CorrectHorse9',
+        ),
+        throwsA(isA<ShareLinkException>()),
+      );
+      final plain = await noCrypto.create(
+        relativePath: entry.relativePath,
+        category: entry.category,
+      );
+      expect(plain.hasPassword, isFalse);
+      expect(plain.password, isNull);
+
+      final crypto = CryptoService(secretStore: InMemorySecretStore());
+      final service = ShareLinkService(
+        db: db,
+        crypto: crypto,
+        clock: () => now,
+      );
+      expect(service.supportsPasswords, isTrue);
+      for (final bad in <String>['', '        ', 'short', 'x' * 129]) {
+        await expectLater(
+          service.create(
+            relativePath: entry.relativePath,
+            category: entry.category,
+            password: bad,
+          ),
+          throwsA(isA<ShareLinkException>()),
+          reason: 'пароль длиной ${bad.length} должен отклоняться',
+        );
+      }
+      await expectLater(
+        service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          sessionTtlMinutes: -1,
+        ),
+        throwsA(isA<ShareLinkException>()),
+      );
+      await expectLater(
+        service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          sessionTtlMinutes: ShareLinkService.maxSessionTtlMinutes + 1,
+        ),
+        throwsA(isA<ShareLinkException>()),
+      );
+
+      final link = await service.create(
+        relativePath: entry.relativePath,
+        category: entry.category,
+        password: 'CorrectHorse9',
+        sessionTtlMinutes: 15,
+      );
+      expect(link.hasPassword, isTrue);
+      expect(link.password, isNotNull);
+      expect(link.password!.algorithm, 'argon2id');
+      expect(link.password!.saltBase64, isNotEmpty);
+      expect(link.password!.hashBase64, isNotEmpty);
+      expect(link.passwordSetAt, now);
+      expect(link.sessionTtlMinutes, 15);
+      expect(link.unlockCount, 0);
+      expect(link.failedUnlockCount, 0);
+
+      final rawBefore = (await db.getKv(KvKeys.shareLinks))!;
+      expect(rawBefore, isNot(contains('CorrectHorse9')));
+      final decoded = jsonDecode(rawBefore) as List<dynamic>;
+      final stored = decoded
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .firstWhere((item) => item['id'] == link.id);
+      final storedPassword = stored['password'] as Map<String, dynamic>;
+      expect(storedPassword['salt'], link.password!.saltBase64);
+      expect(storedPassword['hash'], link.password!.hashBase64);
+      expect(storedPassword['algorithm'], 'argon2id');
+
+      expect(await service.verifyPassword(link.token, 'WrongPass1'), isFalse);
+      expect(await service.verifyPassword(link.token, ''), isFalse);
+      expect(await service.verifyPassword(link.token, 'short'), isFalse);
+      expect(
+        await service.verifyPassword(link.token.toUpperCase(), 'CorrectHorse9'),
+        isFalse,
+      );
+      expect(await service.verifyPassword('0' * 32, 'CorrectHorse9'), isFalse);
+      expect(await service.verifyPassword(link.token, 'CorrectHorse9'), isTrue);
+      // verifyPassword не пишет в KV и не меняет счётчики.
+      expect(await db.getKv(KvKeys.shareLinks), rawBefore);
+      final afterVerify = (await service.list()).firstWhere(
+        (item) => item.id == link.id,
+      );
+      expect(afterVerify.unlockCount, 0);
+      expect(afterVerify.failedUnlockCount, 0);
+      expect(afterVerify.accessLog, isEmpty);
+
+      // Уникальная соль у ссылки с тем же паролем.
+      final second = await service.create(
+        relativePath: entry.relativePath,
+        category: entry.category,
+        password: 'CorrectHorse9',
+      );
+      expect(second.password!.saltBase64, isNot(link.password!.saltBase64));
+      expect(second.password!.hashBase64, isNot(link.password!.hashBase64));
+
+      // Сервис без crypto не проверяет пароль, но понятно сообщает об этом.
+      final noCryptoVerify = ShareLinkService(db: db, clock: () => now);
+      await expectLater(
+        noCryptoVerify.verifyPassword(link.token, 'CorrectHorse9'),
+        throwsA(isA<ShareLinkException>()),
+      );
+      // Ссылка без пароля — всегда false.
+      expect(
+        await service.verifyPassword(plain.token, 'CorrectHorse9'),
+        isFalse,
+      );
+
+      // Неактивные ссылки: отозвана, истекла, исчерпан лимит.
+      await service.revoke(second.id);
+      expect(
+        await service.verifyPassword(second.token, 'CorrectHorse9'),
+        isFalse,
+      );
+      final expiring = await service.create(
+        relativePath: entry.relativePath,
+        category: entry.category,
+        ttl: const Duration(minutes: 1),
+        password: 'CorrectHorse9',
+      );
+      now = now.add(const Duration(minutes: 2));
+      expect(
+        await service.verifyPassword(expiring.token, 'CorrectHorse9'),
+        isFalse,
+      );
+      now = DateTime.utc(2026, 12, 22, 12);
+      final limited = await service.create(
+        relativePath: entry.relativePath,
+        category: entry.category,
+        password: 'CorrectHorse9',
+        maxDownloads: 1,
+      );
+      expect(
+        await service.verifyPassword(limited.token, 'CorrectHorse9'),
+        isTrue,
+      );
+      final downloaded = await service.recordDownload(limited.id);
+      expect(downloaded!.revokedReason, ShareLinkRevokeReason.limit);
+      expect(
+        await service.verifyPassword(limited.token, 'CorrectHorse9'),
+        isFalse,
+      );
+
+      // Персистентность: новый экземпляр сервиса видит пароль.
+      final reopened = ShareLinkService(
+        db: db,
+        crypto: crypto,
+        clock: () => now,
+      );
+      expect(
+        await reopened.verifyPassword(link.token, 'CorrectHorse9'),
+        isTrue,
+      );
+    });
+
+    test(
+      'recordUnlockAttempt/recordAccess/recordDownload, причины и prune',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('lansync_share_v2_');
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(() async {
+          await db.close();
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+          }
+        });
+        var now = DateTime.utc(2026, 12, 22, 12);
+        final entry = await _addIndexedFile(db, dir);
+        final service = ShareLinkService(db: db, clock: () => now);
+        final link = await service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          ttl: const Duration(hours: 1),
+        );
+
+        for (var i = 0; i < 25; i++) {
+          await service.recordUnlockAttempt(
+            link.id,
+            false,
+            '10.0.0.${i + 1}',
+            now.add(Duration(seconds: i + 1)),
+          );
+        }
+        var stored = (await service.list(includeInactive: true))
+            .firstWhere((item) => item.id == link.id);
+        expect(stored.failedUnlockCount, 25);
+        expect(stored.unlockCount, 0);
+        expect(
+          stored.accessLog,
+          hasLength(ShareLinkService.maxAccessLogEntries),
+        );
+        expect(
+          stored.accessLog.every((e) => e.event == ShareLinkAccessEvent.denied),
+          isTrue,
+        );
+        expect(stored.accessLog.first.at, now.add(const Duration(seconds: 6)));
+        expect(stored.accessLog.last.ip, '10.0.0.25');
+        expect(stored.lastAccessAt, isNull);
+
+        final successAt = now.add(const Duration(minutes: 1));
+        final afterSuccess = await service.recordUnlockAttempt(
+          link.id,
+          true,
+          '10.0.0.99',
+          successAt,
+        );
+        expect(afterSuccess!.unlockCount, 1);
+        expect(afterSuccess.failedUnlockCount, 0);
+        expect(afterSuccess.lastAccessAt, successAt);
+        expect(afterSuccess.lastAccessIp, '10.0.0.99');
+        expect(
+          afterSuccess.accessLog.last.event,
+          ShareLinkAccessEvent.unlocked,
+        );
+        expect(
+          afterSuccess.accessLog,
+          hasLength(ShareLinkService.maxAccessLogEntries),
+        );
+
+        final lockedAt = now.add(const Duration(minutes: 2));
+        final afterLockEvent = await service.recordAccess(
+          link.id,
+          ShareLinkAccessEvent.locked,
+          ip: '10.0.0.50',
+          at: lockedAt,
+        );
+        expect(
+          afterLockEvent!.accessLog.last.event,
+          ShareLinkAccessEvent.locked,
+        );
+        expect(afterLockEvent.accessLog.last.ip, '10.0.0.50');
+        await expectLater(
+          service.recordAccess(link.id, 'bogus'),
+          throwsA(isA<ArgumentError>()),
+        );
+
+        // recordDownload: IP, lastAccess, лимит и причина limit.
+        now = now.add(const Duration(minutes: 3));
+        final limited = await service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          ttl: const Duration(hours: 1),
+          maxDownloads: 1,
+        );
+        final downloadAt = now;
+        final downloaded = await service.recordDownload(
+          limited.id,
+          ip: '10.0.0.60',
+        );
+        expect(downloaded!.downloadCount, 1);
+        expect(downloaded.lastDownloadedAt, downloadAt);
+        expect(downloaded.lastAccessAt, downloadAt);
+        expect(downloaded.lastAccessIp, '10.0.0.60');
+        expect(downloaded.revoked, isFalse);
+        expect(downloaded.revokedReason, ShareLinkRevokeReason.limit);
+        expect(downloaded.revokedAt, downloadAt);
+        expect(downloaded.isActive(downloadAt), isFalse);
+        expect(downloaded.accessLog.last.event, ShareLinkAccessEvent.download);
+        expect(downloaded.accessLog.last.ip, '10.0.0.60');
+        expect(
+          (await service.authorize(limited.token)).status,
+          ShareLinkAccessStatus.downloadLimitReached,
+        );
+        expect(await service.recordDownload(limited.id), isNull);
+
+        // revoke с причиной и журналом.
+        final manual = await service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          ttl: const Duration(hours: 1),
+        );
+        expect(
+          await service.revoke(manual.id, reason: ShareLinkRevokeReason.locked),
+          isTrue,
+        );
+        final revoked = (await service.list(includeInactive: true))
+            .firstWhere((item) => item.id == manual.id);
+        expect(revoked.revoked, isTrue);
+        expect(revoked.revokedReason, ShareLinkRevokeReason.locked);
+        expect(revoked.revokedAt, now);
+        expect(revoked.accessLog.last.event, ShareLinkAccessEvent.revoked);
+        expect(await service.revoke(manual.id), isFalse);
+        await expectLater(
+          service.revoke(manual.id, reason: 'weird'),
+          throwsA(isA<ArgumentError>()),
+        );
+
+        final toRevokeAll = await service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          ttl: const Duration(hours: 1),
+        );
+        final revokeAllCount = await service.revokeAll(
+          reason: ShareLinkRevokeReason.replaced,
+        );
+        expect(revokeAllCount, greaterThanOrEqualTo(1));
+        final replaced = (await service.list(includeInactive: true))
+            .firstWhere((item) => item.id == toRevokeAll.id);
+        expect(replaced.revokedReason, ShareLinkRevokeReason.replaced);
+        expect(replaced.revokedAt, now);
+
+        // Истечение: причина expired и prune не затрагивает активные.
+        final short = await service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          ttl: const Duration(minutes: 1),
+        );
+        final long = await service.create(
+          relativePath: entry.relativePath,
+          category: entry.category,
+          ttl: const Duration(days: 30),
+        );
+        now = now.add(const Duration(minutes: 5));
+        await service.prune(grace: const Duration(hours: 1));
+        final afterPrune = await service.list(includeInactive: true);
+        final shortKept = afterPrune.firstWhere((item) => item.id == short.id);
+        expect(shortKept.revoked, isFalse);
+        expect(shortKept.revokedReason, ShareLinkRevokeReason.expired);
+        expect(shortKept.revokedAt, short.expiresAt);
+        final longKept = afterPrune.firstWhere((item) => item.id == long.id);
+        expect(longKept.revokedReason, isNull);
+        expect(longKept.revokedAt, isNull);
+        expect(longKept.isActive(now), isTrue);
+        expect(
+          (await service.authorize(long.token)).status,
+          ShareLinkAccessStatus.ok,
+        );
+        expect(
+          (await service.authorize(short.token)).status,
+          ShareLinkAccessStatus.expired,
+        );
+
+        await service.prune(grace: const Duration(minutes: 1));
+        final afterSecondPrune = await service.list(includeInactive: true);
+        expect(afterSecondPrune.any((item) => item.id == short.id), isFalse);
+        expect(afterSecondPrune.any((item) => item.id == long.id), isTrue);
+        expect(longKept.isActive(now), isTrue);
+      },
+    );
   });
 }

@@ -49,18 +49,34 @@ class GuestSession {
 
 /// Созданная временная ссылка вместе с готовыми URL для скачивания.
 class ShareLinkCreated {
-  const ShareLinkCreated({required this.link, required this.urls});
+  const ShareLinkCreated({
+    required this.link,
+    required this.urls,
+    this.tlsActive = false,
+  });
 
   final ShareLink link;
   final List<String> urls;
+
+  /// Работает ли сервер ссылки по HTTPS (TLS) в момент создания: нужно UI,
+  /// чтобы честно предупредить о передаче пароля/cookie по открытому HTTP.
+  final bool tlsActive;
 }
 
 /// Временная ссылка для отображения в UI (URL только для активных ссылок).
 class ShareLinkView {
-  const ShareLinkView({required this.link, required this.urls});
+  const ShareLinkView({
+    required this.link,
+    required this.urls,
+    this.locked = false,
+  });
 
   final ShareLink link;
   final List<String> urls;
+
+  /// Временная блокировка ввода пароля после серии неверных попыток
+  /// (вычисляется по текущему времени на сервере).
+  final bool locked;
 }
 
 /// Одноразовая QR-ссылка для входа в веб-кабинет с телефона.
@@ -107,6 +123,21 @@ class WebAccessService {
   static const int maxQrTokens = 64;
   static const int maxJsonBodyBytes = 16 * 1024;
 
+  /// Лимиты разблокировки ссылок паролем.
+  static const int maxUnlockBodyBytes = 4 * 1024;
+  static const int maxShareSessions = 256;
+
+  /// Не более 16 активных nonce на одну ссылку/токен; старые этой же ссылки
+  /// вытесняются, nonce других ссылок не затрагиваются.
+  static const int maxUnlockNoncesPerLink = 16;
+  static const int maxRangeContinuationsPerLink = 16;
+  static const int unlockMaxAttemptsPerWindow = 5;
+  static const Duration unlockAttemptWindow = Duration(minutes: 1);
+  static const int unlockLockoutThreshold = 10;
+  static const Duration unlockLockoutDuration = Duration(minutes: 5);
+  static const Duration unlockNonceTtl = Duration(minutes: 15);
+  static const Duration rangeContinuationTtl = Duration(minutes: 10);
+
   static const Set<String> previewImageExtensions = <String>{
     '.jpg',
     '.jpeg',
@@ -141,18 +172,39 @@ class WebAccessService {
 
   /// Подключает (или отключает) сервис временных ссылок.
   void setShareLinks(ShareLinkService? service) {
-    _shareLinks = service;
+    if (!identical(_shareLinks, service)) {
+      _shareLinks = service;
+      _clearShareRuntimeState();
+      _cancelShareLifecycleTimer();
+      if (_server != null) {
+        unawaited(_scheduleShareLinkLifecycle());
+      }
+    }
   }
 
   final Random _random = Random.secure();
   final Map<String, List<DateTime>> _failedAttempts =
       <String, List<DateTime>>{};
   final Map<String, DateTime> _qrTokens = <String, DateTime>{};
+  final Map<String, _ShareUnlockSession> _shareSessions =
+      <String, _ShareUnlockSession>{};
+  final Map<String, _ShareUnlockNonce> _shareUnlockNonces =
+      <String, _ShareUnlockNonce>{};
+  final Map<String, _RangeContinuation> _rangeContinuations =
+      <String, _RangeContinuation>{};
+  late final _UnlockRateLimiter _unlockLimiter = _UnlockRateLimiter(
+    maxAttemptsPerWindow: unlockMaxAttemptsPerWindow,
+    window: unlockAttemptWindow,
+    lockoutThreshold: unlockLockoutThreshold,
+    lockoutDuration: unlockLockoutDuration,
+  );
   HttpServer? _server;
   String? _guestCode;
   DateTime? _guestExpiresAt;
   Directory? _guestDir;
   Timer? _guestTimer;
+  Timer? _shareLifecycleTimer;
+  int _shareLifecycleGeneration = 0;
   bool _tlsActive = false;
   String? _lastTlsError;
 
@@ -371,17 +423,29 @@ class WebAccessService {
   /// При ошибке TLS сервер откатывается на HTTP; ошибка сохраняется в
   /// [lastTlsError] и пишется в журнал (без ключей/сертификата).
   Future<void> initialize() async {
-    if (await isPersistentEnabled()) {
-      try {
+    final persistent = await isPersistentEnabled();
+    final hasShareLinks = await _shareLinks?.hasActiveLinks() ?? false;
+    if (!persistent && !hasShareLinks) {
+      // Если сервер был поднят только ради временных ссылок и они уже
+      // истекли/исчерпаны, не оставляем его висеть после повторного init.
+      await _stopServerIfIdle();
+      return;
+    }
+    try {
+      if (persistent) {
         await startPersistent();
-      } catch (error) {
-        _lastTlsError ??= _formatTlsError(error);
-        await _log(
-          'web',
-          'WebAccess',
-          'Не удалось запустить веб-доступ: ${_formatTlsError(error)}',
-        );
+      } else {
+        // Активные временные ссылки требуют работающего HTTP/HTTPS-сервера,
+        // даже если постоянный веб-кабинет выключен.
+        await _ensureServer();
       }
+    } catch (error) {
+      _lastTlsError ??= _formatTlsError(error);
+      await _log(
+        'web',
+        'WebAccess',
+        'Не удалось запустить веб-доступ: ${_formatTlsError(error)}',
+      );
     }
   }
 
@@ -416,6 +480,7 @@ class WebAccessService {
     if (await isTlsEnabled()) {
       try {
         await _startServer(tls: true);
+        await _scheduleShareLinkLifecycle();
         return;
       } catch (error) {
         _lastTlsError = _formatTlsError(error);
@@ -429,6 +494,7 @@ class WebAccessService {
     }
     await _startServer(tls: false);
     _tlsActive = false;
+    await _scheduleShareLinkLifecycle();
   }
 
   Future<void> _stopServerIfIdle() async {
@@ -438,9 +504,135 @@ class WebAccessService {
     if (await _shareLinks?.hasActiveLinks() ?? false) {
       return;
     }
-    await _server?.close(force: true);
-    _server = null;
-    _tlsActive = false;
+    final now = _clock().toUtc();
+    _sweepShareRuntimeState(now);
+    // Живые сессии/continuation ссылок, достигших лимита, — тоже причина
+    // оставить сервер до истечения их TTL (сессия должна доживать до
+    // TTL/expires/revoke, даже если лимит уже исчерпан).
+    if (_shareSessions.isNotEmpty || _rangeContinuations.isNotEmpty) {
+      return;
+    }
+    final server = _server;
+    if (server != null) {
+      await server.close(force: true);
+      _server = null;
+      _tlsActive = false;
+    }
+    _cancelShareLifecycleTimer();
+    _clearShareRuntimeState();
+  }
+
+  void _cancelShareLifecycleTimer() {
+    _shareLifecycleGeneration++;
+    _shareLifecycleTimer?.cancel();
+    _shareLifecycleTimer = null;
+  }
+
+  /// Планирует очистку/остановку сервера по ближайшему сроку: expiresAt
+  /// активных ссылок, TTL парольных сессий и Range-continuation. Таймер
+  /// отменяется в dispose и при остановке сервера; после срабатывания
+  /// вызывает [pruneShareLinks].
+  Future<void> _scheduleShareLinkLifecycle() async {
+    _cancelShareLifecycleTimer();
+    final generation = _shareLifecycleGeneration;
+    final service = _shareLinks;
+    if (service == null || _server == null) {
+      return;
+    }
+    final now = _clock().toUtc();
+    _sweepShareRuntimeState(now);
+    List<ShareLink> links;
+    try {
+      links = await service.list(includeInactive: true);
+    } catch (_) {
+      return;
+    }
+    if (generation != _shareLifecycleGeneration) {
+      return;
+    }
+    DateTime? earliest;
+    void consider(DateTime time) {
+      final utc = time.toUtc();
+      if (earliest == null || utc.isBefore(earliest!)) {
+        earliest = utc;
+      }
+    }
+
+    for (final link in links) {
+      if (link.revoked ||
+          link.passwordBroken ||
+          link.isExpired(now) ||
+          !link.isActive(now)) {
+        continue;
+      }
+      consider(link.expiresAt);
+    }
+    for (final session in _shareSessions.values) {
+      consider(session.expiresAt);
+    }
+    for (final continuation in _rangeContinuations.values) {
+      consider(continuation.expiresAt);
+    }
+    if (earliest == null || _server == null) {
+      return;
+    }
+    var delay = earliest!.difference(now);
+    if (delay.isNegative) {
+      delay = Duration.zero;
+    }
+    _shareLifecycleTimer = Timer(delay, () {
+      _shareLifecycleTimer = null;
+      unawaited(_onShareLifecycleTimer());
+    });
+  }
+
+  Future<void> _onShareLifecycleTimer() async {
+    try {
+      await pruneShareLinks();
+    } catch (_) {
+      try {
+        await _scheduleShareLinkLifecycle();
+      } catch (_) {}
+    }
+  }
+
+  /// Публичная очистка временных ссылок и связанного runtime-состояния
+  /// (вызывается из runMaintenance в main.dart и по таймеру ближайшего
+  /// expiresAt): prune KV, инвалидация сессий/nonce/continuation для
+  /// отозванных, истёкших, повреждённых и удалённых ссылок, очистка TTL,
+  /// остановка сервера при отсутствии активных ссылок/сессий/continuation.
+  Future<void> pruneShareLinks({
+    Duration grace = const Duration(hours: 24),
+  }) async {
+    final service = _shareLinks;
+    if (service != null) {
+      await service.prune(grace: grace);
+      final now = _clock().toUtc();
+      final links = await service.list(includeInactive: true);
+      // Ссылки, исчерпавшие лимит, но не отозванные/не истёкшие, сохраняют
+      // парольную сессию и continuation до TTL/expires/revoke (см. выше).
+      final aliveIds = <String>{
+        for (final link in links)
+          if (!link.revoked && !link.isExpired(now) && !link.passwordBroken)
+            link.id,
+      };
+      _shareSessions.removeWhere(
+        (_, session) => !aliveIds.contains(session.linkId),
+      );
+      _shareUnlockNonces.removeWhere(
+        (_, nonce) => !aliveIds.contains(nonce.linkId),
+      );
+      _rangeContinuations.removeWhere(
+        (_, continuation) =>
+            !aliveIds.contains(continuation.linkId) ||
+            (continuation.sessionHash != null &&
+                !_shareSessions.containsKey(continuation.sessionHash)),
+      );
+      _unlockLimiter.retainOnly(aliveIds);
+      _sweepShareRuntimeState(now);
+    }
+    await _stopServerIfIdle();
+    await _scheduleShareLinkLifecycle();
   }
 
   /// Базовые LAN-адреса сервера (`http://` или `https://`) без query-параметров.
@@ -563,6 +755,8 @@ class WebAccessService {
     String category = '',
     Duration ttl = const Duration(hours: 24),
     int maxDownloads = 0,
+    String? password,
+    int sessionTtlMinutes = ShareLinkService.defaultSessionTtlMinutes,
   }) async {
     final service = _shareLinks;
     if (service == null) {
@@ -573,6 +767,8 @@ class WebAccessService {
       category: category,
       ttl: ttl,
       maxDownloads: maxDownloads,
+      password: password,
+      sessionTtlMinutes: sessionTtlMinutes,
     );
     try {
       await _ensureServer();
@@ -581,11 +777,12 @@ class WebAccessService {
       await service.revoke(link.id);
       rethrow;
     }
+    await _scheduleShareLinkLifecycle();
     final bases = await _lanBaseUrls();
     final urls = bases
         .map((base) => '$base${link.urlPath}')
         .toList(growable: false);
-    return ShareLinkCreated(link: link, urls: urls);
+    return ShareLinkCreated(link: link, urls: urls, tlsActive: _tlsActive);
   }
 
   /// Список временных ссылок для UI; URL строятся только для активных.
@@ -604,12 +801,16 @@ class WebAccessService {
     final now = _clock().toUtc();
     return links
         .map((link) {
-          final urls = link.isActive(now)
+          final active = link.isActive(now);
+          final urls = active
               ? bases
                     .map((base) => '$base${link.urlPath}')
                     .toList(growable: false)
               : const <String>[];
-          return ShareLinkView(link: link, urls: urls);
+          final locked =
+              _unlockLimiter.isLinkLocked(link.id, now) ||
+              link.revokedReason == ShareLinkRevokeReason.locked;
+          return ShareLinkView(link: link, urls: urls, locked: locked);
         })
         .toList(growable: false);
   }
@@ -620,7 +821,9 @@ class WebAccessService {
       return;
     }
     await service.revoke(id);
+    _invalidateShareLinkRuntime(id);
     await _stopServerIfIdle();
+    await _scheduleShareLinkLifecycle();
   }
 
   Future<void> revokeAllShareLinks() async {
@@ -629,7 +832,9 @@ class WebAccessService {
       return;
     }
     await service.revokeAll();
+    _clearShareRuntimeState();
     await _stopServerIfIdle();
+    await _scheduleShareLinkLifecycle();
   }
 
   /// Запускает временную гостевую сессию приёма файлов.
@@ -901,19 +1106,742 @@ class WebAccessService {
     return null;
   }
 
+  shelf.Response _shareGlobalRateLimitResponse() {
+    return _htmlResponse(
+      429,
+      'Слишком много попыток',
+      'Слишком много неверных попыток доступа. Повторите позже.',
+      extraHeaders: const <String, String>{'retry-after': '60'},
+    );
+  }
+
+  String _hashShareSecret(String secret) {
+    return crypto.sha256.convert(utf8.encode(secret)).toString();
+  }
+
+  void _clearShareRuntimeState() {
+    _shareSessions.clear();
+    _shareUnlockNonces.clear();
+    _rangeContinuations.clear();
+    _unlockLimiter.clear();
+  }
+
+  void _removeShareSession(String key) {
+    _shareSessions.remove(key);
+    _rangeContinuations.removeWhere(
+      (_, continuation) => continuation.sessionHash == key,
+    );
+  }
+
+  /// Удаляет истёкшие nonce, сессии и continuation (и continuation,
+  /// привязанные к уже удалённым/истёкшим сессиям).
+  void _sweepShareRuntimeState(DateTime now) {
+    _shareSessions.removeWhere((key, session) {
+      final expired = !session.expiresAt.isAfter(now);
+      if (expired) {
+        _rangeContinuations.removeWhere(
+          (_, continuation) => continuation.sessionHash == key,
+        );
+      }
+      return expired;
+    });
+    _shareUnlockNonces.removeWhere((_, nonce) => !nonce.expiresAt.isAfter(now));
+    _rangeContinuations.removeWhere((_, continuation) {
+      if (!continuation.expiresAt.isAfter(now)) {
+        return true;
+      }
+      final sessionHash = continuation.sessionHash;
+      return sessionHash != null && !_shareSessions.containsKey(sessionHash);
+    });
+  }
+
+  /// Инвалидирует сессии/nonce/continuation конкретной ссылки (при отзыве,
+  /// истечении, повреждении пароля или замене). При достижении лимита
+  /// скачиваний не вызывается: валидная парольная сессия и continuation
+  /// живут до TTL/expires/revoke.
+  void _invalidateShareLinkRuntime(String linkId) {
+    _shareSessions.removeWhere((_, session) => session.linkId == linkId);
+    _shareUnlockNonces.removeWhere((_, nonce) => nonce.linkId == linkId);
+    _rangeContinuations.removeWhere(
+      (_, continuation) => continuation.linkId == linkId,
+    );
+    _unlockLimiter.clearLink(linkId);
+  }
+
+  void _clearRangeContinuationsFor(String linkId, String clientIp) {
+    _rangeContinuations.remove('$linkId|$clientIp');
+  }
+
+  String _createUnlockNonce(String linkId, String token, DateTime now) {
+    _sweepShareRuntimeState(now);
+    // Ограничиваем количество nonce на ссылку/токен и вытесняем только
+    // старые nonce этой же ссылки, не затрагивая чужие ссылки.
+    final sameLinkKeys = <String>[
+      for (final entry in _shareUnlockNonces.entries)
+        if (entry.value.linkId == linkId && entry.value.token == token)
+          entry.key,
+    ];
+    while (sameLinkKeys.length >= maxUnlockNoncesPerLink) {
+      _shareUnlockNonces.remove(sameLinkKeys.removeAt(0));
+    }
+    final nonce = _randomHex(16);
+    _shareUnlockNonces[nonce] = _ShareUnlockNonce(
+      linkId: linkId,
+      token: token,
+      expiresAt: now.add(unlockNonceTtl),
+    );
+    return nonce;
+  }
+
+  bool _isValidUnlockNonce(
+    String? nonce,
+    String linkId,
+    String token,
+    DateTime now,
+  ) {
+    if (nonce == null || nonce.isEmpty) {
+      return false;
+    }
+    final entry = _shareUnlockNonces[nonce];
+    if (entry == null) {
+      return false;
+    }
+    if (!entry.expiresAt.isAfter(now)) {
+      _shareUnlockNonces.remove(nonce);
+      return false;
+    }
+    return _constantTimeEquals(entry.linkId, linkId) &&
+        _constantTimeEquals(entry.token, token);
+  }
+
+  DateTime _shareSessionExpiry(ShareLink link, DateTime now) {
+    final linkExpiry = link.expiresAt.toUtc();
+    if (!linkExpiry.isAfter(now)) {
+      return now;
+    }
+    if (link.sessionTtlMinutes <= 0) {
+      return linkExpiry;
+    }
+    final candidate = now.add(Duration(minutes: link.sessionTtlMinutes));
+    return candidate.isAfter(linkExpiry) ? linkExpiry : candidate;
+  }
+
+  void _createShareSession(ShareLink link, String secret, DateTime now) {
+    _sweepShareRuntimeState(now);
+    while (_shareSessions.length >= maxShareSessions) {
+      String? oldestKey;
+      DateTime? oldestExpiry;
+      _shareSessions.forEach((key, session) {
+        if (oldestExpiry == null || session.expiresAt.isBefore(oldestExpiry!)) {
+          oldestExpiry = session.expiresAt;
+          oldestKey = key;
+        }
+      });
+      if (oldestKey == null) {
+        break;
+      }
+      _removeShareSession(oldestKey!);
+    }
+    var expiry = _shareSessionExpiry(link, now);
+    if (!expiry.isAfter(now)) {
+      expiry = now.add(const Duration(seconds: 1));
+    }
+    // В памяти храним только SHA-256(secret), сам секрет — лишь в cookie.
+    _shareSessions[_hashShareSecret(secret)] = _ShareUnlockSession(
+      linkId: link.id,
+      expiresAt: expiry,
+    );
+    unawaited(_scheduleShareLinkLifecycle());
+  }
+
+  /// Возвращает SHA-256-ключ валидной сессии ссылки для cookie
+  /// `lansync_share` или null, если cookie отсутствует/чужая/истекла.
+  String? _validShareSessionKey(
+    shelf.Request request,
+    ShareLink link,
+    DateTime now,
+  ) {
+    final secret = _cookieValue(request, 'lansync_share');
+    if (secret == null || secret.isEmpty) {
+      return null;
+    }
+    final key = _hashShareSecret(secret);
+    final session = _shareSessions[key];
+    if (session == null) {
+      return null;
+    }
+    if (!session.expiresAt.isAfter(now)) {
+      _removeShareSession(key);
+      return null;
+    }
+    if (session.linkId != link.id) {
+      // Cookie другой ссылки не открывает эту (Path также ограничивает отправку).
+      return null;
+    }
+    return key;
+  }
+
+  void _rememberRangeContinuation(
+    String linkId,
+    String clientIp,
+    String? sessionHash,
+    DateTime now,
+  ) {
+    _sweepShareRuntimeState(now);
+    final sameLinkKeys = <String>[
+      for (final entry in _rangeContinuations.entries)
+        if (entry.value.linkId == linkId) entry.key,
+    ];
+    while (sameLinkKeys.length >= maxRangeContinuationsPerLink) {
+      _rangeContinuations.remove(sameLinkKeys.removeAt(0));
+    }
+    _rangeContinuations['$linkId|$clientIp'] = _RangeContinuation(
+      linkId: linkId,
+      ip: clientIp,
+      sessionHash: sessionHash,
+      expiresAt: now.add(rangeContinuationTtl),
+    );
+    unawaited(_scheduleShareLinkLifecycle());
+  }
+
+  /// Отдаёт Range-продолжение только для зарегистрированного continuation
+  /// этой ссылки: linkId + IP + (для парольных ссылок) валидная сессия и
+  /// совпадающий sessionHash; TTL проверяется. Иначе возвращает null, и
+  /// вызывающий трактует запрос как новое скачивание или отказ по лимиту.
+  Future<shelf.Response?> _tryServeRangeContinuation(
+    shelf.Request request,
+    ShareLink link,
+    String clientIp,
+    String? sessionHash,
+    DateTime now,
+  ) async {
+    if (request.method != 'GET') {
+      return null;
+    }
+    if (link.revoked || link.isExpired(now)) {
+      return null;
+    }
+    if (link.hasPassword && sessionHash == null) {
+      return null;
+    }
+    final header = request.headers['range'];
+    if (header == null || header.trim().isEmpty) {
+      return null;
+    }
+    final key = '${link.id}|$clientIp';
+    final continuation = _rangeContinuations[key];
+    if (continuation == null) {
+      return null;
+    }
+    if (!continuation.expiresAt.isAfter(now)) {
+      _rangeContinuations.remove(key);
+      return null;
+    }
+    if (continuation.linkId != link.id || continuation.ip != clientIp) {
+      return null;
+    }
+    if (link.hasPassword) {
+      final boundSession = continuation.sessionHash;
+      if (boundSession == null ||
+          sessionHash == null ||
+          !_constantTimeEquals(boundSession, sessionHash)) {
+        return null;
+      }
+    } else if (continuation.sessionHash != null) {
+      return null;
+    }
+    final service = _shareLinks;
+    if (service == null) {
+      return null;
+    }
+    final entry = await service.findActiveEntry(
+      link.relativePath,
+      link.category,
+    );
+    if (entry == null) {
+      return null;
+    }
+    if (!await _isInsideConfiguredRoot(entry.absolutePath)) {
+      return null;
+    }
+    final file = File(entry.absolutePath);
+    if (!await file.exists()) {
+      return null;
+    }
+    final fileLength = await file.length();
+    final range = _parseByteRange(header, fileLength);
+    if (range == null) {
+      return _rangeNotSatisfiable(fileLength);
+    }
+    if (range.start == 0) {
+      // Это уже новое скачивание с начала файла, а не продолжение.
+      return null;
+    }
+    final entryName = PathSanitizer.fileNameOf(entry.relativePath);
+    final name = entryName.isNotEmpty ? entryName : link.fileName;
+    await _log(
+      'share',
+      name,
+      'Файл скачан по временной ссылке (продолжение диапазона): $name',
+    );
+    return _fileRangeResponse(file, name, fileLength, range: range);
+  }
+
+  Future<shelf.Response> _shareAccessFailureResponse(
+    ShareLinkAccess access, {
+    required String clientIp,
+    required bool recordNotFoundFailure,
+  }) async {
+    final link = access.link;
+    switch (access.status) {
+      case ShareLinkAccessStatus.notFound:
+        if (recordNotFoundFailure) {
+          _recordFailure(clientIp);
+        }
+        return _htmlResponse(
+          404,
+          'Ссылка не найдена',
+          'Ссылка не найдена или больше не действует.',
+        );
+      case ShareLinkAccessStatus.expired:
+        if (link != null) {
+          _invalidateShareLinkRuntime(link.id);
+          if (link.revokedReason == null) {
+            await _shareLinks?.recordAccess(
+              link.id,
+              ShareLinkAccessEvent.expired,
+              ip: clientIp,
+            );
+          }
+        }
+        return _htmlResponse(
+          410,
+          'Ссылка истекла',
+          'Срок действия этой ссылки истёк. Попросите владельца создать новую.',
+        );
+      case ShareLinkAccessStatus.revoked:
+        if (link != null) {
+          _invalidateShareLinkRuntime(link.id);
+        }
+        return _htmlResponse(
+          410,
+          'Ссылка отозвана',
+          'Эта ссылка была отозвана владельцем.',
+        );
+      case ShareLinkAccessStatus.invalidPassword:
+        if (link != null) {
+          _invalidateShareLinkRuntime(link.id);
+        }
+        return _htmlResponse(
+          410,
+          'Ссылка заблокирована',
+          'Ссылка повреждена и заблокирована. Создайте новую ссылку.',
+        );
+      case ShareLinkAccessStatus.downloadLimitReached:
+        // Не уничтожаем валидную парольную сессию и continuation при
+        // достижении лимита: полный GET получит 410, а подтверждённое
+        // продолжение диапазона (тот же IP + сессия) ещё работает до TTL.
+        return _htmlResponse(
+          410,
+          'Лимит скачиваний исчерпан',
+          'Лимит скачиваний по этой ссылке исчерпан.',
+        );
+      case ShareLinkAccessStatus.fileMissing:
+        return _htmlResponse(404, 'Файл недоступен', 'Файл больше недоступен.');
+      case ShareLinkAccessStatus.ok:
+        return _htmlResponse(
+          404,
+          'Ссылка не найдена',
+          'Ссылка не найдена или больше не действует.',
+        );
+    }
+  }
+
+  shelf.Response _unlockPageResponse(
+    String token,
+    String nonce, {
+    String? error,
+    int status = 200,
+    bool headOnly = false,
+  }) {
+    const escape = HtmlEscape();
+    final safeToken = escape.convert(token);
+    final safeNonce = escape.convert(nonce);
+    final errorHtml = error == null || error.isEmpty
+        ? ''
+        : '<p class="status error" role="alert">${escape.convert(error)}</p>';
+    final body =
+        '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="theme-color" content="#00695c">'
+        '<title>Защищённая ссылка — LAN Sync</title>'
+        '<link rel="manifest" href="/manifest.webmanifest">'
+        '<link rel="icon" href="/icon.svg" type="image/svg+xml">'
+        '<link rel="stylesheet" href="/app.css"></head>'
+        '<body data-page="unlock"><main class="unlock-page">'
+        '<div class="card unlock-card">'
+        '<h1 class="card-title">Ссылка защищена паролем</h1>'
+        '<p class="muted">Введите пароль, чтобы открыть файл.</p>'
+        '$errorHtml'
+        '<form class="unlock-form" method="post" '
+        'action="/s/$safeToken/unlock">'
+        '<input type="hidden" name="nonce" value="$safeNonce">'
+        '<label class="field-label" for="share-password">Пароль</label>'
+        '<input id="share-password" class="field" type="password" '
+        'name="password" autocomplete="current-password" required '
+        'minlength="${ShareLinkService.minPasswordLength}" '
+        'maxlength="${ShareLinkService.maxPasswordLength}">'
+        '<button type="submit" class="btn btn-primary">Открыть файл</button>'
+        '</form></div></main></body></html>';
+    return shelf.Response(
+      status,
+      body: headOnly ? null : body,
+      headers: <String, String>{
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    );
+  }
+
+  Future<({String? text, bool tooLarge})> _readFormBodyLimited(
+    shelf.Request request,
+    int maxBytes,
+  ) async {
+    final bytes = <int>[];
+    var exceeded = false;
+    try {
+      await for (final chunk in request.read()) {
+        if (exceeded) {
+          continue;
+        }
+        if (bytes.length + chunk.length > maxBytes) {
+          exceeded = true;
+          bytes.clear();
+        } else {
+          bytes.addAll(chunk);
+        }
+      }
+    } catch (_) {
+      return (text: null, tooLarge: false);
+    }
+    if (exceeded) {
+      return (text: null, tooLarge: true);
+    }
+    try {
+      return (text: utf8.decode(bytes), tooLarge: false);
+    } catch (_) {
+      return (text: null, tooLarge: false);
+    }
+  }
+
+  Future<shelf.Response> _handleShareUnlock(
+    shelf.Request request,
+    String path,
+  ) async {
+    final clientIp = _clientIp(request);
+    final now = _clock().toUtc();
+    if (_isRateLimited(clientIp)) {
+      return _shareGlobalRateLimitResponse();
+    }
+    _sweepShareRuntimeState(now);
+    final service = _shareLinks;
+    if (service == null) {
+      return _htmlResponse(
+        404,
+        'Ссылка не найдена',
+        'Ссылка не найдена или уже удалена.',
+      );
+    }
+    var normalized = path;
+    if (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    if (!normalized.endsWith('/unlock')) {
+      return _htmlResponse(
+        404,
+        'Ссылка не найдена',
+        'Ссылка не найдена или больше не действует.',
+      );
+    }
+    final token = normalized.substring(3, normalized.length - '/unlock'.length);
+    if (!ShareLinkService.isWellFormedToken(token)) {
+      _recordFailure(clientIp);
+      return _htmlResponse(
+        404,
+        'Ссылка не найдена',
+        'Ссылка не найдена или больше не действует.',
+      );
+    }
+    final contentType = (request.headers['content-type'] ?? '').toLowerCase();
+    if (contentType.isNotEmpty &&
+        !contentType.contains('application/x-www-form-urlencoded')) {
+      return _htmlResponse(
+        415,
+        'Неподдерживаемый формат',
+        'Ожидается форма с паролем (application/x-www-form-urlencoded).',
+      );
+    }
+    final body = await _readFormBodyLimited(request, maxUnlockBodyBytes);
+    if (body.tooLarge) {
+      return _htmlResponse(
+        413,
+        'Слишком большой запрос',
+        'Размер формы превышает допустимый лимит.',
+      );
+    }
+    final bodyText = body.text;
+    if (bodyText == null) {
+      return _htmlResponse(
+        400,
+        'Некорректный запрос',
+        'Не удалось прочитать форму с паролем.',
+      );
+    }
+    Map<String, String> form;
+    try {
+      form = Uri.splitQueryString(bodyText);
+    } catch (_) {
+      return _htmlResponse(
+        400,
+        'Некорректный запрос',
+        'Не удалось разобрать форму с паролем.',
+      );
+    }
+    final access = await service.authorize(token);
+    if (access.status != ShareLinkAccessStatus.ok) {
+      return _shareAccessFailureResponse(
+        access,
+        clientIp: clientIp,
+        recordNotFoundFailure: true,
+      );
+    }
+    final link = access.link!;
+    if (!link.hasPassword) {
+      return _htmlResponse(
+        404,
+        'Ссылка не найдена',
+        'Эта ссылка не защищена паролем.',
+      );
+    }
+    // Nonce одноразовый: удаляем при любой попытке использования —
+    // успех, неверный пароль, несовпадение ссылки/токена или 429.
+    final nonce = form['nonce'];
+    final nonceValid = _isValidUnlockNonce(nonce, link.id, token, now);
+    if (nonce != null && nonce.isNotEmpty) {
+      _shareUnlockNonces.remove(nonce);
+    }
+    // Rate-limit per-(link, IP) проверяется ДО дорогого verifyPin.
+    final retryAfter = _unlockLimiter.retryAfter(link.id, clientIp, now);
+    if (retryAfter != null) {
+      final seconds = retryAfter.inSeconds < 1 ? 1 : retryAfter.inSeconds;
+      return _htmlResponse(
+        429,
+        'Слишком много попыток',
+        'Слишком много неверных попыток ввода пароля. Повторите позже.',
+        extraHeaders: <String, String>{'retry-after': '$seconds'},
+      );
+    }
+    if (!nonceValid) {
+      final freshNonce = _createUnlockNonce(link.id, token, now);
+      return _unlockPageResponse(
+        token,
+        freshNonce,
+        status: 403,
+        error: 'Форма устарела. Введите пароль ещё раз.',
+      );
+    }
+    final password = form['password'] ?? '';
+    bool ok;
+    try {
+      ok = await service.verifyPassword(token, password);
+    } on ShareLinkException {
+      await _log(
+        'share',
+        link.fileName,
+        'Проверка пароля по временной ссылке временно недоступна',
+      );
+      final freshNonce = _createUnlockNonce(link.id, token, now);
+      return _unlockPageResponse(
+        token,
+        freshNonce,
+        status: 503,
+        error: 'Проверка пароля временно недоступна. Повторите позже.',
+      );
+    }
+    if (!ok) {
+      final newlyLocked = _unlockLimiter.recordFailure(link.id, clientIp, now);
+      await service.recordUnlockAttempt(link.id, false, clientIp, now);
+      if (newlyLocked) {
+        await service.recordAccess(
+          link.id,
+          ShareLinkAccessEvent.locked,
+          ip: clientIp,
+          at: now,
+        );
+      }
+      // Общий IP-лимит попыток сохраняем (8+ неверных → 429).
+      _recordFailure(clientIp);
+      final freshNonce = _createUnlockNonce(link.id, token, now);
+      return _unlockPageResponse(
+        token,
+        freshNonce,
+        status: 401,
+        error: 'Неверный пароль. Проверьте раскладку клавиатуры и попробуйте снова.',
+      );
+    }
+    _unlockLimiter.reset(link.id, clientIp);
+    // Успешная разблокировка сбрасывает общий IP-лимит неверных попыток
+    // (как и успешный QR-вход), не только per-link счётчик.
+    _failedAttempts.remove(clientIp);
+    await service.recordUnlockAttempt(link.id, true, clientIp, now);
+    final secret = _randomHex(32);
+    _createShareSession(link, secret, now);
+    final expiry = _shareSessionExpiry(link, now);
+    var maxAge = expiry.difference(now).inSeconds;
+    if (maxAge < 1) {
+      maxAge = 1;
+    }
+    final secure = _tlsActive;
+    final cookie =
+        'lansync_share=$secret; Path=/s/$token; HttpOnly; '
+        'SameSite=Strict; Max-Age=$maxAge${secure ? '; Secure' : ''}';
+    return shelf.Response(
+      303,
+      body:
+          '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
+          '<title>Доступ разрешён — LAN Sync</title></head><body>'
+          '<p><a href="/s/$token">Открыть файл</a></p>'
+          '</body></html>',
+      headers: <String, String>{
+        'content-type': 'text/html; charset=utf-8',
+        'location': '/s/$token',
+        'set-cookie': cookie,
+        'cache-control': 'no-store',
+      },
+    );
+  }
+
+  _ByteRange? _parseByteRange(String header, int length) {
+    if (length <= 0) {
+      return null;
+    }
+    final trimmed = header.trim();
+    if (!trimmed.toLowerCase().startsWith('bytes=')) {
+      return null;
+    }
+    final spec = trimmed.substring(6).trim();
+    if (spec.isEmpty || spec.contains(',')) {
+      return null;
+    }
+    final dash = spec.indexOf('-');
+    if (dash < 0 || spec.indexOf('-', dash + 1) >= 0) {
+      return null;
+    }
+    final startRaw = spec.substring(0, dash).trim();
+    final endRaw = spec.substring(dash + 1).trim();
+    final digits = RegExp(r'^\d+$');
+    final lengthBig = BigInt.from(length);
+    if (startRaw.isEmpty) {
+      if (!digits.hasMatch(endRaw)) {
+        return null;
+      }
+      // BigInt — без переполнения для суффиксов вроде bytes=-999999999999...
+      final suffix = BigInt.tryParse(endRaw);
+      if (suffix == null || suffix <= BigInt.zero) {
+        return null;
+      }
+      final startBig = suffix >= lengthBig ? BigInt.zero : lengthBig - suffix;
+      return _ByteRange(startBig.toInt(), length - 1);
+    }
+    if (!digits.hasMatch(startRaw)) {
+      return null;
+    }
+    final startBig = BigInt.tryParse(startRaw);
+    if (startBig == null || startBig < BigInt.zero || startBig >= lengthBig) {
+      return null;
+    }
+    final start = startBig.toInt();
+    final int end;
+    if (endRaw.isEmpty) {
+      end = length - 1;
+    } else {
+      if (!digits.hasMatch(endRaw)) {
+        return null;
+      }
+      final parsedEnd = BigInt.tryParse(endRaw);
+      if (parsedEnd == null || parsedEnd < BigInt.from(start)) {
+        return null;
+      }
+      end = parsedEnd >= lengthBig ? length - 1 : parsedEnd.toInt();
+    }
+    return _ByteRange(start, end);
+  }
+
+  shelf.Response _rangeNotSatisfiable(int fileLength, {bool headOnly = false}) {
+    final headers = <String, String>{
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-range': 'bytes */$fileLength',
+      'accept-ranges': 'bytes',
+    };
+    if (headOnly) {
+      return shelf.Response(416, headers: headers);
+    }
+    return _htmlResponse(
+      416,
+      'Диапазон недоступен',
+      'Запрошенный диапазон файла недопустим.',
+      extraHeaders: <String, String>{
+        'content-range': 'bytes */$fileLength',
+        'accept-ranges': 'bytes',
+      },
+    );
+  }
+
+  shelf.Response _fileRangeResponse(
+    File file,
+    String fileName,
+    int fileLength, {
+    _ByteRange? range,
+    bool headOnly = false,
+  }) {
+    final headers = <String, String>{
+      'content-type': 'application/octet-stream',
+      'content-disposition': _attachmentHeader(fileName),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'accept-ranges': 'bytes',
+    };
+    if (range == null) {
+      headers['content-length'] = '$fileLength';
+      if (headOnly) {
+        return shelf.Response(200, headers: headers);
+      }
+      return shelf.Response(200, body: file.openRead(), headers: headers);
+    }
+    headers['content-length'] = '${range.length}';
+    headers['content-range'] = 'bytes ${range.start}-${range.end}/$fileLength';
+    if (headOnly) {
+      return shelf.Response(206, headers: headers);
+    }
+    return shelf.Response(
+      206,
+      body: file.openRead(range.start, range.end + 1),
+      headers: headers,
+    );
+  }
+
   Future<shelf.Response> _handleShareLink(
     shelf.Request request,
     String path,
   ) async {
     final clientIp = _clientIp(request);
+    final now = _clock().toUtc();
     if (_isRateLimited(clientIp)) {
-      return _htmlResponse(
-        429,
-        'Слишком много попыток',
-        'Слишком много неверных попыток доступа. Повторите позже.',
-        extraHeaders: const <String, String>{'retry-after': '60'},
-      );
+      return _shareGlobalRateLimitResponse();
     }
+    _sweepShareRuntimeState(now);
     final service = _shareLinks;
     if (service == null) {
       return _htmlResponse(
@@ -926,73 +1854,156 @@ class WebAccessService {
     if (token.endsWith('/')) {
       token = token.substring(0, token.length - 1);
     }
+    final isHead = request.method == 'HEAD';
+    final isGet = request.method == 'GET';
     final access = await service.authorize(token);
-    switch (access.status) {
-      case ShareLinkAccessStatus.notFound:
-        _recordFailure(clientIp);
-        return _htmlResponse(
-          404,
-          'Ссылка не найдена',
-          'Ссылка не найдена или больше не действует.',
+    final link = access.link;
+    if (access.status == ShareLinkAccessStatus.downloadLimitReached &&
+        link != null) {
+      // Парольная ссылка: продолжение диапазона разрешено только при
+      // валидной cookie-сессии lansync_share; без неё показываем форму
+      // разблокировки (без содержимого и метаданных файла).
+      final sessionKey = link.hasPassword
+          ? _validShareSessionKey(request, link, now)
+          : null;
+      if (link.hasPassword && sessionKey == null) {
+        if (isHead) {
+          return _unlockPageResponse(token, '', headOnly: true);
+        }
+        final nonce = _createUnlockNonce(link.id, token, now);
+        return _unlockPageResponse(token, nonce);
+      }
+      if (isGet) {
+        final continued = await _tryServeRangeContinuation(
+          request,
+          link,
+          clientIp,
+          sessionKey,
+          now,
         );
-      case ShareLinkAccessStatus.expired:
-        return _htmlResponse(
-          410,
-          'Ссылка истекла',
-          'Срок действия этой ссылки истёк. Попросите владельца создать новую.',
-        );
-      case ShareLinkAccessStatus.revoked:
-        return _htmlResponse(
-          410,
-          'Ссылка отозвана',
-          'Эта ссылка была отозвана владельцем.',
-        );
-      case ShareLinkAccessStatus.downloadLimitReached:
+        if (continued != null) {
+          return continued;
+        }
+        // GET без зарегистрированного continuation при исчерпанном лимите:
+        // сбрасываем только continuation этого IP, но не валидную сессию.
+        _clearRangeContinuationsFor(link.id, clientIp);
+      }
+      return _shareAccessFailureResponse(
+        access,
+        clientIp: clientIp,
+        recordNotFoundFailure: false,
+      );
+    }
+    if (access.status != ShareLinkAccessStatus.ok) {
+      return _shareAccessFailureResponse(
+        access,
+        clientIp: clientIp,
+        recordNotFoundFailure: true,
+      );
+    }
+    final activeLink = access.link!;
+    if (!isGet && !isHead) {
+      return _htmlResponse(
+        405,
+        'Метод не поддерживается',
+        'Этот способ запроса не поддерживается.',
+      );
+    }
+    // Ссылка с паролем без валидной серверной сессии: только страница
+    // разблокировки (без имени/размера файла и Content-Disposition).
+    final sessionKey = activeLink.hasPassword
+        ? _validShareSessionKey(request, activeLink, now)
+        : null;
+    if (activeLink.hasPassword && sessionKey == null) {
+      if (isHead) {
+        return _unlockPageResponse(token, '', headOnly: true);
+      }
+      final nonce = _createUnlockNonce(activeLink.id, token, now);
+      return _unlockPageResponse(token, nonce);
+    }
+    if (!await _isInsideConfiguredRoot(access.absolutePath)) {
+      return _htmlResponse(404, 'Файл недоступен', 'Файл больше недоступен.');
+    }
+    final file = File(access.absolutePath);
+    if (!await file.exists()) {
+      return _htmlResponse(404, 'Файл недоступен', 'Файл больше недоступен.');
+    }
+    final fileLength = await file.length();
+    final name = access.fileName.isNotEmpty
+        ? access.fileName
+        : activeLink.fileName;
+    final rangeHeader = request.headers['range'];
+    _ByteRange? parsedRange;
+    if (rangeHeader != null && rangeHeader.trim().isNotEmpty) {
+      parsedRange = _parseByteRange(rangeHeader, fileLength);
+      if (parsedRange == null) {
+        return _rangeNotSatisfiable(fileLength, headOnly: isHead);
+      }
+    }
+    // Range-продолжение (start > 0 / суффикс) отдаётся без списания только
+    // при зарегистрированном continuation первого GET для этого linkId + IP
+    // (+ сессия для парольной ссылки). Любой другой GET списывает скачивание.
+    if (isGet && parsedRange != null && parsedRange.start > 0) {
+      final continued = await _tryServeRangeContinuation(
+        request,
+        activeLink,
+        clientIp,
+        sessionKey,
+        now,
+      );
+      if (continued != null) {
+        return continued;
+      }
+    }
+    var updated = activeLink;
+    if (isGet) {
+      // HEAD не расходует лимит скачиваний: некоторые менеджеры загрузок
+      // сначала запрашивают метаданные файла, а затем скачивают его.
+      // GET без Range и Range с start == 0 — первое скачивание (создаёт
+      // continuation); GET с start > 0 / суффикс без continuation тоже
+      // списывает лимит, но continuation не создаёт.
+      final recorded = await service.recordDownload(
+        activeLink.id,
+        ip: clientIp,
+      );
+      if (recorded == null) {
+        // Ссылка успела исчерпать лимит или была отозвана между проверкой и
+        // учётом скачивания.
+        _clearRangeContinuationsFor(activeLink.id, clientIp);
         return _htmlResponse(
           410,
           'Лимит скачиваний исчерпан',
-          'Лимит скачиваний по этой ссылке исчерпан.',
+          'Ссылка больше не действует: лимит скачиваний исчерпан или ссылка отозвана.',
         );
-      case ShareLinkAccessStatus.fileMissing:
-        return _htmlResponse(404, 'Файл недоступен', 'Файл больше недоступен.');
-      case ShareLinkAccessStatus.ok:
-        break;
+      }
+      updated = recorded;
+      if (parsedRange == null || parsedRange.start == 0) {
+        _rememberRangeContinuation(activeLink.id, clientIp, sessionKey, now);
+      } else {
+        _clearRangeContinuationsFor(activeLink.id, clientIp);
+      }
     }
-    final link = access.link!;
-    final isGet = request.method == 'GET';
-    // HEAD не расходует лимит скачиваний: некоторые менеджеры загрузок
-    // сначала запрашивают метаданные файла, а затем скачивают его.
-    final updated = isGet ? await service.recordDownload(link.id) : link;
-    if (updated == null) {
-      // Ссылка успела исчерпать лимит или была отозвана между проверкой и
-      // учётом скачивания.
-      return _htmlResponse(
-        410,
-        'Лимит скачиваний исчерпан',
-        'Ссылка больше не действует: лимит скачиваний исчерпан или ссылка отозвана.',
+    final effectiveName = name.isNotEmpty ? name : updated.fileName;
+    if (isHead) {
+      return _fileRangeResponse(
+        file,
+        effectiveName,
+        fileLength,
+        range: parsedRange,
+        headOnly: true,
       );
-    }
-    final file = File(access.absolutePath);
-    final name = access.fileName.isNotEmpty
-        ? access.fileName
-        : updated.fileName;
-    final headers = <String, String>{
-      'content-type': 'application/octet-stream',
-      'content-length': '${access.sizeBytes}',
-      'content-disposition': _attachmentHeader(name),
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-    };
-    if (!isGet) {
-      return shelf.Response(200, headers: headers);
     }
     await _log(
       'share',
       updated.fileName,
       'Файл скачан по временной ссылке: ${updated.fileName}',
     );
-    return shelf.Response(200, body: file.openRead(), headers: headers);
+    return _fileRangeResponse(
+      file,
+      effectiveName,
+      fileLength,
+      range: parsedRange,
+    );
   }
 
   Future<shelf.Response> _handleQrLogin(
@@ -1073,9 +2084,25 @@ class WebAccessService {
         return staticResponse;
       }
       // Временные ссылки /s/<token> не требуют токена веб-доступа.
-      if (path.startsWith('/s/') &&
-          (request.method == 'GET' || request.method == 'HEAD')) {
-        return await _handleShareLink(request, path);
+      if (path.startsWith('/s/')) {
+        if (_isShareUnlockPath(path)) {
+          if (request.method == 'POST') {
+            return await _handleShareUnlock(request, path);
+          }
+          return _htmlResponse(
+            404,
+            'Страница не найдена',
+            'Страница не найдена.',
+          );
+        }
+        if (request.method == 'GET' || request.method == 'HEAD') {
+          return await _handleShareLink(request, path);
+        }
+        return _htmlResponse(
+          405,
+          'Метод не поддерживается',
+          'Этот способ запроса не поддерживается.',
+        );
       }
       // Одноразовый QR-вход: обменивает токен из QR на HttpOnly-cookie.
       if (path.startsWith('/qr/') && request.method == 'GET') {
@@ -1409,10 +2436,37 @@ class WebAccessService {
     );
   }
 
+  bool _isShareUnlockPath(String path) {
+    var normalized = path;
+    if (normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return normalized.startsWith('/s/') &&
+        normalized.endsWith('/unlock') &&
+        normalized.length > '/s/unlock'.length;
+  }
+
   Map<String, dynamic> _shareLinkJson(ShareLinkView view) {
     final link = view.link;
     final urls = view.urls;
     final now = _clock().toUtc();
+    final expired = link.isExpired(now);
+    final limitReached =
+        !link.isUnlimited && link.downloadCount >= link.maxDownloads;
+    String? effectiveReason = link.revokedReason;
+    if (effectiveReason == null) {
+      if (link.revoked) {
+        effectiveReason = ShareLinkRevokeReason.manual;
+      } else if (expired) {
+        effectiveReason = ShareLinkRevokeReason.expired;
+      } else if (limitReached) {
+        effectiveReason = ShareLinkRevokeReason.limit;
+      }
+    }
+    final locked =
+        view.locked ||
+        _unlockLimiter.isLinkLocked(link.id, now) ||
+        link.revokedReason == ShareLinkRevokeReason.locked;
     return <String, dynamic>{
       'id': link.id,
       'url': urls.isEmpty ? null : urls.first,
@@ -1430,6 +2484,23 @@ class WebAccessService {
       'downloadCount': link.downloadCount,
       'revoked': link.revoked,
       'active': link.isActive(now),
+      'hasPassword': link.hasPassword,
+      'passwordProtected': link.hasPassword,
+      'passwordBroken': link.passwordBroken,
+      'sessionTtlMinutes': link.sessionTtlMinutes,
+      'lastDownloadedAt': link.lastDownloadedAt?.toUtc().toIso8601String(),
+      'lastAccessAt': link.lastAccessAt?.toUtc().toIso8601String(),
+      'lastAccessIp': link.lastAccessIp,
+      'revokedAt': link.revokedAt?.toUtc().toIso8601String(),
+      'revokedReason': effectiveReason,
+      'unlockCount': link.unlockCount,
+      'failedUnlockCount': link.failedUnlockCount,
+      'accessLog': link.accessLog
+          .map((entry) => entry.toJson())
+          .toList(growable: false),
+      'locked': locked,
+      'expired': expired,
+      'limitReached': limitReached,
     };
   }
 
@@ -1468,9 +2539,52 @@ class WebAccessService {
     return null;
   }
 
+  /// Безопасно разбирает целочисленное поле JSON без исключений и
+  /// переполнений: принимает int, конечное целое num и числовую строку в
+  /// пределах ±2^53; иначе возвращает null (для ответа 400).
+  int? _parseSafeJsonInt(Object? raw) {
+    const int maxAbs = 9007199254740992; // 2^53
+    if (raw == null) {
+      return null;
+    }
+    if (raw is int) {
+      return raw;
+    }
+    if (raw is num) {
+      if (!raw.isFinite || raw != raw.roundToDouble()) {
+        return null;
+      }
+      if (raw < -maxAbs || raw > maxAbs) {
+        return null;
+      }
+      return raw.toInt();
+    }
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty || trimmed.length > 24) {
+        return null;
+      }
+      final big = BigInt.tryParse(trimmed);
+      if (big == null) {
+        return null;
+      }
+      final limit = BigInt.from(maxAbs);
+      if (big < -limit || big > limit) {
+        return null;
+      }
+      return big.toInt();
+    }
+    return null;
+  }
+
   Future<shelf.Response> _handleShareLinksApi(shelf.Request request) async {
     if (request.method == 'GET') {
-      final views = await listShareLinks();
+      final includeRaw = request.url.queryParameters['includeInactive'] ?? '';
+      final includeInactive =
+          includeRaw == '1' ||
+          includeRaw.toLowerCase() == 'true' ||
+          includeRaw.toLowerCase() == 'yes';
+      final views = await listShareLinks(includeInactive: includeInactive);
       return _jsonResponse(<String, dynamic>{
         'ok': true,
         'links': views.map(_shareLinkJson).toList(growable: false),
@@ -1484,7 +2598,14 @@ class WebAccessService {
           'error': 'Некорректный JSON-запрос',
         }, status: 400);
       }
-      final relativePath = (data['relativePath'] as String? ?? '').trim();
+      final relativeRaw = data['relativePath'];
+      if (relativeRaw is! String) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Недопустимый путь файла',
+        }, status: 400);
+      }
+      final relativePath = relativeRaw.trim();
       if (relativePath.isEmpty ||
           !PathSanitizer.isSafeRelativePath(relativePath)) {
         return _jsonResponse(<String, dynamic>{
@@ -1492,17 +2613,20 @@ class WebAccessService {
           'error': 'Недопустимый путь файла',
         }, status: 400);
       }
-      final category = (data['category'] as String? ?? '').trim();
+      final categoryRaw = data['category'];
+      if (categoryRaw != null && categoryRaw is! String) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Недопустимая категория',
+        }, status: 400);
+      }
+      final category = (categoryRaw as String? ?? '').trim();
       final ttlRaw = data['ttlMinutes'];
       final int? ttlMinutes;
       if (ttlRaw == null) {
         ttlMinutes = 60;
-      } else if (ttlRaw is num && ttlRaw == ttlRaw.roundToDouble()) {
-        ttlMinutes = ttlRaw.toInt();
-      } else if (ttlRaw is String) {
-        ttlMinutes = int.tryParse(ttlRaw.trim());
       } else {
-        ttlMinutes = null;
+        ttlMinutes = _parseSafeJsonInt(ttlRaw);
       }
       if (ttlMinutes == null || ttlMinutes < 5 || ttlMinutes > 30 * 24 * 60) {
         return _jsonResponse(<String, dynamic>{
@@ -1514,12 +2638,8 @@ class WebAccessService {
       final int? maxDownloads;
       if (maxRaw == null) {
         maxDownloads = 0;
-      } else if (maxRaw is num && maxRaw == maxRaw.roundToDouble()) {
-        maxDownloads = maxRaw.toInt();
-      } else if (maxRaw is String) {
-        maxDownloads = int.tryParse(maxRaw.trim());
       } else {
-        maxDownloads = null;
+        maxDownloads = _parseSafeJsonInt(maxRaw);
       }
       if (maxDownloads == null ||
           maxDownloads < 0 ||
@@ -1530,12 +2650,55 @@ class WebAccessService {
               'Лимит скачиваний должен быть от 0 до ${ShareLinkService.maxDownloadsLimit} (0 — без ограничения)',
         }, status: 400);
       }
+      String? password;
+      final passwordRaw = data['password'];
+      if (passwordRaw == null) {
+        password = null;
+      } else if (passwordRaw is String) {
+        // Пустая строка означает «без пароля»; пробелы — невалидный пароль.
+        password = passwordRaw.isEmpty ? null : passwordRaw;
+      } else {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Пароль должен быть строкой.',
+        }, status: 400);
+      }
+      final passwordError = ShareLinkService.passwordValidationError(password);
+      if (passwordError != null) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': passwordError,
+        }, status: 400);
+      }
+      var sessionTtlMinutes = ShareLinkService.defaultSessionTtlMinutes;
+      final sessionRaw = data['sessionTtlMinutes'];
+      if (sessionRaw != null) {
+        final parsed = _parseSafeJsonInt(sessionRaw);
+        if (parsed == null) {
+          return _jsonResponse(<String, dynamic>{
+            'ok': false,
+            'error': 'Некорректное время жизни сессии',
+          }, status: 400);
+        }
+        sessionTtlMinutes = parsed;
+      }
+      final sessionError = ShareLinkService.sessionTtlValidationError(
+        sessionTtlMinutes,
+      );
+      if (sessionError != null) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': sessionError,
+        }, status: 400);
+      }
       try {
         final created = await createShareLink(
           relativePath: relativePath,
           category: category,
           ttl: Duration(minutes: ttlMinutes),
           maxDownloads: maxDownloads,
+          password: password,
+          sessionTtlMinutes: sessionTtlMinutes,
         );
         final linkMap = _shareLinkJson(
           ShareLinkView(link: created.link, urls: created.urls),
@@ -1697,11 +2860,29 @@ class WebAccessService {
       return _handleRevokeAllShareLinksApi();
     }
     if (request.method == 'DELETE' && path.startsWith('/api/share-links/')) {
-      var id = path.substring('/api/share-links/'.length);
-      if (id.endsWith('/')) {
-        id = id.substring(0, id.length - 1);
+      var rawId = path.substring('/api/share-links/'.length);
+      if (rawId.endsWith('/')) {
+        rawId = rawId.substring(0, rawId.length - 1);
       }
-      return _handleRevokeShareLinkApi(Uri.decodeComponent(id));
+      String id;
+      try {
+        id = Uri.decodeComponent(rawId);
+      } catch (_) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Некорректный идентификатор ссылки',
+        }, status: 400);
+      }
+      // '%' в декодированном id — признак некорректного/недопустимого
+      // percent-encoding (например, DELETE /api/share-links/%); id ссылок
+      // состоят из link-<hex> и процентов не содержат.
+      if (id.contains('%') || id.contains('\x00')) {
+        return _jsonResponse(<String, dynamic>{
+          'ok': false,
+          'error': 'Некорректный идентификатор ссылки',
+        }, status: 400);
+      }
+      return _handleRevokeShareLinkApi(id);
     }
     if (request.method == 'POST' && path == '/api/upload') {
       final name = request.url.queryParameters['name'] ?? '';
@@ -1908,10 +3089,218 @@ class WebAccessService {
   Future<void> dispose() async {
     _guestTimer?.cancel();
     _guestTimer = null;
+    _cancelShareLifecycleTimer();
     _qrTokens.clear();
+    _clearShareRuntimeState();
     await _server?.close(force: true);
     _server = null;
     _tlsActive = false;
+  }
+}
+
+class _ShareUnlockSession {
+  const _ShareUnlockSession({required this.linkId, required this.expiresAt});
+
+  final String linkId;
+  final DateTime expiresAt;
+}
+
+class _ShareUnlockNonce {
+  const _ShareUnlockNonce({
+    required this.linkId,
+    required this.token,
+    required this.expiresAt,
+  });
+
+  final String linkId;
+  final String token;
+  final DateTime expiresAt;
+}
+
+class _RangeContinuation {
+  const _RangeContinuation({
+    required this.linkId,
+    required this.ip,
+    required this.sessionHash,
+    required this.expiresAt,
+  });
+
+  final String linkId;
+  final String ip;
+
+  /// SHA-256-ключ парольной сессии, к которой привязано продолжение
+  /// (null для ссылок без пароля).
+  final String? sessionHash;
+  final DateTime expiresAt;
+}
+
+class _ByteRange {
+  const _ByteRange(this.start, this.end);
+
+  final int start;
+  final int end;
+
+  int get length => end - start + 1;
+}
+
+class _UnlockAttemptState {
+  final List<DateTime> failures = <DateTime>[];
+  int consecutiveFailures = 0;
+  DateTime? lockedUntil;
+}
+
+/// Ограничитель попыток разблокировки ссылок паролем (в памяти).
+///
+/// Ключ — (id ссылки, IP): 5 ошибок в минуту и временная блокировка на 5 минут
+/// после 10 последовательных ошибок. Успешный ввод сбрасывает состояние
+/// только для этой пары (ссылка, IP), не затрагивая другие ссылки и QR-вход.
+class _UnlockRateLimiter {
+  _UnlockRateLimiter({
+    required this.maxAttemptsPerWindow,
+    required this.window,
+    required this.lockoutThreshold,
+    required this.lockoutDuration,
+  });
+
+  final int maxAttemptsPerWindow;
+  final Duration window;
+  final int lockoutThreshold;
+  final Duration lockoutDuration;
+  final Map<String, Map<String, _UnlockAttemptState>> _byLink =
+      <String, Map<String, _UnlockAttemptState>>{};
+
+  _UnlockAttemptState? _state(String linkId, String ip) {
+    return _byLink[linkId]?[ip];
+  }
+
+  void _resetStateIfLockExpired(_UnlockAttemptState state, DateTime now) {
+    final until = state.lockedUntil;
+    if (until != null && !until.isAfter(now)) {
+      state.lockedUntil = null;
+      state.consecutiveFailures = 0;
+      state.failures.clear();
+    }
+  }
+
+  void _pruneWindow(_UnlockAttemptState state, DateTime now) {
+    state.failures.removeWhere((time) => now.difference(time) >= window);
+  }
+
+  bool isLinkLocked(String linkId, DateTime now) {
+    final byIp = _byLink[linkId];
+    if (byIp == null) {
+      return false;
+    }
+    var locked = false;
+    for (final state in byIp.values) {
+      _resetStateIfLockExpired(state, now);
+      final until = state.lockedUntil;
+      if (until != null && until.isAfter(now)) {
+        locked = true;
+      }
+      _pruneWindow(state, now);
+    }
+    return locked;
+  }
+
+  /// Возвращает оставшееся время блокировки/окна или null, если попытка
+  /// разрешена. Использует переданное [now] (для тестируемости).
+  Duration? retryAfter(String linkId, String ip, DateTime now) {
+    final state = _state(linkId, ip);
+    if (state == null) {
+      return null;
+    }
+    _resetStateIfLockExpired(state, now);
+    final until = state.lockedUntil;
+    if (until != null && until.isAfter(now)) {
+      final remaining = until.difference(now);
+      return remaining <= Duration.zero
+          ? const Duration(seconds: 1)
+          : remaining;
+    }
+    _pruneWindow(state, now);
+    if (state.failures.length >= maxAttemptsPerWindow) {
+      final oldest = state.failures.first;
+      final remaining = oldest.add(window).difference(now);
+      return remaining <= Duration.zero
+          ? const Duration(seconds: 1)
+          : remaining;
+    }
+    return null;
+  }
+
+  /// Учитывает неверную попытку. Возвращает true, если только что включилась
+  /// временная блокировка (для записи события `locked` в журнал).
+  bool recordFailure(String linkId, String ip, DateTime now) {
+    final byIp = _byLink.putIfAbsent(
+      linkId,
+      () => <String, _UnlockAttemptState>{},
+    );
+    final state = byIp.putIfAbsent(ip, _UnlockAttemptState.new);
+    _resetStateIfLockExpired(state, now);
+    _pruneWindow(state, now);
+    state.failures.add(now);
+    state.consecutiveFailures += 1;
+    var newlyLocked = false;
+    if (state.consecutiveFailures >= lockoutThreshold &&
+        state.lockedUntil == null) {
+      state.lockedUntil = now.add(lockoutDuration);
+      newlyLocked = true;
+    }
+    _capStates(now);
+    return newlyLocked;
+  }
+
+  void reset(String linkId, String ip) {
+    final byIp = _byLink[linkId];
+    if (byIp == null) {
+      return;
+    }
+    byIp.remove(ip);
+    if (byIp.isEmpty) {
+      _byLink.remove(linkId);
+    }
+  }
+
+  void clearLink(String linkId) {
+    _byLink.remove(linkId);
+  }
+
+  /// Удаляет состояние для ссылок, которых больше нет/они неактивны,
+  /// сохраняя лимиты активных (включая исчерпавшие скачивания до истечения).
+  void retainOnly(Set<String> linkIds) {
+    _byLink.removeWhere((linkId, _) => !linkIds.contains(linkId));
+  }
+
+  void clear() {
+    _byLink.clear();
+  }
+
+  void _capStates(DateTime now) {
+    var total = 0;
+    _byLink.forEach((_, byIp) => total += byIp.length);
+    if (total <= 1024) {
+      return;
+    }
+    _byLink.removeWhere((_, byIp) {
+      byIp.removeWhere((_, state) {
+        _resetStateIfLockExpired(state, now);
+        _pruneWindow(state, now);
+        return state.lockedUntil == null &&
+            state.consecutiveFailures == 0 &&
+            state.failures.isEmpty;
+      });
+      return byIp.isEmpty;
+    });
+    if (_byLink.length > 512) {
+      _byLink.removeWhere((_, byIp) {
+        byIp.removeWhere(
+          (_, state) =>
+              state.lockedUntil == null && state.consecutiveFailures == 0,
+        );
+        return byIp.isEmpty;
+      });
+    }
   }
 }
 

@@ -3,9 +3,11 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../l10n_ui.dart';
 
@@ -14,6 +16,7 @@ import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/file_models.dart';
 import '../../core/updates/update_service.dart';
+import '../../core/utils/clipboard_port.dart';
 import '../../sync/clipboard/clipboard_snippet_store.dart';
 import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../../sync/device/paired_devices_service.dart';
@@ -37,7 +40,18 @@ import 'transfer_center_dialog.dart';
 import '../devices/devices_hub_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({
+    super.key,
+    this.pickClipboardImage,
+    this.pickClipboardFiles,
+  });
+
+  /// Хук выбора изображения для карточки LAN Clipboard (по умолчанию
+  /// используется FilePicker; хук упрощает widget-тесты).
+  final Future<String?> Function()? pickClipboardImage;
+
+  /// Хук выбора файлов для карточки LAN Clipboard.
+  final Future<List<String>> Function()? pickClipboardFiles;
 
   @override
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
@@ -48,6 +62,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   bool _autoReceive = true;
   bool _autoSend = false;
   bool _autoSendPaused = false;
+  bool _autoReceiveFiles = false;
+  bool _autoSendFiles = false;
+  bool _clipboardBusy = false;
+  int _clipboardTab = 0;
+  String? _clipboardImagePath;
+  final List<String> _clipboardFilePaths = <String>[];
   bool _refreshingStatuses = false;
   Timer? _deviceStatusTimer;
   CleanupPlan? _cleanupPlan;
@@ -114,11 +134,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final auto = await services.clipboard.isAutoReceiveEnabled();
     final autoSend = await services.clipboard.isAutoSendEnabled();
     final autoSendPaused = await services.clipboard.isAutoSendPaused();
+    final autoReceiveFiles = await services.clipboard
+        .isAutoReceiveFilesEnabled();
+    final autoSendFiles = await services.clipboard.isAutoSendFilesEnabled();
     if (mounted) {
       setState(() {
         _autoReceive = auto;
         _autoSend = autoSend;
         _autoSendPaused = autoSendPaused;
+        _autoReceiveFiles = autoReceiveFiles;
+        _autoSendFiles = autoSendFiles;
       });
     }
   }
@@ -169,8 +194,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _sendSystemClipboard() async {
     try {
       final services = ref.read(appServicesProvider);
-      final text = await services.clipboard.sendCurrentClipboard();
-      _clipboardController.text = text;
+      final snapshot = await services.clipboard.sendCurrentClipboardRich();
+      if (mounted && snapshot != null) {
+        if (snapshot.kind == ClipboardPayloadKind.text) {
+          _clipboardController.text = snapshot.text ?? '';
+        } else if (snapshot.kind == ClipboardPayloadKind.image &&
+            snapshot.image != null) {
+          setState(() {
+            _clipboardTab = 1;
+            _clipboardImagePath = snapshot.image!.path;
+          });
+        } else if (snapshot.kind == ClipboardPayloadKind.files) {
+          final paths = snapshot.files
+              .map((file) => file.path)
+              .where((path) => path.trim().isNotEmpty)
+              .toList(growable: false);
+          setState(() {
+            _clipboardTab = 2;
+            _clipboardFilePaths
+              ..clear()
+              ..addAll(paths);
+          });
+        }
+      }
       _snack('Содержимое буфера обмена отправлено на сопряжённое устройство.');
     } on ClipboardException catch (error) {
       _snack(error.message);
@@ -182,16 +228,169 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _pasteFromSystem() async {
     try {
       final services = ref.read(appServicesProvider);
-      final text = await services.clipboard.readLocalClipboard();
-      if (text == null || text.trim().isEmpty) {
+      final snapshot = await services.clipboard.readCurrentClipboard();
+      if (!mounted) {
+        return;
+      }
+      if (snapshot == null || snapshot.kind == null) {
         _snack('Буфер обмена пуст');
         return;
       }
-      setState(() {
-        _clipboardController.text = text;
-      });
+      switch (snapshot.kind!) {
+        case ClipboardPayloadKind.text:
+          final text = snapshot.text ?? '';
+          if (text.trim().isEmpty) {
+            _snack('Буфер обмена пуст');
+            return;
+          }
+          setState(() {
+            _clipboardTab = 0;
+            _clipboardController.text = text;
+          });
+        case ClipboardPayloadKind.image:
+          final image = snapshot.image;
+          if (image == null || image.path.trim().isEmpty) {
+            _snack('Буфер обмена пуст');
+            return;
+          }
+          setState(() {
+            _clipboardTab = 1;
+            _clipboardImagePath = image.path;
+          });
+        case ClipboardPayloadKind.files:
+          final paths = snapshot.files
+              .map((file) => file.path)
+              .where((path) => path.trim().isNotEmpty)
+              .toList(growable: false);
+          if (paths.isEmpty) {
+            _snack('Буфер обмена пуст');
+            return;
+          }
+          setState(() {
+            _clipboardTab = 2;
+            _clipboardFilePaths
+              ..clear()
+              ..addAll(paths);
+          });
+      }
+    } on ClipboardException catch (error) {
+      _snack(error.message);
     } catch (error) {
       _snack('Не удалось прочитать буфер обмена: $error');
+    }
+  }
+
+  Future<void> _pickClipboardImage() async {
+    try {
+      String? path;
+      if (widget.pickClipboardImage != null) {
+        path = await widget.pickClipboardImage!();
+      } else {
+        final file = await FilePicker.pickFile(
+          dialogTitle: context.tr('Выберите изображение для отправки'),
+          type: FileType.image,
+        );
+        path = file?.path;
+      }
+      if (!mounted || path == null || path.trim().isEmpty) {
+        return;
+      }
+      setState(() {
+        _clipboardTab = 1;
+        _clipboardImagePath = path;
+      });
+    } catch (error) {
+      _snack('Не удалось выбрать изображение: $error');
+    }
+  }
+
+  Future<void> _pickClipboardFiles() async {
+    try {
+      List<String> paths;
+      if (widget.pickClipboardFiles != null) {
+        paths = await widget.pickClipboardFiles!();
+      } else {
+        final files = await FilePicker.pickFiles(
+          dialogTitle: context.tr('Выберите файлы для отправки'),
+        );
+        paths = files
+            .map((file) => file.path)
+            .whereType<String>()
+            .where((path) => path.trim().isNotEmpty)
+            .toList(growable: false);
+      }
+      if (!mounted || paths.isEmpty) {
+        return;
+      }
+      setState(() {
+        _clipboardTab = 2;
+        for (final path in paths) {
+          if (!_clipboardFilePaths.contains(path)) {
+            _clipboardFilePaths.add(path);
+          }
+        }
+      });
+    } catch (error) {
+      _snack('Не удалось выбрать файлы: $error');
+    }
+  }
+
+  Future<void> _sendClipboardImage() async {
+    final path = _clipboardImagePath;
+    if (path == null || path.trim().isEmpty) {
+      _snack('Выберите изображение для отправки');
+      return;
+    }
+    if (_clipboardBusy) {
+      return;
+    }
+    setState(() {
+      _clipboardBusy = true;
+    });
+    try {
+      await ref.read(appServicesProvider).clipboard.sendImage(path);
+      _snack('Изображение отправлено по E2EE-каналу.');
+    } on ClipboardException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось отправить изображение: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _clipboardBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _sendClipboardFiles() async {
+    if (_clipboardFilePaths.isEmpty) {
+      _snack('Выберите файлы для отправки');
+      return;
+    }
+    if (_clipboardBusy) {
+      return;
+    }
+    setState(() {
+      _clipboardBusy = true;
+    });
+    try {
+      final count = _clipboardFilePaths.length;
+      await ref
+          .read(appServicesProvider)
+          .clipboard
+          .sendFiles(List<String>.of(_clipboardFilePaths));
+      _snack('Файлы отправлены по E2EE-каналу: $count.');
+    } on ClipboardException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось отправить файлы: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _clipboardBusy = false;
+        });
+      }
     }
   }
 
@@ -321,6 +520,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       _autoSendPaused = value;
     });
     await ref.read(appServicesProvider).clipboard.setAutoSendPaused(value);
+  }
+
+  Future<void> _toggleAutoReceiveFiles(bool value) async {
+    setState(() {
+      _autoReceiveFiles = value;
+    });
+    await ref
+        .read(appServicesProvider)
+        .clipboard
+        .setAutoReceiveFilesEnabled(value);
+  }
+
+  Future<void> _toggleAutoSendFiles(bool value) async {
+    setState(() {
+      _autoSendFiles = value;
+    });
+    await ref
+        .read(appServicesProvider)
+        .clipboard
+        .setAutoSendFilesEnabled(value);
   }
 
   Future<void> _findDuplicates() async {
@@ -494,8 +713,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               else
                 _buildDesktopCleanerHint(context, theme),
               _buildDuplicatesCard(context, theme),
-              if (history.isNotEmpty)
-                _buildClipboardHistoryCard(context, theme, history),
+              _buildClipboardHistoryCard(context, theme, history),
             ],
           );
         }
@@ -550,8 +768,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           _buildCleanerCard(context, theme)
                         else
                           _buildDesktopCleanerHint(context, theme),
-                        if (history.isNotEmpty)
-                          _buildClipboardHistoryCard(context, theme, history),
+                        _buildClipboardHistoryCard(context, theme, history),
                       ],
                     ),
                   ),
@@ -1860,145 +2077,417 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   ) {
     final scheme = theme.colorScheme;
     final seconds = settings?.clipboardAutoClearSeconds ?? 30;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const ExpressiveSectionTitle(
-              icon: Icons.content_paste_go_rounded,
-              title: 'LAN Clipboard — общий буфер',
-              accentIndex: 2,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Быстрая отправка скопированного текста или ссылок между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через $seconds с.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
+    return Semantics(
+      container: true,
+      label: 'LAN Clipboard — общий буфер обмена',
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const ExpressiveSectionTitle(
+                icon: Icons.content_paste_go_rounded,
+                title: 'LAN Clipboard — общий буфер',
+                accentIndex: 2,
               ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _clipboardController,
-              minLines: 2,
-              maxLines: 4,
-              decoration: InputDecoration(
-                labelText: context.tr('Текст или ссылка'),
-                prefixIcon: Icon(Icons.link_rounded),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: <Widget>[
-                FilledButton.icon(
-                  onPressed: _sendClipboardText,
-                  icon: const Icon(Icons.send_rounded),
-                  label: const Text('Отправить текст'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _sendSystemClipboard,
-                  icon: const Icon(Icons.content_copy_rounded),
-                  label: const Text('Отправить буфер'),
-                ),
-                TextButton.icon(
-                  onPressed: _pasteFromSystem,
-                  icon: const Icon(Icons.paste_rounded),
-                  label: const Text('Вставить из буфера'),
-                ),
-                TextButton.icon(
-                  onPressed: _saveSnippet,
-                  icon: const Icon(Icons.bookmark_add_outlined),
-                  label: const Text('Сохранить шаблон'),
-                ),
-              ],
-            ),
-            if (snippets.isNotEmpty) ...<Widget>[
               const SizedBox(height: 8),
               Text(
-                'Сохранённые шаблоны',
-                style: theme.textTheme.labelLarge?.copyWith(
+                'Быстрая отправка скопированного текста, изображений или файлов между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через $seconds с.',
+                style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 children: <Widget>[
-                  for (final snippet in snippets)
-                    InputChip(
-                      avatar: const Icon(
-                        Icons.sticky_note_2_outlined,
-                        size: 16,
-                      ),
-                      label: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 130),
-                        child: Text(
-                          snippet.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      tooltip: context.tr('Подставить текст шаблона'),
-                      onPressed: () {
-                        setState(() {
-                          _clipboardController.text = snippet.text;
-                        });
-                      },
-                      onDeleted: () => unawaited(_removeSnippet(snippet.id)),
+                  Tooltip(
+                    message: context.tr('Отправка текста и ссылок'),
+                    child: ChoiceChip(
+                      label: const Text('Текст'),
+                      selected: _clipboardTab == 0,
+                      onSelected: _clipboardBusy
+                          ? null
+                          : (_) => setState(() {
+                              _clipboardTab = 0;
+                            }),
                     ),
+                  ),
+                  Tooltip(
+                    message: context.tr('Отправка изображений'),
+                    child: ChoiceChip(
+                      label: const Text('Изображение'),
+                      selected: _clipboardTab == 1,
+                      onSelected: _clipboardBusy
+                          ? null
+                          : (_) => setState(() {
+                              _clipboardTab = 1;
+                            }),
+                    ),
+                  ),
+                  Tooltip(
+                    message: context.tr('Отправка файлов'),
+                    child: ChoiceChip(
+                      label: const Text('Файлы'),
+                      selected: _clipboardTab == 2,
+                      onSelected: _clipboardBusy
+                          ? null
+                          : (_) => setState(() {
+                              _clipboardTab = 2;
+                            }),
+                    ),
+                  ),
                 ],
               ),
-            ],
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Автоматически принимать входящий текст в буфер обмена',
-              ),
-              subtitle: Text(
-                _autoReceive
-                    ? 'Входящий текст сразу помещается в буфер и очищается через $seconds с.'
-                    : 'Входящий текст сохраняется только в истории LAN Clipboard.',
-                style: theme.textTheme.bodySmall,
-              ),
-              value: _autoReceive,
-              onChanged: _toggleAutoReceive,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Автоматически отправлять копируемый текст на сопряжённое устройство',
-              ),
-              subtitle: Text(
-                _autoSend
-                    ? 'Opt-in: при активном E2EE-соединении текст до 4000 символов уходит автоматически. Пароли, токены, PIN и ключи фильтруются.'
-                    : 'Выключено. Включите, чтобы копируемый текст сам отправлялся на сопряжённое устройство.',
-                style: theme.textTheme.bodySmall,
-              ),
-              value: _autoSend,
-              onChanged: _toggleAutoSend,
-            ),
-            if (_autoSend)
+              const SizedBox(height: 12),
+              if (_clipboardTab == 0) ...<Widget>[
+                TextField(
+                  controller: _clipboardController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    labelText: context.tr('Текст или ссылка'),
+                    prefixIcon: Icon(Icons.link_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: _sendClipboardText,
+                      icon: const Icon(Icons.send_rounded),
+                      label: const Text('Отправить текст'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _sendSystemClipboard,
+                      icon: const Icon(Icons.content_copy_rounded),
+                      label: const Text('Отправить буфер'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _pasteFromSystem,
+                      icon: const Icon(Icons.paste_rounded),
+                      label: const Text('Вставить из буфера'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _saveSnippet,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('Сохранить шаблон'),
+                    ),
+                  ],
+                ),
+                if (snippets.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Сохранённые шаблоны',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      for (final snippet in snippets)
+                        InputChip(
+                          avatar: const Icon(
+                            Icons.sticky_note_2_outlined,
+                            size: 16,
+                          ),
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 130),
+                            child: Text(
+                              snippet.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          tooltip: context.tr('Подставить текст шаблона'),
+                          onPressed: () {
+                            setState(() {
+                              _clipboardController.text = snippet.text;
+                            });
+                          },
+                          onDeleted: () =>
+                              unawaited(_removeSnippet(snippet.id)),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+              if (_clipboardTab == 1)
+                ..._buildClipboardImageTab(context, theme),
+              if (_clipboardTab == 2)
+                ..._buildClipboardFilesTab(context, theme),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Пауза автоотправки буфера'),
+                title: const Text(
+                  'Автоматически принимать входящий текст в буфер обмена',
+                ),
                 subtitle: Text(
-                  _autoSendPaused
-                      ? 'Автоотправка приостановлена до снятия паузы.'
-                      : 'Временно не отправлять копируемый текст.',
+                  _autoReceive
+                      ? 'Входящий текст сразу помещается в буфер и очищается через $seconds с.'
+                      : 'Входящий текст сохраняется только в истории LAN Clipboard.',
                   style: theme.textTheme.bodySmall,
                 ),
-                value: _autoSendPaused,
-                onChanged: _toggleAutoSendPaused,
+                value: _autoReceive,
+                onChanged: _toggleAutoReceive,
               ),
-          ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Автоматически отправлять копируемый текст на сопряжённое устройство',
+                ),
+                subtitle: Text(
+                  _autoSend
+                      ? 'Opt-in: при активном E2EE-соединении текст до 4000 символов уходит автоматически. Пароли, токены, PIN и ключи фильтруются.'
+                      : 'Выключено. Включите, чтобы копируемый текст сам отправлялся на сопряжённое устройство.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                value: _autoSend,
+                onChanged: _toggleAutoSend,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Принимать изображения и файлы в буфер обмена',
+                ),
+                subtitle: Text(
+                  _autoReceiveFiles
+                      ? 'Opt-in: входящие изображения и файлы помещаются в системный буфер и очищаются через $seconds с.'
+                      : 'Выключено: изображения и файлы не попадают в буфер обмена без вашего согласия.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                value: _autoReceiveFiles,
+                onChanged: _toggleAutoReceiveFiles,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Автоматически отправлять копируемые изображения и файлы',
+                ),
+                subtitle: Text(
+                  _autoSendFiles
+                      ? 'Opt-in: при активном E2EE-соединении скопированные изображения и файлы отправляются автоматически. На Android фоновая отправка работает только при активном приложении.'
+                      : 'Выключено. Включите, чтобы копируемые изображения и файлы отправлялись на сопряжённое устройство.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                value: _autoSendFiles,
+                onChanged: _toggleAutoSendFiles,
+              ),
+              if (_autoSend || _autoSendFiles)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Пауза автоотправки буфера'),
+                  subtitle: Text(
+                    _autoSendPaused
+                        ? 'Автоотправка приостановлена до снятия паузы.'
+                        : 'Временно не отправлять копируемый текст, изображения и файлы.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  value: _autoSendPaused,
+                  onChanged: _toggleAutoSendPaused,
+                ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  List<Widget> _buildClipboardImageTab(BuildContext context, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final rawPath = _clipboardImagePath;
+    final imagePath = (rawPath != null && rawPath.trim().isNotEmpty)
+        ? rawPath
+        : null;
+    return <Widget>[
+      if (imagePath != null) ...<Widget>[
+        Semantics(
+          container: true,
+          label: 'Выбранное изображение: ${p.basename(imagePath)}',
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.file(
+                File(imagePath),
+                height: 160,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) => const SizedBox(
+                  height: 120,
+                  child: Center(
+                    child: Icon(Icons.broken_image_outlined, size: 40),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          p.basename(imagePath),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ] else
+        Text(
+          'Изображение не выбрано. Поддерживаются PNG, JPEG, GIF, WebP и BMP до 16 МБ.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        children: <Widget>[
+          OutlinedButton.icon(
+            onPressed: _clipboardBusy ? null : _pickClipboardImage,
+            icon: const Icon(Icons.photo_library_outlined),
+            label: const Text('Выбрать изображение'),
+          ),
+          FilledButton.icon(
+            onPressed: _clipboardBusy ? null : _sendClipboardImage,
+            icon: _clipboardBusy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send_rounded),
+            label: const Text('Отправить изображение'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _clipboardBusy ? null : _sendSystemClipboard,
+            icon: const Icon(Icons.content_copy_rounded),
+            label: const Text('Отправить буфер'),
+          ),
+          TextButton.icon(
+            onPressed: _clipboardBusy ? null : _pasteFromSystem,
+            icon: const Icon(Icons.paste_rounded),
+            label: const Text('Вставить из буфера'),
+          ),
+          if (imagePath != null)
+            TextButton.icon(
+              onPressed: _clipboardBusy
+                  ? null
+                  : () => setState(() {
+                      _clipboardImagePath = null;
+                    }),
+              icon: const Icon(Icons.close_rounded),
+              label: const Text('Убрать'),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _buildClipboardFilesTab(BuildContext context, ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return <Widget>[
+      if (_clipboardFilePaths.isEmpty)
+        Text(
+          'Файлы не выбраны. Можно отправить до 20 файлов, каждый до 100 МБ (суммарно до 200 МБ).',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        )
+      else
+        Column(
+          children: <Widget>[
+            for (final path in _clipboardFilePaths)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.insert_drive_file_outlined),
+                title: Text(
+                  p.basename(path),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(_clipboardFileSubtitle(path)),
+                trailing: IconButton(
+                  tooltip: context.tr('Убрать файл'),
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: _clipboardBusy
+                      ? null
+                      : () => setState(() {
+                          _clipboardFilePaths.remove(path);
+                        }),
+                ),
+              ),
+          ],
+        ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        children: <Widget>[
+          OutlinedButton.icon(
+            onPressed: _clipboardBusy ? null : _pickClipboardFiles,
+            icon: const Icon(Icons.attach_file_rounded),
+            label: const Text('Выбрать файлы'),
+          ),
+          FilledButton.icon(
+            onPressed: _clipboardBusy ? null : _sendClipboardFiles,
+            icon: _clipboardBusy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send_rounded),
+            label: const Text('Отправить файлы'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _clipboardBusy ? null : _sendSystemClipboard,
+            icon: const Icon(Icons.content_copy_rounded),
+            label: const Text('Отправить буфер'),
+          ),
+          TextButton.icon(
+            onPressed: _clipboardBusy ? null : _pasteFromSystem,
+            icon: const Icon(Icons.paste_rounded),
+            label: const Text('Вставить из буфера'),
+          ),
+          if (_clipboardFilePaths.isNotEmpty)
+            TextButton.icon(
+              onPressed: _clipboardBusy
+                  ? null
+                  : () => setState(() {
+                      _clipboardFilePaths.clear();
+                    }),
+              icon: const Icon(Icons.clear_all_rounded),
+              label: const Text('Очистить список'),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  String _clipboardFileSubtitle(String path) {
+    try {
+      final file = File(path);
+      if (file.existsSync()) {
+        return formatBytes(file.lengthSync());
+      }
+    } catch (_) {
+      // Файл мог быть удалён/недоступен — показываем прочерк.
+    }
+    return '—';
   }
 
   Widget _buildRemoteBrowserCard(BuildContext context, ThemeData theme) {
@@ -2289,30 +2778,94 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            for (final event in history.take(8))
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  event.outgoing
-                      ? Icons.upload_rounded
-                      : Icons.download_rounded,
-                  color: event.outgoing ? scheme.primary : scheme.tertiary,
+            if (history.isEmpty)
+              Text(
+                'История пуста. Отправленные и полученные элементы появятся здесь и хранятся 24 часа.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
                 ),
-                title: Text(
-                  _preview(event.text),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              )
+            else
+              for (final event in history.take(8))
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    _clipboardEventIcon(event),
+                    color: event.outgoing ? scheme.primary : scheme.tertiary,
+                  ),
+                  title: Text(
+                    _clipboardEventTitle(event),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    _clipboardEventSubtitle(event),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                subtitle: Text(
-                  '${event.outgoing ? 'Отправлено' : 'Получено от ${event.senderName ?? 'устройства'}'} · '
-                  '${formatTime(event.receivedAt)} · автоочистка ${event.autoClearedAfterSeconds} с',
-                ),
-              ),
           ],
         ),
       ),
     );
+  }
+
+  IconData _clipboardEventIcon(ClipboardEvent event) {
+    switch (event.kind) {
+      case ClipboardPayloadKind.text:
+        return event.outgoing ? Icons.upload_rounded : Icons.download_rounded;
+      case ClipboardPayloadKind.image:
+        return event.outgoing
+            ? Icons.image_outlined
+            : Icons.photo_library_outlined;
+      case ClipboardPayloadKind.files:
+        return event.outgoing
+            ? Icons.file_upload_outlined
+            : Icons.file_download_outlined;
+    }
+  }
+
+  String _clipboardEventTitle(ClipboardEvent event) {
+    switch (event.kind) {
+      case ClipboardPayloadKind.text:
+        if (LanClipboardService.isSensitiveAutoSendText(event.text)) {
+          return 'Содержимое скрыто (похоже на секрет)';
+        }
+        return _preview(event.text);
+      case ClipboardPayloadKind.image:
+        return event.imageName ?? event.fileName ?? 'Изображение';
+      case ClipboardPayloadKind.files:
+        final name = event.fileName ?? 'Файл';
+        if (event.fileCount > 1) {
+          return '${event.fileCount} файлов · $name';
+        }
+        return name;
+    }
+  }
+
+  String _clipboardEventSubtitle(ClipboardEvent event) {
+    final String kindLabel;
+    switch (event.kind) {
+      case ClipboardPayloadKind.text:
+        kindLabel = 'Текст';
+      case ClipboardPayloadKind.image:
+        kindLabel = 'Изображение';
+      case ClipboardPayloadKind.files:
+        kindLabel = 'Файлы';
+    }
+    final parts = <String>[
+      kindLabel,
+      event.outgoing
+          ? 'Отправлено'
+          : 'Получено от ${event.senderName ?? 'устройства'}',
+    ];
+    if (event.size != null && event.size! > 0) {
+      parts.add(formatBytes(event.size!));
+    }
+    parts.add(formatTime(event.receivedAt));
+    parts.add('автоочистка ${event.autoClearedAfterSeconds} с');
+    return parts.join(' · ');
   }
 
   String _preview(String text) {

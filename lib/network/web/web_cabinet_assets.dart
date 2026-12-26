@@ -95,14 +95,34 @@ const String webCabinetHtml = '''<!DOCTYPE html>
               <input id="share-max" class="field" type="number" min="0" max="100" value="0" inputmode="numeric">
             </div>
           </div>
+          <div class="form-row">
+            <div class="form-col">
+              <label class="field-label" for="share-password">Пароль (необязательно)</label>
+              <input id="share-password" class="field" type="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Минимум 8 символов">
+              <p class="field-hint">Если указать пароль, получатель введёт его на странице ссылки. Пароль не попадает в QR-код и хранится только в виде хеша.</p>
+            </div>
+            <div class="form-col">
+              <label class="field-label" for="share-session-ttl">Сессия после ввода пароля</label>
+              <select id="share-session-ttl" class="field">
+                <option value="5">5 минут</option>
+                <option value="15">15 минут</option>
+                <option value="30" selected>30 минут</option>
+                <option value="60">1 час</option>
+                <option value="0">До конца ссылки</option>
+              </select>
+            </div>
+          </div>
           <button type="submit" class="btn btn-primary">Создать ссылку</button>
         </form>
         <p id="share-status" class="status" role="status"></p>
       </div>
       <div class="card">
         <div class="card-head">
-          <h2 class="card-title">Активные ссылки</h2>
-          <button type="button" id="share-revoke-all" class="btn btn-danger">Отозвать все</button>
+          <h2 class="card-title">Временные ссылки</h2>
+          <div class="card-head-actions">
+            <label class="checkbox-row" for="share-include-inactive"><input id="share-include-inactive" type="checkbox"> Показать неактивные</label>
+            <button type="button" id="share-revoke-all" class="btn btn-danger">Отозвать все</button>
+          </div>
         </div>
         <div id="share-links" aria-live="polite"><p class="empty">Загрузка…</p></div>
       </div>
@@ -232,13 +252,28 @@ progress{width:100%;height:10px;margin-top:6px;accent-color:var(--teal);}
 .share-form{display:flex;flex-direction:column;gap:10px;}
 .field-label{font-size:12px;font-weight:700;color:var(--muted);display:block;margin-bottom:2px;}
 .field{width:100%;min-height:42px;border:1px solid #b8d8d0;border-radius:12px;padding:8px 10px;background:#fff;color:var(--text);}
+.field-hint{font-size:11px;line-height:1.35;color:var(--muted);margin:4px 0 0;}
 .form-row{display:flex;gap:12px;flex-wrap:wrap;}
 .form-col{flex:1 1 180px;min-width:0;}
 .share-form .btn{align-self:flex-start;}
+.card-head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.checkbox-row{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);min-height:40px;cursor:pointer;}
 .link-item{border:1px solid var(--border);border-radius:12px;padding:10px;margin-top:10px;}
+.link-item.is-inactive{opacity:.78;}
 .link-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;}
 .link-title{font-weight:700;overflow-wrap:anywhere;}
 .link-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:2px;}
+.link-stats{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:4px;}
+.link-warning{font-size:12px;color:#8a4b00;font-weight:700;margin-top:6px;}
+.link-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+.badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;background:var(--teal-soft);color:var(--teal-dark);}
+.badge-lock{background:#e8f0fe;color:#1a3b7a;}
+.badge-warn{background:#fff4e5;color:#8a4b00;}
+.badge-danger{background:#fbeeed;color:var(--danger);}
+.link-log{margin-top:8px;font-size:12px;color:var(--muted);}
+.link-log summary{cursor:pointer;min-height:32px;display:flex;align-items:center;font-weight:600;color:var(--teal-dark);}
+.access-log{list-style:none;margin:4px 0 0;padding:0;border-top:1px solid var(--border);}
+.access-log li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:3px 0;border-bottom:1px solid var(--border);}
 .url-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;}
 .url-row code{flex:1 1 220px;min-width:0;background:#f4faf8;border-radius:8px;padding:6px 8px;font-size:12px;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;}
 .link-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
@@ -254,6 +289,9 @@ progress{width:100%;height:10px;margin-top:6px;accent-color:var(--teal);}
 .error-page{max-width:560px;margin:48px auto;padding:0 16px;text-align:center;}
 .error-card h1{margin:0 0 8px;font-size:22px;}
 .error-card p{margin:0;color:var(--muted);}
+.unlock-page{max-width:460px;margin:48px auto;padding:0 16px;}
+.unlock-card{display:flex;flex-direction:column;gap:10px;}
+.unlock-form{display:flex;flex-direction:column;gap:10px;}
 @media (max-width:820px){
   .layout{grid-template-columns:1fr;padding:12px;gap:12px;}
   .tree-panel{position:static;}
@@ -265,7 +303,7 @@ progress{width:100%;height:10px;margin-top:6px;accent-color:var(--teal);}
 ''';
 
 const String webServiceWorkerJs = r'''
-const CACHE_NAME = 'lansync-web-v1';
+const CACHE_NAME = 'lansync-web-v2';
 const STATIC_ASSETS = ['/app.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
 const OFFLINE_HTML = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LAN Sync — нет соединения</title></head><body><h1>LAN Sync недоступен</h1><p>Нет соединения с компьютером LAN Sync. Проверьте, что устройство в той же сети и веб-доступ включён, затем повторите попытку.</p></body></html>';
 
@@ -921,22 +959,89 @@ const String webAppJs = r'''
       return Promise.resolve();
     }
 
+    function formatLogEventName(event) {
+      switch (event) {
+        case 'unlocked': return 'Разблокировка';
+        case 'download': return 'Скачивание';
+        case 'denied': return 'Неверный пароль';
+        case 'locked': return 'Блокировка';
+        case 'revoked': return 'Отзыв ссылки';
+        case 'expired': return 'Срок действия истёк';
+        default: return String(event || 'Событие');
+      }
+    }
+
+    function formatRevokeReason(reason) {
+      switch (reason) {
+        case 'manual': return 'Отозвана';
+        case 'limit': return 'Лимит скачиваний исчерпан';
+        case 'expired': return 'Срок действия истёк';
+        case 'locked': return 'Заблокирована';
+        case 'replaced': return 'Заменена';
+        default: return 'Неактивна';
+      }
+    }
+
+    function formatLastAccess(link) {
+      if (!link.lastAccessAt) {
+        return 'Доступов ещё не было';
+      }
+      var text = 'Последний доступ: ' + formatIsoDate(link.lastAccessAt);
+      if (link.lastAccessIp) {
+        text += ' · IP ' + link.lastAccessIp;
+      }
+      return text;
+    }
+
     function renderLinks() {
       if (!linksEl) {
         return;
       }
       linksEl.textContent = '';
       if (!state.links || !state.links.length) {
-        linksEl.appendChild(make('p', 'empty', 'Активных ссылок нет'));
+        var includeEl = document.getElementById('share-include-inactive');
+        var showInactive = includeEl && includeEl.checked;
+        linksEl.appendChild(make('p', 'empty', showInactive ? 'Ссылок нет' : 'Активных ссылок нет'));
         return;
       }
       state.links.forEach(function (link) {
-        var item = make('div', 'link-item');
+        var isActive = link.active !== false && !link.revoked;
+        var item = make('div', 'link-item' + (isActive ? '' : ' is-inactive'));
         var head = make('div', 'link-head');
         head.appendChild(make('span', 'link-title', link.fileName || link.relativePath || 'Файл'));
         head.appendChild(make('span', 'link-meta', 'до ' + formatIsoDate(link.expiresAt)));
         item.appendChild(head);
+        var hasPassword = !!(link.hasPassword || link.passwordProtected);
+        var badges = make('div', 'link-badges');
+        if (hasPassword) {
+          badges.appendChild(make('span', 'badge badge-lock', 'Пароль'));
+        }
+        if (!isActive) {
+          badges.appendChild(make('span', 'badge badge-danger', formatRevokeReason(link.revokedReason)));
+        } else if (link.locked) {
+          badges.appendChild(make('span', 'badge badge-warn', 'Временная блокировка'));
+        }
+        if (badges.childNodes.length) {
+          item.appendChild(badges);
+        }
         item.appendChild(make('div', 'link-meta', (link.relativePath || '') + ' · скачиваний: ' + (link.downloads || 0) + (link.maxDownloads > 0 ? ' / ' + link.maxDownloads : ' (без лимита)')));
+        item.appendChild(make('div', 'link-stats', formatLastAccess(link)));
+        if (hasPassword) {
+          var sessionInfo = link.sessionTtlMinutes === 0
+            ? 'сессия до конца ссылки'
+            : 'сессия ' + (link.sessionTtlMinutes || 30) + ' мин';
+          item.appendChild(make('div', 'link-stats', 'Разблокировок: ' + (link.unlockCount || 0) + ' · ошибок ввода: ' + (link.failedUnlockCount || 0) + ' · ' + sessionInfo));
+        }
+        if (link.locked) {
+          item.appendChild(make('div', 'link-warning', 'Временная блокировка ввода пароля после серии неверных попыток.'));
+        }
+        if (!isActive && link.revokedReason) {
+          var reasonText = 'Причина: ' + formatRevokeReason(link.revokedReason);
+          if (link.revokedAt) {
+            reasonText += ' · ' + formatIsoDate(link.revokedAt);
+          }
+          item.appendChild(make('div', 'link-meta', reasonText));
+        }
         var links = Array.isArray(link.urls) ? link.urls : (link.url ? [link.url] : []);
         links.forEach(function (linkUrl) {
           var row = make('div', 'url-row');
@@ -949,22 +1054,44 @@ const String webAppJs = r'''
           row.appendChild(copyButton);
           item.appendChild(row);
         });
+        var log = Array.isArray(link.accessLog) ? link.accessLog : [];
+        if (log.length) {
+          var details = make('details', 'link-log');
+          details.appendChild(make('summary', null, 'Журнал доступа (' + log.length + ')'));
+          var list = make('ul', 'access-log');
+          log.slice().reverse().forEach(function (entry) {
+            var row = make('li');
+            var label = formatLogEventName(entry.event);
+            if (entry.ip) {
+              label += ' · ' + entry.ip;
+            }
+            row.appendChild(make('span', null, label));
+            row.appendChild(make('span', null, formatIsoDate(entry.at)));
+            list.appendChild(row);
+          });
+          details.appendChild(list);
+          item.appendChild(details);
+        }
         var actions = make('div', 'link-actions');
-        var revokeButton = make('button', 'btn btn-danger', 'Отозвать');
-        revokeButton.type = 'button';
-        revokeButton.addEventListener('click', async function () {
-          revokeButton.disabled = true;
-          try {
-            await fetchJson(apiUrl('/api/share-links/' + encodeURIComponent(link.id)), { method: 'DELETE' });
-            setLinksStatus('Ссылка отозвана', 'ok');
-            await loadLinks();
-          } catch (error) {
-            revokeButton.disabled = false;
-            setLinksStatus('Не удалось отозвать ссылку: ' + error.message, 'error');
-          }
-        });
-        actions.appendChild(revokeButton);
-        item.appendChild(actions);
+        if (isActive) {
+          var revokeButton = make('button', 'btn btn-danger', 'Отозвать');
+          revokeButton.type = 'button';
+          revokeButton.addEventListener('click', async function () {
+            revokeButton.disabled = true;
+            try {
+              await fetchJson(apiUrl('/api/share-links/' + encodeURIComponent(link.id)), { method: 'DELETE' });
+              setLinksStatus('Ссылка отозвана', 'ok');
+              await loadLinks();
+            } catch (error) {
+              revokeButton.disabled = false;
+              setLinksStatus('Не удалось отозвать ссылку: ' + error.message, 'error');
+            }
+          });
+          actions.appendChild(revokeButton);
+        }
+        if (actions.childNodes.length) {
+          item.appendChild(actions);
+        }
         linksEl.appendChild(item);
       });
     }
@@ -974,7 +1101,9 @@ const String webAppJs = r'''
         return;
       }
       try {
-        var data = await fetchJson(apiUrl('/api/share-links'));
+        var includeEl = document.getElementById('share-include-inactive');
+        var params = includeEl && includeEl.checked ? { includeInactive: '1' } : null;
+        var data = await fetchJson(apiUrl('/api/share-links', params));
         state.links = Array.isArray(data.links) ? data.links : [];
         renderLinks();
       } catch (error) {
@@ -1041,6 +1170,8 @@ const String webAppJs = r'''
         }
         var ttlSelect = document.getElementById('share-ttl');
         var maxInput = document.getElementById('share-max');
+        var passwordInput = document.getElementById('share-password');
+        var sessionSelect = document.getElementById('share-session-ttl');
         var ttlMinutes = parseInt(ttlSelect ? ttlSelect.value : '60', 10);
         if (isNaN(ttlMinutes)) {
           ttlMinutes = 60;
@@ -1049,23 +1180,47 @@ const String webAppJs = r'''
         if (isNaN(maxDownloads) || maxDownloads < 0) {
           maxDownloads = 0;
         }
+        var password = passwordInput ? passwordInput.value : '';
+        if (password && (password.length < 8 || password.length > 128 || !password.trim())) {
+          setLinksStatus('Пароль должен содержать от 8 до 128 символов и не состоять из одних пробелов', 'error');
+          return;
+        }
+        var sessionTtlMinutes = parseInt(sessionSelect ? sessionSelect.value : '30', 10);
+        if (isNaN(sessionTtlMinutes) || sessionTtlMinutes < 0) {
+          sessionTtlMinutes = 30;
+        }
+        var payload = {
+          relativePath: entry.path,
+          category: entry.category || '',
+          ttlMinutes: ttlMinutes,
+          maxDownloads: maxDownloads,
+          sessionTtlMinutes: sessionTtlMinutes
+        };
+        if (password) {
+          payload.password = password;
+        }
         setLinksStatus('Создание ссылки…', '');
         try {
           await fetchJson(apiUrl('/api/share-links'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              relativePath: entry.path,
-              category: entry.category || '',
-              ttlMinutes: ttlMinutes,
-              maxDownloads: maxDownloads
-            })
+            body: JSON.stringify(payload)
           });
+          if (passwordInput) {
+            passwordInput.value = '';
+          }
           setLinksStatus('Ссылка создана', 'ok');
           await loadLinks();
         } catch (error) {
           setLinksStatus('Не удалось создать ссылку: ' + error.message, 'error');
         }
+      });
+    }
+
+    var includeInactiveCheckbox = document.getElementById('share-include-inactive');
+    if (includeInactiveCheckbox) {
+      includeInactiveCheckbox.addEventListener('change', function () {
+        loadLinks();
       });
     }
 

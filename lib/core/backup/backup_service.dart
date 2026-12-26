@@ -10,12 +10,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../crypto/crypto_service.dart';
 import '../crypto/secret_store.dart';
 import '../database/app_database.dart';
+import 'backup_target.dart';
 
 /// Результат создания резервной копии.
 class BackupResult {
@@ -26,6 +28,7 @@ class BackupResult {
     required this.sizeBytes,
     required this.createdAt,
     required this.tableCounts,
+    this.externalUploads = const <BackupExternalUploadResult>[],
   });
 
   final String fileName;
@@ -35,7 +38,17 @@ class BackupResult {
   final DateTime createdAt;
   final Map<String, int> tableCounts;
 
+  /// Результаты отправки во внешние цели (WebDAV/S3). Пустой список, если
+  /// внешние цели не настроены или сервис целей не подключён.
+  final List<BackupExternalUploadResult> externalUploads;
+
   int get copyCount => destinations.length;
+
+  int get externalSuccessCount =>
+      externalUploads.where((upload) => upload.ok).length;
+
+  int get externalFailureCount =>
+      externalUploads.where((upload) => !upload.ok).length;
 }
 
 /// Метаданные файла резервной копии (без расшифровки содержимого).
@@ -125,14 +138,47 @@ class BackupDestinationStatus {
 
 /// Сводный статус хранилищ резервных копий 3-2-1.
 class BackupStorageStatus {
-  const BackupStorageStatus({required this.destinations});
+  const BackupStorageStatus({
+    required this.destinations,
+    this.externalTargets = const <BackupTargetStatus>[],
+  });
 
   final List<BackupDestinationStatus> destinations;
 
-  /// Правило 3-2-1 выполнено: все три хранилища настроены и содержат копии.
-  bool get isComplete =>
-      destinations.length >= 3 &&
-      destinations.every((destination) => destination.healthy);
+  /// Статусы внешних целей (WebDAV/S3) из KV-кэша, без сетевых запросов.
+  final List<BackupTargetStatus> externalTargets;
+
+  /// Правило 3-2-1 выполнено: основное и второе локальные хранилища
+  /// исправны, а третья копия есть либо в локальном внешнем хранилище, либо
+  /// хотя бы в одной включённой внешней цели (WebDAV/S3) с копиями.
+  /// При пустом списке внешних целей поведение полностью совпадает с
+  /// прежним: нужны все три исправных локальных хранилища.
+  bool get isComplete {
+    final primaryOk = destinations.any(
+      (destination) => destination.id == 'primary' && destination.healthy,
+    );
+    if (!primaryOk) {
+      return false;
+    }
+    final secondaryOk = destinations.any(
+      (destination) => destination.id == 'secondary' && destination.healthy,
+    );
+    if (!secondaryOk) {
+      return false;
+    }
+    final tertiaryOk = destinations.any(
+      (destination) => destination.id == 'tertiary' && destination.healthy,
+    );
+    if (tertiaryOk) {
+      return true;
+    }
+    return externalTargets.any(
+      (target) =>
+          target.enabled &&
+          target.healthy &&
+          (target.remoteCount > 0 || target.lastSuccessAt != null),
+    );
+  }
 
   int get configuredCount =>
       destinations.where((destination) => destination.configured).length;
@@ -140,12 +186,24 @@ class BackupStorageStatus {
   int get healthyCount =>
       destinations.where((destination) => destination.healthy).length;
 
+  int get externalConfiguredCount => externalTargets.length;
+
+  int get externalHealthyCount =>
+      externalTargets.where((target) => target.healthy).length;
+
   DateTime? get latestAt {
     DateTime? latest;
     for (final destination in destinations) {
       final at = destination.latestAt;
       if (at != null && (latest == null || at.isAfter(latest))) {
         latest = at;
+      }
+    }
+    for (final target in externalTargets) {
+      for (final at in <DateTime?>[target.latestAt, target.lastSuccessAt]) {
+        if (at != null && (latest == null || at.isAfter(latest))) {
+          latest = at;
+        }
       }
     }
     return latest;
@@ -170,17 +228,27 @@ class BackupService {
     SecretStore? secretStore,
     Future<Directory> Function()? primaryDirProvider,
     DateTime Function()? clock,
+    BackupTargetUploader? targetUploader,
   }) : _db = db,
        _crypto = crypto,
        _deviceName = deviceName,
        _appVersion = appVersion,
        _secretStore = secretStore,
        _primaryDirProvider = primaryDirProvider,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _targetUploader = targetUploader;
 
   static const String format = 'lsync-backup';
   static const int formatVersion = 1;
   static const int defaultRetentionCount = 5;
+
+  /// Локальные для устройства KV-ключи (внешние цели, их статусы и очередь
+  /// отправки), которые не попадают в снимок и не затираются восстановлением.
+  static const Set<String> deviceLocalKvKeys = <String>{
+    backupTargetsKvKey,
+    backupTargetStatusKvKey,
+    backupOutboxKvKey,
+  };
   static const int _pbkdf2Iterations = 100000;
   static const String _aadText = 'lansync-backup-v1';
 
@@ -211,6 +279,7 @@ class BackupService {
     'vault_note_attachments',
     'contact_records',
     'chat_messages',
+    'chat_thread_pins',
     'key_value_store',
   ];
 
@@ -221,6 +290,17 @@ class BackupService {
   final SecretStore? _secretStore;
   final Future<Directory> Function()? _primaryDirProvider;
   final DateTime Function() _clock;
+  BackupTargetUploader? _targetUploader;
+
+  /// Подключённый сервис внешних целей (WebDAV/S3), если настроен.
+  BackupTargetUploader? get targetUploader => _targetUploader;
+
+  /// Подключает (или отключает при null) сервис внешних целей. Вызывается
+  /// при сборке приложения/сервисов, чтобы не создавать циклическую
+  /// зависимость в конструкторах.
+  void attachTargetUploader(BackupTargetUploader? uploader) {
+    _targetUploader = uploader;
+  }
 
   Future<Directory> primaryDirectory() =>
       _resolvePrimaryDirectory(create: true);
@@ -293,9 +373,16 @@ class BackupService {
     final counts = <String, int>{};
     for (final table in backupTables) {
       final rows = await _db.customSelect('SELECT * FROM "$table"').get();
-      final encoded = rows
+      var encoded = rows
           .map((row) => _encodeRow(Map<String, dynamic>.from(row.data)))
           .toList(growable: false);
+      if (table == 'key_value_store') {
+        // Настройки внешних целей, статусы и очередь — локальные для
+        // устройства (секреты в SecretStore), в снимок не входят.
+        encoded = encoded
+            .where((row) => !deviceLocalKvKeys.contains('${row['key']}'))
+            .toList(growable: false);
+      }
       tables[table] = encoded;
       counts[table] = encoded.length;
     }
@@ -342,6 +429,9 @@ class BackupService {
       'salt': base64Encode(salt),
       'iterations': _pbkdf2Iterations,
       'counts': counts,
+      // Контрольная сумма зашифрованных данных (SHA-256 от base64-decoded
+      // ciphertext). Старые копии без поля читаются как раньше.
+      'sha256': sha256.convert(encrypted).toString(),
       'data': base64Encode(encrypted),
     };
     final stamp = _timestamp(now);
@@ -354,13 +444,31 @@ class BackupService {
       suffix++;
     }
     final content = jsonEncode(envelope);
+    final contentBytes = Uint8List.fromList(utf8.encode(content));
     final primaryPath = p.join(primaryDir.path, fileName);
     await File(primaryPath).writeAsString(content, flush: true);
+
+    // Файлы, ожидающие отправки во внешние цели, не удаляем локальной
+    // ротацией — иначе очередь не сможет их повторить.
+    Set<String> keepNames = const <String>{};
+    final uploader = _targetUploader;
+    if (uploader != null) {
+      try {
+        keepNames = await uploader.pendingFileNames();
+      } catch (_) {
+        keepNames = const <String>{};
+      }
+    }
 
     final destinations = <String>[primaryPath];
     final seenDirs = <String>{_dirKey(primaryDir)};
     final retention = await retentionCount();
-    await _pruneDirectory(primaryDir, retention, keepName: fileName);
+    await _pruneDirectory(
+      primaryDir,
+      retention,
+      keepName: fileName,
+      keepNames: keepNames,
+    );
     final extras = <String>[
       await secondaryDirectoryPath(),
       await tertiaryDirectoryPath(),
@@ -380,7 +488,12 @@ class BackupService {
         final targetPath = p.join(dir.path, fileName);
         await File(targetPath).writeAsString(content, flush: true);
         destinations.add(targetPath);
-        await _pruneDirectory(dir, retention, keepName: fileName);
+        await _pruneDirectory(
+          dir,
+          retention,
+          keepName: fileName,
+          keepNames: keepNames,
+        );
       } catch (_) {
         // Недоступное внешнее хранилище не отменяет остальные копии.
       }
@@ -396,6 +509,30 @@ class BackupService {
             'Создана резервная копия 3-2-1: копий ${destinations.length}, таблиц ${counts.length}, размер ${content.length} байт.',
       );
     } catch (_) {}
+
+    // Внешние цели (WebDAV/S3): ошибки одной цели не ломают локальный бэкап
+    // и не влияют на другие цели.
+    var externalUploads = const <BackupExternalUploadResult>[];
+    if (uploader != null) {
+      try {
+        externalUploads = await uploader.uploadBackup(
+          fileName: fileName,
+          bytes: contentBytes,
+        );
+      } catch (error) {
+        externalUploads = const <BackupExternalUploadResult>[];
+        try {
+          await _db.addLog(
+            category: 'system',
+            fileName: fileName,
+            direction: 'backup',
+            status: 'error',
+            message:
+                'Не удалось отправить резервную копию во внешние хранилища: ${sanitizeBackupErrorText('$error')}',
+          );
+        } catch (_) {}
+      }
+    }
     return BackupResult(
       fileName: fileName,
       primaryPath: primaryPath,
@@ -403,7 +540,23 @@ class BackupService {
       sizeBytes: content.length,
       createdAt: now,
       tableCounts: counts,
+      externalUploads: List<BackupExternalUploadResult>.unmodifiable(
+        externalUploads,
+      ),
     );
+  }
+
+  /// Повторная отправка очереди во внешние цели (делегирует uploader-у).
+  Future<void> flushExternalOutbox({int maxEntries = 3}) async {
+    final uploader = _targetUploader;
+    if (uploader == null) {
+      return;
+    }
+    try {
+      await uploader.flushOutbox(maxEntries: maxEntries);
+    } catch (_) {
+      // Ошибки очереди не должны ломать планировщик/запуск приложения.
+    }
   }
 
   String _dirKey(Directory dir) {
@@ -420,6 +573,7 @@ class BackupService {
     Directory dir,
     int keep, {
     String? keepName,
+    Set<String> keepNames = const <String>{},
   }) async {
     try {
       final files = <File>[];
@@ -429,18 +583,35 @@ class BackupService {
           files.add(entity);
         }
       }
+      final pinned = <String>{...keepNames};
+      if (keepName != null) {
+        pinned.add(keepName);
+      }
+      int rank(String name) {
+        if (name == keepName) {
+          return 0;
+        }
+        if (pinned.contains(name)) {
+          return 1;
+        }
+        return 2;
+      }
+
       files.sort((a, b) {
         final aName = p.basename(a.path);
         final bName = p.basename(b.path);
-        if (aName == keepName) {
-          return -1;
-        }
-        if (bName == keepName) {
-          return 1;
+        final byRank = rank(aName).compareTo(rank(bName));
+        if (byRank != 0) {
+          return byRank;
         }
         return bName.compareTo(aName);
       });
       for (var i = keep; i < files.length; i++) {
+        final name = p.basename(files[i].path);
+        if (pinned.contains(name)) {
+          // Файл ещё в очереди на отправку во внешнюю цель — сохраняем.
+          continue;
+        }
         try {
           await files[i].delete();
         } catch (_) {}
@@ -525,6 +696,15 @@ class BackupService {
         'Файл резервной копии повреждён или имеет неверный формат',
       );
     }
+    return verifyBackupContent(rawContent: rawContent, passphrase: passphrase);
+  }
+
+  /// Проверка резервной копии из уже прочитанного содержимого конверта
+  /// (используется также для копий, скачанных из внешних целей).
+  Future<BackupVerifyResult> verifyBackupContent({
+    required String rawContent,
+    required String passphrase,
+  }) async {
     final decoded = await _decodeBackupEnvelope(rawContent, passphrase);
     final envelope = decoded.envelope;
     final payload = decoded.payload;
@@ -619,7 +799,21 @@ class BackupService {
     ];
     return BackupStorageStatus(
       destinations: List<BackupDestinationStatus>.unmodifiable(destinations),
+      externalTargets: await _externalTargetStatuses(),
     );
+  }
+
+  Future<List<BackupTargetStatus>> _externalTargetStatuses() async {
+    final uploader = _targetUploader;
+    if (uploader == null) {
+      return const <BackupTargetStatus>[];
+    }
+    try {
+      final statuses = await uploader.targetStatuses();
+      return List<BackupTargetStatus>.unmodifiable(statuses);
+    } catch (_) {
+      return const <BackupTargetStatus>[];
+    }
   }
 
   Future<BackupDestinationStatus> _scanDestination({
@@ -723,6 +917,23 @@ class BackupService {
         'В резервной копии отсутствуют данные шифрования',
       );
     }
+    Uint8List cipherBytes;
+    try {
+      cipherBytes = base64Decode(dataRaw);
+    } catch (_) {
+      throw const BackupException(
+        'Файл резервной копии повреждён или имеет неверный формат',
+      );
+    }
+    final expectedSha = envelope['sha256'];
+    if (expectedSha is String && expectedSha.trim().isNotEmpty) {
+      final actualSha = sha256.convert(cipherBytes).toString();
+      if (actualSha != expectedSha.trim().toLowerCase()) {
+        throw const BackupException(
+          'Целостность резервной копии нарушена: контрольная сумма SHA-256 не совпадает',
+        );
+      }
+    }
     final iterationsRaw = envelope['iterations'];
     final iterations = iterationsRaw is num
         ? iterationsRaw.toInt()
@@ -741,7 +952,7 @@ class BackupService {
         iterations: iterations,
       );
       final compressed = await _crypto.decryptBytes(
-        base64Decode(dataRaw),
+        cipherBytes,
         key,
         aad: utf8.encode(_aadText),
       );
@@ -776,6 +987,20 @@ class BackupService {
         'Файл резервной копии повреждён или имеет неверный формат',
       );
     }
+    return restoreBackupContent(
+      rawContent: rawContent,
+      passphrase: passphrase,
+      sourceLabel: p.basename(filePath),
+    );
+  }
+
+  /// Восстанавливает базу из содержимого конверта `.lsyncbackup`
+  /// (используется также при восстановлении из внешних целей).
+  Future<BackupRestoreResult> restoreBackupContent({
+    required String rawContent,
+    required String passphrase,
+    String? sourceLabel,
+  }) async {
     final decoded = await _decodeBackupEnvelope(rawContent, passphrase);
     final payload = decoded.payload;
     final rawTables = payload['tables'];
@@ -783,6 +1008,13 @@ class BackupService {
       throw const BackupException('В резервной копии нет таблиц данных');
     }
     final now = _clock().toUtc();
+    final preservedDeviceKv = <String, String>{};
+    for (final key in deviceLocalKvKeys) {
+      final existing = await _db.getKv(key);
+      if (existing != null) {
+        preservedDeviceKv[key] = existing;
+      }
+    }
     var rowsRestored = 0;
     var tablesRestored = 0;
     await _db.transaction(() async {
@@ -828,6 +1060,10 @@ class BackupService {
           if (row.isEmpty) {
             continue;
           }
+          if (table == 'key_value_store' &&
+              deviceLocalKvKeys.contains('${row['key']}')) {
+            continue;
+          }
           final columns = row.keys.toList(growable: false);
           final columnSql = columns.map((name) => '"$name"').join(', ');
           final placeholders = List<String>.filled(
@@ -841,6 +1077,14 @@ class BackupService {
           rowsRestored++;
         }
         tablesRestored++;
+      }
+      // Возвращаем локальные KV-ключи внешних целей, сохранённые до
+      // восстановления (в снимке их нет, а DELETE выше очистил таблицу).
+      for (final entry in preservedDeviceKv.entries) {
+        await _db.customStatement(
+          'INSERT OR REPLACE INTO "key_value_store" ("key", "value") VALUES (?, ?)',
+          <Object?>[entry.key, entry.value],
+        );
       }
     });
     final store = _secretStore;
@@ -859,7 +1103,9 @@ class BackupService {
     try {
       await _db.addLog(
         category: 'system',
-        fileName: p.basename(filePath),
+        fileName: (sourceLabel == null || sourceLabel.isEmpty)
+            ? 'backup'
+            : sourceLabel,
         direction: 'backup',
         status: 'success',
         message:

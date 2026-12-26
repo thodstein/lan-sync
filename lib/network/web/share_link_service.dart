@@ -4,6 +4,11 @@
 /// открывает доступ к файлу по адресу `/s/<token>` без постоянного токена
 /// веб-доступа. Токен генерируется криптографически стойким генератором
 /// (16 байт → 32 hex-символа), сравнение выполняется за постоянное время.
+///
+/// Share Links 2.0 добавляет защиту паролем: в JSON сохраняется только
+/// `PinHashRecord` (Argon2id/PBKDF2, соль и хеш; открытый пароль нигде не
+/// хранится и не логируется), журнал доступа (кольцо до 20 записей) и
+/// причину отзыва/истечения. Старые JSON без новых полей читаются безопасно.
 library;
 
 import 'dart:async';
@@ -11,6 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../core/utils/path_sanitizer.dart';
@@ -23,6 +29,147 @@ class ShareLinkException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Допустимые причины отзыва/деактивации ссылки.
+class ShareLinkRevokeReason {
+  ShareLinkRevokeReason._();
+
+  static const String manual = 'manual';
+  static const String limit = 'limit';
+  static const String expired = 'expired';
+  static const String locked = 'locked';
+  static const String replaced = 'replaced';
+
+  static const Set<String> values = <String>{
+    manual,
+    limit,
+    expired,
+    locked,
+    replaced,
+  };
+
+  static bool isValid(String value) => values.contains(value);
+}
+
+/// Допустимые события журнала доступа к ссылке.
+class ShareLinkAccessEvent {
+  ShareLinkAccessEvent._();
+
+  static const String unlocked = 'unlocked';
+  static const String download = 'download';
+  static const String denied = 'denied';
+  static const String locked = 'locked';
+  static const String revoked = 'revoked';
+  static const String expired = 'expired';
+
+  static const Set<String> values = <String>{
+    unlocked,
+    download,
+    denied,
+    locked,
+    revoked,
+    expired,
+  };
+
+  static bool isValid(String value) => values.contains(value);
+}
+
+/// Запись журнала доступа временной ссылки (без секретов и паролей).
+class ShareLinkAccessLogEntry {
+  const ShareLinkAccessLogEntry({
+    required this.at,
+    required this.event,
+    this.ip,
+  });
+
+  final DateTime at;
+  final String event;
+  final String? ip;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'at': at.toUtc().toIso8601String(),
+      'event': event,
+      if (ip != null && ip!.isNotEmpty) 'ip': ip,
+    };
+  }
+
+  /// Безопасно разбирает запись журнала; некорректные типы игнорируются.
+  static ShareLinkAccessLogEntry? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final Map<dynamic, dynamic> map = raw;
+    final at = _parseUtcDate(map['at']);
+    final eventRaw = map['event'];
+    if (at == null || eventRaw is! String) {
+      return null;
+    }
+    final event = eventRaw.trim();
+    if (event.isEmpty || !ShareLinkAccessEvent.isValid(event)) {
+      return null;
+    }
+    final ipRaw = map['ip'];
+    final ip = ipRaw is String && ipRaw.trim().isNotEmpty ? ipRaw.trim() : null;
+    return ShareLinkAccessLogEntry(at: at, event: event, ip: ip);
+  }
+}
+
+const Object _shareLinkUnset = Object();
+
+DateTime? _parseUtcDate(Object? raw) {
+  if (raw is String && raw.trim().isNotEmpty) {
+    try {
+      return DateTime.parse(raw.trim()).toUtc();
+    } catch (_) {
+      return null;
+    }
+  }
+  if (raw is int) {
+    try {
+      return DateTime.fromMillisecondsSinceEpoch(raw, isUtc: true);
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}
+
+int? _parseIntValue(Object? raw) {
+  if (raw is int) {
+    return raw;
+  }
+  if (raw is num && raw == raw.roundToDouble()) {
+    return raw.toInt();
+  }
+  if (raw is String) {
+    return int.tryParse(raw.trim());
+  }
+  return null;
+}
+
+bool _parseBoolValue(Object? raw, {bool fallback = false}) {
+  if (raw is bool) {
+    return raw;
+  }
+  if (raw is num) {
+    return raw != 0;
+  }
+  if (raw is String) {
+    final normalized = raw.trim().toLowerCase();
+    if (normalized == 'true' || normalized == '1') {
+      return true;
+    }
+    if (normalized == 'false' || normalized == '0') {
+      return false;
+    }
+  }
+  return fallback;
+}
+
+String _parseStringValue(Object? raw, {String fallback = ''}) {
+  return raw is String ? raw : fallback;
 }
 
 /// Временная ссылка на файл из индекса синхронизации.
@@ -40,6 +187,17 @@ class ShareLink {
     this.downloadCount = 0,
     this.revoked = false,
     this.lastDownloadedAt,
+    this.password,
+    this.passwordSetAt,
+    this.sessionTtlMinutes = ShareLinkService.defaultSessionTtlMinutes,
+    this.revokedAt,
+    this.revokedReason,
+    this.lastAccessAt,
+    this.lastAccessIp,
+    this.unlockCount = 0,
+    this.failedUnlockCount = 0,
+    this.accessLog = const <ShareLinkAccessLogEntry>[],
+    this.passwordBroken = false,
   });
 
   final String id;
@@ -56,6 +214,37 @@ class ShareLink {
   final int downloadCount;
   final bool revoked;
   final DateTime? lastDownloadedAt;
+
+  /// Хеш пароля в формате [PinHashRecord] (Argon2id/PBKDF2 + уникальная соль).
+  /// Открытый пароль не хранится; поле `password` в JSON — только этот объект.
+  final PinHashRecord? password;
+  final DateTime? passwordSetAt;
+
+  /// Время жизни серверной сессии после ввода пароля в минутах;
+  /// 0 — до конца действия ссылки.
+  final int sessionTtlMinutes;
+
+  final DateTime? revokedAt;
+
+  /// Причина деактивации: manual|limit|expired|locked|replaced.
+  final String? revokedReason;
+
+  final DateTime? lastAccessAt;
+  final String? lastAccessIp;
+  final int unlockCount;
+  final int failedUnlockCount;
+
+  /// Журнал последних событий (не более 20 записей).
+  final List<ShareLinkAccessLogEntry> accessLog;
+
+  /// В JSON был непустой, но повреждённый `password` (не Map, нет
+  /// salt/hash/algorithm или ошибка разбора). Такая ссылка блокируется
+  /// fail-closed: [isActive] возвращает false, доступ без пароля невозможен.
+  final bool passwordBroken;
+
+  /// Защищена ли ссылка паролем (включая повреждённую запись пароля —
+  /// она не должна считаться ссылкой без пароля).
+  bool get hasPassword => password != null || passwordBroken;
 
   /// Путь ссылки на встроенном HTTP-сервере веб-доступа.
   String get urlPath => '/s/$token';
@@ -75,7 +264,7 @@ class ShareLink {
   bool isExpired(DateTime now) => !now.toUtc().isBefore(expiresAt.toUtc());
 
   bool isActive(DateTime now) {
-    if (revoked || isExpired(now)) {
+    if (revoked || passwordBroken || isExpired(now)) {
       return false;
     }
     if (!isUnlimited && downloadCount >= maxDownloads) {
@@ -84,10 +273,26 @@ class ShareLink {
     return true;
   }
 
+  /// Возвращает копию с изменёнными полями.
+  ///
+  /// Nullable-поля ([lastDownloadedAt], [password], [passwordSetAt],
+  /// [revokedAt], [revokedReason], [lastAccessAt], [lastAccessIp]) можно как
+  /// установить, так и сбросить в `null` (используется внутренний sentinel).
   ShareLink copyWith({
     int? downloadCount,
     bool? revoked,
-    DateTime? lastDownloadedAt,
+    Object? lastDownloadedAt = _shareLinkUnset,
+    Object? password = _shareLinkUnset,
+    Object? passwordSetAt = _shareLinkUnset,
+    int? sessionTtlMinutes,
+    Object? revokedAt = _shareLinkUnset,
+    Object? revokedReason = _shareLinkUnset,
+    Object? lastAccessAt = _shareLinkUnset,
+    Object? lastAccessIp = _shareLinkUnset,
+    int? unlockCount,
+    int? failedUnlockCount,
+    List<ShareLinkAccessLogEntry>? accessLog,
+    bool? passwordBroken,
   }) {
     return ShareLink(
       id: id,
@@ -101,7 +306,48 @@ class ShareLink {
       maxDownloads: maxDownloads,
       downloadCount: downloadCount ?? this.downloadCount,
       revoked: revoked ?? this.revoked,
-      lastDownloadedAt: lastDownloadedAt ?? this.lastDownloadedAt,
+      lastDownloadedAt: identical(lastDownloadedAt, _shareLinkUnset)
+          ? this.lastDownloadedAt
+          : lastDownloadedAt as DateTime?,
+      password: identical(password, _shareLinkUnset)
+          ? this.password
+          : password as PinHashRecord?,
+      passwordSetAt: identical(passwordSetAt, _shareLinkUnset)
+          ? this.passwordSetAt
+          : passwordSetAt as DateTime?,
+      sessionTtlMinutes: sessionTtlMinutes ?? this.sessionTtlMinutes,
+      revokedAt: identical(revokedAt, _shareLinkUnset)
+          ? this.revokedAt
+          : revokedAt as DateTime?,
+      revokedReason: identical(revokedReason, _shareLinkUnset)
+          ? this.revokedReason
+          : revokedReason as String?,
+      lastAccessAt: identical(lastAccessAt, _shareLinkUnset)
+          ? this.lastAccessAt
+          : lastAccessAt as DateTime?,
+      lastAccessIp: identical(lastAccessIp, _shareLinkUnset)
+          ? this.lastAccessIp
+          : lastAccessIp as String?,
+      unlockCount: unlockCount ?? this.unlockCount,
+      failedUnlockCount: failedUnlockCount ?? this.failedUnlockCount,
+      accessLog: accessLog ?? this.accessLog,
+      passwordBroken: passwordBroken ?? this.passwordBroken,
+    );
+  }
+
+  /// Добавляет запись в журнал, сохраняя не более 20 последних записей.
+  ShareLink withLogEntry(String event, DateTime at, {String? ip}) {
+    final entry = ShareLinkAccessLogEntry(
+      at: at.toUtc(),
+      event: event,
+      ip: ip == null || ip.trim().isEmpty ? null : ip.trim(),
+    );
+    final next = <ShareLinkAccessLogEntry>[...accessLog, entry];
+    if (next.length > ShareLinkService.maxAccessLogEntries) {
+      next.removeRange(0, next.length - ShareLinkService.maxAccessLogEntries);
+    }
+    return copyWith(
+      accessLog: List<ShareLinkAccessLogEntry>.unmodifiable(next),
     );
   }
 
@@ -119,26 +365,164 @@ class ShareLink {
       'downloadCount': downloadCount,
       'revoked': revoked,
       'lastDownloadedAt': lastDownloadedAt?.toUtc().toIso8601String(),
+      // Повреждённый пароль сохраняем как невалидный маркер + флаг, чтобы
+      // fail-closed состояние не потерялось при следующей записи KV.
+      'password': passwordBroken
+          ? const <String, dynamic>{'invalid': true}
+          : password?.toJson(),
+      if (passwordBroken) 'passwordBroken': true,
+      'passwordSetAt': passwordSetAt?.toUtc().toIso8601String(),
+      'sessionTtlMinutes': sessionTtlMinutes,
+      'revokedAt': revokedAt?.toUtc().toIso8601String(),
+      'revokedReason': revokedReason,
+      'lastAccessAt': lastAccessAt?.toUtc().toIso8601String(),
+      'lastAccessIp': lastAccessIp,
+      'unlockCount': unlockCount,
+      'failedUnlockCount': failedUnlockCount,
+      'accessLog': accessLog.map((entry) => entry.toJson()).toList(),
     };
   }
 
   factory ShareLink.fromJson(Map<String, dynamic> json) {
-    final lastRaw = json['lastDownloadedAt'];
+    final createdAt =
+        _parseUtcDate(json['createdAt']) ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    final expiresAt = _parseUtcDate(json['expiresAt']) ?? createdAt;
+
+    PinHashRecord? password;
+    // Fail-closed: если поле password присутствует и не null, но не является
+    // корректной записью (не Map / нет salt, hash, algorithm / ошибка
+    // разбора), ссылка помечается passwordBroken и не может открыться без
+    // пароля. Отсутствие поля или null — обычная ссылка без пароля.
+    var passwordBroken = _parseBoolValue(json['passwordBroken']);
+    final rawPassword = json['password'];
+    if (rawPassword != null) {
+      if (rawPassword is Map) {
+        try {
+          final map = rawPassword is Map<String, dynamic>
+              ? rawPassword
+              : Map<String, dynamic>.from(rawPassword);
+          final algorithmRaw = map['algorithm'];
+          final saltRaw = map['salt'];
+          final hashRaw = map['hash'];
+          if (algorithmRaw is String &&
+              algorithmRaw.trim().isNotEmpty &&
+              saltRaw is String &&
+              saltRaw.trim().isNotEmpty &&
+              hashRaw is String &&
+              hashRaw.trim().isNotEmpty) {
+            final record = PinHashRecord.fromJson(map);
+            final saltBytes = base64Decode(record.saltBase64);
+            final hashBytes = base64Decode(record.hashBase64);
+            if (record.algorithm.trim().isNotEmpty &&
+                saltBytes.isNotEmpty &&
+                hashBytes.isNotEmpty) {
+              password = record;
+            } else {
+              passwordBroken = true;
+            }
+          } else {
+            passwordBroken = true;
+          }
+        } catch (_) {
+          passwordBroken = true;
+        }
+      } else {
+        passwordBroken = true;
+      }
+    }
+
+    final log = <ShareLinkAccessLogEntry>[];
+    final rawLog = json['accessLog'];
+    if (rawLog is List) {
+      for (final item in rawLog) {
+        final entry = ShareLinkAccessLogEntry.tryParse(item);
+        if (entry != null) {
+          log.add(entry);
+        }
+      }
+      if (log.length > ShareLinkService.maxAccessLogEntries) {
+        log.removeRange(0, log.length - ShareLinkService.maxAccessLogEntries);
+      }
+    }
+
+    var sessionTtl =
+        _parseIntValue(json['sessionTtlMinutes']) ??
+        ShareLinkService.defaultSessionTtlMinutes;
+    if (sessionTtl < 0) {
+      sessionTtl = ShareLinkService.defaultSessionTtlMinutes;
+    }
+    if (sessionTtl > ShareLinkService.maxSessionTtlMinutes) {
+      sessionTtl = ShareLinkService.maxSessionTtlMinutes;
+    }
+
+    final revokedReasonRaw = json['revokedReason'];
+    final revokedReason =
+        revokedReasonRaw is String &&
+            ShareLinkRevokeReason.isValid(revokedReasonRaw)
+        ? revokedReasonRaw
+        : null;
+    final lastAccessIpRaw = json['lastAccessIp'];
+    final lastAccessIp =
+        lastAccessIpRaw is String && lastAccessIpRaw.trim().isNotEmpty
+        ? lastAccessIpRaw.trim()
+        : null;
+    final lastDownloadedAt = _parseUtcDate(json['lastDownloadedAt']);
+    // Без валидной записи пароля (в т.ч. повреждённой) время установки
+    // пароля не сохраняем — ссылка заблокирована fail-closed.
+    final passwordSetAt = password == null
+        ? null
+        : _parseUtcDate(json['passwordSetAt']);
+    final revokedAt = _parseUtcDate(json['revokedAt']);
+    final lastAccessAt = _parseUtcDate(json['lastAccessAt']);
+
+    var maxDownloads = _parseIntValue(json['maxDownloads']) ?? 0;
+    if (maxDownloads < 0) {
+      maxDownloads = 0;
+    }
+    var downloadCount = _parseIntValue(json['downloadCount']) ?? 0;
+    if (downloadCount < 0) {
+      downloadCount = 0;
+    }
+    var unlockCount = _parseIntValue(json['unlockCount']) ?? 0;
+    if (unlockCount < 0) {
+      unlockCount = 0;
+    }
+    var failedUnlockCount = _parseIntValue(json['failedUnlockCount']) ?? 0;
+    if (failedUnlockCount < 0) {
+      failedUnlockCount = 0;
+    }
+    var sizeBytes = _parseIntValue(json['sizeBytes']) ?? 0;
+    if (sizeBytes < 0) {
+      sizeBytes = 0;
+    }
+
     return ShareLink(
-      id: json['id'] as String? ?? '',
-      token: json['token'] as String? ?? '',
-      relativePath: json['relativePath'] as String? ?? '',
-      category: json['category'] as String? ?? '',
-      fileName: json['fileName'] as String? ?? '',
-      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
-      createdAt: DateTime.parse(json['createdAt'] as String? ?? '').toUtc(),
-      expiresAt: DateTime.parse(json['expiresAt'] as String? ?? '').toUtc(),
-      maxDownloads: (json['maxDownloads'] as num?)?.toInt() ?? 0,
-      downloadCount: (json['downloadCount'] as num?)?.toInt() ?? 0,
-      revoked: json['revoked'] as bool? ?? false,
-      lastDownloadedAt: lastRaw is String && lastRaw.isNotEmpty
-          ? DateTime.parse(lastRaw).toUtc()
-          : null,
+      id: _parseStringValue(json['id']),
+      token: _parseStringValue(json['token']),
+      relativePath: _parseStringValue(json['relativePath']),
+      category: _parseStringValue(json['category']),
+      fileName: _parseStringValue(json['fileName']),
+      sizeBytes: sizeBytes,
+      createdAt: createdAt,
+      expiresAt: expiresAt,
+      maxDownloads: maxDownloads,
+      downloadCount: downloadCount,
+      revoked: _parseBoolValue(json['revoked']),
+      lastDownloadedAt: lastDownloadedAt,
+      password: password,
+      passwordSetAt: passwordSetAt,
+      sessionTtlMinutes: sessionTtl,
+      revokedAt: revokedAt,
+      revokedReason: revokedReason,
+      lastAccessAt: lastAccessAt,
+      lastAccessIp: lastAccessIp,
+      unlockCount: unlockCount,
+      failedUnlockCount: failedUnlockCount,
+      accessLog: log.isEmpty
+          ? const <ShareLinkAccessLogEntry>[]
+          : List<ShareLinkAccessLogEntry>.unmodifiable(log),
+      passwordBroken: passwordBroken,
     );
   }
 }
@@ -149,6 +533,10 @@ enum ShareLinkAccessStatus {
   notFound,
   expired,
   revoked,
+
+  /// Повреждённая запись пароля в JSON: доступ заблокирован (fail-closed),
+  /// ссылка не считается ссылкой без пароля.
+  invalidPassword,
   downloadLimitReached,
   fileMissing,
 }
@@ -174,9 +562,13 @@ class ShareLinkAccess {
 
 /// Сервис временных одноразовых ссылок на файлы из индекса синхронизации.
 class ShareLinkService {
-  ShareLinkService({required AppDatabase db, DateTime Function()? clock})
-    : _db = db,
-      _clock = clock ?? DateTime.now;
+  ShareLinkService({
+    required AppDatabase db,
+    CryptoService? crypto,
+    DateTime Function()? clock,
+  }) : _db = db,
+       _crypto = crypto,
+       _clock = clock ?? DateTime.now;
 
   static const int maxActiveLinks = 50;
   static const Duration maxTtl = Duration(days: 30);
@@ -184,17 +576,69 @@ class ShareLinkService {
   static const int maxDownloadsLimit = 100;
   static const int tokenLength = 32;
 
+  /// Пароль: от 8 до 128 символов, не пустой и не из одних пробелов.
+  static const int minPasswordLength = 8;
+  static const int maxPasswordLength = 128;
+
+  /// Время жизни серверной сессии после ввода пароля (минуты).
+  static const int defaultSessionTtlMinutes = 30;
+  static const int maxSessionTtlMinutes = 30 * 24 * 60;
+
+  static const int maxAccessLogEntries = 20;
+
+  /// Порог последовательных неверных паролей для временной блокировки.
+  static const int maxConsecutiveFailedUnlocks = 10;
+
   static final RegExp _tokenPattern = RegExp(r'^[0-9a-f]{32}$');
 
   final AppDatabase _db;
+  final CryptoService? _crypto;
   final DateTime Function() _clock;
   final Random _random = Random.secure();
 
   /// Очередь последовательных операций чтения-изменения-записи KV.
   Future<void> _tail = Future<void>.value();
 
+  /// Доступно ли хеширование/проверка паролей (подключён ли CryptoService).
+  bool get supportsPasswords => _crypto != null;
+
   /// Проверяет формат токена: ровно 32 hex-символа в нижнем регистре.
   static bool isWellFormedToken(String token) => _tokenPattern.hasMatch(token);
+
+  /// Валидация пароля ссылки. `null` означает «без пароля» и допустим.
+  ///
+  /// Возвращает текст ошибки или `null`, если пароль корректен.
+  static String? passwordValidationError(String? password) {
+    if (password == null) {
+      return null;
+    }
+    if (password.isEmpty || password.trim().isEmpty) {
+      return 'Пароль не может быть пустым или состоять из одних пробелов.';
+    }
+    if (password.length < minPasswordLength ||
+        password.length > maxPasswordLength) {
+      return 'Пароль должен содержать от $minPasswordLength до '
+          '$maxPasswordLength символов.';
+    }
+    return null;
+  }
+
+  /// Валидация времени жизни сессии (0 — до конца действия ссылки).
+  static String? sessionTtlValidationError(int minutes) {
+    if (minutes < 0 || minutes > maxSessionTtlMinutes) {
+      return 'Время сессии должно быть от 0 до $maxSessionTtlMinutes минут '
+          '(0 — до конца действия ссылки).';
+    }
+    return null;
+  }
+
+  static String? _normalizeIp(String? ip) {
+    if (ip == null) {
+      return null;
+    }
+    final trimmed = ip.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
 
   Future<T> _synchronized<T>(Future<T> Function() action) async {
     final previous = _tail;
@@ -262,6 +706,54 @@ class ShareLinkService {
     }).toList();
   }
 
+  /// Проставляет причину истечения/лимита неактивным ссылкам (не меняя
+  /// активные). Не помечает ссылки с `revoked = true` — у них своя причина.
+  ({List<ShareLink> links, bool changed}) _annotateInactive(
+    List<ShareLink> links,
+    DateTime now,
+  ) {
+    var changed = false;
+    final result = <ShareLink>[];
+    for (final link in links) {
+      if (link.revoked) {
+        result.add(link);
+        continue;
+      }
+      if (link.isExpired(now)) {
+        if (link.revokedReason == ShareLinkRevokeReason.expired &&
+            link.revokedAt != null) {
+          result.add(link);
+          continue;
+        }
+        changed = true;
+        result.add(
+          link.copyWith(
+            revokedReason: ShareLinkRevokeReason.expired,
+            revokedAt: link.revokedAt ?? link.expiresAt.toUtc(),
+          ),
+        );
+        continue;
+      }
+      if (!link.isUnlimited && link.downloadCount >= link.maxDownloads) {
+        if (link.revokedReason == ShareLinkRevokeReason.limit &&
+            link.revokedAt != null) {
+          result.add(link);
+          continue;
+        }
+        changed = true;
+        result.add(
+          link.copyWith(
+            revokedReason: ShareLinkRevokeReason.limit,
+            revokedAt: link.revokedAt ?? now,
+          ),
+        );
+        continue;
+      }
+      result.add(link);
+    }
+    return (links: result, changed: changed);
+  }
+
   bool _isActiveEntry(FileIndexEntry entry) {
     return entry.syncState != SyncFileState.deleted.name &&
         entry.syncState != SyncFileState.failed.name;
@@ -287,12 +779,28 @@ class ShareLinkService {
     return null;
   }
 
+  /// Ищет активную запись индекса для ссылки (используется веб-слоем для
+  /// продолжения Range-загрузки после исчерпания лимита).
+  Future<FileIndexEntry?> findActiveEntry(
+    String relativePath,
+    String category,
+  ) {
+    return _findActiveEntry(relativePath, category);
+  }
+
   /// Создаёт временную ссылку на файл из индекса синхронизации.
+  ///
+  /// [password] — необязательный пароль 8..128 символов; хранится только как
+  /// хеш [PinHashRecord] (для этого в сервис должен быть передан [CryptoService]).
+  /// [sessionTtlMinutes] — время жизни сессии после ввода пароля (0 — до
+  /// конца действия ссылки).
   Future<ShareLink> create({
     required String relativePath,
     String category = '',
     Duration ttl = const Duration(hours: 24),
     int maxDownloads = 0,
+    String? password,
+    int sessionTtlMinutes = defaultSessionTtlMinutes,
   }) async {
     if (ttl < minTtl || ttl > maxTtl) {
       throw const ShareLinkException(
@@ -304,6 +812,20 @@ class ShareLinkService {
         'Лимит скачиваний должен быть от 0 до 100 (0 — без ограничения).',
       );
     }
+    final sessionError = sessionTtlValidationError(sessionTtlMinutes);
+    if (sessionError != null) {
+      throw ShareLinkException(sessionError);
+    }
+    final passwordError = passwordValidationError(password);
+    if (passwordError != null) {
+      throw ShareLinkException(passwordError);
+    }
+    final crypto = _crypto;
+    if (password != null && crypto == null) {
+      throw const ShareLinkException(
+        'Не удалось защитить ссылку паролем: не подключён CryptoService.',
+      );
+    }
     final entry = await _findActiveEntry(relativePath, category);
     if (entry == null) {
       throw const ShareLinkException('Файл не найден в индексе синхронизации');
@@ -312,11 +834,19 @@ class ShareLinkService {
     if (!await file.exists()) {
       throw const ShareLinkException('Файл недоступен на диске');
     }
+    // Дорогой Argon2id выполняем вне очереди блокировки KV.
+    PinHashRecord? passwordRecord;
+    if (password != null) {
+      passwordRecord = await crypto!.hashPin(password);
+    }
     return _synchronized(() async {
       final now = _clock().toUtc();
       final links = await _loadLinks();
       final kept = _pruned(links, now, const Duration(hours: 24));
-      final activeCount = kept.where((link) => link.isActive(now)).length;
+      final annotated = _annotateInactive(kept, now);
+      final activeCount = annotated.links
+          .where((link) => link.isActive(now))
+          .length;
       if (activeCount >= maxActiveLinks) {
         throw ShareLinkException(
           'Достигнут лимит активных ссылок ($maxActiveLinks) — отзовите старые.',
@@ -336,9 +866,12 @@ class ShareLinkService {
         createdAt: now,
         expiresAt: now.add(ttl),
         maxDownloads: maxDownloads,
+        password: passwordRecord,
+        passwordSetAt: passwordRecord != null ? now : null,
+        sessionTtlMinutes: sessionTtlMinutes,
       );
-      kept.add(link);
-      await _saveLinks(kept);
+      annotated.links.add(link);
+      await _saveLinks(annotated.links);
       return link;
     });
   }
@@ -363,7 +896,13 @@ class ShareLinkService {
   }
 
   /// Отзывает ссылку по id. Возвращает true, если ссылка найдена и была активна.
-  Future<bool> revoke(String id) {
+  Future<bool> revoke(
+    String id, {
+    String reason = ShareLinkRevokeReason.manual,
+  }) async {
+    if (!ShareLinkRevokeReason.isValid(reason)) {
+      throw ArgumentError.value(reason, 'reason', 'Неизвестная причина отзыва');
+    }
     return _synchronized(() async {
       final now = _clock().toUtc();
       final links = await _loadLinks();
@@ -374,7 +913,9 @@ class ShareLinkService {
       final link = links[index];
       final wasActive = link.isActive(now);
       if (!link.revoked) {
-        links[index] = link.copyWith(revoked: true);
+        links[index] = link
+            .copyWith(revoked: true, revokedAt: now, revokedReason: reason)
+            .withLogEntry(ShareLinkAccessEvent.revoked, now);
         await _saveLinks(links);
       }
       return wasActive;
@@ -382,7 +923,10 @@ class ShareLinkService {
   }
 
   /// Отзывает все активные ссылки; возвращает количество отозванных.
-  Future<int> revokeAll() {
+  Future<int> revokeAll({String reason = ShareLinkRevokeReason.manual}) async {
+    if (!ShareLinkRevokeReason.isValid(reason)) {
+      throw ArgumentError.value(reason, 'reason', 'Неизвестная причина отзыва');
+    }
     return _synchronized(() async {
       final now = _clock().toUtc();
       final links = await _loadLinks();
@@ -390,7 +934,11 @@ class ShareLinkService {
       final updated = <ShareLink>[];
       for (final link in links) {
         if (link.isActive(now)) {
-          updated.add(link.copyWith(revoked: true));
+          updated.add(
+            link
+                .copyWith(revoked: true, revokedAt: now, revokedReason: reason)
+                .withLogEntry(ShareLinkAccessEvent.revoked, now),
+          );
           count++;
         } else {
           updated.add(link);
@@ -404,13 +952,15 @@ class ShareLinkService {
   }
 
   /// Удаляет неактивные ссылки, у которых `expiresAt + grace < now`.
+  /// Активные ссылки не затрагиваются; неактивным проставляется причина.
   Future<void> prune({Duration grace = const Duration(hours: 24)}) {
     return _synchronized(() async {
       final now = _clock().toUtc();
       final links = await _loadLinks();
       final kept = _pruned(links, now, grace);
-      if (kept.length != links.length) {
-        await _saveLinks(kept);
+      final annotated = _annotateInactive(kept, now);
+      if (annotated.links.length != links.length || annotated.changed) {
+        await _saveLinks(annotated.links);
       }
     });
   }
@@ -426,7 +976,58 @@ class ShareLinkService {
     return diff == 0;
   }
 
+  /// Проверяет пароль ссылки без мутации KV и без счётчиков/блокировок.
+  ///
+  /// Возвращает `false` для несуществующей, неактивной ссылки, ссылки без
+  /// пароля и неверного пароля. Если у ссылки есть пароль, но сервис создан
+  /// без [CryptoService], бросает [ShareLinkException].
+  ///
+  /// Rate-limit и учёт попыток — обязанность вызывающего слоя
+  /// ([recordUnlockAttempt]).
+  Future<bool> verifyPassword(String token, String password) async {
+    if (!isWellFormedToken(token)) {
+      return false;
+    }
+    if (password.isEmpty ||
+        password.length < minPasswordLength ||
+        password.length > maxPasswordLength ||
+        password.trim().isEmpty) {
+      return false;
+    }
+    final links = await _loadLinks();
+    ShareLink? match;
+    for (final link in links) {
+      if (_constantTimeEquals(link.token, token)) {
+        match = link;
+      }
+    }
+    if (match == null) {
+      return false;
+    }
+    final record = match.password;
+    if (record == null) {
+      return false;
+    }
+    final now = _clock().toUtc();
+    if (!match.isActive(now)) {
+      return false;
+    }
+    final crypto = _crypto;
+    if (crypto == null) {
+      throw const ShareLinkException(
+        'Проверка пароля недоступна: не подключён CryptoService.',
+      );
+    }
+    try {
+      return await crypto.verifyPin(password, record);
+    } catch (_) {
+      // Повреждённая запись хеша не должна ронять сервер.
+      return false;
+    }
+  }
+
   /// Проверяет токен и доступность файла, не увеличивая счётчик скачиваний.
+  /// Метод только читает KV (без записи и без изменения счётчиков).
   Future<ShareLinkAccess> authorize(String token) async {
     if (!isWellFormedToken(token)) {
       return const ShareLinkAccess(status: ShareLinkAccessStatus.notFound);
@@ -445,6 +1046,13 @@ class ShareLinkService {
     if (match.revoked) {
       return ShareLinkAccess(
         status: ShareLinkAccessStatus.revoked,
+        link: match,
+        fileName: match.fileName,
+      );
+    }
+    if (match.passwordBroken) {
+      return ShareLinkAccess(
+        status: ShareLinkAccessStatus.invalidPassword,
         link: match,
         fileName: match.fileName,
       );
@@ -491,22 +1099,153 @@ class ShareLinkService {
     );
   }
 
-  /// Учитывает скачивание, если ссылка активна до инкремента; иначе null.
-  Future<ShareLink?> recordDownload(String id) {
+  /// Учитывает попытку разблокировки ссылки паролем.
+  ///
+  /// [ok] == true: увеличивает `unlockCount`, сбрасывает `failedUnlockCount`,
+  /// обновляет последний доступ и пишет событие `unlocked`.
+  /// [ok] == false: увеличивает `failedUnlockCount` и пишет событие `denied`.
+  /// История ограничена 20 последними записями.
+  Future<ShareLink?> recordUnlockAttempt(
+    String id,
+    bool ok, [
+    String? ip,
+    DateTime? now,
+  ]) {
     return _synchronized(() async {
-      final now = _clock().toUtc();
+      final at = (now ?? _clock()).toUtc();
+      final normalizedIp = _normalizeIp(ip);
       final links = await _loadLinks();
       final index = links.indexWhere((link) => link.id == id);
       if (index < 0) {
         return null;
       }
       final link = links[index];
-      if (!link.isActive(now)) {
+      ShareLink updated;
+      if (ok) {
+        updated = link.copyWith(
+          unlockCount: link.unlockCount + 1,
+          failedUnlockCount: 0,
+          lastAccessAt: at,
+          lastAccessIp: normalizedIp ?? link.lastAccessIp,
+        );
+        updated = updated.withLogEntry(
+          ShareLinkAccessEvent.unlocked,
+          at,
+          ip: normalizedIp,
+        );
+      } else {
+        updated = link.copyWith(failedUnlockCount: link.failedUnlockCount + 1);
+        updated = updated.withLogEntry(
+          ShareLinkAccessEvent.denied,
+          at,
+          ip: normalizedIp,
+        );
+      }
+      links[index] = updated;
+      await _saveLinks(links);
+      return updated;
+    });
+  }
+
+  /// Добавляет событие в журнал ссылки (с обновлением последнего доступа для
+  /// `unlocked`/`download` и простановкой причины `expired`/`limit`).
+  Future<ShareLink?> recordAccess(
+    String id,
+    String event, {
+    String? ip,
+    DateTime? at,
+  }) async {
+    if (!ShareLinkAccessEvent.isValid(event)) {
+      throw ArgumentError.value(event, 'event', 'Неизвестное событие журнала');
+    }
+    return _synchronized(() async {
+      final now = (at ?? _clock()).toUtc();
+      final normalizedIp = _normalizeIp(ip);
+      final links = await _loadLinks();
+      final index = links.indexWhere((link) => link.id == id);
+      if (index < 0) {
         return null;
       }
-      final updated = link.copyWith(
-        downloadCount: link.downloadCount + 1,
+      var link = links[index];
+      if (event == ShareLinkAccessEvent.unlocked ||
+          event == ShareLinkAccessEvent.download) {
+        link = link.copyWith(
+          lastAccessAt: now,
+          lastAccessIp: normalizedIp ?? link.lastAccessIp,
+        );
+      }
+      if (!link.revoked && link.revokedReason == null) {
+        if (link.isExpired(now)) {
+          link = link.copyWith(
+            revokedReason: ShareLinkRevokeReason.expired,
+            revokedAt: link.revokedAt ?? link.expiresAt.toUtc(),
+          );
+        } else if (!link.isUnlimited &&
+            link.downloadCount >= link.maxDownloads) {
+          link = link.copyWith(
+            revokedReason: ShareLinkRevokeReason.limit,
+            revokedAt: link.revokedAt ?? now,
+          );
+        }
+      }
+      link = link.withLogEntry(event, now, ip: normalizedIp);
+      links[index] = link;
+      await _saveLinks(links);
+      return link;
+    });
+  }
+
+  /// Учитывает скачивание, если ссылка активна до инкремента; иначе null.
+  /// При достижении лимита проставляет `revokedReason = 'limit'` и `revokedAt`.
+  Future<ShareLink?> recordDownload(String id, {String? ip}) {
+    return _synchronized(() async {
+      final now = _clock().toUtc();
+      final normalizedIp = _normalizeIp(ip);
+      final links = await _loadLinks();
+      final index = links.indexWhere((link) => link.id == id);
+      if (index < 0) {
+        return null;
+      }
+      final link = links[index];
+      if (link.revoked || link.passwordBroken) {
+        return null;
+      }
+      if (link.isExpired(now)) {
+        if (link.revokedReason == null) {
+          links[index] = link.copyWith(
+            revokedReason: ShareLinkRevokeReason.expired,
+            revokedAt: link.revokedAt ?? link.expiresAt.toUtc(),
+          );
+          await _saveLinks(links);
+        }
+        return null;
+      }
+      if (!link.isUnlimited && link.downloadCount >= link.maxDownloads) {
+        if (link.revokedReason == null) {
+          links[index] = link.copyWith(
+            revokedReason: ShareLinkRevokeReason.limit,
+            revokedAt: link.revokedAt ?? now,
+          );
+          await _saveLinks(links);
+        }
+        return null;
+      }
+      final newCount = link.downloadCount + 1;
+      final reachedLimit = !link.isUnlimited && newCount >= link.maxDownloads;
+      var updated = link.copyWith(
+        downloadCount: newCount,
         lastDownloadedAt: now,
+        lastAccessAt: now,
+        lastAccessIp: normalizedIp ?? link.lastAccessIp,
+        revokedReason: reachedLimit
+            ? ShareLinkRevokeReason.limit
+            : link.revokedReason,
+        revokedAt: reachedLimit ? (link.revokedAt ?? now) : link.revokedAt,
+      );
+      updated = updated.withLogEntry(
+        ShareLinkAccessEvent.download,
+        now,
+        ip: normalizedIp,
       );
       links[index] = updated;
       await _saveLinks(links);

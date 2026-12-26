@@ -11,11 +11,34 @@
 library;
 
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show InternetAddress, Platform;
 
 import 'package:path/path.dart' as p;
 
 import '../../core/database/app_database.dart';
+
+/// KV-ключ списка разрешённых origin для действия `webhook` (JSON-массив
+/// строк вида `https://host`). Не является переносимым параметром и не входит
+/// в `SettingsBackupService.portableKvKeys`.
+const String automationWebhookAllowlistKey = 'automation_webhook_allowlist_v1';
+
+/// Максимальная длина URL webhook (символов).
+const int maxWebhookUrlLength = 2048;
+
+/// Нормализует HTTP-метод webhook: `PUT` или `POST` (по умолчанию).
+String normalizeWebhookMethod(String? raw) {
+  final normalized = (raw ?? '').trim().toUpperCase();
+  return normalized == 'PUT' ? 'PUT' : 'POST';
+}
+
+/// Возвращает текст ошибки для метода webhook или `null`, если метод корректен.
+String? validateWebhookMethod(String? raw) {
+  final normalized = (raw ?? '').trim().toUpperCase();
+  if (normalized.isEmpty || normalized == 'POST' || normalized == 'PUT') {
+    return null;
+  }
+  return 'Метод webhook должен быть POST или PUT';
+}
 
 /// Тип правила автоматизации.
 enum AutomationRuleType {
@@ -65,6 +88,10 @@ enum AutomationRuleAction {
 
   /// Запустить внешний скрипт (только Windows, после явного разрешения).
   runScript,
+
+  /// Rules Engine 3.0: отправить HTTPS-запрос (webhook) на домен из
+  /// разрешённого списка. Секреты и заголовки в правиле не хранятся.
+  webhook,
 }
 
 extension AutomationRuleTypeX on AutomationRuleType {
@@ -115,6 +142,8 @@ extension AutomationRuleActionX on AutomationRuleAction {
         return 'Очистить временные файлы';
       case AutomationRuleAction.runScript:
         return 'Запустить скрипт';
+      case AutomationRuleAction.webhook:
+        return 'HTTP-запрос (webhook)';
     }
   }
 }
@@ -144,6 +173,8 @@ class AutomationRule {
     this.scriptArgs = '',
     this.cooldownSeconds = 0,
     this.chatEventKind = '',
+    this.webhookUrl = '',
+    this.webhookMethod = 'POST',
   });
 
   final String id;
@@ -191,6 +222,13 @@ class AutomationRule {
   /// '' — любое, 'text', 'attachment', 'voice', 'group'.
   final String chatEventKind;
 
+  /// URL webhook для действия `webhook` (только HTTPS, origin из allowlist;
+  /// query/fragment/userinfo запрещены, поэтому токены в правиле не хранятся).
+  final String webhookUrl;
+
+  /// HTTP-метод webhook: `POST` (по умолчанию) или `PUT`.
+  final String webhookMethod;
+
   bool get isSchedule => type == AutomationRuleType.schedule;
   bool get isNetwork => type == AutomationRuleType.network;
   bool get isDevice => type == AutomationRuleType.device;
@@ -227,6 +265,8 @@ class AutomationRule {
     String? scriptArgs,
     int? cooldownSeconds,
     String? chatEventKind,
+    String? webhookUrl,
+    String? webhookMethod,
   }) {
     return AutomationRule(
       id: id ?? this.id,
@@ -251,6 +291,8 @@ class AutomationRule {
       scriptArgs: scriptArgs ?? this.scriptArgs,
       cooldownSeconds: cooldownSeconds ?? this.cooldownSeconds,
       chatEventKind: chatEventKind ?? this.chatEventKind,
+      webhookUrl: webhookUrl ?? this.webhookUrl,
+      webhookMethod: webhookMethod ?? this.webhookMethod,
     );
   }
 
@@ -278,6 +320,8 @@ class AutomationRule {
       'scriptArgs': scriptArgs,
       'cooldownSeconds': cooldownSeconds,
       'chatEventKind': chatEventKind,
+      'webhookUrl': webhookUrl,
+      'webhookMethod': webhookMethod,
     };
   }
 
@@ -317,6 +361,8 @@ class AutomationRule {
       scriptArgs: '${json['scriptArgs'] ?? ''}',
       cooldownSeconds: (json['cooldownSeconds'] as num?)?.toInt() ?? 0,
       chatEventKind: '${json['chatEventKind'] ?? ''}',
+      webhookUrl: '${json['webhookUrl'] ?? ''}',
+      webhookMethod: normalizeWebhookMethod(json['webhookMethod']?.toString()),
     );
   }
 
@@ -399,6 +445,204 @@ class AutomationRule {
         return parts.isEmpty ? 'все файлы' : parts.join(' · ');
     }
   }
+}
+
+final RegExp _webhookHostLabel = RegExp(
+  r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$',
+);
+final RegExp _webhookForbiddenChars = RegExp(r'[\s\x00-\x1F\x7F]');
+final RegExp _webhookTldLetter = RegExp(r'[a-z]');
+
+bool _isAsciiText(String value) {
+  for (final code in value.codeUnits) {
+    if (code > 127) {
+      return false;
+    }
+  }
+  return true;
+}
+
+String _rawWebhookAuthority(String raw) {
+  final schemeIndex = raw.indexOf('://');
+  if (schemeIndex < 0) {
+    return '';
+  }
+  final rest = raw.substring(schemeIndex + 3);
+  var end = rest.length;
+  for (final separator in const <String>['/', '?', '#']) {
+    final index = rest.indexOf(separator);
+    if (index >= 0 && index < end) {
+      end = index;
+    }
+  }
+  return rest.substring(0, end);
+}
+
+String? _webhookHostError(String host) {
+  if (host.isEmpty) {
+    return 'URL webhook содержит недопустимый домен';
+  }
+  if (host.contains(':') || host.contains('[') || host.contains(']')) {
+    return 'URL webhook не может использовать IP-адрес';
+  }
+  if (InternetAddress.tryParse(host) != null) {
+    return 'URL webhook не может использовать IP-адрес';
+  }
+  if (!_isAsciiText(host) || host.contains('%') || host.contains('*')) {
+    return 'URL webhook содержит недопустимый домен';
+  }
+  final lower = host.toLowerCase();
+  if (lower == 'localhost' ||
+      lower.endsWith('.localhost') ||
+      lower == 'local' ||
+      lower.endsWith('.local')) {
+    return 'URL webhook не может указывать на localhost или локальный домен';
+  }
+  if (lower.endsWith('.') || lower.length > 253) {
+    return 'URL webhook содержит недопустимый домен';
+  }
+  final labels = lower.split('.');
+  if (labels.length < 2) {
+    return 'URL webhook содержит недопустимый домен';
+  }
+  for (final label in labels) {
+    if (!_webhookHostLabel.hasMatch(label)) {
+      return 'URL webhook содержит недопустимый домен';
+    }
+  }
+  final tld = labels.last;
+  if (tld.length < 2 || !_webhookTldLetter.hasMatch(tld)) {
+    return 'URL webhook содержит недопустимый домен';
+  }
+  return null;
+}
+
+/// Результат проверки URL webhook и его origin по allowlist.
+class WebhookUrlValidation {
+  const WebhookUrlValidation._({
+    required this.valid,
+    this.normalizedUrl,
+    this.origin,
+    this.host,
+    this.error,
+  });
+
+  const WebhookUrlValidation.valid({
+    required String normalizedUrl,
+    required String origin,
+    required String host,
+  }) : this._(
+         valid: true,
+         normalizedUrl: normalizedUrl,
+         origin: origin,
+         host: host,
+       );
+
+  const WebhookUrlValidation.invalid(String error)
+    : this._(valid: false, error: error);
+
+  final bool valid;
+
+  /// Нормализованный URL для отправки (host в нижнем регистре, без порта 443,
+  /// с путём `/` по умолчанию).
+  final String? normalizedUrl;
+
+  /// Нормализованный origin (`https://host`).
+  final String? origin;
+
+  /// Нормализованный host без пути/порта.
+  final String? host;
+
+  /// Текст ошибки на русском (без URL query/fragment).
+  final String? error;
+}
+
+/// Чистая проверка URL webhook.
+///
+/// Требования: HTTPS, длина ≤ [maxWebhookUrlLength], без userinfo, query,
+/// fragment и обратного слэша; порт только 443 (нормализуется к отсутствию);
+/// домен только ASCII (без IP-литералов, localhost и `.local`); origin должен
+/// точно входить в [allowlist] (элементы нормализуются через
+/// [RulesEngine.normalizeWebhookOrigin]).
+WebhookUrlValidation validateWebhookUrl(
+  String raw, {
+  required List<String> allowlist,
+}) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return const WebhookUrlValidation.invalid('Укажите URL webhook');
+  }
+  if (raw.length > maxWebhookUrlLength ||
+      trimmed.length > maxWebhookUrlLength) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook слишком длинный (максимум 2048 символов)',
+    );
+  }
+  if (_webhookForbiddenChars.hasMatch(trimmed) || trimmed.contains('\\')) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook содержит недопустимые символы',
+    );
+  }
+  final Uri? uri;
+  try {
+    uri = Uri.tryParse(trimmed);
+  } catch (_) {
+    return const WebhookUrlValidation.invalid('Некорректный URL webhook');
+  }
+  if (uri == null) {
+    return const WebhookUrlValidation.invalid('Некорректный URL webhook');
+  }
+  if (uri.scheme != 'https') {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook должен начинаться с https://',
+    );
+  }
+  if (uri.userInfo.isNotEmpty || _rawWebhookAuthority(trimmed).contains('@')) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook не должен содержать имя пользователя или пароль',
+    );
+  }
+  if (uri.hasQuery) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook не должен содержать query-параметры',
+    );
+  }
+  if (uri.hasFragment) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook не должен содержать fragment (#...)',
+    );
+  }
+  if (uri.hasPort && uri.port != 443) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook должен использовать стандартный порт 443',
+    );
+  }
+  final host = uri.host.toLowerCase();
+  final hostError = _webhookHostError(host);
+  if (hostError != null) {
+    return WebhookUrlValidation.invalid(hostError);
+  }
+  final origin = 'https://$host';
+  final normalizedPath = uri.path.isEmpty ? '/' : uri.path;
+  final normalizedUrl = '$origin$normalizedPath';
+
+  final normalizedAllowlist = <String>{};
+  for (final item in allowlist) {
+    final normalized = RulesEngine.normalizeWebhookOrigin(item);
+    if (normalized != null) {
+      normalizedAllowlist.add(normalized);
+    }
+  }
+  if (!normalizedAllowlist.contains(origin)) {
+    return const WebhookUrlValidation.invalid(
+      'URL webhook не входит в список разрешённых адресов',
+    );
+  }
+  return WebhookUrlValidation.valid(
+    normalizedUrl: normalizedUrl,
+    origin: origin,
+    host: host,
+  );
 }
 
 String formatMinuteOfDay(int minute) {
@@ -1004,6 +1248,143 @@ class RulesEngine {
     final normalized = normalizeScriptPath(path);
     final scripts = await loadApprovedScripts();
     return scripts.contains(normalized);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rules Engine 3.0: allowlist origin для webhook
+  // ---------------------------------------------------------------------------
+
+  /// Нормализует origin webhook: строго `https://host` (нижний регистр,
+  /// порт 443 опускается, без пути/query/fragment/userinfo/wildcard, только
+  /// ASCII-домен, не IP и не localhost/.local). Возвращает `null`, если
+  /// значение не является допустимым origin. Принимает [String] или [Uri].
+  static String? normalizeWebhookOrigin(Object input) {
+    final Uri? uri;
+    if (input is Uri) {
+      uri = input;
+    } else if (input is String) {
+      final trimmed = input.trim();
+      if (trimmed.isEmpty) {
+        return null;
+      }
+      if (_webhookForbiddenChars.hasMatch(trimmed) || trimmed.contains('\\')) {
+        return null;
+      }
+      final authority = _rawWebhookAuthority(trimmed);
+      if (authority.isEmpty || authority.contains('@')) {
+        return null;
+      }
+      uri = Uri.tryParse(trimmed);
+    } else {
+      return null;
+    }
+    if (uri == null) {
+      return null;
+    }
+    if (uri.scheme != 'https') {
+      return null;
+    }
+    if (uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    if (uri.hasQuery || uri.hasFragment) {
+      return null;
+    }
+    if (uri.path.isNotEmpty && uri.path != '/') {
+      return null;
+    }
+    if (uri.hasPort && uri.port != 443) {
+      return null;
+    }
+    final host = uri.host.toLowerCase();
+    if (_webhookHostError(host) != null) {
+      return null;
+    }
+    return 'https://$host';
+  }
+
+  /// Проверяет, входит ли origin из [url] в [allowlist] (точное сравнение
+  /// `https` + host + порт 443; элементы allowlist нормализуются).
+  static bool isWebhookOriginAllowed(Object url, List<String> allowlist) {
+    final Uri? uri;
+    if (url is Uri) {
+      uri = url;
+    } else if (url is String) {
+      final trimmed = url.trim();
+      if (trimmed.isEmpty) {
+        return false;
+      }
+      if (_webhookForbiddenChars.hasMatch(trimmed) || trimmed.contains('\\')) {
+        return false;
+      }
+      final authority = _rawWebhookAuthority(trimmed);
+      if (authority.isEmpty || authority.contains('@')) {
+        return false;
+      }
+      uri = Uri.tryParse(trimmed);
+    } else {
+      return false;
+    }
+    if (uri == null || uri.scheme != 'https') {
+      return false;
+    }
+    if (uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    if (uri.hasPort && uri.port != 443) {
+      return false;
+    }
+    final host = uri.host.toLowerCase();
+    if (_webhookHostError(host) != null) {
+      return false;
+    }
+    final origin = 'https://$host';
+    for (final item in allowlist) {
+      if (normalizeWebhookOrigin(item) == origin) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Загружает список разрешённых origin webhook. Битый JSON → пустой список.
+  Future<List<String>> loadWebhookAllowlist() async {
+    final raw = await _db.getKv(automationWebhookAllowlistKey);
+    if (raw == null || raw.trim().isEmpty) {
+      return <String>[];
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return <String>[];
+      }
+      final result = <String>[];
+      for (final item in decoded) {
+        if (item is! String) {
+          continue;
+        }
+        final normalized = normalizeWebhookOrigin(item);
+        if (normalized != null && !result.contains(normalized)) {
+          result.add(normalized);
+        }
+      }
+      return result;
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
+  /// Сохраняет список разрешённых origin webhook (нормализует и отбрасывает
+  /// некорректные/дублирующиеся значения).
+  Future<void> saveWebhookAllowlist(List<String> origins) async {
+    final normalized = <String>[];
+    for (final item in origins) {
+      final origin = normalizeWebhookOrigin(item);
+      if (origin != null && !normalized.contains(origin)) {
+        normalized.add(origin);
+      }
+    }
+    await _db.setKv(automationWebhookAllowlistKey, jsonEncode(normalized));
   }
 
   /// Готовые шаблоны правил (добавляются кнопкой в настройках).

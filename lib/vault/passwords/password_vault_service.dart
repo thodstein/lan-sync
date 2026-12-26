@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -22,6 +23,14 @@ import '../../core/utils/native_bridge.dart';
 import '../../network/transport/secure_connection.dart';
 import 'totp.dart';
 import 'vault_external_import.dart';
+
+export 'vault_external_import.dart'
+    show
+        VaultImportConflictPolicy,
+        VaultImportPreview,
+        VaultImportPreviewItem,
+        VaultImportResult,
+        maxKdbxKeyfileBytes;
 
 /// Ошибка хранилища паролей.
 class VaultException implements Exception {
@@ -1549,76 +1558,239 @@ class PasswordVaultService {
   /// Архив распаковывается в памяти, пароли сразу шифруются мастер-ключом
   /// Vault (AES-256-GCM с AAD = id записи). В 1Password 8 экспорт `.1pux`
   /// штатно не шифруется паролем; файл не покидает устройство.
-  Future<int> import1Pux(Uint8List bytes) async {
+  /// Расшифровка выполняется в отдельном isolate, чтобы Argon2/AES-KDF не
+  /// блокировали UI-поток; результат сразу шифруется мастер-ключом Vault.
+  ///
+  /// [policy] управляет дубликатами (по умолчанию [VaultImportConflictPolicy.addAnyway]
+  /// — прежнее поведение «добавить все записи»). Возвращает число реально
+  /// применённых записей (новые + заменённые). Для подробного отчёта
+  /// используйте [import1PuxWithResult].
+  Future<int> import1Pux(
+    Uint8List bytes, {
+    VaultImportConflictPolicy policy = VaultImportConflictPolicy.addAnyway,
+  }) async {
+    final result = await import1PuxWithResult(bytes, policy: policy);
+    return result.applied;
+  }
+
+  /// Импорт `.1pux` с подробным отчётом (новые/заменённые/пропущенные).
+  Future<VaultImportResult> import1PuxWithResult(
+    Uint8List bytes, {
+    VaultImportConflictPolicy policy = VaultImportConflictPolicy.addAnyway,
+  }) async {
     final key = await _requireMasterKey();
-    final List<ExternalVaultItem> items;
-    try {
-      items = parse1Pux(bytes);
-    } on VaultImportException catch (error) {
-      throw VaultException(error.message);
-    } catch (error) {
-      throw VaultException('Не удалось импортировать .1pux: $error');
-    }
+    final items = await _parse1PuxInIsolate(bytes);
     return _storeExternalItems(
       items,
       key,
       fileName: '1Password 1PUX',
-      message: (count) => 'Импортировано записей из 1Password (1PUX): $count.',
+      logBase: 'Импортировано записей из 1Password (1PUX)',
+      policy: policy,
     );
+  }
+
+  /// Предпросмотр импорта `.1pux` без раскрытия паролей и заметок в UI.
+  ///
+  /// Сравнивает записи с существующими неудалёнными записями Vault по
+  /// нормализованным названию, логину и URL.
+  Future<VaultImportPreview> preview1Pux(Uint8List bytes) async {
+    await _requireMasterKey();
+    final items = await _parse1PuxInIsolate(bytes);
+    return _buildImportPreview(items);
   }
 
   /// Прямой локальный импорт записей из `.kdbx` (KeePass 2, KDBX 3.1/4.x).
   ///
   /// Поддерживаются AES-KDF, Argon2d, Argon2id, AES-256-CBC и ChaCha20,
-  /// gzip-сжатие и защищённые поля Salsa20/ChaCha20. Пароль используется
-  /// только в памяти и не сохраняется/не логируется.
-  Future<int> importKdbx(Uint8List bytes, String password) async {
+  /// gzip-сжатие, защищённые поля Salsa20/ChaCha20 и keyfile (см.
+  /// [parseKdbxKeyfile]). Пароль и keyfile используются только в памяти и не
+  /// сохраняются/не логируются. [password] может быть пустым, если задан
+  /// [keyfile]. Возвращает число реально применённых записей.
+  Future<int> importKdbx(
+    Uint8List bytes,
+    String password, {
+    Uint8List? keyfile,
+    VaultImportConflictPolicy policy = VaultImportConflictPolicy.addAnyway,
+  }) async {
+    final result = await importKdbxWithResult(
+      bytes,
+      password,
+      keyfile: keyfile,
+      policy: policy,
+    );
+    return result.applied;
+  }
+
+  /// Импорт `.kdbx` с подробным отчётом (новые/заменённые/пропущенные).
+  Future<VaultImportResult> importKdbxWithResult(
+    Uint8List bytes,
+    String password, {
+    Uint8List? keyfile,
+    VaultImportConflictPolicy policy = VaultImportConflictPolicy.addAnyway,
+  }) async {
     final key = await _requireMasterKey();
-    final List<ExternalVaultItem> items;
-    try {
-      items = parseKdbx(bytes, password);
-    } on VaultImportException catch (error) {
-      throw VaultException(error.message);
-    } catch (error) {
-      throw VaultException('Не удалось импортировать .kdbx: $error');
-    }
+    final items = await _parseKdbxInIsolate(bytes, password, keyfile);
     return _storeExternalItems(
       items,
       key,
       fileName: 'KeePass KDBX',
-      message: (count) => 'Импортировано записей из KeePass (.kdbx): $count.',
+      logBase: 'Импортировано записей из KeePass (.kdbx)',
+      policy: policy,
     );
   }
 
-  Future<int> _storeExternalItems(
+  /// Предпросмотр импорта `.kdbx` без раскрытия паролей и заметок в UI.
+  Future<VaultImportPreview> previewKdbx(
+    Uint8List bytes,
+    String password, {
+    Uint8List? keyfile,
+  }) async {
+    await _requireMasterKey();
+    final items = await _parseKdbxInIsolate(bytes, password, keyfile);
+    return _buildImportPreview(items);
+  }
+
+  Future<List<ExternalVaultItem>> _parse1PuxInIsolate(Uint8List bytes) async {
+    final outcome = await Isolate.run<_ExternalImportOutcome>(() {
+      try {
+        return _ExternalImportOutcome.success(parse1Pux(bytes));
+      } on VaultImportException catch (error) {
+        return _ExternalImportOutcome.failure(error.message);
+      } catch (error) {
+        return _ExternalImportOutcome.failure(
+          'Не удалось импортировать .1pux: $error',
+        );
+      }
+    });
+    if (outcome.error != null) {
+      throw VaultException(outcome.error!);
+    }
+    return outcome.items;
+  }
+
+  Future<List<ExternalVaultItem>> _parseKdbxInIsolate(
+    Uint8List bytes,
+    String password,
+    Uint8List? keyfile,
+  ) async {
+    final outcome = await Isolate.run<_ExternalImportOutcome>(() {
+      try {
+        return _ExternalImportOutcome.success(
+          parseKdbx(bytes, password, keyfile: keyfile),
+        );
+      } on VaultImportException catch (error) {
+        return _ExternalImportOutcome.failure(error.message);
+      } catch (error) {
+        return _ExternalImportOutcome.failure(
+          'Не удалось импортировать .kdbx: $error',
+        );
+      }
+    });
+    if (outcome.error != null) {
+      throw VaultException(outcome.error!);
+    }
+    return outcome.items;
+  }
+
+  Future<VaultImportPreview> _buildImportPreview(
+    List<ExternalVaultItem> items,
+  ) async {
+    final existing = await _db.getPasswordEntries();
+    final existingKeys = <String>{
+      for (final entry in existing)
+        _importMatchKey(entry.title, entry.username, entry.url),
+    };
+    final previewItems = <VaultImportPreviewItem>[];
+    var duplicates = 0;
+    for (final item in items) {
+      final title = _importItemTitle(item);
+      final username = item.username.trim();
+      final url = item.url.trim();
+      final isDuplicate = existingKeys.contains(
+        _importMatchKey(title, username, url),
+      );
+      if (isDuplicate) {
+        duplicates++;
+      }
+      previewItems.add(
+        VaultImportPreviewItem(
+          title: title,
+          username: username,
+          url: url,
+          hasPassword: item.password.isNotEmpty,
+          hasNotes: item.notes.trim().isNotEmpty,
+          isDuplicate: isDuplicate,
+        ),
+      );
+    }
+    return VaultImportPreview(
+      total: items.length,
+      newCount: items.length - duplicates,
+      duplicateCount: duplicates,
+      items: List<VaultImportPreviewItem>.unmodifiable(previewItems),
+    );
+  }
+
+  Future<VaultImportResult> _storeExternalItems(
     List<ExternalVaultItem> items,
     Uint8List key, {
     required String fileName,
-    required String Function(int count) message,
+    required String logBase,
+    required VaultImportConflictPolicy policy,
   }) async {
     if (items.isEmpty) {
-      return 0;
+      return VaultImportResult.empty;
     }
     final now = _clock().toUtc();
+    final existing = await _db.getPasswordEntries();
+    final existingByKey = <String, PasswordEntry>{};
+    for (final entry in existing) {
+      final matchKey = _importMatchKey(entry.title, entry.username, entry.url);
+      existingByKey.putIfAbsent(matchKey, () => entry);
+    }
     final newEntries = <PasswordEntry>[];
+    final replacedEntries = <PasswordEntry>[];
+    var skipped = 0;
     for (final item in items) {
+      final title = _importItemTitle(item);
+      final username = item.username.trim();
+      final url = item.url.trim();
+      final notes = item.notes.trim();
+      final matchKey = _importMatchKey(title, username, url);
+      final duplicate = existingByKey[matchKey];
+      if (duplicate != null) {
+        switch (policy) {
+          case VaultImportConflictPolicy.skipExisting:
+            skipped++;
+            continue;
+          case VaultImportConflictPolicy.replaceExisting:
+            final updated = await _replaceExternalItem(
+              duplicate,
+              item,
+              title: title,
+              username: username,
+              url: url,
+              notes: notes,
+              key: key,
+              now: now,
+            );
+            existingByKey[matchKey] = updated;
+            replacedEntries.add(updated);
+            continue;
+          case VaultImportConflictPolicy.addAnyway:
+            break;
+        }
+      }
       final id = _newUuid();
       final encrypted = await _encryptWithKey(item.password, key, id);
-      final title = item.title.trim();
-      final url = item.url.trim();
-      final username = item.username.trim();
       newEntries.add(
         PasswordEntry(
           id: id,
-          title: title.isEmpty
-              ? (url.isNotEmpty
-                    ? url
-                    : (username.isNotEmpty ? username : 'Без названия'))
-              : title,
+          title: title,
           username: username,
           encryptedPassword: encrypted,
           url: url,
-          notes: item.notes.trim(),
+          notes: notes,
           category: '',
           tags: '',
           isFavorite: false,
@@ -1627,12 +1799,68 @@ class PasswordVaultService {
         ),
       );
     }
-    await _db.upsertPasswordEntries(newEntries.map(_entryToCompanion));
-    await _touchVaultUpdatedAt(now);
-    await _log(fileName: fileName, message: message(newEntries.length));
-    _scheduleAutoBackup();
-    unawaited(refreshAutofillCache());
-    return newEntries.length;
+    final updatedEntries = <PasswordEntry>[...newEntries, ...replacedEntries];
+    if (updatedEntries.isNotEmpty) {
+      await _db.upsertPasswordEntries(updatedEntries.map(_entryToCompanion));
+      await _touchVaultUpdatedAt(now);
+      await _log(
+        fileName: fileName,
+        message: _externalImportLogMessage(
+          logBase,
+          importedNew: newEntries.length,
+          replaced: replacedEntries.length,
+          skipped: skipped,
+        ),
+      );
+      _scheduleAutoBackup();
+      unawaited(refreshAutofillCache());
+    }
+    return VaultImportResult(
+      importedNew: newEntries.length,
+      replaced: replacedEntries.length,
+      skipped: skipped,
+    );
+  }
+
+  Future<PasswordEntry> _replaceExternalItem(
+    PasswordEntry existing,
+    ExternalVaultItem item, {
+    required String title,
+    required String username,
+    required String url,
+    required String notes,
+    required Uint8List key,
+    required DateTime now,
+  }) async {
+    if (existing.encryptedPassword.isNotEmpty) {
+      try {
+        final oldPassword = await _decryptWithKey(
+          existing.encryptedPassword,
+          key,
+          existing.id,
+        );
+        if (oldPassword != item.password) {
+          await _db.insertPasswordHistory(
+            entryId: existing.id,
+            encryptedPassword: existing.encryptedPassword,
+            changedAt: existing.updatedAt,
+          );
+          await _db.trimPasswordHistory(existing.id);
+        }
+      } catch (_) {
+        // Не удалось расшифровать старый пароль — заменяем без истории.
+      }
+    }
+    final encrypted = await _encryptWithKey(item.password, key, existing.id);
+    return existing.copyWith(
+      title: title,
+      username: username,
+      encryptedPassword: encrypted,
+      url: url,
+      notes: notes,
+      updatedAt: now,
+      isDeleted: false,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -4216,4 +4444,56 @@ class PasswordVaultService {
     _clipboardClearTimer?.cancel();
     _clipboardClearTimer = null;
   }
+}
+
+class _ExternalImportOutcome {
+  const _ExternalImportOutcome.success(this.items) : error = null;
+
+  const _ExternalImportOutcome.failure(this.error)
+    : items = const <ExternalVaultItem>[];
+
+  final List<ExternalVaultItem> items;
+  final String? error;
+}
+
+/// Отображаемое/сохраняемое название импортируемой записи.
+String _importItemTitle(ExternalVaultItem item) {
+  final title = item.title.trim();
+  if (title.isNotEmpty) {
+    return title;
+  }
+  final url = item.url.trim();
+  if (url.isNotEmpty) {
+    return url;
+  }
+  final username = item.username.trim();
+  if (username.isNotEmpty) {
+    return username;
+  }
+  return 'Без названия';
+}
+
+/// Нормализация части ключа дедупликации: trim, нижний регистр, одиночные
+/// пробелы. Регистр и лишние пробелы не считаются различиями.
+String _normalizeImportMatchPart(String value) =>
+    value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+/// Детерминированный ключ дубликата: нормализованные название, логин и URL.
+String _importMatchKey(String title, String username, String url) =>
+    '${_normalizeImportMatchPart(title)}\u0000'
+    '${_normalizeImportMatchPart(username)}\u0000'
+    '${_normalizeImportMatchPart(url)}';
+
+String _externalImportLogMessage(
+  String base, {
+  required int importedNew,
+  required int replaced,
+  required int skipped,
+}) {
+  final applied = importedNew + replaced;
+  if (replaced == 0 && skipped == 0) {
+    return '$base: $applied.';
+  }
+  return '$base: $applied '
+      '(новых: $importedNew, заменено: $replaced, пропущено: $skipped).';
 }

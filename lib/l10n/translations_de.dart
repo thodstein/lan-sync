@@ -1457,7 +1457,7 @@ const Map<String, String> translationsRuToDe = <String, String>{
   'сегодня': 'Heute',
   'собеседника': 'Peer',
   'статус неизвестен': 'Status unbekannt',
-  'уточняется': 'Lösung',
+  'уточняется': 'wird ermittelt',
   'хранилище пусто': 'Der Speicher ist leer',
   '↑↓ — выбрать · Enter — открыть · Esc — закрыть':
       '↑↓ – auswählen · Eingabetaste – öffnen · Esc – schließen',
@@ -2198,6 +2198,19 @@ const Map<String, String> translationsRuToDe = <String, String>{
   'Сервер': 'Server',
   'Восстановление': 'Wiederherstellung',
   'Wi-Fi': 'WLAN',
+  'Сеть (SSID):\nПароль:\nТип шифрования: WPA2/WPA3\nГостевая сеть:':
+      'Netzwerk (SSID):\nPasswort:\nVerschlüsselung: WPA2/WPA3\nGastnetzwerk:',
+  'Банк:\nНомер карты:\nСрок действия:\nCVV:\nPIN:\nТелефон банка:':
+      'Bank:\nKartennummer:\nGültig bis:\nCVV:\nPIN:\nBanktelefon:',
+  'Паспорт:\nСНИЛС/ИНН:\nВодительское удостоверение:\nПолис:':
+      'Reisepass:\nSteuer-ID:\nFührerschein:\nVersicherungspolice:',
+  'Хост:\nПорт:\nПользователь:\nКлюч/пароль:\nКоманда подключения:':
+      'Host:\nPort:\nBenutzer:\nSchlüssel/Passwort:\nVerbindungsbefehl:',
+  'Устройство:\nДата покупки:\nГарантия до:\nСерийный номер:\nКонтакты сервиса:':
+      'Gerät:\nKaufdatum:\nGarantie bis:\nSeriennummer:\nServicekontakte:',
+  'Маска отправителя (имя или ID, пусто — любой)':
+      'Absendermaske (Name oder ID, leer — beliebig)',
+  'Все passkeys будут зашифрованы парольной фразой (PBKDF2-HMAC-SHA256 + AES-256-GCM). Храните файл и фразу отдельно друг от друга.': 'Alle Passkeys werden mit einer Passphrase verschlüsselt (PBKDF2-HMAC-SHA256 + AES-256-GCM). Bewahren Sie Datei und Passphrase getrennt voneinander auf.',
   'Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.': 'CSV-Import/Export wird unterstützt (Chrome/Edge, 1Password, KeePass — Spalten werden aus der Kopfzeile erkannt), direkter lokaler Import von 1Password .1pux und KeePass .kdbx (das Passwort wird nur im Speicher entschlüsselt), Bitwarden-JSON-Import und Zusammenführung von Einträgen zwischen Geräten nach id und updatedAt.',
   'Cron: ночная синхронизация': 'Cron: nächtliche Synchronisierung',
   'Синхронизировать при смене сети': 'Bei Netzwerkwechsel synchronisieren',
@@ -2217,6 +2230,920 @@ const Map<String, String> translationsRuToDe = <String, String>{
       'KeePass-Datenbankdatei (.kdbx) auswählen',
   'Ошибка импорта KeePass': 'Fehler beim KeePass-Import',
   'При создании Vault генерируется ключ восстановления Recovery Key — мнемоническая фраза из 25 слов. Он обёртывает мастер-ключ и позволяет восстановить базу из зашифрованного резервного файла .lsyncvault. Поддерживаются импорт/экспорт CSV (Chrome/Edge, 1Password, KeePass — колонки определяются по заголовку), прямой локальный импорт 1Password .1pux и KeePass .kdbx (пароль расшифровывается только в памяти), импорт Bitwarden JSON и слияние записей между устройствами по id и updatedAt.': 'Beim Erstellen des Vaults wird ein Recovery Key generiert — eine mnemonische Phrase aus 25 Wörtern. Er umhüllt den Hauptschlüssel und ermöglicht die Wiederherstellung der Datenbank aus einer verschlüsselten .lsyncvault-Sicherungsdatei. CSV-Import/Export wird unterstützt (Chrome/Edge, 1Password, KeePass — Spalten werden aus der Kopfzeile erkannt), direkter lokaler Import von 1Password .1pux und KeePass .kdbx (das Passwort wird nur im Speicher entschlüsselt), außerdem Bitwarden-JSON-Import und die Zusammenführung von Einträgen zwischen Geräten nach id und updatedAt.',
+  'Нет ответа': 'Keine Antwort',
+  'Вызов отклонён': 'Anruf abgelehnt',
+  'Абонент занят': 'Besetzt',
+  'Звонок завершён': 'Anruf beendet',
+  'Пропущен': 'Verpasst',
+  'Уже идёт звонок': 'Es läuft bereits ein Anruf',
+  'Сообщение закреплено': 'Nachricht angepinnt',
+  'Сообщение откреплено': 'Nachricht gelöst',
+  'Чат откреплён': 'Chat gelöst',
+  'Чат закреплён': 'Chat angepinnt',
+  'Закреплённые сообщения': 'Angepinnte Nachrichten',
+  'Закреплённых сообщений нет.': 'Keine angepinnten Nachrichten.',
+  'Открепить': 'Anpinnen entfernen',
+  'Закреплено': 'Angepinnt',
+  'Закрепить': 'Anpinnen',
+  'Копировать текст': 'Text kopieren',
+  'Сохранить зашифрованный .lsyncchat': 'Verschlüsselte .lsyncchat speichern',
+  'Сохранить зашифрованный экспорт переписки':
+      'Verschlüsselten Chat-Export speichern',
+  'Текст': 'Text',
+  'Голосовые': 'Sprachnachrichten',
+  'Закреплённые': 'Angepinnt',
+  'За всё время': 'Gesamter Zeitraum',
+  'Сегодня': 'Heute',
+  'Все отправители': 'Alle Absender',
+  'Закреплённое сообщение': 'Angepinnte Nachricht',
+  'Загрузить ещё': 'Mehr laden',
+  'Поиск по истории…': 'Verlauf wird durchsucht…',
+  'Показать ещё': 'Mehr anzeigen',
+  'Ничего не найдено по выбранным фильтрам.':
+      'Mit den ausgewählten Filtern wurde nichts gefunden.',
+  'Галерея вложений': 'Anhangsgalerie',
+  'Открепить чат': 'Chat-Anpinnen entfernen',
+  'Закрепить чат': 'Chat anpinnen',
+  'Изображения': 'Bilder',
+  'Вложений пока нет.': 'Noch keine Anhänge.',
+  'Вложений по выбранному фильтру нет.':
+      'Keine Anhänge für den ausgewählten Filter.',
+  'Отправленные и полученные файлы, изображения, видео и голосовые появятся здесь.': 'Gesendete und empfangene Dateien, Bilder, Videos und Sprachnachrichten erscheinen hier.',
+  'Перейти к сообщению': 'Zur Nachricht springen',
+  'Парольная фраза должна быть не короче 8 символов':
+      'Die Passphrase muss mindestens 8 Zeichen lang sein',
+  'Парольные фразы не совпадают': 'Die Passphrasen stimmen nicht überein',
+  'Зашифрованный экспорт переписки': 'Verschlüsselter Chat-Export',
+  'Парольная фраза шифрует переписку (PBKDF2-HMAC-SHA256 + AES-256-GCM). Без неё восстановить переписку невозможно — сохраните её отдельно. Фраза не сохраняется.': 'Die Passphrase verschlüsselt den Chat (PBKDF2-HMAC-SHA256 + AES-256-GCM). Ohne sie ist keine Wiederherstellung möglich – bewahren Sie sie separat auf. Die Passphrase wird nicht gespeichert.',
+  'Повторите парольную фразу': 'Passphrase wiederholen',
+  'Ссылка неактивна — QR-код недоступен':
+      'Link ist inaktiv – QR-Code nicht verfügbar',
+  'QR-код ссылки': 'Link-QR-Code',
+  'QR-код для открытия ссылки': 'QR-Code zum Öffnen des Links',
+  'Ссылка защищена паролем: сообщите пароль получателю отдельно — в QR-коде его нет.': 'Der Link ist passwortgeschützt: Teilen Sie das Passwort separat mit – es ist nicht im QR-Code enthalten.',
+  'Журнал доступа': 'Zugriffsprotokoll',
+  'Журнал доступа пока пуст': 'Das Zugriffsprotokoll ist noch leer',
+  'Неактивна': 'Inaktiv',
+  'Ссылка защищена паролем': 'Link ist passwortgeschützt',
+  'Временная блокировка': 'Vorübergehende Sperre',
+  'сессия до конца ссылки': 'Sitzung bis zum Ablauf des Links',
+  'Временная блокировка ввода пароля после серии неверных попыток.':
+      'Vorübergehende Sperre der Passworteingabe nach mehreren Fehlversuchen.',
+  'Временных ссылок пока нет.': 'Noch keine temporären Links.',
+  'Показать неактивные': 'Inaktive anzeigen',
+  'Отозванные, истёкшие и исчерпавшие лимит':
+      'Widerrufene, abgelaufene und ausgeschöpfte Links',
+  'Защитить паролем': 'Mit Passwort schützen',
+  'Пароль вводится на странице ссылки и не попадает в QR-код': 'Das Passwort wird auf der Linkseite eingegeben und nicht in den QR-Code aufgenommen',
+  'Пароль (от 8 до 128 символов)': 'Passwort (8 bis 128 Zeichen)',
+  'Пароль хранится только в виде хеша и не попадает в QR-код. Получатель введёт его на странице ссылки.': 'Das Passwort wird nur als Hash gespeichert und nicht in den QR-Code aufgenommen. Der Empfänger gibt es auf der Linkseite ein.',
+  'Сессия после ввода пароля': 'Sitzung nach Passworteingabe',
+  'До конца ссылки': 'Bis zum Ablauf des Links',
+  'Сообщите пароль получателю отдельно: он не содержится в QR-коде и не показывается здесь.': 'Teilen Sie dem Empfänger das Passwort separat mit: Es ist nicht im QR-Code enthalten und wird hier nicht angezeigt.',
+  'Отозвана': 'Widerrufen',
+  'Лимит скачиваний исчерпан': 'Download-Limit erreicht',
+  'Срок действия истёк': 'Abgelaufen',
+  'Заблокирована': 'Gesperrt',
+  'Заменена': 'Ersetzt',
+  'Разблокировка': 'Entsperrung',
+  'Скачивание': 'Download',
+  'Неверный пароль': 'Falsches Passwort',
+  'Блокировка': 'Sperre',
+  'Отзыв ссылки': 'Link-Widerruf',
+  'Добавлено': 'Hinzugefügt',
+  'заменено': 'ersetzt',
+  'В выбранном файле нет записей для импорта.':
+      'Die ausgewählte Datei enthält keine Einträge zum Importieren.',
+  'Хранилище объединено с .lsyncvault': 'Vault mit .lsyncvault zusammengeführt',
+  'Хранилище восстановлено из .lsyncvault':
+      'Vault aus .lsyncvault wiederhergestellt',
+  'Выберите файл keyfile (необязательно)': 'Keyfile auswählen (optional)',
+  'Файл keyfile слишком большой (максимум 1 МиБ)':
+      'Keyfile ist zu groß (maximal 1 MiB)',
+  'Не удалось прочитать файл keyfile': 'Keyfile konnte nicht gelesen werden',
+  'Файл keyfile пуст': 'Keyfile ist leer',
+  'Введите пароль или выберите keyfile':
+      'Geben Sie ein Passwort ein oder wählen Sie ein Keyfile',
+  'Пароль используется только для локальной расшифровки .kdbx в памяти и нигде не сохраняется. Можно указать keyfile (XML v1/v2, 32 байта, hex или любой файл). Поддерживаются KDBX 3.1/4.x с AES-KDF, Argon2d и Argon2id.': 'Das Passwort wird nur zur lokalen .kdbx-Entschlüsselung im Speicher verwendet und nirgends gespeichert. Sie können eine Keyfile angeben (XML v1/v2, 32 Bytes, Hex oder eine beliebige Datei). Unterstützt werden KDBX 3.1/4.x mit AES-KDF, Argon2d und Argon2id.',
+  'Выбрать keyfile (необязательно)': 'Keyfile auswählen (optional)',
+  'Убрать keyfile': 'Keyfile entfernen',
+  'Предпросмотр импорта': 'Importvorschau',
+  'Всего': 'Gesamt',
+  'Новых': 'Neu',
+  'Дубликатов': 'Duplikate',
+  'Записи в файле': 'Einträge in der Datei',
+  'Нет записей': 'Keine Einträge',
+  'Политика для дубликатов': 'Duplikatrichtlinie',
+  'Дубликат определяется по совпадению названия, логина и URL (без учёта регистра и лишних пробелов).': 'Ein Duplikat wird anhand von Übereinstimmung bei Titel, Login und URL erkannt (ohne Beachtung von Groß-/Kleinschreibung und überflüssigen Leerzeichen).',
+  'Пропустить дубликаты': 'Duplikate überspringen',
+  'Заменить существующие': 'Vorhandene ersetzen',
+  'Добавить всё равно': 'Trotzdem hinzufügen',
+  'Нет записей для применения с выбранной политикой.':
+      'Keine Einträge für die ausgewählte Richtlinie vorhanden.',
+  'Есть пароль': 'Passwort vorhanden',
+  'Есть заметки': 'Notizen vorhanden',
+  'Дубликат': 'Duplikat',
+  'Новый': 'Neu',
+  'HTTP-запрос': 'HTTP-Anfrage',
+  'Не удалось загрузить список разрешённых адресов webhook':
+      'Die Webhook-Zulassungsliste konnte nicht geladen werden',
+  'LAN Sync сможет запускать этот файл как внешний процесс без оболочки. Разрешайте только скрипты, которым доверяете.': 'LAN Sync kann diese Datei als externen Prozess ohne Shell ausführen. Erlauben Sie nur Skripte, denen Sie vertrauen.',
+  'Действие webhook доступно только для событийных правил':
+      'Die Webhook-Aktion ist nur für Ereignisregeln verfügbar',
+  'Некорректный URL webhook': 'Ungültige Webhook-URL',
+  'Метод HTTP': 'HTTP-Methode',
+  'Текст сообщения (тело HTTP-запроса)': 'Nachrichtentext (HTTP-Anfragetext)',
+  'Пусто — стандартное сообщение для события':
+      'Leer – Standardnachricht für das Ereignis',
+  'Разрешённые адреса webhook': 'Zulässige Webhook-Adressen',
+  'Список пуст — добавьте домен перед сохранением правила.': 'Die Liste ist leer – fügen Sie eine Domain hinzu, bevor Sie die Regel speichern.',
+  'Webhook отправляется только на домены из списка разрешённых адресов (HTTPS, порт 443, без query и fragment). Секреты и заголовки в правиле не хранятся.': 'Webhook-Anfragen werden nur an Domains aus der Zulassungsliste gesendet (HTTPS, Port 443, ohne Query und Fragment). Geheimnisse und Header werden nicht in der Regel gespeichert.',
+  'Укажите адрес в формате https://host (только HTTPS, порт 443, без пути и параметров)': 'Geben Sie eine Adresse im Format https://host ein (nur HTTPS, Port 443, ohne Pfad und Parameter)',
+  'Этот адрес уже в списке': 'Diese Adresse ist bereits in der Liste',
+  'Удалить адрес из списка?': 'Adresse aus der Liste entfernen?',
+  'Не удалось сохранить список разрешённых адресов webhook':
+      'Die Webhook-Zulassungsliste konnte nicht gespeichert werden',
+  'Webhook-запросы отправляются только на эти домены. Указывайте origin в виде https://host — без пути, query, fragment и порта (кроме 443).': 'Webhook-Anfragen werden nur an diese Domains gesendet. Geben Sie den Origin als https://host an – ohne Pfad, Query, Fragment und Port (außer 443).',
+  'Домен webhook': 'Webhook-Domain',
+  'Список разрешённых адресов пуст.': 'Die Zulassungsliste ist leer.',
+  'Внешнее хранилище сохранено.': 'Externer Speicher gespeichert.',
+  'Изменения сохранены.': 'Änderungen gespeichert.',
+  'Очередь отправки пуста или файлы ещё не готовы к повтору.': 'Die Upload-Warteschlange ist leer oder die Dateien sind noch nicht bereit für einen erneuten Versuch.',
+  'Удалить внешнее хранилище?': 'Externen Speicher löschen?',
+  'Удалить резервные копии на сервере': 'Backups auf dem Server löschen',
+  'По умолчанию файлы на сервере сохраняются.':
+      'Standardmäßig bleiben Dateien auf dem Server erhalten.',
+  'Внешнее хранилище удалено.': 'Externer Speicher gelöscht.',
+  'Внешние хранилища (WebDAV / S3)': 'Externer Speicher (WebDAV / S3)',
+  'Зашифрованные копии .lsyncbackup отправляются во внешние хранилища по HTTPS (или HTTP только с явным разрешением). Секреты хранятся в защищённом хранилище ОС и не попадают в базу или журналы.': 'Verschlüsselte .lsyncbackup-Kopien werden per HTTPS in externen Speicher hochgeladen (oder per HTTP nur mit ausdrücklicher Erlaubnis). Geheimnisse werden im sicheren Speicher des Betriebssystems aufbewahrt und gelangen nicht in die Datenbank oder Protokolle.',
+  'Внешние хранилища не настроены.': 'Kein externer Speicher eingerichtet.',
+  'Добавьте WebDAV-сервер или S3-совместимое хранилище (MinIO, R2 и др.), чтобы хранить зашифрованную копию вне устройства.': 'Fügen Sie einen WebDAV-Server oder S3-kompatiblen Speicher (MinIO, R2 usw.) hinzu, um eine verschlüsselte Kopie außerhalb des Geräts aufzubewahren.',
+  'Добавить хранилище': 'Speicher hinzufügen',
+  'Не проверено': 'Nicht geprüft',
+  'Файлы на сервере': 'Dateien auf dem Server',
+  'Повторить отправку': 'Upload wiederholen',
+  'Разрешить небезопасное подключение по HTTP?':
+      'Unsichere HTTP-Verbindung erlauben?',
+  'Логин, пароль, токен и ключи доступа будут передаваться по сети в открытом виде. Используйте HTTP только для локального сервера или тестов.': 'Login, Passwort, Token und Zugriffsschlüssel werden unverschlüsselt über das Netzwerk übertragen. Verwenden Sie HTTP nur für einen lokalen Server oder Tests.',
+  'Не удалось проверить подключение к внешнему хранилищу':
+      'Die Verbindung zum externen Speicher konnte nicht geprüft werden',
+  'Не удалось сохранить внешнее хранилище':
+      'Der externe Speicher konnte nicht gespeichert werden',
+  'Секрет сохранён в защищённом хранилище. Оставьте поле пустым, чтобы не менять его.': 'Das Geheimnis wurde im sicheren Speicher abgelegt. Lassen Sie das Feld leer, um es nicht zu ändern.',
+  'Показать секрет': 'Geheimnis anzeigen',
+  'Скрыть секрет': 'Geheimnis verbergen',
+  'Тип хранилища': 'Speichertyp',
+  'S3-совместимое хранилище': 'S3-kompatibler Speicher',
+  'Например, Домашний NAS': 'Zum Beispiel Home-NAS',
+  'URL WebDAV-сервера (https://...)': 'WebDAV-Server-URL (https://...)',
+  'Префикс (папка) в bucket': 'Präfix (Ordner) im Bucket',
+  'Папка на сервере': 'Ordner auf dem Server',
+  'Авторизация': 'Authentifizierung',
+  'Basic (логин и пароль)': 'Basic (Login und Passwort)',
+  'Bearer (токен)': 'Bearer (Token)',
+  'Токен доступа': 'Zugriffstoken',
+  'Регион': 'Region',
+  'Path-style адресация (bucket в пути)':
+      'Path-Style-Adressierung (Bucket im Pfad)',
+  'Обычно включена для MinIO, Cloudflare R2 и большинства совместимых сервисов.': 'Normalerweise aktiviert für MinIO, Cloudflare R2 und die meisten kompatiblen Dienste.',
+  'Цель включена': 'Ziel aktiviert',
+  'Выключенная цель не получает новые копии и не учитывается в правиле 3-2-1.': 'Ein deaktiviertes Ziel erhält keine neuen Kopien und wird bei der 3-2-1-Regel nicht berücksichtigt.',
+  'Разрешить HTTP (небезопасно)': 'HTTP erlauben (unsicher)',
+  'По умолчанию используется только HTTPS. Включайте HTTP лишь для локального сервера или тестов.': 'Standardmäßig wird nur HTTPS verwendet. Aktivieren Sie HTTP nur für einen lokalen Server oder Tests.',
+  'Внимание: данные авторизации будут передаваться по HTTP в незашифрованном виде.': 'Achtung: Autorisierungsdaten werden unverschlüsselt über HTTP übertragen.',
+  'Изменить внешнее хранилище': 'Externen Speicher bearbeiten',
+  'Добавить внешнее хранилище': 'Externen Speicher hinzufügen',
+  'Резервные копии шифруются на устройстве (PBKDF2 + AES-256-GCM) и отправляются на сервер уже в зашифрованном виде.': 'Backups werden auf dem Gerät verschlüsselt (PBKDF2 + AES-256-GCM) und bereits verschlüsselt auf den Server hochgeladen.',
+  'Проверить подключение': 'Verbindung testen',
+  'Не удалось получить список файлов на сервере':
+      'Die Dateiliste konnte nicht vom Server abgerufen werden',
+  'Введите парольную фразу, которой была зашифрована копия. Она не сохраняется и не записывается в журналы.': 'Geben Sie die Passphrase ein, mit der das Backup verschlüsselt wurde. Sie wird nicht gespeichert und nicht protokolliert.',
+  'Не удалось проверить резервную копию на сервере':
+      'Das Backup auf dem Server konnte nicht überprüft werden',
+  'Восстановить данные из внешней копии?':
+      'Daten aus externem Backup wiederherstellen?',
+  'Не удалось восстановить данные из внешней резервной копии': 'Die Daten konnten nicht aus dem externen Backup wiederhergestellt werden',
+  'Не удалось получить список файлов.':
+      'Die Dateiliste konnte nicht abgerufen werden.',
+  'На сервере пока нет резервных копий LAN Sync.':
+      'Auf dem Server gibt es noch keine LAN-Sync-Backups.',
+  'Внешние хранилища резервных копий': 'Externer Backup-Speicher',
+  'Внешние хранилища': 'Externer Speicher',
+  'владелец группы': 'Gruppeninhaber',
+  'клиент': 'Client',
+  'Отправлено': 'Gesendet',
+  'устройства': 'Gerät',
+  'Ошибка сессии': 'Sitzungsfehler',
+  'файл': 'Datei',
+  ' (на ПК — с перемещением в корзину версий)':
+      ' (am PC – in den Versionspapierkorb verschoben)',
+  'в сети': 'online',
+  'не в сети': 'offline',
+  'внутри корневой папки ПК': 'im PC-Stammordner',
+  'IP ещё не известен': 'IP noch unbekannt',
+  '[КорневаяПапка]/Contacts': '[Stammordner]/Contacts',
+  'contacts_backup.vcf на месте': 'contacts_backup.vcf vorhanden',
+  'файл ещё не создан': 'Datei noch nicht erstellt',
+  'фраза': 'Passphrase',
+  'пароль': 'Passwort',
+  'Вы0': 'Du0',
+  'Движок синхронизации': 'Synchronisierungs-Engine',
+  'Состояние недоступно': 'Status nicht verfügbar',
+  'Движок синхронизации ещё не инициализирован.':
+      'Die Synchronisierungs-Engine ist noch nicht initialisiert.',
+  'Откройте главный экран и повторите проверку.':
+      'Öffnen Sie den Hauptbildschirm und wiederholen Sie die Prüfung.',
+  'нет данных': 'keine Daten',
+  'Обнаружено зависание синхронизации': 'Hänger der Synchronisierung erkannt',
+  'Ошибка синхронизации': 'Synchronisierungsfehler',
+  'Проверьте соединение и журнал операций; при необходимости запустите синхронизацию повторно.': 'Prüfen Sie Verbindung und Vorgangsprotokoll; starten Sie die Synchronisierung bei Bedarf erneut.',
+  'Ожидание зарядки': 'Warten auf Laden',
+  'Мало места на диске': 'Wenig Speicherplatz',
+  'Нет сопряжённого устройства': 'Kein gekoppeltes Gerät',
+  'Синхронизация на паузе': 'Synchronisierung pausiert',
+  'Синхронизация ожидает условий': 'Synchronisierung wartet auf Bedingungen',
+  'Проверьте условия синхронизации и при необходимости снимите паузу.': 'Prüfen Sie die Synchronisierungsbedingungen und setzen Sie bei Bedarf fort.',
+  'Последняя синхронизация завершилась с ошибкой':
+      'Letzte Synchronisierung fehlgeschlagen',
+  'Откройте журнал операций и центр передач, чтобы повторить проблемную передачу.': 'Öffnen Sie das Vorgangsprotokoll und das Übertragungszentrum, um die fehlerhafte Übertragung zu wiederholen.',
+  'Синхронизация выполняется': 'Synchronisierung läuft',
+  'Синхронизация в порядке': 'Synchronisierung in Ordnung',
+  'Некорректный лимит размера .1pux': 'Ungültiges Größenlimit für .1pux',
+  'Файл .1pux пуст или слишком большой': '.1pux-Datei ist leer oder zu groß',
+  'В архиве .1pux не найден export.data':
+      'export.data im .1pux-Archiv nicht gefunden',
+  'Файл export.data в .1pux слишком большой (превышен лимит)':
+      'export.data in .1pux ist zu groß (Limit überschritten)',
+  'Неподдерживаемый метод сжатия export.data в .1pux':
+      'Nicht unterstützte Komprimierungsmethode für export.data in .1pux',
+  'Файл export.data пуст': 'Die Datei export.data ist leer',
+  'Не удалось открыть .1pux (ожидался ZIP-архив 1Password)':
+      '.1pux konnte nicht geöffnet werden (1Password-ZIP-Archiv erwartet)',
+  'Некорректный JSON в export.data': 'Ungültiges JSON in export.data',
+  'Ожидался JSON-объект 1Password': '1Password-JSON-Objekt erwartet',
+  'Слишком много записей в .1pux (лимит 20000)':
+      'Zu viele Einträge in .1pux (Limit 20000)',
+  'Файл .kdbx пуст или слишком большой': '.kdbx-Datei ist leer oder zu groß',
+  'Введите пароль от базы .kdbx или выберите keyfile': 'Geben Sie das Passwort der .kdbx-Datenbank ein oder wählen Sie ein Keyfile',
+  'Не удалось расшифровать .kdbx: неверный пароль или повреждённый файл': '.kdbx konnte nicht entschlüsselt werden: falsches Passwort oder beschädigte Datei',
+  'Повреждён keyfile: отсутствуют Meta/Version или Key/Data':
+      'Beschädigtes Keyfile: Meta/Version oder Key/Data fehlen',
+  'Повреждён keyfile: пустые данные ключа':
+      'Beschädigtes Keyfile: leere Schlüsseldaten',
+  'Повреждён keyfile: некорректный base64 в XML v1':
+      'Beschädigtes Keyfile: ungültiges Base64 in XML v1',
+  'Повреждён keyfile: некорректные данные XML v2':
+      'Beschädigtes Keyfile: ungültige XML-v2-Daten',
+  'Повреждён keyfile: некорректный атрибут Hash':
+      'Beschädigtes Keyfile: ungültiges Hash-Attribut',
+  'Повреждён keyfile: хеш XML v2 не совпадает (файл изменён)':
+      'Beschädigtes Keyfile: XML-v2-Hash stimmt nicht überein (Datei geändert)',
+  'Файл не является базой KeePass (.kdbx)':
+      'Datei ist keine KeePass-Datenbank (.kdbx)',
+  'Некорректный заголовок KDBX4': 'Ungültiger KDBX4-Header',
+  'Заголовок KDBX4 не завершён': 'KDBX4-Header ist unvollständig',
+  'Повреждён заголовок .kdbx (SHA-256)': 'Beschädigter .kdbx-Header (SHA-256)',
+  'В заголовке KDBX4 отсутствуют поля': 'Im KDBX4-Header fehlen Felder',
+  'Неверный пароль или повреждённый .kdbx':
+      'Falsches Passwort oder beschädigte .kdbx-Datei',
+  'Поток блоков KDBX4 обрезан': 'KDBX4-Blockstrom ist abgeschnitten',
+  'Некорректный размер блока KDBX4': 'Ungültige KDBX4-Blockgröße',
+  'Повреждён блок данных .kdbx (HMAC не совпадает)':
+      'Beschädigter .kdbx-Datenblock (HMAC stimmt nicht überein)',
+  'Распакованные данные .kdbx слишком велики':
+      'Entpackte .kdbx-Daten sind zu groß',
+  'Шифр Twofish пока не поддерживается; пересохраните .kdbx с AES-256 или ChaCha20': 'Twofish-Verschlüsselung wird noch nicht unterstützt; speichern Sie .kdbx mit AES-256 oder ChaCha20 neu',
+  'Некорректный внутренний заголовок KDBX4': 'Ungültiger innerer KDBX4-Header',
+  'В KDBX4 отсутствует XML': 'In KDBX4 fehlt XML',
+  'Некорректный заголовок KDBX3': 'Ungültiger KDBX3-Header',
+  'Заголовок KDBX3 не завершён': 'KDBX3-Header ist unvollständig',
+  'В заголовке KDBX3 отсутствуют поля': 'Im KDBX3-Header fehlen Felder',
+  'KDBX 3.x поддерживается только с шифром AES-256':
+      'KDBX 3.x wird nur mit der AES-256-Verschlüsselung unterstützt',
+  'Некорректное число раундов KDF в .kdbx': 'Ungültige KDF-Rundenzahl in .kdbx',
+  'Поток блоков KDBX3 обрезан': 'KDBX3-Blockstrom ist abgeschnitten',
+  'Некорректный размер блока KDBX3': 'Ungültige KDBX3-Blockgröße',
+  'Нарушен порядок блоков KDBX3':
+      'Die Reihenfolge der KDBX3-Blöcke ist beschädigt',
+  'Повреждён блок данных .kdbx (SHA-256)':
+      'Beschädigter .kdbx-Datenblock (SHA-256)',
+  'Слишком короткие KDF-параметры': 'KDF-Parameter sind zu kurz',
+  'Неподдерживаемая версия VariantDictionary':
+      'Nicht unterstützte Version von VariantDictionary',
+  'Обрезанный KDF-параметр': 'Abgeschnittener KDF-Parameter',
+  'Некорректная длина имени KDF-параметра':
+      'Ungültige Länge des KDF-Parameternamens',
+  'Некорректная длина KDF-параметра': 'Ungültige Länge des KDF-Parameters',
+  'В KDF-параметрах отсутствует \$UUID': 'In den KDF-Parametern fehlt \$UUID',
+  'В KDF-параметрах отсутствует соль': 'In den KDF-Parametern fehlt das Salz',
+  'Некорректное число раундов AES-KDF': 'Ungültige Rundenzahl für AES-KDF',
+  'Некорректные параметры Argon2 в .kdbx':
+      'Ungültige Argon2-Parameter in .kdbx',
+  'Неподдерживаемый алгоритм KDF в .kdbx (поддерживаются AES-KDF, Argon2d, Argon2id)': 'Nicht unterstützter KDF-Algorithmus in .kdbx (unterstützt werden AES-KDF, Argon2d, Argon2id)',
+  'Неизвестный шифр в .kdbx': 'Unbekannte Verschlüsselung in .kdbx',
+  'Некорректная соль AES-KDF': 'Ungültiges AES-KDF-Salz',
+  'Некорректный IV AES': 'Ungültiger AES-IV',
+  'Некорректный размер шифротекста AES': 'Ungültige AES-Chiffretextgröße',
+  'Некорректный nonce ChaCha20': 'Ungültige ChaCha20-Nonce',
+  'Повреждённые сжатые данные .kdbx': 'Beschädigte komprimierte .kdbx-Daten',
+  'XML .kdbx слишком большой': '.kdbx-XML ist zu groß',
+  'Отсутствует ключ защищённого потока KDBX':
+      'Der Schlüssel des KDBX-Inner-Streams fehlt',
+  'Не удалось разобрать XML внутри .kdbx':
+      'XML in .kdbx konnte nicht verarbeitet werden',
+  'В .kdbx отсутствует корневая группа': 'In .kdbx fehlt die Stammgruppe',
+  'Слишком много записей в .kdbx (лимит 20000)':
+      'Zu viele Einträge in .kdbx (Limit 20000)',
+  'Неподдерживаемый защищённый поток KDBX (ожидался Salsa20/ChaCha20)':
+      'Nicht unterstützter KDBX-Inner-Stream (Salsa20/ChaCha20 erwartet)',
+  'Выход за границы данных (u16)':
+      'Daten außerhalb des gültigen Bereichs (u16)',
+  'Выход за границы данных (u32)':
+      'Daten außerhalb des gültigen Bereichs (u32)',
+  'Выход за границы данных (u64)':
+      'Daten außerhalb des gültigen Bereichs (u64)',
+  'Хранилище паролей не инициализировано. Создайте его и сохраните ключ восстановления (Recovery Key).': 'Der Passwort-Vault ist nicht initialisiert. Erstellen Sie ihn und speichern Sie den Recovery Key.',
+  'Некорректная длина мастер-ключа Vault':
+      'Ungültige Länge des Vault-Hauptschlüssels',
+  'Хранилище паролей уже создано. Для смены ключа используйте перегенерацию Recovery Key.': 'Der Passwort-Vault wurde bereits erstellt. Zum Ändern des Schlüssels regenerieren Sie den Recovery Key.',
+  'Создано хранилище паролей; сгенерирован ключ восстановления (Recovery Key).':
+      'Passwort-Vault erstellt; Recovery Key generiert.',
+  'Сгенерирован новый ключ восстановления (Recovery Key).':
+      'Neuer Recovery Key generiert.',
+  'Ключ восстановления для этого устройства не настроен. Создайте Vault или восстановите .lsyncvault.': 'Für dieses Gerät ist kein Recovery Key eingerichtet. Erstellen Sie einen Vault oder stellen Sie .lsyncvault wieder her.',
+  'Фраза Recovery Key не подходит к этому хранилищу':
+      'Die Recovery-Key-Phrase passt nicht zu diesem Vault',
+  'Ключ восстановления для этого устройства не найден. Импортируйте резервный файл .lsyncvault.': 'Der Recovery Key für dieses Gerät wurde nicht gefunden. Importieren Sie eine .lsyncvault-Sicherungsdatei.',
+  'Ключ восстановления не подходит к этому хранилищу':
+      'Der Recovery Key passt nicht zu diesem Vault',
+  'Не удалось расшифровать мастер-ключ по Recovery Key': 'Der Hauptschlüssel konnte mit dem Recovery Key nicht entschlüsselt werden',
+  'Запись пароля не найдена': 'Passworteintrag nicht gefunden',
+  'TOTP-запись обновлена в Vault.': 'TOTP-Eintrag im Vault aktualisiert.',
+  'Парольная фраза для шаринга должна быть не короче 8 символов':
+      'Die Freigabe-Passphrase muss mindestens 8 Zeichen lang sein',
+  'Ожидался JSON-объект': 'JSON-Objekt erwartet',
+  'Код шаринга повреждён или имеет неверный формат':
+      'Der Freigabecode ist beschädigt oder hat ein ungültiges Format',
+  'Это не код шаринга LAN Sync Vault':
+      'Dies ist kein LAN-Sync-Vault-Freigabecode',
+  'В коде шаринга отсутствуют данные шифрования':
+      'Im Freigabecode fehlen Verschlüsselungsdaten',
+  'Некорректное содержимое': 'Ungültiger Inhalt',
+  'Импортированная запись': 'Importierter Eintrag',
+  'Запись импортирована из зашифрованного кода шаринга Vault.':
+      'Eintrag aus verschlüsseltem Vault-Freigabecode importiert.',
+  'Не удалось расшифровать код шаринга: неверная парольная фраза или повреждённые данные': 'Der Freigabecode konnte nicht entschlüsselt werden: falsche Passphrase oder beschädigte Daten',
+  'название': 'Titel',
+  'заголовок': 'Überschrift',
+  'сервис': 'Dienst',
+  'сайт': 'Website',
+  'веб-сайт': 'Webseite',
+  'адрес сайта': 'Website-Adresse',
+  'логин': 'Login',
+  'имя пользователя': 'Benutzername',
+  'заметки': 'Notizen',
+  'заметка': 'Notiz',
+  'комментарии': 'Kommentare',
+  'примечание': 'Anmerkung',
+  'Импортировано записей из 1Password (1PUX)':
+      '1Password-Einträge (1PUX) importiert',
+  'Импортировано записей из KeePass (.kdbx)':
+      'KeePass-Einträge (.kdbx) importiert',
+  'Сначала создайте ключ восстановления (Recovery Key) для хранилища.':
+      'Erstellen Sie zuerst einen Recovery Key für den Vault.',
+  'Файл .lsyncvault повреждён или имеет неверный формат':
+      'Die .lsyncvault-Datei ist beschädigt oder hat ein ungültiges Format',
+  'Это не файл резервной копии .lsyncvault':
+      'Dies ist keine .lsyncvault-Sicherungsdatei',
+  'В файле отсутствуют данные Recovery Key':
+      'In der Datei fehlen Recovery-Key-Daten',
+  'В файле отсутствуют параметры обёртки мастер-ключа':
+      'In der Datei fehlen Parameter für die Umhüllung des Hauptschlüssels',
+  'Ключ восстановления не подходит к файлу .lsyncvault':
+      'Der Recovery Key passt nicht zur .lsyncvault-Datei',
+  'Не удалось расшифровать мастер-ключ файла по Recovery Key': 'Der Datei-Hauptschlüssel konnte mit dem Recovery Key nicht entschlüsselt werden',
+  'Не передан мастер-ключ': 'Hauptschlüssel wurde nicht übergeben',
+  'Неверная длина мастер-ключа': 'Ungültige Länge des Hauptschlüssels',
+  'Некорректный мастер-ключ': 'Ungültiger Hauptschlüssel',
+  'Записи Vault не расшифровываются переданным мастер-ключом': 'Die Vault-Einträge können mit dem übergebenen Hauptschlüssel nicht entschlüsselt werden',
+  'Партнёр не передал мастер-ключ хранилища':
+      'Der Partner hat den Hauptschlüssel des Vaults nicht übergeben',
+  'Партнёр передал некорректный мастер-ключ':
+      'Der Partner hat einen ungültigen Hauptschlüssel übergeben',
+  'Партнёр передал мастер-ключ неверной длины':
+      'Der Partner hat einen Hauptschlüssel mit ungültiger Länge übergeben',
+  'Снимок Vault партнёра не расшифровывается переданным мастер-ключом': 'Der Vault-Snapshot des Partners kann mit dem übergebenen Hauptschlüssel nicht entschlüsselt werden',
+  'Некорректный мастер-ключ в снимке Vault':
+      'Ungültiger Hauptschlüssel im Vault-Snapshot',
+  'Мастер-ключ в снимке Vault имеет неверную длину':
+      'Der Hauptschlüssel im Vault-Snapshot hat eine ungültige Länge',
+  'Снимок Vault не расшифровывается переданным мастер-ключом': 'Der Vault-Snapshot kann mit dem übergebenen Hauptschlüssel nicht entschlüsselt werden',
+  'Истёк таймаут проверки утечек HIBP':
+      'Zeitüberschreitung bei der HIBP-Leckprüfung',
+  'Укажите домен сайта (rpId), например example.com':
+      'Geben Sie die Website-Domain (rpId) an, zum Beispiel example.com',
+  'Укажите имя пользователя для passkey':
+      'Geben Sie einen Benutzernamen für den Passkey an',
+  'Passkey удалён из Vault.': 'Passkey aus dem Vault entfernt.',
+  'Passkey не найден': 'Passkey nicht gefunden',
+  'Не удалось расшифровать приватный ключ passkey':
+      'Der private Schlüssel des Passkeys konnte nicht entschlüsselt werden',
+  'Не удалось зашифровать passkeys':
+      'Passkeys konnten nicht verschlüsselt werden',
+  'Пустой конверт passkeys': 'Leeres Passkey-Umschlag',
+  'Повреждённый формат конверта passkeys':
+      'Beschädigtes Format des Passkey-Umschlags',
+  'Неподдерживаемый формат конверта passkeys':
+      'Nicht unterstütztes Format des Passkey-Umschlags',
+  'Повреждённый конверт passkeys': 'Beschädigter Passkey-Umschlag',
+  'Недопустимые параметры шифрования': 'Ungültige Verschlüsselungsparameter',
+  'Неподдерживаемый алгоритм шифрования':
+      'Nicht unterstützter Verschlüsselungsalgorithmus',
+  'Неверная парольная фраза или повреждённый файл passkeys':
+      'Falsche Passphrase oder beschädigte Passkey-Datei',
+  'Слишком много passkeys в конверте': 'Zu viele Passkeys im Umschlag',
+  'Заметка не найдена': 'Notiz nicht gefunden',
+  'Защищённая заметка удалена из Vault.':
+      'Sichere Notiz aus dem Vault gelöscht.',
+  'Вложение не найдено': 'Anhang nicht gefunden',
+  'Мониторинг утечек': 'Lecküberwachung',
+  'Фоновая проверка HIBP завершена: утечек не найдено.':
+      'Hintergrund-HIBP-Prüfung abgeschlossen: keine Lecks gefunden.',
+  'Пароль не может быть пустым или состоять из одних пробелов.':
+      'Das Passwort darf nicht leer sein oder nur aus Leerzeichen bestehen.',
+  'Не удалось защитить ссылку паролем: не подключён CryptoService.': 'Der Link konnte nicht mit einem Passwort geschützt werden: CryptoService ist nicht verbunden.',
+  'Неизвестная причина отзыва': 'Unbekannter Widerrufsgrund',
+  'Проверка пароля недоступна: не подключён CryptoService.': 'Die Passwortprüfung ist nicht verfügbar: CryptoService ist nicht verbunden.',
+  'Неизвестное событие журнала': 'Unbekanntes Protokollereignis',
+  'Недопустимое число итераций PBKDF2': 'Ungültige PBKDF2-Iterationszahl',
+  'Слишком много сообщений для экспорта': 'Zu viele Nachrichten für den Export',
+  'Не удалось зашифровать переписку':
+      'Der Chat konnte nicht verschlüsselt werden',
+  'Пустой файл экспорта переписки': 'Leere Chat-Exportdatei',
+  'Файл экспорта переписки слишком большой': 'Die Chat-Exportdatei ist zu groß',
+  'Повреждённый формат экспорта переписки': 'Beschädigtes Chat-Exportformat',
+  'Это не экспорт переписки LAN Sync': 'Dies ist kein LAN-Sync-Chat-Export',
+  'Неподдерживаемая версия экспорта переписки':
+      'Nicht unterstützte Chat-Exportversion',
+  'Повреждённый экспорт переписки': 'Beschädigter Chat-Export',
+  'Неподдерживаемые параметры шифрования экспорта переписки':
+      'Nicht unterstützte Verschlüsselungsparameter des Chat-Exports',
+  'Недопустимое число итераций PBKDF2 в экспорте переписки':
+      'Ungültige PBKDF2-Iterationszahl im Chat-Export',
+  'Неверная парольная фраза или повреждённый файл экспорта переписки':
+      'Falsche Passphrase oder beschädigte Chat-Exportdatei',
+  'Слишком большой объём данных в экспорте переписки':
+      'Zu große Datenmenge im Chat-Export',
+  'Слишком много сообщений в экспорте': 'Zu viele Nachrichten im Export',
+  'Слишком длинная парольная фраза': 'Passphrase ist zu lang',
+  'Экспорт переписки содержит недопустимое поле пути вложения':
+      'Der Chat-Export enthält ein ungültiges Anhangspfad-Feld',
+  'Не удалось изменить закрепление сообщения':
+      'Anpinnen der Nachricht konnte nicht geändert werden',
+  'Некорректный идентификатор беседы': 'Ungültige Gesprächs-ID',
+  'Метод webhook должен быть POST или PUT':
+      'Die Webhook-Methode muss POST oder PUT sein',
+  'Расписание': 'Zeitplan',
+  'Сеть': 'Netzwerk',
+  'Фильтр файлов': 'Dateifilter',
+  'Отложить / запретить': 'Verzögern / ablehnen',
+  'Пропускать': 'Überspringen',
+  'HTTP-запрос (webhook)': 'HTTP-Anfrage (Webhook)',
+  'ежедневно': 'täglich',
+  'только доверенные сети': 'nur vertrauenswürdige Netzwerke',
+  'любое устройство': 'beliebiges Gerät',
+  'все файлы': 'alle Dateien',
+  'URL webhook содержит недопустимый домен':
+      'Die Webhook-URL enthält eine ungültige Domain',
+  'URL webhook не может использовать IP-адрес':
+      'Die Webhook-URL darf keine IP-Adresse verwenden',
+  'URL webhook не может указывать на localhost или локальный домен':
+      'Die Webhook-URL darf nicht auf localhost oder eine lokale Domain zeigen',
+  'Укажите URL webhook': 'Geben Sie die Webhook-URL an',
+  'URL webhook слишком длинный (максимум 2048 символов)':
+      'Die Webhook-URL ist zu lang (maximal 2048 Zeichen)',
+  'URL webhook содержит недопустимые символы':
+      'Die Webhook-URL enthält ungültige Zeichen',
+  'URL webhook должен начинаться с https://':
+      'Die Webhook-URL muss mit https:// beginnen',
+  'URL webhook не должен содержать имя пользователя или пароль':
+      'Die Webhook-URL darf keinen Benutzernamen und kein Passwort enthalten',
+  'URL webhook не должен содержать query-параметры':
+      'Die Webhook-URL darf keine Query-Parameter enthalten',
+  'URL webhook не должен содержать fragment (#...)':
+      'Die Webhook-URL darf kein Fragment (#...) enthalten',
+  'URL webhook должен использовать стандартный порт 443':
+      'Die Webhook-URL muss den Standardport 443 verwenden',
+  'URL webhook не входит в список разрешённых адресов':
+      'Die Webhook-URL steht nicht auf der Zulassungsliste',
+  'Cron-выражение пустое': 'Cron-Ausdruck ist leer',
+  'минуты': 'Minuten',
+  'часы': 'Stunden',
+  'день месяца': 'Tag des Monats',
+  'месяц': 'Monat',
+  'день недели': 'Wochentag',
+  'Тихая ночь без автосинхронизации':
+      'Stille Nacht ohne automatische Synchronisierung',
+  'Без автосинхронизации по выходным':
+      'Keine automatische Synchronisierung am Wochenende',
+  'Только доверенные Wi-Fi сети': 'Nur vertrauenswürdige Wi-Fi-Netzwerke',
+  'Пропускать видео больше 500 МБ': 'Videos größer als 500 MB überspringen',
+  'Пропускать временные файлы': 'Temporäre Dateien überspringen',
+  'Пропускать установщики (.exe/.msi/.apk)':
+      'Installationsprogramme (.exe/.msi/.apk) überspringen',
+  'Новое сообщение в LAN-чате': 'Neue Nachricht im LAN-Chat',
+  'Некорректное имя HTTP-заголовка': 'Ungültiger HTTP-Header-Name',
+  'Некорректное значение HTTP-заголовка': 'Ungültiger HTTP-Header-Wert',
+  'Запрещённый HTTP-заголовок': 'Verbotener HTTP-Header',
+  'Заголовок Content-Type нельзя переопределить':
+      'Der Header Content-Type kann nicht überschrieben werden',
+  'Заголовок User-Agent нельзя переопределить':
+      'Der Header User-Agent kann nicht überschrieben werden',
+  'Превышено время ожидания чтения ответа webhook':
+      'Zeitüberschreitung beim Lesen der Webhook-Antwort',
+  'Домен webhook не вернул IP-адресов':
+      'Die Webhook-Domain hat keine IP-Adressen zurückgegeben',
+  'Домен webhook указывает на недопустимый (приватный или служебный) IP-адрес': 'Die Webhook-Domain zeigt auf eine unzulässige (private oder reservierte) IP-Adresse',
+  'Ошибка HTTP-запроса': 'HTTP-Anfragefehler',
+  'Список разрешённых адресов webhook недоступен':
+      'Die Webhook-Zulassungsliste ist nicht verfügbar',
+  'Превышено время ожидания проверки домена webhook':
+      'Zeitüberschreitung bei der Prüfung der Webhook-Domain',
+  'Не удалось разрешить домен webhook':
+      'Die Webhook-Domain konnte nicht aufgelöst werden',
+  'Не удалось сформировать тело HTTP-запроса':
+      'Der HTTP-Anfragetext konnte nicht erstellt werden',
+  'Размер HTTP-запроса превышает допустимый лимит':
+      'Die Größe der HTTP-Anfrage überschreitet das zulässige Limit',
+  'Превышено время ожидания HTTP-запроса':
+      'Zeitüberschreitung bei der HTTP-Anfrage',
+  'Ошибка TLS-соединения с сервером webhook':
+      'TLS-Verbindungsfehler mit dem Webhook-Server',
+  'Не удалось подключиться к серверу webhook':
+      'Verbindung zum Webhook-Server konnte nicht hergestellt werden',
+  'Ошибка HTTP-протокола при обращении к webhook':
+      'HTTP-Protokollfehler beim Zugriff auf den Webhook',
+  'Подключено новое устройство': 'Neues Gerät verbunden',
+  'Сеть изменилась': 'Netzwerk geändert',
+  'Сработало cron-расписание': 'Cron-Zeitplan ausgelöst',
+  'Правило автоматизации сработало': 'Automatisierungsregel ausgelöst',
+  'Не задано название правила': 'Regelname ist nicht festgelegt',
+  'Окно времени должно быть в пределах 00:00–23:59':
+      'Das Zeitfenster muss im Bereich 00:00–23:59 liegen',
+  'Задана только одна граница окна времени — окно не применяется': 'Nur eine Grenze des Zeitfensters ist festgelegt – das Fenster wird nicht angewendet',
+  'Пауза между срабатываниями должна быть от 0 до 3600 секунд':
+      'Die Pause zwischen Auslösungen muss zwischen 0 und 3600 Sekunden liegen',
+  'Обработчик уведомлений не настроен в этой среде':
+      'Der Benachrichtigungs-Handler ist in dieser Umgebung nicht eingerichtet',
+  'Обработчик поиска устройства не настроен в этой среде':
+      'Der Gerätesuch-Handler ist in dieser Umgebung nicht eingerichtet',
+  'Обработчик синхронизации не настроен в этой среде':
+      'Der Synchronisierungs-Handler ist in dieser Umgebung nicht eingerichtet',
+  'Укажите текст сообщения для чата': 'Geben Sie den Chat-Nachrichtentext an',
+  'Обработчик отправки в чат не настроен в этой среде':
+      'Der Chat-Versand-Handler ist in dieser Umgebung nicht eingerichtet',
+  'Обработчик отправки в буфер обмена не настроен в этой среде':
+      'Der Zwischenablage-Handler ist in dieser Umgebung nicht eingerichtet',
+  'Обработчик очистки не настроен в этой среде':
+      'Der Bereinigungs-Handler ist in dieser Umgebung nicht eingerichtet',
+  'Действие «Запустить скрипт» доступно только на Windows':
+      'Die Aktion „Skript ausführen“ ist nur unter Windows verfügbar',
+  'HTTP-клиент webhook не настроен в этой среде':
+      'Der Webhook-HTTP-Client ist in dieser Umgebung nicht eingerichtet',
+  'Сетевые и DNS-запросы при dry-run не выполняются.':
+      'Netzwerk- und DNS-Anfragen werden beim Dry-Run nicht ausgeführt.',
+  'Правило выключено переключателем — срабатывания не будет.':
+      'Die Regel ist per Schalter deaktiviert – sie wird nicht ausgelöst.',
+  'Правило применяется при автосинхронизации или приёме манифеста; dry-run подтвердил корректность его условий.': 'Die Regel wird bei der automatischen Synchronisierung oder beim Manifesteingang angewendet; Dry-Run hat die Gültigkeit ihrer Bedingungen bestätigt.',
+  'Нет источника списка подключённых устройств — срабатывание сейчас не оценить': 'Keine Quelle für die Liste verbundener Geräte – Auslösung kann jetzt nicht bewertet werden',
+  'Сейчас подключённых устройств нет.': 'Derzeit sind keine Geräte verbunden.',
+  'Нет данных о текущей сети — срабатывание сейчас не оценить': 'Keine Daten zum aktuellen Netzwerk – Auslösung kann jetzt nicht bewertet werden',
+  'Сработает при следующем завершении синхронизации (событие).':
+      'Wird beim nächsten Abschluss der Synchronisierung ausgelöst (Ereignis).',
+  'В ближайшие 7 дней совпадений по cron не найдено.':
+      'In den nächsten 7 Tagen wurden keine Cron-Übereinstimmungen gefunden.',
+  'любое входящее сообщение': 'beliebige eingehende Nachricht',
+  'входящее текстовое сообщение': 'eingehende Textnachricht',
+  'входящее сообщение с вложением': 'eingehende Nachricht mit Anhang',
+  'входящее голосовое сообщение': 'eingehende Sprachnachricht',
+  'входящее сообщение в группе': 'eingehende Gruppennachricht',
+  'Ошибка выполнения HTTP-запроса':
+      'Fehler bei der Ausführung der HTTP-Anfrage',
+  'Ошибка выполнения действия': 'Fehler bei der Ausführung der Aktion',
+  'Уведомления недоступны: обработчик не настроен':
+      'Benachrichtigungen sind nicht verfügbar: Handler ist nicht eingerichtet',
+  'Не удалось показать уведомление':
+      'Benachrichtigung konnte nicht angezeigt werden',
+  'Поиск устройства недоступен: обработчик не настроен':
+      'Gerätesuche ist nicht verfügbar: Handler ist nicht eingerichtet',
+  'Устройство найдено': 'Gerät gefunden',
+  'Устройство не найдено': 'Gerät nicht gefunden',
+  'Запуск синхронизации недоступен: обработчик не настроен': 'Synchronisierungsstart ist nicht verfügbar: Handler ist nicht eingerichtet',
+  'Синхронизация запущена': 'Synchronisierung gestartet',
+  'Отправка в чат недоступна: обработчик не настроен':
+      'Senden an Chat ist nicht verfügbar: Handler ist nicht eingerichtet',
+  'Текст сообщения для чата не задан':
+      'Chat-Nachrichtentext ist nicht festgelegt',
+  'Отправка в буфер обмена недоступна: обработчик не настроен': 'Senden an Zwischenablage ist nicht verfügbar: Handler ist nicht eingerichtet',
+  'Текст для буфера обмена не задан':
+      'Text für die Zwischenablage ist nicht festgelegt',
+  'Очистка недоступна: обработчик не настроен':
+      'Bereinigung ist nicht verfügbar: Handler ist nicht eingerichtet',
+  'Очистка выполнена': 'Bereinigung abgeschlossen',
+  'Путь к скрипту не задан': 'Skriptpfad ist nicht festgelegt',
+  'Скрипт доступен только на Windows':
+      'Skripte sind nur unter Windows verfügbar',
+  'HTTP-действие не настроено': 'HTTP-Aktion ist nicht eingerichtet',
+  'Файл скрипта не найден': 'Skriptdatei nicht gefunden',
+  'без расширения': 'ohne Erweiterung',
+  'Превышено время выполнения скрипта (60 с)':
+      'Zeitüberschreitung bei der Skriptausführung (60 s)',
+  'пароль WebDAV': 'WebDAV-Passwort',
+  'токен доступа WebDAV': 'WebDAV-Zugriffstoken',
+  'Путь папки содержит недопустимые управляющие символы':
+      'Der Ordnerpfad enthält ungültige Steuerzeichen',
+  'Путь папки должен быть относительным (без ведущего слеша и диска)': 'Der Ordnerpfad muss relativ sein (ohne führenden Schrägstrich und Laufwerk)',
+  'Путь папки не должен содержать «..»':
+      'Der Ordnerpfad darf kein „..“ enthalten',
+  'Слишком длинный путь папки (максимум 160 символов)':
+      'Der Ordnerpfad ist zu lang (maximal 160 Zeichen)',
+  'Некорректный идентификатор внешнего хранилища':
+      'Ungültige ID des externen Speichers',
+  'Укажите название внешнего хранилища':
+      'Geben Sie den Namen des externen Speichers an',
+  'Название внешнего хранилища не должно превышать 80 символов':
+      'Der Name des externen Speichers darf 80 Zeichen nicht überschreiten',
+  'Название содержит недопустимые символы':
+      'Der Name enthält ungültige Zeichen',
+  'Укажите URL сервера': 'Geben Sie die Server-URL an',
+  'URL не должен содержать пробелы и управляющие символы':
+      'Die URL darf keine Leerzeichen oder Steuerzeichen enthalten',
+  'Некорректный URL сервера': 'Ungültige Server-URL',
+  'URL не должен содержать логин или пароль':
+      'Die URL darf keinen Login und kein Passwort enthalten',
+  'Поддерживаются только адреса https:// (или http:// с явным разрешением)': 'Es werden nur https://-Adressen unterstützt (oder http:// mit ausdrücklicher Erlaubnis)',
+  'URL сервера не должен содержать параметры запроса или якорь':
+      'Die Server-URL darf keine Abfrageparameter und kein Fragment enthalten',
+  'Используйте HTTPS. HTTP допустим только при явном разрешении небезопасного подключения': 'Verwenden Sie HTTPS. HTTP ist nur bei ausdrücklicher Erlaubnis einer unsicheren Verbindung zulässig',
+  'Укажите логин WebDAV для Basic-авторизации':
+      'Geben Sie den WebDAV-Login für die Basic-Authentifizierung an',
+  'Логин WebDAV не должен содержать «:» и управляющие символы':
+      'Der WebDAV-Login darf kein „:“ und keine Steuerzeichen enthalten',
+  'Укажите регион S3 (например, us-east-1)':
+      'Geben Sie die S3-Region an (zum Beispiel us-east-1)',
+  'Некорректный регион S3': 'Ungültige S3-Region',
+  'Укажите bucket S3': 'Geben Sie den S3-Bucket an',
+  'Некорректное имя bucket S3 (строчные буквы, цифры, точка и дефис)': 'Ungültiger S3-Bucket-Name (Kleinbuchstaben, Ziffern, Punkt und Bindestrich)',
+  'Не удалось сохранить секреты в защищённом хранилище. Изменения не применены': 'Geheimnisse konnten nicht im sicheren Speicher gespeichert werden. Änderungen wurden nicht angewendet',
+  'Не удалось сохранить настройки внешнего хранилища. Изменения не применены': 'Einstellungen des externen Speichers konnten nicht gespeichert werden. Änderungen wurden nicht angewendet',
+  'ошибка удаления файла': 'Fehler beim Löschen der Datei',
+  'внешнее хранилище недоступно': 'externer Speicher ist nicht verfügbar',
+  'Недопустимое имя файла резервной копии':
+      'Ungültiger Name der Sicherungsdatei',
+  'Пустой файл резервной копии': 'Leere Sicherungsdatei',
+  'Не удалось отправить резервную копию во внешнее хранилище':
+      'Das Backup konnte nicht in den externen Speicher hochgeladen werden',
+  'не удалось получить список файлов':
+      'Dateiliste konnte nicht abgerufen werden',
+  'Не удалось прочитать файл резервной копии из основного хранилища':
+      'Die Sicherungsdatei konnte nicht aus dem Primärspeicher gelesen werden',
+  'Не удалось получить список файлов из внешнего хранилища':
+      'Die Dateiliste konnte nicht aus dem externen Speicher abgerufen werden',
+  'Введите парольную фразу от резервной копии':
+      'Geben Sie die Backup-Passphrase ein',
+  'Не удалось скачать резервную копию из внешнего хранилища': 'Das Backup konnte nicht aus dem externen Speicher heruntergeladen werden',
+  'Внешнее хранилище не найдено': 'Externer Speicher nicht gefunden',
+  'Не удалось прочитать секреты из защищённого хранилища':
+      'Geheimnisse konnten nicht aus dem sicheren Speicher gelesen werden',
+  'Это не резервная копия LAN Sync': 'Dies ist kein LAN-Sync-Backup',
+  'В резервной копии отсутствуют данные шифрования':
+      'Im Backup fehlen Verschlüsselungsdaten',
+  'Целостность резервной копии нарушена: контрольная сумма SHA-256 не совпадает': 'Die Integrität des Backups ist verletzt: SHA-256-Prüfsumme stimmt nicht überein',
+  'Повреждённое содержимое': 'Beschädigter Inhalt',
+  'Не удалось расшифровать резервную копию: неверная парольная фраза или повреждённые данные': 'Das Backup konnte nicht entschlüsselt werden: falsche Passphrase oder beschädigte Daten',
+  'Превышено время ожидания ответа сервера':
+      'Zeitüberschreitung bei der Serverantwort',
+  'Не удалось подключиться к серверу (сеть недоступна или сервер не отвечает)': 'Verbindung zum Server fehlgeschlagen (Netzwerk nicht verfügbar oder Server antwortet nicht)',
+  'Не удалось выполнить запрос к серверу':
+      'Serveranfrage konnte nicht ausgeführt werden',
+  'Превышено время ожидания чтения ответа сервера':
+      'Zeitüberschreitung beim Lesen der Serverantwort',
+  'Не удалось прочитать ответ сервера':
+      'Serverantwort konnte nicht gelesen werden',
+  'Цель не является S3-хранилищем': 'Das Ziel ist kein S3-Speicher',
+  'Некорректный endpoint S3-хранилища': 'Ungültiger Endpoint des S3-Speichers',
+  'Не заданы Access Key ID и Secret Access Key для S3':
+      'Access Key ID und Secret Access Key sind für S3 nicht festgelegt',
+  'Bucket S3 не найден (404): проверьте имя bucket и регион':
+      'S3-Bucket nicht gefunden (404): Prüfen Sie Bucket-Namen und Region',
+  'Резервная копия не найдена в S3-хранилище (404)':
+      'Backup im S3-Speicher nicht gefunden (404)',
+  'Объект S3 не найден (404)': 'S3-Objekt nicht gefunden (404)',
+  'Ошибка подписи запроса S3 (SignatureDoesNotMatch): проверьте Access Key ID, Secret Access Key и регион': 'S3-Anfragesignaturfehler (SignatureDoesNotMatch): Prüfen Sie Access Key ID, Secret Access Key und Region',
+  'Неверный Access Key ID S3: проверьте ключи доступа':
+      'Ungültige S3-Access-Key-ID: Prüfen Sie die Zugriffsschlüssel',
+  'Доступ запрещён к S3-хранилищу (403): проверьте права ключей и bucket': 'Zugriff auf den S3-Speicher verweigert (403): Prüfen Sie Schlüsselrechte und Bucket',
+  'Ошибка авторизации S3 (401): проверьте Access Key ID и Secret Access Key': 'S3-Authentifizierungsfehler (401): Prüfen Sie Access Key ID und Secret Access Key',
+  'Ошибка авторизации S3: проверьте ключи доступа и права':
+      'S3-Authentifizierungsfehler: Prüfen Sie Zugriffsschlüssel und Rechte',
+  'Конфликт в S3-хранилище (409)': 'Konflikt im S3-Speicher (409)',
+  'S3-хранилище не ответило вовремя (408)':
+      'Der S3-Speicher hat nicht rechtzeitig geantwortet (408)',
+  'S3-хранилище временно недоступно (503)':
+      'Der S3-Speicher ist vorübergehend nicht verfügbar (503)',
+  'S3-хранилище ограничило частоту запросов':
+      'Der S3-Speicher hat die Anfragehäufigkeit begrenzt',
+  'Слишком большой ответ S3 (лимит 4 МиБ)':
+      'S3-Antwort ist zu groß (Limit 4 MiB)',
+  'Сервер вернул неожиданный XML-ответ S3':
+      'Der Server hat eine unerwartete S3-XML-Antwort zurückgegeben',
+  'Некорректный XML-ответ S3': 'Ungültige S3-XML-Antwort',
+  'S3-хранилище доступно': 'Der S3-Speicher ist verfügbar',
+  'Некорректная пагинация S3: отсутствует или повторяется continuation-token':
+      'Ungültige S3-Paginierung: continuation-token fehlt oder wiederholt sich',
+  'Слишком много страниц при получении списка файлов S3':
+      'Zu viele Seiten beim Abrufen der S3-Dateiliste',
+  'Файл резервной копии превышает допустимый размер при скачивании': 'Die Sicherungsdatei überschreitet beim Herunterladen die zulässige Größe',
+  'проверка подключения': 'Verbindungsprüfung',
+  'получение списка файлов': 'Abrufen der Dateiliste',
+  'загрузка резервной копии': 'Backup-Upload',
+  'скачивание резервной копии': 'Backup-Download',
+  'удаление резервной копии': 'Löschen des Backups',
+  'Цель не является WebDAV-хранилищем': 'Das Ziel ist kein WebDAV-Speicher',
+  'Некорректный URL WebDAV-сервера': 'Ungültige WebDAV-Server-URL',
+  'Не задан токен доступа WebDAV': 'WebDAV-Zugriffstoken ist nicht festgelegt',
+  'Не задан пароль WebDAV': 'WebDAV-Passwort ist nicht festgelegt',
+  'Ошибка авторизации WebDAV (401): проверьте логин и пароль или токен': 'WebDAV-Authentifizierungsfehler (401): Prüfen Sie Login und Passwort oder Token',
+  'Доступ запрещён (403): проверьте права на папку резервных копий':
+      'Zugriff verweigert (403): Prüfen Sie die Rechte auf den Backup-Ordner',
+  'Ресурс на сервере WebDAV не найден (404)':
+      'Ressource auf dem WebDAV-Server nicht gefunden (404)',
+  'Конфликт папок на сервере WebDAV (409): проверьте базовый путь и права': 'Ordnerkonflikt auf dem WebDAV-Server (409): Prüfen Sie Basispfad und Rechte',
+  'Сервер WebDAV не ответил вовремя (408)':
+      'Der WebDAV-Server hat nicht rechtzeitig geantwortet (408)',
+  'Сервер доступен; папка для резервных копий будет создана при первой загрузке': 'Server ist verfügbar; der Backup-Ordner wird beim ersten Upload erstellt',
+  'Папка на сервере WebDAV не найдена (404)':
+      'Ordner auf dem WebDAV-Server nicht gefunden (404)',
+  'WebDAV-сервер доступен': 'Der WebDAV-Server ist verfügbar',
+  'Слишком большой ответ WebDAV (лимит 4 МиБ)':
+      'WebDAV-Antwort ist zu groß (Limit 4 MiB)',
+  'Некорректный XML-ответ WebDAV': 'Ungültige WebDAV-XML-Antwort',
+  'создание папки на сервере': 'Ordnererstellung auf dem Server',
+  'Переименование папки': 'Ordner umbenennen',
+  'Удаление папки': 'Ordner löschen',
+  'Файл уже существует': 'Datei existiert bereits',
+  'Применить ко всем': 'Auf alle anwenden',
+  'Сохранить с новым именем': 'Mit neuem Namen speichern',
+  'Скачивание отменено': 'Download abgebrochen',
+  'Скачивание пропущено: файл уже существует':
+      'Download übersprungen: Datei existiert bereits',
+  'Связи нет — операция добавлена в офлайн-очередь':
+      'Keine Verbindung – Vorgang zur Offline-Warteschlange hinzugefügt',
+  'Не удалось выполнить операцию и поставить в очередь':
+      'Vorgang konnte nicht ausgeführt oder eingereiht werden',
+  'Загрузка отменена': 'Upload abgebrochen',
+  'Переименовать папку на устройстве': 'Ordner auf dem Gerät umbenennen',
+  'Удалить папку на устройстве?': 'Ordner auf dem Gerät löschen?',
+  'Удалить папку со всем содержимым': 'Ordner mit gesamten Inhalt löschen',
+  'Папка не пуста: подтвердите удаление со всем содержимым и повторите': 'Der Ordner ist nicht leer: Bestätigen Sie das Löschen mit gesamten Inhalt und wiederholen Sie den Vorgang',
+  'Удалить файлы на устройстве?': 'Dateien auf dem Gerät löschen?',
+  'Выбрать все': 'Alle auswählen',
+  'Снять выбор': 'Auswahl aufheben',
+  'В очередь': 'In Warteschlange',
+  'Открыть папку': 'Ordner öffnen',
+  'Удалённый проводник 2.1': 'Remote-Dateibrowser 2.1',
+  'Сортировка': 'Sortierung',
+  'По имени': 'Nach Name',
+  'По размеру': 'Nach Größe',
+  'По дате': 'Nach Datum',
+  'По возрастанию': 'Aufsteigend',
+  'По убыванию': 'Absteigend',
+  'Операция выполнена': 'Vorgang abgeschlossen',
+  'Нет связи — операция остаётся в очереди':
+      'Keine Verbindung – Vorgang bleibt in der Warteschlange',
+  'Нет связи — операции остаются в очереди':
+      'Keine Verbindung – Vorgänge bleiben in der Warteschlange',
+  'Пароль и cookie передаются по сети; без HTTPS в локальной сети трафик не шифруется — включите HTTPS в настройках веб-доступа.': 'Passwort und Cookie werden über das Netzwerk übertragen; ohne HTTPS wird der Datenverkehr im lokalen Netzwerk nicht verschlüsselt – aktivieren Sie HTTPS in den Webzugriffs-Einstellungen.',
+  'Срок действия должен быть больше нуля':
+      'Die Lebensdauer muss größer als null sein',
+  'Веб-доступ выключен': 'Webzugriff ist deaktiviert',
+  'Сервис временных ссылок не подключён':
+      'Der Dienst für temporäre Links ist nicht verbunden',
+  'Слишком много попыток': 'Zu viele Versuche',
+  'Слишком много неверных попыток доступа. Повторите позже.': 'Zu viele fehlgeschlagene Zugriffsversuche. Versuchen Sie es später erneut.',
+  'Срок действия ссылки должен быть от 5 минут до 30 дней':
+      'Die Linklebensdauer muss zwischen 5 Minuten und 30 Tagen liegen',
+  'Пароль должен быть строкой.': 'Das Passwort muss eine Zeichenkette sein.',
+  'Некорректное время жизни сессии': 'Ungültige Sitzungsdauer',
+  // Clipboard 2.0: Rich-Zwischenablage (Bilder und Dateien).
+  'LAN Clipboard — общий буфер обмена':
+      'LAN Clipboard — gemeinsame Zwischenablage',
+  'Отправка текста и ссылок': 'Text und Links senden',
+  'Отправка изображений': 'Bilder senden',
+  'Отправка файлов': 'Dateien senden',
+  'Изображение': 'Bild',
+  'Принимать изображения и файлы в буфер обмена':
+      'Bilder und Dateien in die Zwischenablage übernehmen',
+  'Автоматически отправлять копируемые изображения и файлы':
+      'Kopierte Bilder und Dateien automatisch senden',
+  'Изображение не выбрано. Поддерживаются PNG, JPEG, GIF, WebP и BMP до 16 МБ.': 'Kein Bild ausgewählt. Unterstützt werden PNG, JPEG, GIF, WebP und BMP bis 16 MB.',
+  'Выбрать изображение': 'Bild auswählen',
+  'Отправить изображение': 'Bild senden',
+  'Файлы не выбраны. Можно отправить до 20 файлов, каждый до 100 МБ (суммарно до 200 МБ).': 'Keine Dateien ausgewählt. Sie können bis zu 20 Dateien senden, jede bis 100 MB (insgesamt bis 200 MB).',
+  'Убрать файл': 'Datei entfernen',
+  'Очистить список': 'Liste leeren',
+  'История пуста. Отправленные и полученные элементы появятся здесь и хранятся 24 часа.': 'Der Verlauf ist leer. Gesendete und empfangene Elemente erscheinen hier und werden 24 Stunden lang aufbewahrt.',
+  'Выберите изображение для отправки': 'Bild zum Senden auswählen',
+  'Изображение отправлено по E2EE-каналу.':
+      'Bild über den E2EE-Kanal gesendet.',
+  'Opt-in: при активном E2EE-соединении скопированные изображения и файлы отправляются автоматически. На Android фоновая отправка работает только при активном приложении.': 'Opt-in: Bei aktiver E2EE-Verbindung werden kopierte Bilder und Dateien automatisch gesendet. Auf Android funktioniert das Senden im Hintergrund nur, solange die App aktiv ist.',
+  'Выключено: изображения и файлы не попадают в буфер обмена без вашего согласия.': 'Deaktiviert: Bilder und Dateien gelangen nicht ohne Ihre Zustimmung in die Zwischenablage.',
+  'Выключено. Включите, чтобы копируемые изображения и файлы отправлялись на сопряжённое устройство.': 'Deaktiviert. Aktivieren, um kopierte Bilder und Dateien an das gekoppelte Gerät zu senden.',
+  'Временно не отправлять копируемый текст, изображения и файлы.':
+      'Kopierten Text, Bilder und Dateien vorübergehend nicht senden.',
+  'Содержимое скрыто (похоже на секрет)':
+      'Inhalt ausgeblendet (sieht wie ein Geheimnis aus)',
+  'Буфер обмена с файлами недоступен на этой платформе':
+      'Datei-Zwischenablage ist auf dieser Plattform nicht verfügbar',
+  'В буфере обмена нет изображения':
+      'Es befindet sich kein Bild in der Zwischenablage',
+  'В буфере обмена нет файлов':
+      'Es befinden sich keine Dateien in der Zwischenablage',
+  'Нет текста для отправки': 'Es gibt keinen Text zum Senden',
+  'Не выбрано изображение для отправки': 'Kein Bild zum Senden ausgewählt',
+  'Файл изображения не найден': 'Bilddatei nicht gefunden',
+  'Файл изображения пуст': 'Bilddatei ist leer',
+  'Изображение больше 16 МБ и не может быть отправлено':
+      'Das Bild ist größer als 16 MB und kann nicht gesendet werden',
+  'Изображение больше 16 МБ отклонено': 'Bild größer als 16 MB abgelehnt',
+  'Поддерживаются изображения PNG, JPEG, GIF, WebP и BMP':
+      'Unterstützt werden PNG-, JPEG-, GIF-, WebP- und BMP-Bilder',
+  'Не выбраны файлы для отправки': 'Keine Dateien zum Senden ausgewählt',
+  'Один из выбранных файлов не найден':
+      'Eine der ausgewählten Dateien wurde nicht gefunden',
+  'Суммарный размер файлов больше 200 МБ':
+      'Gesamtgröße der Dateien überschreitet 200 MB',
+  'Файл больше 100 МБ отклонён': 'Datei größer als 100 MB abgelehnt',
+  'Недопустимое имя файла': 'Ungültiger Dateiname',
+  'Некорректный тип файла': 'Ungültiger Dateityp',
+  'Принятый файл не найден': 'Empfangene Datei nicht gefunden',
+  'Приём файлов в буфер обмена отключён в настройках': 'Der Empfang von Dateien in die Zwischenablage ist in den Einstellungen deaktiviert',
+  'Не удалось передать файл по E2EE-каналу':
+      'Die Datei konnte nicht über den E2EE-Kanal übertragen werden',
+  'Не удалось поместить полученный файл в системный буфер обмена.': 'Die empfangene Datei konnte nicht in die Systemzwischenablage übernommen werden.',
+  'Не удалось поместить файл в буфер обмена на этом устройстве': 'Die Datei konnte auf diesem Gerät nicht in die Zwischenablage übernommen werden',
+  'Ошибка отправки изображения через LAN Clipboard.':
+      'Fehler beim Senden des Bildes über LAN Clipboard.',
+  'Ошибка отправки файла через LAN Clipboard.':
+      'Fehler beim Senden der Datei über LAN Clipboard.',
+  'Текст получен через LAN Clipboard (авторежим выключен, буфер не изменён).': 'Text über LAN Clipboard empfangen (Automatikmodus aus, Zwischenablage unverändert).',
+  'Файл получен через LAN Clipboard, но приём файлов и изображений отключён в настройках; временный файл удалён.': 'Datei über LAN Clipboard empfangen, aber der Empfang von Dateien und Bildern ist in den Einstellungen deaktiviert; die temporäre Datei wurde gelöscht.',
+  'LAN Clipboard недоступен': 'LAN Clipboard ist nicht verfügbar',
+  'Некорректный идентификатор передачи': 'Ungültige Übertragungs-ID',
+  'Некорректный тип файла буфера обмена':
+      'Ungültiger Dateityp der Zwischenablage',
+  'Некорректная контрольная сумма файла': 'Ungültige Dateiprüfsumme',
+  'Некорректный размер файла': 'Ungültige Dateigröße',
+  'Слишком много одновременных передач в буфер обмена':
+      'Zu viele gleichzeitige Übertragungen in die Zwischenablage',
+  'Передача с таким идентификатором уже существует':
+      'Eine Übertragung mit dieser ID existiert bereits',
+  'Некорректный идентификатор пакета файлов': 'Ungültige Dateipaket-ID',
+  'Некорректные параметры пакета файлов': 'Ungültige Dateipaket-Parameter',
+  'Не удалось начать приём файла в буфер обмена':
+      'Der Dateiempfang in die Zwischenablage konnte nicht gestartet werden',
+  'Передача файла не найдена': 'Dateiübertragung nicht gefunden',
+  'Не удалось завершить приём файла в буфер обмена': 'Der Dateiempfang in die Zwischenablage konnte nicht abgeschlossen werden',
+  'Не удалось принять файл в буфер обмена':
+      'Die Datei konnte nicht in die Zwischenablage übernommen werden',
+  'Передача отменена отправителем': 'Übertragung vom Absender abgebrochen',
+  'Буфер обмена недоступен': 'Zwischenablage ist nicht verfügbar',
+  'Не переданы файлы': 'Keine Dateien übergeben',
+  'Не передан путь к изображению': 'Kein Bildpfad übergeben',
+  'Можно передать не более 20 файлов': 'Sie können höchstens 20 Dateien senden',
+  'Можно передать от 1 до 20 файлов': 'Sie können 1 bis 20 Dateien senden',
+  'Файл не найден': 'Datei nicht gefunden',
+  'Файл больше 100 МБ': 'Datei ist größer als 100 MB',
+  'Не удалось подготовить временный файл':
+      'Die temporäre Datei konnte nicht vorbereitet werden',
+  'Не удалось подготовить временную папку':
+      'Der temporäre Ordner konnte nicht vorbereitet werden',
+  'Не удалось подготовить изображение':
+      'Das Bild konnte nicht vorbereitet werden',
+  'Не удалось подготовить файлы':
+      'Die Dateien konnten nicht vorbereitet werden',
+  'Изображение больше 16 МБ': 'Bild ist größer als 16 MB',
+  'Не удалось записать текст в буфер обмена':
+      'Text konnte nicht in die Zwischenablage geschrieben werden',
+  'Не удалось записать изображение в буфер обмена':
+      'Das Bild konnte nicht in die Zwischenablage geschrieben werden',
+  'Не удалось записать файлы в буфер обмена':
+      'Die Dateien konnten nicht in die Zwischenablage geschrieben werden',
+  'Формат изображения не поддерживается на Windows (доступны BMP и PNG)': 'Bildformat wird unter Windows nicht unterstützt (verfügbar sind BMP und PNG)',
+  'Файл изображения не найден, пуст или больше 16 МБ':
+      'Bilddatei nicht gefunden, leer oder größer als 16 MB',
+  'Некорректный PNG-файл': 'Ungültige PNG-Datei',
+  'Некорректный BMP-файл': 'Ungültige BMP-Datei',
 };
 
 /// Динамические замены для немецкого интерфейса (применяются до fallback).
@@ -2528,6 +3455,7 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
   'Порог диска: ': 'Festplattenschwellenwert: ',
   'Последняя проверка: ': 'Letzte Kontrolle: ',
   'Правило «': 'Regel "',
+  'Правило ': 'Regel ',
   '» создано.': '" erstellt.',
   '» удалено.': '" gelöscht.',
   'Профиль скорости «': 'Geschwindigkeitsprofil "',
@@ -2868,4 +3796,443 @@ const Map<String, String> dynamicTranslationsRuToDe = <String, String>{
       '1Password-Einträge (1PUX) importiert: ',
   'Импортировано записей из KeePass (.kdbx): ':
       'KeePass-Einträge (.kdbx) importiert: ',
+  'Ответ: ': 'Antwort: ',
+  'Закреплённые сообщения: ': 'Angepinnte Nachrichten: ',
+  'Показано ': 'Angezeigt: ',
+  'Ошибка поиска: ': 'Suchfehler: ',
+  'Не удалось загрузить сообщения: ':
+      'Nachrichten konnten nicht geladen werden: ',
+  'Не удалось загрузить результаты поиска: ':
+      'Suchergebnisse konnten nicht geladen werden: ',
+  'Не удалось изменить закрепление сообщения: ':
+      'Anpinnen der Nachricht konnte nicht geändert werden: ',
+  'Не удалось обновить закрепление чата: ':
+      'Chat-Anpinnen konnte nicht aktualisiert werden: ',
+  'Не удалось загрузить историю для экспорта: ':
+      'Verlauf konnte nicht für den Export geladen werden: ',
+  'Зашифрованная переписка сохранена: ': 'Verschlüsselter Chat gespeichert: ',
+  'Не удалось сохранить зашифрованную переписку: ':
+      'Verschlüsselter Chat konnte nicht gespeichert werden: ',
+  'Не удалось загрузить вложения: ': 'Anhänge konnten nicht geladen werden: ',
+  'Последний доступ: ': 'Letzter Zugriff: ',
+  'Разблокировок: ': 'Entsperrungen: ',
+  ' · ошибок ввода: ': ' · Fehlversuche: ',
+  'сессия ': 'Sitzung ',
+  'Причина: ': 'Grund: ',
+  'скачиваний: ': 'Downloads: ',
+  'Хранилище объединено с .lsyncvault': 'Vault mit .lsyncvault zusammengeführt',
+  'Хранилище восстановлено из .lsyncvault':
+      'Vault aus .lsyncvault wiederhergestellt',
+  ', пропущено: ': ', übersprungen: ',
+  'Не удалось загрузить внешние хранилища: ':
+      'Externer Speicher konnte nicht geladen werden: ',
+  'Не удалось проверить подключение: ':
+      'Verbindung konnte nicht geprüft werden: ',
+  'Очередь отправлена: успешно ': 'Warteschlange gesendet: erfolgreich ',
+  'Повтор отправки: успешно ': 'Erneuter Versuch: erfolgreich ',
+  ', с ошибками ': ', mit Fehlern ',
+  'Цель «': 'Ziel "',
+  '» будет удалена вместе с сохранёнными секретами и очередью отправки. ': '" wird zusammen mit gespeicherten Geheimnissen und der Upload-Warteschlange gelöscht. ',
+  'Локальные резервные копии останутся на месте.':
+      'Lokale Backups bleiben erhalten.',
+  'Не удалось удалить внешнее хранилище: ':
+      'Externer Speicher konnte nicht gelöscht werden: ',
+  'Внешнее хранилище ': 'Externer Speicher ',
+  'Копий на сервере: ': 'Kopien auf dem Server: ',
+  'В очереди: ': 'In der Warteschlange: ',
+  'Последняя загрузка: ': 'Letzter Upload: ',
+  'Резервная копия корректна: устройство ': 'Backup ist gültig: Gerät ',
+  ', таблиц ': ', Tabellen ',
+  ' с внешнего хранилища «': ' aus externem Speicher "',
+  '». После восстановления перезапустите приложение.':
+      '". Starten Sie die App nach der Wiederherstellung neu.',
+  'Файлы на сервере: ': 'Dateien auf dem Server: ',
+  ' · последняя ошибка: ': ' · letzter Fehler: ',
+  ' Внешние хранилища: успешно ': ' Externer Speicher: erfolgreich ',
+  ' Первая ошибка: ': ' Erster Fehler: ',
+  ' · Клиенты: ': ' · Clients: ',
+  'Отправлено': 'Gesendet',
+  'Получено от устройства': 'Empfangen von Gerät',
+  'Получено от ': 'Empfangen von ',
+  ', не удалось удалить: ': ', konnte nicht gelöscht werden: ',
+  'Фото-бэкап: ': 'Foto-Backup: ',
+  'Фото-бэкап завершён: ': 'Foto-Backup abgeschlossen: ',
+  'загружено ': 'hochgeladen ',
+  'пропущено ': 'übersprungen ',
+  'Прогресс фото-бэкапа: ': 'Foto-Backup-Fortschritt: ',
+  ', текущий файл ': ', aktuelle Datei ',
+  ' · подготовка файлов…': ' · Dateien werden vorbereitet…',
+  'Последний фото-бэкап ': 'Letztes Foto-Backup ',
+  ', объём ': ', Größe ',
+  'Файл получен: ': 'Datei empfangen: ',
+  'файлов: ': 'Dateien: ',
+  '(текст)': '(Text)',
+  ', текст)': ', Text)',
+  'Цель: ': 'Ziel: ',
+  'Выбрано файлов: ': 'Dateien ausgewählt: ',
+  'Не удалось синхронизировать с «': 'Synchronisierung mit "',
+  'Синхронизация с «': 'Synchronisierung mit "',
+  '» запущена': '" gestartet',
+  'Не удалось подключиться к «': 'Verbindung zu "',
+  'Не удалось переименовать устройство (имя должно быть непустым и не длиннее ': 'Gerät konnte nicht umbenannt werden (der Name muss nicht leer und höchstens ',
+  ' символов)': ' Zeichen lang sein)',
+  'последняя синхронизация ': 'letzte Synchronisierung ',
+  'в сети': 'online',
+  'не в сети': 'offline',
+  'батарея ': 'Akku ',
+  'свободно ': 'frei ',
+  'версия ': 'Version ',
+  'исправлено ': 'repariert ',
+  'владелец группы': 'Gruppeninhaber',
+  'клиент': 'Client',
+  '[КорневаяПапка]/Contacts': '[Stammordner]/Contacts',
+  'contacts_backup.vcf на месте': 'contacts_backup.vcf vorhanden',
+  'файл ещё не создан': 'Datei noch nicht erstellt',
+  '» сохранён.': '" gespeichert.',
+  'фраза': 'Passphrase',
+  'пароль': 'Passwort',
+  'внутри корневой папки ПК': 'im PC-Stammordner',
+  'IP ещё не известен': 'IP noch unbekannt',
+  'Вы0': 'Du0',
+  'сессия до конца ссылки': 'Sitzung bis zum Ablauf des Links',
+  'Ссылка создана': 'Link erstellt',
+  'синхронизация ещё не выполнялась': 'Noch keine Synchronisierung',
+  'зарядка': 'Laden',
+  'от батареи': 'auf Batterie',
+  'IP не определён': 'IP nicht ermittelt',
+  'ключ устройства повреждён': 'Der Geräteschlüssel ist beschädigt',
+  'выполняется действие': 'Aktion im Gange',
+  'Исправно': 'Gesund',
+  'Ошибка': 'Fehler',
+  'Выключено': 'Deaktiviert',
+  'Не проверено': 'Nicht geprüft',
+  'уточняется': 'wird ermittelt',
+  'Не удалось выполнить сетевую диагностику: ':
+      'Netzwerkdiagnose konnte nicht ausgeführt werden: ',
+  ' и ещё ': ' und ',
+  'Ошибка анализа: ': 'Analysefehler: ',
+  ' · слабых: ': ' · schwach: ',
+  ' · повторяющихся групп: ': ' · wiederverwendete Gruppen: ',
+  'Канал обновлений: ': 'Update-Kanal: ',
+  ' · Проверено: ': ' · Geprüft: ',
+  'Фаза: ': 'Phase: ',
+  'Причина зависания: ': 'Hänger-Ursache: ',
+  'Последняя ошибка: ': 'Letzter Fehler: ',
+  'Причина паузы: ': 'Pausenursache: ',
+  'Последний прогресс: ': 'Letzter Fortschritt: ',
+  'Самовосстановление из диагностики: проблем ':
+      'Selbstheilung aus der Diagnose: Probleme ',
+  'Неподдерживаемая версия KDBX: ': 'Nicht unterstützte KDBX-Version: ',
+  ' (поддерживаются 3.x и 4.x)': ' (unterstützt werden 3.x und 4.x)',
+  'Повреждённый файл .kdbx: ': 'Beschädigte .kdbx-Datei: ',
+  'Неподдерживаемая версия keyfile: ': 'Nicht unterstützte Keyfile-Version: ',
+  ' (ожидалась 1.00 или 2.0)': ' (1.00 oder 2.0 erwartet)',
+  'Некорректный ключ восстановления: ': 'Ungültiger Recovery Key: ',
+  'Не удалось расшифровать пароль записи ':
+      'Passwort für Eintrag konnte nicht entschlüsselt werden: ',
+  'Не удалось расшифровать секрет TOTP ':
+      'TOTP-Geheimnis für Eintrag konnte nicht entschlüsselt werden: ',
+  ' (неверный мастер-ключ или повреждённые данные)':
+      ' (falscher Hauptschlüssel oder beschädigte Daten)',
+  'Импортировано записей паролей из CSV: ':
+      'Passwort-Einträge aus CSV importiert: ',
+  'Не удалось импортировать .1pux: ': '.1pux konnte nicht importiert werden: ',
+  'Не удалось импортировать .kdbx: ': '.kdbx konnte nicht importiert werden: ',
+  ' по Recovery Key (активных записей: ':
+      ' über Recovery Key (aktive Einträge: ',
+  ', история: ': ', Verlauf: ',
+  'Автоматическая резервная копия Vault обновлена: ':
+      'Automatische Vault-Sicherung aktualisiert: ',
+  'Не удалось создать автоматическую резервную копию Vault: ':
+      'Automatische Vault-Sicherung konnte nicht erstellt werden: ',
+  'Хранилище паролей подключено к общему Vault сопряжённого устройства (записей: ': 'Passwort-Vault mit dem gemeinsamen Vault des gekoppelten Geräts verbunden (Einträge: ',
+  'HIBP вернул код ': 'HIBP hat Code ',
+  'Создан passkey (ECDSA P-256) для ': 'Passkey erstellt (ECDSA P-256) für ',
+  ' (пропущено: ': ' (übersprungen: ',
+  'Фоновая проверка HIBP: найдено паролей в утечках — ':
+      'Hintergrund-HIBP-Prüfung: gefundene Passwörter in Lecks – ',
+  ' (новых: ': ' (neu: ',
+  ', заменено: ': ', ersetzt: ',
+  'Пароль должен содержать от ': 'Das Passwort muss von ',
+  ' до ': ' bis ',
+  ' символов.': ' Zeichen lang sein.',
+  'Время сессии должно быть от ': 'Die Sitzungsdauer muss von ',
+  ' минут ': ' Minuten ',
+  ' (0 — до конца действия ссылки).': ' (0 – bis zum Ablauf des Links).',
+  'Достигнут лимит активных ссылок (': 'Limit aktiver Links erreicht (',
+  ') — отзовите старые.': ') – widerrufen Sie alte.',
+  'Повреждённый экспорт переписки: отсутствует поле ':
+      'Beschädigter Chat-Export: fehlendes Feld ',
+  'Повреждённый экспорт переписки: слишком большое поле ':
+      'Beschädigter Chat-Export: Feld zu groß ',
+  'Повреждённый экспорт переписки: некорректное поле ':
+      'Beschädigter Chat-Export: ungültiges Feld ',
+  'Занят · ': 'Besetzt · ',
+  'Не беспокоить · ': 'Nicht stören · ',
+  'Сообщение отправлено в LAN-чат (': 'Nachricht an LAN-Chat gesendet (',
+  'Сообщение добавлено в очередь отправки LAN-чата (':
+      'Nachricht in die LAN-Chat-Warteschlange eingereiht (',
+  ' симв.).': ' Zeichen).',
+  'Сообщение отправлено участникам группы (':
+      'Nachricht an Gruppenmitglieder gesendet (',
+  'Файл не найден: ': 'Datei nicht gefunden: ',
+  'Голосовое сообщение отправлено в LAN-чат (':
+      'Sprachnachricht an LAN-Chat gesendet (',
+  'Вложение отправлено в LAN-чат (': 'Anhang an LAN-Chat gesendet (',
+  'Не удалось отправить вложение LAN-чата: ':
+      'LAN-Chat-Anhang konnte nicht gesendet werden: ',
+  'Вложение отправлено участникам группы (':
+      'Anhang an Gruppenmitglieder gesendet (',
+  'Получено сообщение LAN-чата (': 'LAN-Chat-Nachricht empfangen (',
+  'Получено вложение LAN-чата: ': 'LAN-Chat-Anhang empfangen: ',
+  'Достигнут лимит закреплённых сообщений (':
+      'Limit angepinnter Nachrichten erreicht (',
+  'устройство: ': 'Gerät: ',
+  'платформа: ': 'Plattform: ',
+  'тип «': 'Typ "',
+  'от: ': 'von: ',
+  'категория: ': 'Kategorie: ',
+  'маска: ': 'Muster: ',
+  'от ': 'von ',
+  'Ожидается 5 полей cron (минута час день месяц день недели), получено ': 'Es werden 5 Cron-Felder erwartet (Minute Stunde Tag Monat Wochentag), erhalten: ',
+  'Пустое поле «': 'Leeres Feld "',
+  'Пустой элемент списка в поле «': 'Leeres Listenelement im Feld "',
+  'Поле «': 'Feld "',
+  'Некорректный шаг в поле «': 'Ungültiger Schritt im Feld "',
+  'Шаг должен быть положительным числом в поле «':
+      'Der Schritt muss eine positive Zahl im Feld "',
+  'Некорректный диапазон в поле «': 'Ungültiger Bereich im Feld "',
+  'Значение вне диапазона ': 'Wert außerhalb des Bereichs ',
+  ' в поле «': ' im Feld "',
+  'Диапазон начинается с большего значения в поле «':
+      'Der Bereich beginnt mit einem größeren Wert im Feld "',
+  'Некорректное значение в поле «': 'Ungültiger Wert im Feld "',
+  'Разрешено правилом «': 'Erlaubt durch Regel "',
+  'Автосинхронизация отложена правилом «':
+      'Automatische Synchronisierung verzögert durch Regel "',
+  'Расписание': 'Zeitplan',
+  'Сеть': 'Netzwerk',
+  'Фильтр файлов': 'Dateifilter',
+  'Отложить / запретить': 'Verzögern / ablehnen',
+  'Пропускать': 'Überspringen',
+  'HTTP-запрос (webhook)': 'HTTP-Anfrage (Webhook)',
+  'HTTP-запрос': 'HTTP-Anfrage',
+  'ежедневно': 'täglich',
+  'только доверенные сети': 'nur vertrauenswürdige Netzwerke',
+  'любое устройство': 'beliebiges Gerät',
+  'все файлы': 'alle Dateien',
+  'Тихая ночь без автосинхронизации':
+      'Stille Nacht ohne automatische Synchronisierung',
+  'Без автосинхронизации по выходным':
+      'Keine automatische Synchronisierung am Wochenende',
+  'Только доверенные Wi-Fi сети': 'Nur vertrauenswürdige Wi-Fi-Netzwerke',
+  'Пропускать видео больше 500 МБ': 'Videos größer als 500 MB überspringen',
+  'Пропускать временные файлы': 'Temporäre Dateien überspringen',
+  'Пропускать установщики (.exe/.msi/.apk)':
+      'Installationsprogramme (.exe/.msi/.apk) überspringen',
+  'Новое сообщение в LAN-чате': 'Neue Nachricht im LAN-Chat',
+  'HTTP-запрос выполнен · ': 'HTTP-Anfrage abgeschlossen · ',
+  'HTTP-перенаправление запрещено (код ': 'HTTP-Weiterleitung verboten (Code ',
+  'Сервер вернул ошибку HTTP ': 'Server hat HTTP-Fehler zurückgegeben: ',
+  'Подключено новое устройство': 'Neues Gerät verbunden',
+  'Сеть изменилась': 'Netzwerk geändert',
+  'Сработало cron-расписание': 'Cron-Zeitplan ausgelöst',
+  'Правило автоматизации сработало': 'Automatisierungsregel ausgelöst',
+  'Для событийного правила действие «':
+      'Für eine Ereignisregel wird die Aktion "',
+  '» не выполняется — выберите уведомление, синхронизацию, отправку, скрипт или HTTP-запрос': '" nicht ausgeführt – wählen Sie Benachrichtigung, Synchronisierung, Senden, Skript oder HTTP-Anfrage',
+  'Для правила типа «': 'Für den Regeltyp "',
+  '» поддерживаются только действия «Отложить / запретить», «Разрешить» и «Пропускать»': '" werden nur die Aktionen „Verzögern / ablehnen“, „Erlauben“ und „Überspringen“ unterstützt',
+  'Некорректное cron-выражение: ': 'Ungültiger Cron-Ausdruck: ',
+  'Неизвестный тип события чата: «': 'Unbekannter Chat-Ereignistyp: "',
+  'Скрипт не разрешён: ': 'Skript nicht erlaubt: ',
+  ' (разрешите его в редакторе правила)': ' (erlauben Sie es im Regeleditor)',
+  'Триггер: ': 'Auslöser: ',
+  'Действие: ': 'Aktion: ',
+  'HTTP-запрос: ': 'HTTP-Anfrage: ',
+  'Текст действия: ': 'Aktionstext: ',
+  'Cooldown между срабатываниями: ': 'Abklingzeit zwischen Auslösungen: ',
+  'Ни одно из подключённых устройств (': 'Keines der verbundenen Geräte (',
+  ') не совпадает с маской «': ') entspricht dem Muster "',
+  'Сейчас есть подходящие по ID устройства (':
+      'Derzeit gibt es passende Geräte nach ID (',
+  '); платформа проверится в момент подключения.':
+      '); die Plattform wird beim Verbinden geprüft.',
+  'Условие выполнено для ': 'Bedingung erfüllt für ',
+  ' подключённых устройств; правило сработает при подключении подходящего устройства.': ' verbundene Geräte; die Regel wird beim Verbinden eines passenden Geräts ausgelöst.',
+  'Текущая сеть «': 'Aktuelles Netzwerk "',
+  '» совпадает с условием.': '" entspricht der Bedingung.',
+  '» не совпадает с маской «': '" entspricht nicht dem Muster "',
+  'Текущее время ': 'Aktuelle Zeit ',
+  ' совпадает с cron-выражением.': ' entspricht dem Cron-Ausdruck.',
+  ' не совпадает с cron-выражением.': ' entspricht nicht dem Cron-Ausdruck.',
+  'Ближайшее срабатывание: ': 'Nächste Auslösung: ',
+  'сообщение типа «': 'Nachricht vom Typ "',
+  'Ожидает: ': 'Wartet auf: ',
+  ' от отправителя «': ' von Absender "',
+  'Подключено устройство: ': 'Gerät verbunden: ',
+  'Сеть изменена: ': 'Netzwerk geändert: ',
+  'Сработало расписание ': 'Zeitplan ausgelöst: ',
+  'Новое сообщение от ': 'Neue Nachricht von ',
+  '» сработало': '" ausgelöst',
+  'Устройство найдено: ': 'Gerät gefunden: ',
+  'Сообщение отправлено в чат: ': 'Nachricht an Chat gesendet: ',
+  'Текст отправлен в буфер обмена: ': 'Text an Zwischenablage gesendet: ',
+  'Скрипт ': 'Skript ',
+  ' выполнен': ' ausgeführt',
+  ' (код ': ' (Code ',
+  ' завершился с ошибкой': ' mit Fehler beendet',
+  'Неподдерживаемый тип скрипта: ': 'Nicht unterstützter Skripttyp: ',
+  'без расширения': 'ohne Erweiterung',
+  'Код выхода ': 'Exit-Code ',
+  'Не удалось запустить скрипт: ': 'Skript konnte nicht gestartet werden: ',
+  'Ошибка запуска скрипта: ': 'Fehler beim Starten des Skripts: ',
+  'Ошибка выполнения HTTP-запроса':
+      'Fehler bei der Ausführung der HTTP-Anfrage',
+  'Ошибка выполнения действия': 'Fehler bei der Ausführung der Aktion',
+  'любое входящее сообщение': 'beliebige eingehende Nachricht',
+  'входящее текстовое сообщение': 'eingehende Textnachricht',
+  'входящее сообщение с вложением': 'eingehende Nachricht mit Anhang',
+  'входящее голосовое сообщение': 'eingehende Sprachnachricht',
+  'входящее сообщение в группе': 'eingehende Gruppennachricht',
+  'до ': 'bis ',
+  '» не содержит значений': '" enthält keine Werte',
+  'пароль WebDAV': 'WebDAV-Passwort',
+  'токен доступа WebDAV': 'WebDAV-Zugriffstoken',
+  'Неизвестный тип внешнего хранилища: ':
+      'Unbekannter Typ des externen Speichers: ',
+  'Укажите ': 'Geben Sie ein: ',
+  'Сохранено внешнее хранилище резервных копий: ':
+      'Externer Backup-Speicher gespeichert: ',
+  'Не удалось удалить файл ': 'Datei konnte nicht gelöscht werden: ',
+  ' из внешнего хранилища «': ' aus externem Speicher "',
+  'Не удалось удалить файлы из внешнего хранилища «':
+      'Dateien konnten aus externem Speicher "',
+  'Внешнее хранилище резервных копий удалено: ':
+      'Externer Backup-Speicher gelöscht: ',
+  ' и ': ' und ',
+  'Не заданы секреты внешнего хранилища: ':
+      'Geheimnisse des externen Speichers nicht festgelegt: ',
+  'Резервная копия ': 'Backup ',
+  ' загружена в «': ' hochgeladen nach "',
+  '», но ретенция не выполнена: ':
+      '", aber die Aufbewahrung wurde nicht durchgeführt: ',
+  'Файл ': 'Datei ',
+  ' отсутствует в основном хранилище — запись очереди для «':
+      ' fehlt im Primärspeicher – Warteschlangeneintrag für "',
+  '» удалена': '" gelöscht',
+  ' отправлена во внешнее хранилище «': ' in externen Speicher hochgeladen "',
+  'Не удалось отправить резервную копию ':
+      'Backup konnte nicht hochgeladen werden: ',
+  ' во внешнее хранилище «': ' in externen Speicher "',
+  ' (попытка ': ' (Versuch ',
+  ', автоматические повторы исчерпаны':
+      ', automatische Wiederholungen erschöpft',
+  'Не удалось удалить старую резервную копию ':
+      'Altes Backup konnte nicht gelöscht werden: ',
+  'Внешняя резервная копия ': 'Externes Backup ',
+  ' проверена: формат и шифрование корректны':
+      ' geprüft: Format und Verschlüsselung sind korrekt',
+  'Проверка внешней резервной копии ': 'Prüfung des externen Backups ',
+  ' не удалась: ': ' fehlgeschlagen: ',
+  'База восстановлена из внешней резервной копии ':
+      'Datenbank aus externem Backup wiederhergestellt: ',
+  ': таблиц ': ': Tabellen ',
+  'Восстановление из внешней резервной копии ':
+      'Wiederherstellung aus externem Backup ',
+  ' не удалось: ': ' fehlgeschlagen: ',
+  'Создана резервная копия 3-2-1: копий ': '3-2-1-Backup erstellt: Kopien ',
+  'Не удалось отправить резервную копию во внешние хранилища: ':
+      'Das Backup konnte nicht in den externen Speicher hochgeladen werden: ',
+  'Повреждённые данные в таблице «': 'Beschädigte Daten in Tabelle "',
+  '» резервной копии': '" des Backups',
+  'База восстановлена из резервной копии: таблиц ':
+      'Datenbank aus Backup wiederhergestellt: Tabellen ',
+  'S3-хранилище временно недоступно (':
+      'Der S3-Speicher ist vorübergehend nicht verfügbar (',
+  'S3-хранилище вернуло перенаправление (':
+      'Der S3-Speicher hat eine Weiterleitung zurückgegeben (',
+  '); перенаправления отключены для защиты учётных данных':
+      '); Weiterleitungen sind zum Schutz der Zugangsdaten deaktiviert',
+  'Ошибка S3 при операции «': 'S3-Fehler bei Vorgang "',
+  '» (код ': '" (Code ',
+  'Сервер WebDAV ограничил частоту запросов (':
+      'Der WebDAV-Server hat die Anfragehäufigkeit begrenzt (',
+  'Сервер WebDAV вернул перенаправление (':
+      'Der WebDAV-Server hat eine Weiterleitung zurückgegeben (',
+  'Сервер WebDAV временно недоступен (':
+      'Der WebDAV-Server ist vorübergehend nicht verfügbar (',
+  'Ошибка WebDAV при операции «': 'WebDAV-Fehler bei Vorgang "',
+  'Сервер отвечает, но не подтверждает поддержку WebDAV (DAV: ':
+      'Der Server antwortet, bestätigt aber keine WebDAV-Unterstützung (DAV: ',
+  'WebDAV-сервер доступен (DAV: ': 'Der WebDAV-Server ist verfügbar (DAV: ',
+  ' не найдена на сервере WebDAV': ' nicht auf dem WebDAV-Server gefunden',
+  'проверка подключения': 'Verbindungsprüfung',
+  'получение списка файлов': 'Abrufen der Dateiliste',
+  'загрузка резервной копии': 'Backup-Upload',
+  'скачивание резервной копии': 'Backup-Download',
+  'удаление резервной копии': 'Löschen des Backups',
+  'создание папки на сервере': 'Ordnererstellung auf dem Server',
+  'Не удалось открыть папку: ': 'Ordner konnte nicht geöffnet werden: ',
+  '» уже есть в папке загрузок. Выберите действие:':
+      '" ist bereits im Download-Ordner vorhanden. Wählen Sie eine Aktion:',
+  'с новым именем: ': 'mit neuem Namen: ',
+  'В очередь: ': 'In Warteschlange: ',
+  'В очередь добавлено: ': 'Zur Warteschlange hinzugefügt: ',
+  'Папка переименована: ': 'Ordner umbenannt: ',
+  'Папка «': 'Ordner "',
+  '» будет удалена на сопряжённом устройстве':
+      '" wird auf dem gekoppelten Gerät gelöscht',
+  ' (файлов в индексе: ': ' (indizierte Dateien: ',
+  '. На ПК файлы перемещаются в корзину версий, на Android удаляются безвозвратно.': '. Auf dem PC werden Dateien in den Versionspapierkorb verschoben, auf Android werden sie dauerhaft gelöscht.',
+  'Папка удалена: ': 'Ordner gelöscht: ',
+  ' (на ПК — с перемещением в корзину версий)':
+      ' (am PC – in den Versionspapierkorb verschoben)',
+  'Выбранные файлы (': 'Ausgewählte Dateien (',
+  ') будут удалены на сопряжённом устройстве. ':
+      ') werden auf dem gekoppelten Gerät gelöscht. ',
+  'На ПК они перемещаются в корзину версий, на Android удаляются безвозвратно.': 'Auf dem PC werden sie in den Versionspapierkorb verschoben, auf Android werden sie dauerhaft gelöscht.',
+  'Выбрано: ': 'Ausgewählt: ',
+  'Скачать (': 'Herunterladen (',
+  'Не удалось убрать операцию из очереди: ':
+      'Vorgang konnte nicht aus der Warteschlange entfernt werden: ',
+  'Ожидает связи · попытка ': 'Wartet auf Verbindung · Versuch ',
+  'Не удалось выполнить операцию: ': 'Vorgang konnte nicht ausgeführt werden: ',
+  'Не удалось запустить веб-доступ: ':
+      'Webzugriff konnte nicht gestartet werden: ',
+  'Не удалось запустить HTTPS-сервер, выполнен откат на HTTP: ':
+      'HTTPS-Server konnte nicht gestartet werden, Rückfall auf HTTP: ',
+  'Внутренняя ошибка сервера': 'Interner Serverfehler',
+  'Файл скачан по временной ссылке (продолжение диапазона): ':
+      'Datei über temporären Link heruntergeladen (Bereichsfortsetzung): ',
+  'Файл скачан по временной ссылке: ':
+      'Datei über temporären Link heruntergeladen: ',
+  'Файл принят в гостевом режиме: ': 'Datei im Gastmodus angenommen: ',
+  'Файл загружен через веб-доступ: ': 'Datei über Webzugriff hochgeladen: ',
+  'Лимит скачиваний должен быть от ': 'Das Download-Limit muss von ',
+  ' (0 — без ограничения)': ' (0 – unbegrenzt)',
+  // Clipboard 2.0: dynamische Vorlagen der Rich-Zwischenablage.
+  'Быстрая отправка скопированного текста, изображений или файлов между ПК и смартфоном по зашифрованному E2EE-каналу. Автоочистка буфера — через ': 'Senden Sie kopierten Text, Bilder oder Dateien schnell zwischen PC und Telefon über den verschlüsselten E2EE-Kanal. Automatisches Löschen der Zwischenablage in ',
+  'Opt-in: входящие изображения и файлы помещаются в системный буфер и очищаются через ': 'Opt-in: Eingehende Bilder und Dateien werden in die Systemzwischenablage übernommen; automatische Löschung in ',
+  'Выбранное изображение: ': 'Ausgewähltes Bild: ',
+  'Не удалось выбрать изображение: ': 'Bild konnte nicht ausgewählt werden: ',
+  'Не удалось отправить изображение: ': 'Bild konnte nicht gesendet werden: ',
+  'Не удалось отправить файлы: ': 'Dateien konnten nicht gesendet werden: ',
+  'Файлы отправлены по E2EE-каналу: ': 'Dateien über den E2EE-Kanal gesendet: ',
+  'автоочистка ': 'automatische Löschung ',
+  'Текст отправлен через LAN Clipboard; автоочистка буфера через ': 'Text über LAN Clipboard gesendet; automatische Löschung der Zwischenablage in ',
+  'Изображение отправлено через LAN Clipboard; автоочистка буфера получателя через ': 'Bild über LAN Clipboard gesendet; automatische Löschung der Empfänger-Zwischenablage in ',
+  'Изображение получено через LAN Clipboard и помещено в буфер; автоочистка через ': 'Bild über LAN Clipboard empfangen und in die Zwischenablage übernommen; automatische Löschung in ',
+  'Файл получен через LAN Clipboard и помещён в буфер; автоочистка через ': 'Datei über LAN Clipboard empfangen und in die Zwischenablage übernommen; automatische Löschung in ',
+  'Текст получен через LAN Clipboard и помещён в буфер; автоочистка через ': 'Text über LAN Clipboard empfangen und in die Zwischenablage übernommen; automatische Löschung in ',
+  'Файлы отправлены через LAN Clipboard (':
+      'Dateien über LAN Clipboard gesendet (',
+  ' шт.); автоочистка буфера получателя через ':
+      ' Stück); automatische Löschung der Empfänger-Zwischenablage in ',
+  'Можно отправить не более ': 'Sie können höchstens ',
+  ' файлов · ': ' Dateien · ',
+  '» больше 100 МБ и не может быть отправлен':
+      '" ist größer als 100 MB und kann nicht gesendet werden',
+  'Ошибка приёма файла LAN Clipboard от ':
+      'Fehler beim Empfang der LAN-Clipboard-Datei von ',
 };

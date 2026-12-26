@@ -5417,6 +5417,32 @@ class $ChatMessagesTable extends ChatMessages
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _isPinnedMeta = const VerificationMeta(
+    'isPinned',
+  );
+  @override
+  late final GeneratedColumn<bool> isPinned = GeneratedColumn<bool>(
+    'is_pinned',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_pinned" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _pinnedAtMeta = const VerificationMeta(
+    'pinnedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> pinnedAt = GeneratedColumn<DateTime>(
+    'pinned_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -5436,6 +5462,8 @@ class $ChatMessagesTable extends ChatMessages
     voiceDurationMs,
     groupId,
     editedAt,
+    isPinned,
+    pinnedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5569,6 +5597,18 @@ class $ChatMessagesTable extends ChatMessages
         editedAt.isAcceptableOrUnknown(data['edited_at']!, _editedAtMeta),
       );
     }
+    if (data.containsKey('is_pinned')) {
+      context.handle(
+        _isPinnedMeta,
+        isPinned.isAcceptableOrUnknown(data['is_pinned']!, _isPinnedMeta),
+      );
+    }
+    if (data.containsKey('pinned_at')) {
+      context.handle(
+        _pinnedAtMeta,
+        pinnedAt.isAcceptableOrUnknown(data['pinned_at']!, _pinnedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -5646,6 +5686,14 @@ class $ChatMessagesTable extends ChatMessages
         DriftSqlType.dateTime,
         data['${effectivePrefix}edited_at'],
       ),
+      isPinned: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_pinned'],
+      )!,
+      pinnedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}pinned_at'],
+      ),
     );
   }
 
@@ -5685,6 +5733,13 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
 
   /// Время редактирования сообщения (null — не редактировалось).
   final DateTime? editedAt;
+
+  /// Локальный флаг закрепления сообщения (не синхронизируется между
+  /// устройствами; пины живут только на этом устройстве).
+  final bool isPinned;
+
+  /// Время закрепления сообщения (UTC); null — сообщение не закреплено.
+  final DateTime? pinnedAt;
   const ChatMessageRow({
     required this.id,
     required this.peerId,
@@ -5703,6 +5758,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     required this.voiceDurationMs,
     required this.groupId,
     this.editedAt,
+    required this.isPinned,
+    this.pinnedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5725,6 +5782,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     map['group_id'] = Variable<String>(groupId);
     if (!nullToAbsent || editedAt != null) {
       map['edited_at'] = Variable<DateTime>(editedAt);
+    }
+    map['is_pinned'] = Variable<bool>(isPinned);
+    if (!nullToAbsent || pinnedAt != null) {
+      map['pinned_at'] = Variable<DateTime>(pinnedAt);
     }
     return map;
   }
@@ -5750,6 +5811,10 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       editedAt: editedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(editedAt),
+      isPinned: Value(isPinned),
+      pinnedAt: pinnedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinnedAt),
     );
   }
 
@@ -5776,6 +5841,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       voiceDurationMs: serializer.fromJson<int>(json['voiceDurationMs']),
       groupId: serializer.fromJson<String>(json['groupId']),
       editedAt: serializer.fromJson<DateTime?>(json['editedAt']),
+      isPinned: serializer.fromJson<bool>(json['isPinned']),
+      pinnedAt: serializer.fromJson<DateTime?>(json['pinnedAt']),
     );
   }
   @override
@@ -5799,6 +5866,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       'voiceDurationMs': serializer.toJson<int>(voiceDurationMs),
       'groupId': serializer.toJson<String>(groupId),
       'editedAt': serializer.toJson<DateTime?>(editedAt),
+      'isPinned': serializer.toJson<bool>(isPinned),
+      'pinnedAt': serializer.toJson<DateTime?>(pinnedAt),
     };
   }
 
@@ -5820,6 +5889,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     int? voiceDurationMs,
     String? groupId,
     Value<DateTime?> editedAt = const Value.absent(),
+    bool? isPinned,
+    Value<DateTime?> pinnedAt = const Value.absent(),
   }) => ChatMessageRow(
     id: id ?? this.id,
     peerId: peerId ?? this.peerId,
@@ -5838,6 +5909,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     voiceDurationMs: voiceDurationMs ?? this.voiceDurationMs,
     groupId: groupId ?? this.groupId,
     editedAt: editedAt.present ? editedAt.value : this.editedAt,
+    isPinned: isPinned ?? this.isPinned,
+    pinnedAt: pinnedAt.present ? pinnedAt.value : this.pinnedAt,
   );
   ChatMessageRow copyWithCompanion(ChatMessagesCompanion data) {
     return ChatMessageRow(
@@ -5870,6 +5943,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           : this.voiceDurationMs,
       groupId: data.groupId.present ? data.groupId.value : this.groupId,
       editedAt: data.editedAt.present ? data.editedAt.value : this.editedAt,
+      isPinned: data.isPinned.present ? data.isPinned.value : this.isPinned,
+      pinnedAt: data.pinnedAt.present ? data.pinnedAt.value : this.pinnedAt,
     );
   }
 
@@ -5892,7 +5967,9 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           ..write('kind: $kind, ')
           ..write('voiceDurationMs: $voiceDurationMs, ')
           ..write('groupId: $groupId, ')
-          ..write('editedAt: $editedAt')
+          ..write('editedAt: $editedAt, ')
+          ..write('isPinned: $isPinned, ')
+          ..write('pinnedAt: $pinnedAt')
           ..write(')'))
         .toString();
   }
@@ -5916,6 +5993,8 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     voiceDurationMs,
     groupId,
     editedAt,
+    isPinned,
+    pinnedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -5937,7 +6016,9 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           other.kind == this.kind &&
           other.voiceDurationMs == this.voiceDurationMs &&
           other.groupId == this.groupId &&
-          other.editedAt == this.editedAt);
+          other.editedAt == this.editedAt &&
+          other.isPinned == this.isPinned &&
+          other.pinnedAt == this.pinnedAt);
 }
 
 class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
@@ -5958,6 +6039,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
   final Value<int> voiceDurationMs;
   final Value<String> groupId;
   final Value<DateTime?> editedAt;
+  final Value<bool> isPinned;
+  final Value<DateTime?> pinnedAt;
   final Value<int> rowid;
   const ChatMessagesCompanion({
     this.id = const Value.absent(),
@@ -5977,6 +6060,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.voiceDurationMs = const Value.absent(),
     this.groupId = const Value.absent(),
     this.editedAt = const Value.absent(),
+    this.isPinned = const Value.absent(),
+    this.pinnedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatMessagesCompanion.insert({
@@ -5997,6 +6082,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.voiceDurationMs = const Value.absent(),
     this.groupId = const Value.absent(),
     this.editedAt = const Value.absent(),
+    this.isPinned = const Value.absent(),
+    this.pinnedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        body = Value(body),
@@ -6019,6 +6106,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Expression<int>? voiceDurationMs,
     Expression<String>? groupId,
     Expression<DateTime>? editedAt,
+    Expression<bool>? isPinned,
+    Expression<DateTime>? pinnedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6039,6 +6128,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       if (voiceDurationMs != null) 'voice_duration_ms': voiceDurationMs,
       if (groupId != null) 'group_id': groupId,
       if (editedAt != null) 'edited_at': editedAt,
+      if (isPinned != null) 'is_pinned': isPinned,
+      if (pinnedAt != null) 'pinned_at': pinnedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6061,6 +6152,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Value<int>? voiceDurationMs,
     Value<String>? groupId,
     Value<DateTime?>? editedAt,
+    Value<bool>? isPinned,
+    Value<DateTime?>? pinnedAt,
     Value<int>? rowid,
   }) {
     return ChatMessagesCompanion(
@@ -6081,6 +6174,8 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       voiceDurationMs: voiceDurationMs ?? this.voiceDurationMs,
       groupId: groupId ?? this.groupId,
       editedAt: editedAt ?? this.editedAt,
+      isPinned: isPinned ?? this.isPinned,
+      pinnedAt: pinnedAt ?? this.pinnedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6139,6 +6234,12 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     if (editedAt.present) {
       map['edited_at'] = Variable<DateTime>(editedAt.value);
     }
+    if (isPinned.present) {
+      map['is_pinned'] = Variable<bool>(isPinned.value);
+    }
+    if (pinnedAt.present) {
+      map['pinned_at'] = Variable<DateTime>(pinnedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6165,6 +6266,227 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
           ..write('voiceDurationMs: $voiceDurationMs, ')
           ..write('groupId: $groupId, ')
           ..write('editedAt: $editedAt, ')
+          ..write('isPinned: $isPinned, ')
+          ..write('pinnedAt: $pinnedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ChatThreadPinsTable extends ChatThreadPins
+    with TableInfo<$ChatThreadPinsTable, ChatThreadPinRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChatThreadPinsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _threadKeyMeta = const VerificationMeta(
+    'threadKey',
+  );
+  @override
+  late final GeneratedColumn<String> threadKey = GeneratedColumn<String>(
+    'thread_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pinnedAtMeta = const VerificationMeta(
+    'pinnedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> pinnedAt = GeneratedColumn<DateTime>(
+    'pinned_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [threadKey, pinnedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chat_thread_pins';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ChatThreadPinRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('thread_key')) {
+      context.handle(
+        _threadKeyMeta,
+        threadKey.isAcceptableOrUnknown(data['thread_key']!, _threadKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_threadKeyMeta);
+    }
+    if (data.containsKey('pinned_at')) {
+      context.handle(
+        _pinnedAtMeta,
+        pinnedAt.isAcceptableOrUnknown(data['pinned_at']!, _pinnedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pinnedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {threadKey};
+  @override
+  ChatThreadPinRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChatThreadPinRow(
+      threadKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}thread_key'],
+      )!,
+      pinnedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}pinned_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ChatThreadPinsTable createAlias(String alias) {
+    return $ChatThreadPinsTable(attachedDatabase, alias);
+  }
+}
+
+class ChatThreadPinRow extends DataClass
+    implements Insertable<ChatThreadPinRow> {
+  final String threadKey;
+  final DateTime pinnedAt;
+  const ChatThreadPinRow({required this.threadKey, required this.pinnedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['thread_key'] = Variable<String>(threadKey);
+    map['pinned_at'] = Variable<DateTime>(pinnedAt);
+    return map;
+  }
+
+  ChatThreadPinsCompanion toCompanion(bool nullToAbsent) {
+    return ChatThreadPinsCompanion(
+      threadKey: Value(threadKey),
+      pinnedAt: Value(pinnedAt),
+    );
+  }
+
+  factory ChatThreadPinRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChatThreadPinRow(
+      threadKey: serializer.fromJson<String>(json['threadKey']),
+      pinnedAt: serializer.fromJson<DateTime>(json['pinnedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'threadKey': serializer.toJson<String>(threadKey),
+      'pinnedAt': serializer.toJson<DateTime>(pinnedAt),
+    };
+  }
+
+  ChatThreadPinRow copyWith({String? threadKey, DateTime? pinnedAt}) =>
+      ChatThreadPinRow(
+        threadKey: threadKey ?? this.threadKey,
+        pinnedAt: pinnedAt ?? this.pinnedAt,
+      );
+  ChatThreadPinRow copyWithCompanion(ChatThreadPinsCompanion data) {
+    return ChatThreadPinRow(
+      threadKey: data.threadKey.present ? data.threadKey.value : this.threadKey,
+      pinnedAt: data.pinnedAt.present ? data.pinnedAt.value : this.pinnedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatThreadPinRow(')
+          ..write('threadKey: $threadKey, ')
+          ..write('pinnedAt: $pinnedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(threadKey, pinnedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChatThreadPinRow &&
+          other.threadKey == this.threadKey &&
+          other.pinnedAt == this.pinnedAt);
+}
+
+class ChatThreadPinsCompanion extends UpdateCompanion<ChatThreadPinRow> {
+  final Value<String> threadKey;
+  final Value<DateTime> pinnedAt;
+  final Value<int> rowid;
+  const ChatThreadPinsCompanion({
+    this.threadKey = const Value.absent(),
+    this.pinnedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ChatThreadPinsCompanion.insert({
+    required String threadKey,
+    required DateTime pinnedAt,
+    this.rowid = const Value.absent(),
+  }) : threadKey = Value(threadKey),
+       pinnedAt = Value(pinnedAt);
+  static Insertable<ChatThreadPinRow> custom({
+    Expression<String>? threadKey,
+    Expression<DateTime>? pinnedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (threadKey != null) 'thread_key': threadKey,
+      if (pinnedAt != null) 'pinned_at': pinnedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ChatThreadPinsCompanion copyWith({
+    Value<String>? threadKey,
+    Value<DateTime>? pinnedAt,
+    Value<int>? rowid,
+  }) {
+    return ChatThreadPinsCompanion(
+      threadKey: threadKey ?? this.threadKey,
+      pinnedAt: pinnedAt ?? this.pinnedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (threadKey.present) {
+      map['thread_key'] = Variable<String>(threadKey.value);
+    }
+    if (pinnedAt.present) {
+      map['pinned_at'] = Variable<DateTime>(pinnedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatThreadPinsCompanion(')
+          ..write('threadKey: $threadKey, ')
+          ..write('pinnedAt: $pinnedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -10294,6 +10616,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PasswordHistoriesTable passwordHistories =
       $PasswordHistoriesTable(this);
   late final $ChatMessagesTable chatMessages = $ChatMessagesTable(this);
+  late final $ChatThreadPinsTable chatThreadPins = $ChatThreadPinsTable(this);
   late final $TotpEntriesTable totpEntries = $TotpEntriesTable(this);
   late final $PasskeyEntriesTable passkeyEntries = $PasskeyEntriesTable(this);
   late final $VaultNotesTable vaultNotes = $VaultNotesTable(this);
@@ -10326,6 +10649,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_chat_messages_group_sent',
     'CREATE INDEX idx_chat_messages_group_sent ON chat_messages (group_id, sent_at)',
   );
+  late final Index idxChatMessagesPinned = Index(
+    'idx_chat_messages_pinned',
+    'CREATE INDEX idx_chat_messages_pinned ON chat_messages (is_pinned, sent_at)',
+  );
+  late final Index idxChatMessagesKindSent = Index(
+    'idx_chat_messages_kind_sent',
+    'CREATE INDEX idx_chat_messages_kind_sent ON chat_messages (kind, sent_at)',
+  );
+  late final Index idxChatMessagesSentId = Index(
+    'idx_chat_messages_sent_id',
+    'CREATE INDEX idx_chat_messages_sent_id ON chat_messages (sent_at, id)',
+  );
   late final Index idxTransferHistoryUpdated = Index(
     'idx_transfer_history_updated',
     'CREATE INDEX idx_transfer_history_updated ON transfer_history (updated_at)',
@@ -10351,6 +10686,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     keyValueStore,
     passwordHistories,
     chatMessages,
+    chatThreadPins,
     totpEntries,
     passkeyEntries,
     vaultNotes,
@@ -10363,6 +10699,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxSyncLogsTimestamp,
     idxChatMessagesPeerSent,
     idxChatMessagesGroupSent,
+    idxChatMessagesPinned,
+    idxChatMessagesKindSent,
+    idxChatMessagesSentId,
     idxTransferHistoryUpdated,
     idxTransferHistoryStatus,
   ];
@@ -13174,6 +13513,8 @@ typedef $$ChatMessagesTableCreateCompanionBuilder =
       Value<int> voiceDurationMs,
       Value<String> groupId,
       Value<DateTime?> editedAt,
+      Value<bool> isPinned,
+      Value<DateTime?> pinnedAt,
       Value<int> rowid,
     });
 typedef $$ChatMessagesTableUpdateCompanionBuilder =
@@ -13195,6 +13536,8 @@ typedef $$ChatMessagesTableUpdateCompanionBuilder =
       Value<int> voiceDurationMs,
       Value<String> groupId,
       Value<DateTime?> editedAt,
+      Value<bool> isPinned,
+      Value<DateTime?> pinnedAt,
       Value<int> rowid,
     });
 
@@ -13289,6 +13632,16 @@ class $$ChatMessagesTableFilterComposer
 
   ColumnFilters<DateTime> get editedAt => $composableBuilder(
     column: $table.editedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isPinned => $composableBuilder(
+    column: $table.isPinned,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get pinnedAt => $composableBuilder(
+    column: $table.pinnedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -13386,6 +13739,16 @@ class $$ChatMessagesTableOrderingComposer
     column: $table.editedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get isPinned => $composableBuilder(
+    column: $table.isPinned,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get pinnedAt => $composableBuilder(
+    column: $table.pinnedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatMessagesTableAnnotationComposer
@@ -13459,6 +13822,12 @@ class $$ChatMessagesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get editedAt =>
       $composableBuilder(column: $table.editedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isPinned =>
+      $composableBuilder(column: $table.isPinned, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get pinnedAt =>
+      $composableBuilder(column: $table.pinnedAt, builder: (column) => column);
 }
 
 class $$ChatMessagesTableTableManager
@@ -13509,6 +13878,8 @@ class $$ChatMessagesTableTableManager
                 Value<int> voiceDurationMs = const Value.absent(),
                 Value<String> groupId = const Value.absent(),
                 Value<DateTime?> editedAt = const Value.absent(),
+                Value<bool> isPinned = const Value.absent(),
+                Value<DateTime?> pinnedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion(
                 id: id,
@@ -13528,6 +13899,8 @@ class $$ChatMessagesTableTableManager
                 voiceDurationMs: voiceDurationMs,
                 groupId: groupId,
                 editedAt: editedAt,
+                isPinned: isPinned,
+                pinnedAt: pinnedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -13549,6 +13922,8 @@ class $$ChatMessagesTableTableManager
                 Value<int> voiceDurationMs = const Value.absent(),
                 Value<String> groupId = const Value.absent(),
                 Value<DateTime?> editedAt = const Value.absent(),
+                Value<bool> isPinned = const Value.absent(),
+                Value<DateTime?> pinnedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion.insert(
                 id: id,
@@ -13568,6 +13943,8 @@ class $$ChatMessagesTableTableManager
                 voiceDurationMs: voiceDurationMs,
                 groupId: groupId,
                 editedAt: editedAt,
+                isPinned: isPinned,
+                pinnedAt: pinnedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -13602,6 +13979,164 @@ typedef $$ChatMessagesTableProcessedTableManager =
         BaseReferences<_$AppDatabase, $ChatMessagesTable, ChatMessageRow>,
       ),
       ChatMessageRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ChatThreadPinsTableCreateCompanionBuilder =
+    ChatThreadPinsCompanion Function({
+      required String threadKey,
+      required DateTime pinnedAt,
+      Value<int> rowid,
+    });
+typedef $$ChatThreadPinsTableUpdateCompanionBuilder =
+    ChatThreadPinsCompanion Function({
+      Value<String> threadKey,
+      Value<DateTime> pinnedAt,
+      Value<int> rowid,
+    });
+
+class $$ChatThreadPinsTableFilterComposer
+    extends Composer<_$AppDatabase, $ChatThreadPinsTable> {
+  $$ChatThreadPinsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get threadKey => $composableBuilder(
+    column: $table.threadKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get pinnedAt => $composableBuilder(
+    column: $table.pinnedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ChatThreadPinsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChatThreadPinsTable> {
+  $$ChatThreadPinsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get threadKey => $composableBuilder(
+    column: $table.threadKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get pinnedAt => $composableBuilder(
+    column: $table.pinnedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ChatThreadPinsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChatThreadPinsTable> {
+  $$ChatThreadPinsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get threadKey =>
+      $composableBuilder(column: $table.threadKey, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get pinnedAt =>
+      $composableBuilder(column: $table.pinnedAt, builder: (column) => column);
+}
+
+class $$ChatThreadPinsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ChatThreadPinsTable,
+          ChatThreadPinRow,
+          $$ChatThreadPinsTableFilterComposer,
+          $$ChatThreadPinsTableOrderingComposer,
+          $$ChatThreadPinsTableAnnotationComposer,
+          $$ChatThreadPinsTableCreateCompanionBuilder,
+          $$ChatThreadPinsTableUpdateCompanionBuilder,
+          (
+            ChatThreadPinRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ChatThreadPinsTable,
+              ChatThreadPinRow
+            >,
+          ),
+          ChatThreadPinRow,
+          PrefetchHooks Function()
+        > {
+  $$ChatThreadPinsTableTableManager(
+    _$AppDatabase db,
+    $ChatThreadPinsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChatThreadPinsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChatThreadPinsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ChatThreadPinsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> threadKey = const Value.absent(),
+                Value<DateTime> pinnedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ChatThreadPinsCompanion(
+                threadKey: threadKey,
+                pinnedAt: pinnedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String threadKey,
+                required DateTime pinnedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ChatThreadPinsCompanion.insert(
+                threadKey: threadKey,
+                pinnedAt: pinnedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ChatThreadPinsTable, ChatThreadPinRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ChatThreadPinsTable,
+                    ChatThreadPinRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ChatThreadPinsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ChatThreadPinsTable,
+      ChatThreadPinRow,
+      $$ChatThreadPinsTableFilterComposer,
+      $$ChatThreadPinsTableOrderingComposer,
+      $$ChatThreadPinsTableAnnotationComposer,
+      $$ChatThreadPinsTableCreateCompanionBuilder,
+      $$ChatThreadPinsTableUpdateCompanionBuilder,
+      (
+        ChatThreadPinRow,
+        BaseReferences<_$AppDatabase, $ChatThreadPinsTable, ChatThreadPinRow>,
+      ),
+      ChatThreadPinRow,
       PrefetchHooks Function()
     >;
 typedef $$TotpEntriesTableCreateCompanionBuilder =
@@ -15795,6 +16330,8 @@ class $AppDatabaseManager {
       $$PasswordHistoriesTableTableManager(_db, _db.passwordHistories);
   $$ChatMessagesTableTableManager get chatMessages =>
       $$ChatMessagesTableTableManager(_db, _db.chatMessages);
+  $$ChatThreadPinsTableTableManager get chatThreadPins =>
+      $$ChatThreadPinsTableTableManager(_db, _db.chatThreadPins);
   $$TotpEntriesTableTableManager get totpEntries =>
       $$TotpEntriesTableTableManager(_db, _db.totpEntries);
   $$PasskeyEntriesTableTableManager get passkeyEntries =>

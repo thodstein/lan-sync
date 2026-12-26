@@ -42,8 +42,36 @@ class ReceivedFile {
 /// Текст ошибки при отмене передачи пользователем.
 const String _transferCancelledMessage = 'Передача отменена';
 
+/// Человекочитаемая длительность тайм-аута для сообщений об ошибке.
+String _formatTransferTimeout(Duration duration) {
+  if (duration.inMinutes > 0) {
+    final seconds = duration.inSeconds % 60;
+    return seconds == 0
+        ? '${duration.inMinutes} мин'
+        : '${duration.inMinutes} мин $seconds с';
+  }
+  if (duration.inSeconds > 0) {
+    return '${duration.inSeconds} с';
+  }
+  return '${duration.inMilliseconds} мс';
+}
+
+/// Сообщает отправителю, что приём файла прекращён (отмена/таймаут/ошибка),
+/// чтобы он остановил отправку чанков и завершил свой RPC-обработчик.
+void _notifyPullCancelled(SecureConnection connection, String transferId) {
+  unawaited(
+    connection
+        .request(
+          'file_pull_cancel',
+          params: <String, dynamic>{'transferId': transferId},
+          timeout: const Duration(seconds: 3),
+        )
+        .then<void>((_) {}, onError: (Object _) {}),
+  );
+}
+
 /// Кооперативное управление одной передачей: пауза и отмена.
-class TransferControl {
+class TransferControl implements TransferCancelSignal {
   TransferControl({this.transferId});
 
   /// Идентификатор передачи (для диагностики).
@@ -51,12 +79,29 @@ class TransferControl {
   final Completer<void> _cancelCompleter = Completer<void>();
   bool _paused = false;
   bool _cancelled = false;
+  bool _timedOut = false;
+  String? _cancelReason;
   Completer<void>? _resumeCompleter;
 
   bool get isPaused => _paused;
+  @override
   bool get isCancelled => _cancelled;
 
+  /// Причина отмены (если задана), иначе используется стандартное сообщение.
+  String? get cancelReason => _cancelReason;
+
+  /// Отмена вызвана сторожевым таймером (таймаут), а не пользователем.
+  bool get isTimedOut => _timedOut;
+
+  /// Псевдоним [isTimedOut] для удобства проверок.
+  bool get timedOut => _timedOut;
+
+  /// Текст ошибки, которой завершатся ожидания при отмене.
+  @override
+  String get cancellationMessage => _cancelReason ?? _transferCancelledMessage;
+
   /// Завершается при отмене передачи (позволяет прервать ожидания).
+  @override
   Future<void> get whenCancelled => _cancelCompleter.future;
 
   /// Ставит передачу на паузу.
@@ -82,12 +127,15 @@ class TransferControl {
   }
 
   /// Отменяет передачу и снимает паузу, чтобы ожидающие не зависли.
-  void cancel() {
+  /// [reason] задаёт понятный текст ошибки (например, таймаут watchdog).
+  void cancel({String? reason, bool timedOut = false}) {
     if (_cancelled) {
       return;
     }
     _cancelled = true;
     _paused = false;
+    _cancelReason = reason;
+    _timedOut = timedOut;
     final completer = _resumeCompleter;
     _resumeCompleter = null;
     if (completer != null && !completer.isCompleted) {
@@ -108,9 +156,10 @@ class TransferControl {
   }
 
   /// Бросает [FileTransferException], если передача отменена.
+  @override
   void throwIfCancelled() {
     if (_cancelled) {
-      throw const FileTransferException(_transferCancelledMessage);
+      throw FileTransferException(cancellationMessage);
     }
   }
 }
@@ -139,6 +188,9 @@ class FileTransferSender {
       control.throwIfCancelled();
       await control.waitIfPaused();
       control.throwIfCancelled();
+    }
+    if (connection.isClosed) {
+      throw const LanHandshakeException('Соединение закрыто');
     }
     var alignedOffset = startOffset < 0 ? 0 : startOffset;
     alignedOffset = (alignedOffset ~/ chunkSize) * chunkSize;
@@ -183,6 +235,9 @@ class FileTransferSender {
           if (control != null) {
             control.throwIfCancelled();
             await control.waitIfPaused();
+          }
+          if (connection.isClosed) {
+            throw const LanHandshakeException('Соединение закрыто');
           }
           final blockOffset = block * safeBlockSize;
           final blockLength = math.min(safeBlockSize, size - blockOffset);
@@ -231,6 +286,9 @@ class FileTransferSender {
           await control.waitIfPaused();
           control.throwIfCancelled();
         }
+        if (connection.isClosed) {
+          throw const LanHandshakeException('Соединение закрыто');
+        }
         await raf.setPosition(range.offset);
         final bytes = await raf.read(range.length);
         if (bytes.length != range.length) {
@@ -269,7 +327,7 @@ class FileTransferSender {
             }
           }
         }
-        await connection.sendChunkFrame(header, payload);
+        await connection.sendChunkFrame(header, payload, control: control);
         bytesSent += bytes.length;
         final done = useDelta
             ? (bytesReused + bytesSent).clamp(0, size)
@@ -303,6 +361,11 @@ class FileTransferReceiver {
   /// При превышении приём завершается ошибкой, чтобы не копить данные бесконечно.
   static int maxPausedBufferBytes = 32 * 1024 * 1024;
 
+  /// Тайм-аут простоя приёма по умолчанию: если отправитель не присылает
+  /// данные/прогресс дольше этого времени (и передача не на паузе), приём
+  /// завершается ошибкой, а `.part` остаётся для докачки.
+  static const Duration defaultIdleTimeout = Duration(minutes: 5);
+
   static Future<ReceivedFile> receive({
     required SecureConnection connection,
     required CryptoService crypto,
@@ -318,6 +381,7 @@ class FileTransferReceiver {
     bool compress = true,
     int deltaBlockSize = defaultDeltaBlockSize,
     bool adaptiveChunk = false,
+    Duration idleTimeout = defaultIdleTimeout,
     Future<void> Function()? beforeFinalize,
     void Function(
       int receivedBytes,
@@ -357,6 +421,7 @@ class FileTransferReceiver {
           deltaBlockSize: deltaBlockSize,
           useDelta: true,
           adaptiveChunk: adaptiveChunk,
+          idleTimeout: idleTimeout,
           beforeFinalize: beforeFinalize,
           onProgress: onProgress,
           control: control,
@@ -364,7 +429,8 @@ class FileTransferReceiver {
       } on FileTransferException catch (error) {
         if (control?.isCancelled == true ||
             error.message == _transferCancelledMessage ||
-            error.message.contains('Буфер паузы переполнен')) {
+            error.message.contains('Буфер паузы переполнен') ||
+            error.message.contains('Таймаут приёма файла')) {
           rethrow;
         }
         // Дельта не сошлась по контрольной сумме — .part удалён, повторяем
@@ -391,6 +457,7 @@ class FileTransferReceiver {
       deltaBlockSize: deltaBlockSize,
       useDelta: false,
       adaptiveChunk: adaptiveChunk,
+      idleTimeout: idleTimeout,
       beforeFinalize: beforeFinalize,
       onProgress: onProgress,
       control: control,
@@ -412,6 +479,7 @@ class FileTransferReceiver {
     required int deltaBlockSize,
     required bool useDelta,
     required bool adaptiveChunk,
+    required Duration idleTimeout,
     Future<void> Function()? beforeFinalize,
     void Function(
       int receivedBytes,
@@ -484,13 +552,134 @@ class FileTransferReceiver {
     final abortProcess = Completer<void>();
     var processingFrames = false;
     StreamSubscription<ChunkFrame>? subscription;
+    Future<void>? subscriptionCancelFuture;
+    var closingSubscription = false;
+    var responseReceived = false;
+    var requestStarted = false;
+    var rafClosed = false;
+    Timer? idleTimer;
+    var pausedWhileIdle = false;
+    Completer<void>? drainCompleter;
+
+    void completeAbort() {
+      if (!abortProcess.isCompleted) {
+        abortProcess.complete();
+      }
+    }
+
+    void wakeDrain() {
+      final completer = drainCompleter;
+      drainCompleter = null;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+    }
+
+    Future<void> closeRaf() async {
+      if (rafClosed) {
+        return;
+      }
+      rafClosed = true;
+      try {
+        await raf.flush();
+        await raf.close();
+      } catch (_) {}
+    }
+
+    Future<void> cancelSubscription() {
+      final existing = subscriptionCancelFuture;
+      if (existing != null) {
+        return existing;
+      }
+      final sub = subscription;
+      if (sub == null) {
+        return Future<void>.value();
+      }
+      closingSubscription = true;
+      final future = () async {
+        try {
+          await sub.cancel();
+        } catch (_) {}
+      }();
+      subscriptionCancelFuture = future;
+      return future;
+    }
+
+    Future<void> deletePartIfDelta() async {
+      if (!useDelta) {
+        return;
+      }
+      try {
+        if (await partFile.exists()) {
+          await partFile.delete();
+        }
+      } catch (_) {}
+    }
+
+    void cancelIdleTimer() {
+      idleTimer?.cancel();
+      idleTimer = null;
+    }
+
+    void failChunk(String message) {
+      if (chunkError != null) {
+        return;
+      }
+      chunkError = message;
+      pendingFrames.clear();
+      pendingBytes = 0;
+      completeAbort();
+      wakeDrain();
+      cancelIdleTimer();
+      unawaited(cancelSubscription());
+    }
+
+    void scheduleIdleTimeout(Duration delay) {
+      idleTimer = Timer(delay, () {
+        idleTimer = null;
+        if (responseReceived || chunkError != null) {
+          return;
+        }
+        if (control?.isPaused == true) {
+          // Время паузы не считается простоем: проверяем снятие паузы
+          // короткими тиками и после возобновления запускаем полный таймаут.
+          pausedWhileIdle = true;
+          final poll = idleTimeout < const Duration(milliseconds: 100)
+              ? idleTimeout
+              : const Duration(milliseconds: 100);
+          scheduleIdleTimeout(poll);
+          return;
+        }
+        if (pausedWhileIdle) {
+          pausedWhileIdle = false;
+          scheduleIdleTimeout(idleTimeout);
+          return;
+        }
+        failChunk(
+          'Таймаут приёма файла: нет данных '
+          '${_formatTransferTimeout(idleTimeout)}',
+        );
+      });
+    }
+
+    void armIdleTimer() {
+      cancelIdleTimer();
+      pausedWhileIdle = false;
+      if (responseReceived ||
+          chunkError != null ||
+          idleTimeout <= Duration.zero ||
+          control?.isPaused == true) {
+        return;
+      }
+      scheduleIdleTimeout(idleTimeout);
+    }
 
     Future<void> handleFrame(ChunkFrame frame) async {
       if (chunkError != null) {
         return;
       }
       if (frame.sha256 != expectedSha256) {
-        chunkError = 'SHA-256 в заголовке чанка не совпадает с ожидаемым';
+        failChunk('SHA-256 в заголовке чанка не совпадает с ожидаемым');
         return;
       }
       var payload = frame.data;
@@ -505,7 +694,7 @@ class FileTransferReceiver {
             payload = decompressChunk(frame.data);
           }
         } catch (_) {
-          chunkError ??= 'Не удалось распаковать сжатый чанк';
+          failChunk('Не удалось распаковать сжатый чанк');
           return;
         }
         if (chunkError != null) {
@@ -514,7 +703,7 @@ class FileTransferReceiver {
       }
       final declaredLength = (frame.header['length'] as num?)?.toInt();
       if (declaredLength != null && declaredLength != payload.length) {
-        chunkError = 'Длина чанка не совпадает с заголовком';
+        failChunk('Длина чанка не совпадает с заголовком');
         return;
       }
       if (useDelta) {
@@ -523,14 +712,14 @@ class FileTransferReceiver {
           deltaTotalBytes = headerTotal;
         }
         if (frame.offset < 0 || frame.offset + payload.length > expectedSize) {
-          chunkError = 'Чанк дельты выходит за пределы файла';
+          failChunk('Чанк дельты выходит за пределы файла');
           return;
         }
         try {
           raf.setPositionSync(frame.offset);
           raf.writeFromSync(payload);
         } catch (error) {
-          chunkError = 'Ошибка записи .part: $error';
+          failChunk('Ошибка записи .part: $error');
           return;
         }
         deltaWireBytes += payload.length;
@@ -551,23 +740,26 @@ class FileTransferReceiver {
           final speed = seconds > 0 ? deltaWireBytes / seconds : 0.0;
           onProgress(virtualReceived, expectedSize, speed);
         }
+        armIdleTimer();
         return;
       }
       if (frame.offset != receivedBytes) {
-        chunkError =
-            'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes';
+        failChunk(
+          'Неожиданное смещение чанка: ${frame.offset}, ожидалось $receivedBytes',
+        );
         return;
       }
       try {
         raf.writeFromSync(payload);
       } catch (error) {
-        chunkError = 'Ошибка записи .part: $error';
+        failChunk('Ошибка записи .part: $error');
         return;
       }
       receivedBytes += payload.length;
       if (receivedBytes > expectedSize) {
-        chunkError =
-            'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)';
+        failChunk(
+          'Получено больше данных, чем ожидалось ($receivedBytes > $expectedSize)',
+        );
         return;
       }
       final nowMicros = stopwatch.elapsedMicroseconds;
@@ -579,6 +771,7 @@ class FileTransferReceiver {
         final speed = seconds > 0 ? receivedBytes / seconds : 0.0;
         onProgress(receivedBytes, expectedSize, speed);
       }
+      armIdleTimer();
     }
 
     Future<void> processFrames() async {
@@ -588,14 +781,16 @@ class FileTransferReceiver {
       processingFrames = true;
       try {
         while (pendingFrames.isNotEmpty) {
-          if (chunkError != null) {
+          if (chunkError != null || abortProcess.isCompleted) {
             pendingFrames.clear();
             pendingBytes = 0;
             break;
           }
           if (control != null) {
             try {
-              control.throwIfCancelled();
+              if (control.isPaused) {
+                cancelIdleTimer();
+              }
               await Future.any<void>(<Future<void>>[
                 control.waitIfPaused(),
                 abortProcess.future,
@@ -606,10 +801,16 @@ class FileTransferReceiver {
                 break;
               }
               control.throwIfCancelled();
+              if (chunkError != null) {
+                pendingFrames.clear();
+                pendingBytes = 0;
+                break;
+              }
+              if (!responseReceived && !control.isPaused) {
+                armIdleTimer();
+              }
             } on FileTransferException catch (error) {
-              chunkError ??= error.message;
-              pendingFrames.clear();
-              pendingBytes = 0;
+              failChunk(error.message);
               break;
             }
           }
@@ -618,37 +819,83 @@ class FileTransferReceiver {
           if (pendingBytes < 0) {
             pendingBytes = 0;
           }
+          // Обработка кадра — это прогресс: не считаем её простоем, пока
+          // выполняется запись/распаковка.
+          cancelIdleTimer();
           await handleFrame(frame);
+          if (chunkError != null) {
+            break;
+          }
         }
       } finally {
         processingFrames = false;
-        if (pendingFrames.isNotEmpty && chunkError == null) {
+        if (pendingFrames.isNotEmpty &&
+            chunkError == null &&
+            !abortProcess.isCompleted) {
           unawaited(processFrames());
+        } else {
+          wakeDrain();
         }
       }
     }
 
+    Future<void> waitFramesDrained() async {
+      while (processingFrames || pendingFrames.isNotEmpty) {
+        if (chunkError != null || abortProcess.isCompleted) {
+          break;
+        }
+        if (control != null && control.isCancelled) {
+          failChunk(control.cancellationMessage);
+          break;
+        }
+        final completer = Completer<void>();
+        drainCompleter = completer;
+        await Future.any<void>(<Future<void>>[
+          completer.future,
+          abortProcess.future,
+          if (control != null) control.whenCancelled,
+        ]);
+        if (identical(drainCompleter, completer)) {
+          drainCompleter = null;
+        }
+        if (chunkError != null || abortProcess.isCompleted) {
+          break;
+        }
+        if (control != null && control.isCancelled) {
+          failChunk(control.cancellationMessage);
+          break;
+        }
+      }
+    }
+
+    Future<void> cleanupAborted() async {
+      pendingFrames.clear();
+      pendingBytes = 0;
+      completeAbort();
+      wakeDrain();
+      cancelIdleTimer();
+      await cancelSubscription();
+      await closeRaf();
+      await deletePartIfDelta();
+    }
+
     subscription = connection.incomingChunks.listen(
       (frame) {
-        if (frame.transferId != transferId) {
-          return;
-        }
-        if (chunkError != null) {
+        if (frame.transferId != transferId || chunkError != null) {
           return;
         }
         final paused = control?.isPaused == true;
+        if (paused) {
+          cancelIdleTimer();
+        } else {
+          armIdleTimer();
+        }
         pendingFrames.add(frame);
         pendingBytes += frame.data.length;
         if (paused && pendingBytes > maxPausedBufferBytes) {
           // Буфер паузы переполнен: не копим кадры бесконечно, а завершаем
           // приём ошибкой (абонент должен снять паузу/повторить передачу).
-          chunkError = 'Буфер паузы переполнен — передача остановлена';
-          pendingFrames.clear();
-          pendingBytes = 0;
-          if (!abortProcess.isCompleted) {
-            abortProcess.complete();
-          }
-          unawaited(subscription?.cancel());
+          failChunk('Буфер паузы переполнен — передача остановлена');
           return;
         }
         if (!processingFrames) {
@@ -656,26 +903,25 @@ class FileTransferReceiver {
         }
       },
       onError: (Object error) {
-        chunkError ??= 'Ошибка потока чанков: $error';
+        failChunk('Ошибка потока чанков: $error');
+      },
+      onDone: () {
+        if (closingSubscription || responseReceived) {
+          return;
+        }
+        failChunk('Соединение закрыто до завершения приёма файла');
       },
     );
+    armIdleTimer();
 
     if (control != null) {
       try {
         control.throwIfCancelled();
         await control.waitIfPaused();
         control.throwIfCancelled();
+        armIdleTimer();
       } on FileTransferException {
-        await subscription.cancel();
-        try {
-          await raf.flush();
-          await raf.close();
-        } catch (_) {}
-        if (useDelta) {
-          try {
-            await partFile.delete();
-          } catch (_) {}
-        }
+        await cleanupAborted();
         rethrow;
       }
     }
@@ -699,78 +945,72 @@ class FileTransferReceiver {
         },
         timeout: null,
       );
-      if (control == null) {
-        result = await requestFuture;
-      } else {
-        // Поздняя ошибка requestFuture после гонки не должна стать unhandled.
-        unawaited(requestFuture.then<void>((_) {}, onError: (Object _) {}));
-        result = await Future.any<Map<String, dynamic>>(
-          <Future<Map<String, dynamic>>>[
-            requestFuture,
+      requestStarted = true;
+      // Поздняя ошибка requestFuture после гонки не должна стать unhandled.
+      unawaited(requestFuture.then<void>((_) {}, onError: (Object _) {}));
+      result = await Future.any<Map<String, dynamic>>(
+        <Future<Map<String, dynamic>>>[
+          requestFuture,
+          abortProcess.future.then<Map<String, dynamic>>((_) {
+            throw FileTransferException(chunkError ?? 'Приём файла прерван');
+          }),
+          if (control != null)
             control.whenCancelled.then<Map<String, dynamic>>((_) {
-              throw const FileTransferException(_transferCancelledMessage);
+              throw FileTransferException(control.cancellationMessage);
             }),
-            abortProcess.future.then<Map<String, dynamic>>((_) {
-              throw FileTransferException(chunkError ?? 'Приём файла прерван');
-            }),
-          ],
-        );
-      }
+        ],
+      );
+      responseReceived = true;
+      cancelIdleTimer();
     } catch (_) {
-      // Обрыв соединения или отмена: оставляем .part для докачки при следующем запуске.
-      pendingFrames.clear();
-      pendingBytes = 0;
-      if (!abortProcess.isCompleted) {
-        abortProcess.complete();
-      }
-      await subscription.cancel();
-      try {
-        await raf.flush();
-        await raf.close();
-      } catch (_) {}
-      if (useDelta) {
-        try {
-          await partFile.delete();
-        } catch (_) {}
+      // Обрыв соединения, таймаут или отмена: сохраняем обычный .part для
+      // докачки (дельту удаляем) и просим отправителя прекратить передачу.
+      await cleanupAborted();
+      if (requestStarted && !connection.isClosed) {
+        _notifyPullCancelled(connection, transferId);
       }
       rethrow;
     }
 
     if (control != null && chunkError == null) {
-      if (control.isPaused) {
-        try {
-          await control.waitIfPaused();
-        } on FileTransferException catch (error) {
-          chunkError ??= error.message;
+      try {
+        if (control.isPaused) {
+          await Future.any<void>(<Future<void>>[
+            control.waitIfPaused(),
+            abortProcess.future,
+          ]);
+          if (!abortProcess.isCompleted) {
+            control.throwIfCancelled();
+          }
+        } else {
+          control.throwIfCancelled();
         }
+      } on FileTransferException catch (error) {
+        failChunk(error.message);
+      }
+      if (control.isCancelled && chunkError == null) {
+        failChunk(control.cancellationMessage);
       }
     }
-    while (processingFrames || pendingFrames.isNotEmpty) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    await subscription.cancel();
-    try {
-      await raf.flush();
-      await raf.close();
-    } catch (_) {}
+    await waitFramesDrained();
+    await cancelSubscription();
+    cancelIdleTimer();
+    await closeRaf();
 
     if (chunkError != null) {
-      if (useDelta) {
-        try {
-          await partFile.delete();
-        } catch (_) {}
-      }
+      await deletePartIfDelta();
       throw FileTransferException(chunkError!);
     }
     if (control != null) {
-      control.throwIfCancelled();
+      try {
+        control.throwIfCancelled();
+      } on FileTransferException {
+        await deletePartIfDelta();
+        rethrow;
+      }
     }
     if (result['ok'] != true) {
-      if (useDelta) {
-        try {
-          await partFile.delete();
-        } catch (_) {}
-      }
+      await deletePartIfDelta();
       throw FileTransferException(
         'Отправитель не подтвердил передачу: ${result['error'] ?? result}',
       );
@@ -783,11 +1023,7 @@ class FileTransferReceiver {
     }
     final actualLength = await partFile.exists() ? await partFile.length() : -1;
     if (actualLength != expectedSize) {
-      if (useDelta) {
-        try {
-          await partFile.delete();
-        } catch (_) {}
-      }
+      await deletePartIfDelta();
       throw FileTransferException(
         'Размер собранного файла ($actualLength) не совпадает с ожидаемым ($expectedSize)',
       );
