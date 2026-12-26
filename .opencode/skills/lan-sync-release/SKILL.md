@@ -37,7 +37,9 @@ git push origin main
 ```
 
 Ожидай `No issues found!`, `l10n_scan` без замечаний и прохождение гейта
-покрытия бизнес-логики ≥60%. Локальный `flutter test` без MSVC/SQLCipher
+покрытия ≥60% по исходному коду без сгенерированных `*.g.dart` и по
+бизнес-логике (сырой lcov включая `app_database.g.dart` — справочно).
+Локальный `flutter test` без MSVC/SQLCipher
 не работает (обходной путь для проверки без нативной сборки описан в
 `docs/DEV_SETUP.md`); в этом случае тесты идут в CI. Секреты
 `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` опциональны: без них

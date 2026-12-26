@@ -95,8 +95,14 @@ location = /health {
 - Два экземпляра приложения с включённым relay и одинаковым URL;
 - один экземпляр ждёт `self`/`peer` в комнате, второй подключается — кадры
   идут через relay, в журнале приложения появляется соединение;
-- `test/relay_server_test.dart` проверяет loopback-сценарий: `/health`,
-  `/metrics`, валидацию параметров, pairing/пересылку и лимит кадра;
+- `test/relay_server_test.dart` проверяет loopback-сценарии: `/health`,
+  `/metrics`, валидацию параметров, pairing/пересылку, лимит кадра 1009,
+  лимит комнат `maxRooms` (HTTP 503 + `rejected_total{reason="too_many_rooms"}`),
+  очистку комнаты и `activeConnections` при обрыве ожидающего сокета, а также
+  нагрузочный сценарий 12 пар × 4 кадра с проверкой счётчиков
+  `frames_forwarded_total`/`connections_total`; закрытие сокета учитывается
+  по `onDone`/`onError` потока (а не только по `socket.done`), поэтому
+  одновременное закрытие пар не оставляет «зависших» соединений;
 - `test/v2_features_test.dart` — туннель `RelayTunnelService` поверх relay;
 - relay не должен логировать содержимое кадров и токены — только факт
   подключения/ожидания комнаты.

@@ -74,17 +74,34 @@ jobs:
           keyPassword=$ANDROID_KEY_PASSWORD
           EOF
 
-      - name: Build universal release APK
-        run: >-
-          flutter build apk --release
-          --dart-define=APP_VERSION=${{ steps.version.outputs.version }}
-          --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
-
-      - name: Build split release APKs (per-ABI)
-        run: >-
-          flutter build apk --release --split-per-abi
-          --dart-define=APP_VERSION=${{ steps.version.outputs.version }}
-          --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
+      - name: Build release APKs (universal + split-per-abi, retry on Maven 429)
+        shell: bash
+        run: |
+          build_apk_with_retry() {
+            local label="$1"
+            shift
+            for attempt in 1 2 3 4; do
+              echo "::group::flutter build apk $label (attempt $attempt/4)"
+              if flutter build apk --release "$@"; then
+                echo "::endgroup::"
+                return 0
+              fi
+              echo "::endgroup::"
+              if [ "$attempt" -eq 4 ]; then
+                echo "::error::Сборка APK ($label) не удалась после 4 попыток (сеть/Maven Central)."
+                return 1
+              fi
+              delay=$((attempt * 20))
+              echo "Сборка $label не удалась (возможен HTTP 429), повтор через ${delay}с..."
+              sleep "$delay"
+            done
+          }
+          build_apk_with_retry universal \
+            --dart-define=APP_VERSION=${{ steps.version.outputs.version }} \
+            --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
+          build_apk_with_retry split --split-per-abi \
+            --dart-define=APP_VERSION=${{ steps.version.outputs.version }} \
+            --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
 
       - name: Prepare Android artifacts
         run: |

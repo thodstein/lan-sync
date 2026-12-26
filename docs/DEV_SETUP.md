@@ -38,11 +38,15 @@ dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 
 ## Покрытие тестами
 
-`dart tool/coverage_summary.dart` печатает общий процент по `lcov.info` и
-процент по бизнес-логике без UI и сгенерированного `app_database.g.dart`.
-CI-гейт `tool/coverage_gate.dart` требует не менее 60% покрытия
-бизнес-логики; общий процент отслеживается в сводке CI и повышается
-виджет-тестами (`test/ui_*_v35_test.dart`, `test/helpers/test_services.dart`).
+`dart tool/coverage_summary.dart` печатает три показателя по `lcov.info`:
+покрытие исходного кода без сгенерированных `*.g.dart`, сырой lcov (включая
+`app_database.g.dart`) и покрытие бизнес-логики без `lib/ui` и `*.g.dart`.
+CI-гейт `tool/coverage_gate.dart` требует не менее 60% **для обоих**
+контролируемых показателей — исходного кода без `*.g.dart` и бизнес-логики;
+сырой процент включая сгенерированный Drift-код выводится справочно.
+Покрытие повышается виджет-тестами (`test/ui_*_v35_test.dart`,
+`test/ui_coverage_v36_test.dart`, `test/ui_sections_v36_test.dart`,
+`test/helpers/test_services.dart`) и сервисными/loopback-тестами.
 
 ## Без MSVC
 
@@ -60,5 +64,6 @@ SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspe
 - `docs/PLAN.md` — план развития и статус пунктов.
 - `docs/UPDATES.md` — автообновление, зеркала, подпись и ротация ключа.
 - `docs/RELAY.md` — relay-сервер, TLS, мониторинг.
+- `docs/WINDOWS_SIGNING.md` — Authenticode/MSIX, сертификат и SmartScreen.
 - `docs/E2E_CHECKLIST.md` — ручной E2E-чек-лист Windows+Android.
 - `docs/THREAT_MODEL.md` — модель угроз.

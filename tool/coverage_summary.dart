@@ -23,15 +23,21 @@ class CoverageStats {
       functionsFound > 0 ? functionsHit / functionsFound * 100 : 0;
 
   String format({String prefix = 'Coverage'}) {
+    final functions = functionsFound > 0
+        ? ', функции $functionsHit/$functionsFound '
+              '(${functionPercent.toStringAsFixed(1)}%)'
+        : '';
     return '$prefix: $files файлов, строки $linesHit/$linesFound '
-        '(${linePercent.toStringAsFixed(1)}%), функции $functionsHit/$functionsFound '
-        '(${functionPercent.toStringAsFixed(1)}%)';
+        '(${linePercent.toStringAsFixed(1)}%)$functions';
   }
 }
 
+bool _isGeneratedFile(String path) =>
+    path.replaceAll('\\', '/').endsWith('.g.dart');
+
 bool _isBusinessLogicFile(String path) {
   final normalized = path.replaceAll('\\', '/');
-  if (normalized.endsWith('.g.dart')) {
+  if (_isGeneratedFile(normalized)) {
     return false;
   }
   if (normalized.startsWith('lib/ui/') || normalized.contains('/lib/ui/')) {
@@ -40,8 +46,13 @@ bool _isBusinessLogicFile(String path) {
   return normalized.startsWith('lib/') || normalized.contains('/lib/');
 }
 
-/// Читает lcov.info; при [businessOnly] исключает UI и сгенерированный код.
-CoverageStats? loadCoverage(String path, {bool businessOnly = false}) {
+/// Читает lcov.info; при [businessOnly] исключает UI и сгенерированный код,
+/// при [excludeGenerated] — только сгенерированные `*.g.dart`.
+CoverageStats? loadCoverage(
+  String path, {
+  bool businessOnly = false,
+  bool excludeGenerated = false,
+}) {
   final file = File(path);
   if (!file.existsSync()) {
     print('Coverage: файл $path не найден');
@@ -58,7 +69,9 @@ CoverageStats? loadCoverage(String path, {bool businessOnly = false}) {
     final line = raw.trim();
     if (line.startsWith('SF:')) {
       currentFile = line.substring(3);
-      skipCurrent = businessOnly && !_isBusinessLogicFile(currentFile);
+      skipCurrent =
+          (businessOnly && !_isBusinessLogicFile(currentFile)) ||
+          (!businessOnly && excludeGenerated && _isGeneratedFile(currentFile));
       if (!skipCurrent) {
         files++;
       }
@@ -90,7 +103,15 @@ void main(List<String> args) {
   if (overall == null) {
     return;
   }
-  print(overall.format());
+  final source = loadCoverage(path, excludeGenerated: true);
+  if (source != null) {
+    print(
+      source.format(
+        prefix: 'Coverage (исходный код без сгенерированных *.g.dart)',
+      ),
+    );
+  }
+  print(overall.format(prefix: 'Coverage (сырой lcov, включая *.g.dart)'));
   final business = loadCoverage(path, businessOnly: true);
   if (business != null) {
     print(
