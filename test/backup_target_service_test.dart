@@ -330,6 +330,31 @@ BackupTargetConfig _s3Config(
 Map<String, dynamic> _envelope(String rawContent) =>
     Map<String, dynamic>.from(jsonDecode(rawContent) as Map);
 
+const String _sftpFingerprint =
+    'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU';
+
+BackupTargetConfig _sftpConfig(
+  String id, {
+  String name = 'SFTP NAS',
+  bool enabled = true,
+  String remotePath = 'backups',
+  String username = 'alice',
+  BackupTargetAuthType authType = BackupTargetAuthType.basic,
+  String hostKeyFingerprint = _sftpFingerprint,
+}) {
+  return BackupTargetConfig(
+    id: id,
+    kind: BackupTargetKind.sftp,
+    name: name,
+    enabled: enabled,
+    endpoint: 'sftp://nas.example.com:2222',
+    remotePath: remotePath,
+    username: username,
+    authType: authType,
+    hostKeyFingerprint: hostKeyFingerprint,
+  );
+}
+
 /// Минимальный loopback WebDAV-сервер для интеграционного теста.
 class _TinyWebDavServer {
   late HttpServer server;
@@ -541,7 +566,7 @@ void main() {
         jsonEncode(<dynamic>[
           json,
           'garbage',
-          <String, dynamic>{'id': 'zzzzzzzzzzzzzzzz', 'kind': 'sftp'},
+          <String, dynamic>{'id': 'zzzzzzzzzzzzzzzz', 'kind': 'ftp'},
           json,
         ]),
       );
@@ -1635,6 +1660,261 @@ void main() {
         }
       },
     );
+  });
+
+  group('BackupTargetService: SFTP', () {
+    test('пароль, приватный ключ и парольная фраза: хранение, смена авторизации и очистка', () async {
+      final h = await _createHarness();
+      try {
+        const rawPassword = '  ssh pass with spaces  ';
+        await h.service.saveTarget(
+          _sftpConfig(_idA),
+          secrets: const <String, String?>{'password': rawPassword},
+        );
+        var targets = await h.service.loadTargets();
+        expect(targets.single.kind, BackupTargetKind.sftp);
+        expect(targets.single.hostKeyFingerprint, _sftpFingerprint);
+        final rawKv = await h.db.getKv(backupTargetsKvKey);
+        expect(rawKv, isNot(contains(rawPassword.trim())));
+        expect(rawKv, isNot(contains('privateKey')));
+        expect(
+          await h.secretStore.read(
+            backupTargetSecretStoreKey(_idA, BackupTargetSecretFields.password),
+          ),
+          rawPassword,
+        );
+        expect(await h.service.hasRequiredSecrets(targets.single), isTrue);
+        final probe = await h.service.testTarget(_sftpConfig(_idA));
+        expect(probe.ok, isTrue);
+
+        // Приватный ключ и парольная фраза: ключ и фраза сохраняются,
+        // пароль и прочие секреты удаляются.
+        const pem =
+            '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----';
+        const passphrase = '  key pass phrase  ';
+        const keyConfig = BackupTargetConfig(
+          id: _idA,
+          kind: BackupTargetKind.sftp,
+          name: 'SFTP NAS',
+          endpoint: 'sftp://nas.example.com:2222',
+          remotePath: 'backups',
+          username: 'alice',
+          authType: BackupTargetAuthType.privateKey,
+          hostKeyFingerprint: _sftpFingerprint,
+        );
+        await h.service.saveTarget(
+          keyConfig,
+          secrets: const <String, String?>{
+            'privateKey': '  $pem  ',
+            'privateKeyPassphrase': passphrase,
+          },
+        );
+        expect(
+          await h.secretStore.read(
+            backupTargetSecretStoreKey(
+              _idA,
+              BackupTargetSecretFields.privateKey,
+            ),
+          ),
+          pem,
+        );
+        expect(
+          await h.secretStore.read(
+            backupTargetSecretStoreKey(
+              _idA,
+              BackupTargetSecretFields.privateKeyPassphrase,
+            ),
+          ),
+          passphrase,
+        );
+        expect(await h.service.hasSecret(_idA, 'password'), isFalse);
+        expect(await h.service.hasRequiredSecrets(keyConfig), isTrue);
+
+        // Повторное сохранение без секретов сохраняет ключ и фразу
+        // (фраза необязательна и не должна удаляться).
+        await h.service.saveTarget(
+          keyConfig.copyWith(name: 'SFTP NAS 2'),
+          secrets: const <String, String?>{
+            'privateKey': '',
+            'privateKeyPassphrase': '',
+          },
+        );
+        expect(
+          await h.secretStore.read(
+            backupTargetSecretStoreKey(
+              _idA,
+              BackupTargetSecretFields.privateKey,
+            ),
+          ),
+          pem,
+        );
+        expect(
+          await h.secretStore.read(
+            backupTargetSecretStoreKey(
+              _idA,
+              BackupTargetSecretFields.privateKeyPassphrase,
+            ),
+          ),
+          passphrase,
+        );
+
+        // Без ключа и без сохранённого пароля сохранение отклоняется.
+        await expectLater(
+          h.service.saveTarget(
+            keyConfig.copyWith(
+              id: _idB,
+              authType: BackupTargetAuthType.privateKey,
+            ),
+          ),
+          throwsA(
+            isA<BackupTargetException>()
+                .having((e) => e.kind, 'kind', BackupTargetErrorKind.validation)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('приватный ключ SSH'),
+                ),
+          ),
+        );
+        await expectLater(
+          h.service.saveTarget(_sftpConfig(_idA)),
+          throwsA(
+            isA<BackupTargetException>().having(
+              (e) => e.message,
+              'message',
+              contains('пароль'),
+            ),
+          ),
+        );
+
+        // Возврат к паролю: старые ключ и фраза удаляются.
+        await h.service.saveTarget(
+          _sftpConfig(_idA, name: 'SFTP NAS 3'),
+          secrets: const <String, String?>{'password': 'new-ssh-pass'},
+        );
+        expect(await h.service.hasSecret(_idA, 'privateKey'), isFalse);
+        expect(
+          await h.service.hasSecret(_idA, 'privateKeyPassphrase'),
+          isFalse,
+        );
+        targets = await h.service.loadTargets();
+        expect(targets.single.authType, BackupTargetAuthType.basic);
+        expect(targets.single.name, 'SFTP NAS 3');
+        expect(await h.service.hasRequiredSecrets(targets.single), isTrue);
+      } finally {
+        await h.dispose();
+      }
+    });
+
+    test('testTarget SFTP: черновик ключа/фразы, слияние с сохранённым и redaction', () async {
+      final h = await _createHarness();
+      try {
+        const pem =
+            '-----BEGIN OPENSSH PRIVATE KEY-----\nBBBB\n-----END OPENSSH PRIVATE KEY-----';
+        const savedPass = 'saved-key-passphrase';
+        final keyConfig = _sftpConfig(
+          _idA,
+          authType: BackupTargetAuthType.privateKey,
+        );
+        await h.service.saveTarget(
+          keyConfig,
+          secrets: const <String, String?>{
+            'privateKey': pem,
+            'privateKeyPassphrase': savedPass,
+          },
+        );
+        // Черновик передаёт только новую парольную фразу — ключ берётся из
+        // SecretStore.
+        final draftResult = await h.service.testTarget(
+          keyConfig,
+          draftSecrets: const <String, String?>{
+            'privateKeyPassphrase': 'new-pass',
+          },
+        );
+        expect(draftResult.ok, isTrue);
+        expect(h.factory.lastSecrets[_idA]?.privateKey, pem);
+        expect(h.factory.lastSecrets[_idA]?.privateKeyPassphrase, 'new-pass');
+
+        // Ошибка probe редактируется от парольной фразы и ключа.
+        final remote = h.factory.remote(_idA);
+        remote.failProbe = true;
+        remote.probeFailureMessage = 'Сбой подключения: $pem и $savedPass';
+        final failed = await h.service.testTarget(
+          keyConfig,
+          draftSecrets: const <String, String?>{
+            'privateKeyPassphrase': savedPass,
+          },
+        );
+        expect(failed.ok, isFalse);
+        expect(failed.message, contains('***'));
+        expect(failed.message, isNot(contains(savedPass)));
+        expect(failed.message, isNot(contains(pem)));
+        final status = (await h.service.targetStatuses()).single;
+        expect(status.probeOk, isFalse);
+        expect(status.lastError, contains('***'));
+        expect(status.lastError, isNot(contains(savedPass)));
+
+        // Черновик новой цели: пароль передаётся в адаптер, статус не создаётся.
+        final draftConfig = _sftpConfig(_idB, name: 'Новый SFTP');
+        final passwordDraft = await h.service.testTarget(
+          draftConfig,
+          draftSecrets: const <String, String?>{'password': 'draft-ssh-pass'},
+        );
+        expect(passwordDraft.ok, isTrue);
+        expect(h.factory.lastSecrets[_idB]?.password, 'draft-ssh-pass');
+        expect((await h.service.loadTargets()).length, 1);
+        expect(await h.service.targetStatuses(), hasLength(1));
+
+        // Без пароля для SFTP — validation-ошибка с понятным текстом.
+        final missing = await h.service.testTarget(_sftpConfig(_idC));
+        expect(missing.ok, isFalse);
+        expect(missing.kind, BackupTargetErrorKind.validation);
+        expect(missing.message, contains('пароль'));
+      } finally {
+        await h.dispose();
+      }
+    });
+
+    test('uploadBackup, список, проверка и восстановление для SFTP-цели', () async {
+      final h = await _createHarness();
+      try {
+        const pem =
+            '-----BEGIN OPENSSH PRIVATE KEY-----\nCCCC\n-----END OPENSSH PRIVATE KEY-----';
+        await h.service.saveTarget(
+          _sftpConfig(_idA, authType: BackupTargetAuthType.privateKey),
+          secrets: const <String, String?>{
+            'privateKey': pem,
+            'privateKeyPassphrase': 'pass-for-upload',
+          },
+        );
+        final bytes = Uint8List.fromList(
+          utf8.encode('{"format":"lsync-backup"}'),
+        );
+        final results = await h.service.uploadBackup(
+          fileName: _fileName,
+          bytes: bytes,
+        );
+        expect(results, hasLength(1));
+        expect(results.single.ok, isTrue);
+        final remote = h.factory.remote(_idA);
+        expect(remote.bytes[_fileName], bytes);
+        expect(remote.listCalls, greaterThanOrEqualTo(1));
+        final status = (await h.service.targetStatuses()).single;
+        expect(status.healthy, isTrue);
+        expect(status.remoteCount, 1);
+        expect(status.latestFileName, _fileName);
+        expect(h.factory.lastSecrets[_idA]?.privateKey, pem);
+        expect(
+          h.factory.lastSecrets[_idA]?.privateKeyPassphrase,
+          'pass-for-upload',
+        );
+
+        final listed = await h.service.listRemoteBackups(_idA);
+        expect(listed.map((file) => file.name), <String>[_fileName]);
+      } finally {
+        await h.dispose();
+      }
+    });
   });
 
   group('Интеграция createBackup + WebDAV loopback', () {

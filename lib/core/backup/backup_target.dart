@@ -1,4 +1,4 @@
-/// Внешние цели резервного копирования 3-2-1 2.0 (WebDAV и S3-совместимые):
+/// Внешние цели резервного копирования 3-2-1 2.0 (WebDAV, S3 и SFTP):
 /// модель конфигурации без секретов, статусы, очередь повторной отправки,
 /// ошибки без утечки секретов и константы KV/SecretStore.
 library;
@@ -35,20 +35,37 @@ class BackupTargetSecretFields {
   static const String secretAccessKey = 'secretAccessKey';
   static const String sessionToken = 'sessionToken';
 
+  /// Приватный ключ SSH в формате PEM (OpenSSH, PKCS#1 RSA или SEC1 EC).
+  static const String privateKey = 'privateKey';
+
+  /// Парольная фраза приватного ключа SSH (необязательна для ключей без шифрования).
+  static const String privateKeyPassphrase = 'privateKeyPassphrase';
+
   static const List<String> all = <String>[
     password,
     token,
     accessKeyId,
     secretAccessKey,
     sessionToken,
+    privateKey,
+    privateKeyPassphrase,
   ];
+
+  /// Секреты, для которых значимы пробелы и переводы строк (пароли и
+  /// парольные фразы): сохраняются и передаются без trim.
+  static bool isRaw(String field) =>
+      field == password || field == privateKeyPassphrase;
 }
 
-/// Тип внешней цели. SFTP в этой версии не поддерживается (нет SSH-пакета).
-enum BackupTargetKind { webdav, s3 }
+/// Тип внешней цели: WebDAV, S3-совместимое хранилище или SFTP (SSH).
+enum BackupTargetKind { webdav, s3, sftp }
 
-/// Тип авторизации WebDAV.
-enum BackupTargetAuthType { basic, bearer }
+/// Тип авторизации внешней цели.
+///
+/// Для WebDAV: [basic] (логин/пароль) и [bearer] (токен). Для SFTP: [basic]
+/// (логин/пароль SSH) и [privateKey] (приватный ключ SSH). Для S3 не
+/// используется — применяется подпись SigV4.
+enum BackupTargetAuthType { basic, bearer, privateKey }
 
 /// Шаблон имени файла резервной копии LAN Sync.
 final RegExp backupFileNameRegExp = RegExp(
@@ -141,6 +158,8 @@ class BackupTargetSecrets {
     this.accessKeyId,
     this.secretAccessKey,
     this.sessionToken,
+    this.privateKey,
+    this.privateKeyPassphrase,
   });
 
   final String? password;
@@ -148,6 +167,8 @@ class BackupTargetSecrets {
   final String? accessKeyId;
   final String? secretAccessKey;
   final String? sessionToken;
+  final String? privateKey;
+  final String? privateKeyPassphrase;
 
   static const BackupTargetSecrets empty = BackupTargetSecrets();
 
@@ -156,7 +177,9 @@ class BackupTargetSecrets {
       (token ?? '').isEmpty &&
       (accessKeyId ?? '').isEmpty &&
       (secretAccessKey ?? '').isEmpty &&
-      (sessionToken ?? '').isEmpty;
+      (sessionToken ?? '').isEmpty &&
+      (privateKey ?? '').isEmpty &&
+      (privateKeyPassphrase ?? '').isEmpty;
 
   String? valueOf(String field) {
     switch (field) {
@@ -170,6 +193,10 @@ class BackupTargetSecrets {
         return secretAccessKey;
       case BackupTargetSecretFields.sessionToken:
         return sessionToken;
+      case BackupTargetSecretFields.privateKey:
+        return privateKey;
+      case BackupTargetSecretFields.privateKeyPassphrase:
+        return privateKeyPassphrase;
       default:
         return null;
     }
@@ -193,11 +220,13 @@ class BackupTargetSecrets {
     accessKeyId,
     secretAccessKey,
     sessionToken,
+    privateKey,
+    privateKeyPassphrase,
   ];
 }
 
 /// Конфигурация внешней цели. Не содержит секретов (пароль/токен/ключи
-/// хранятся только в SecretStore).
+/// хранятся только в SecretStore); отпечаток ключа SFTP-сервера не секретен.
 class BackupTargetConfig {
   const BackupTargetConfig({
     required this.id,
@@ -212,6 +241,7 @@ class BackupTargetConfig {
     this.pathStyle = true,
     this.authType = BackupTargetAuthType.basic,
     this.allowInsecureHttp = false,
+    this.hostKeyFingerprint = '',
   });
 
   /// 16 hex-символов, стабильный идентификатор цели.
@@ -245,6 +275,10 @@ class BackupTargetConfig {
   /// Явное разрешение HTTP (небезопасно, только осознанно/для loopback).
   final bool allowInsecureHttp;
 
+  /// Отпечаток ключа SFTP-сервера в формате OpenSSH `SHA256:<base64>`
+  /// (не секрет). Обязателен для SFTP и проверяется при каждом подключении.
+  final String hostKeyFingerprint;
+
   /// Список обязательных секретов для цели.
   static List<String> requiredSecretFields(
     BackupTargetKind kind,
@@ -260,22 +294,60 @@ class BackupTargetConfig {
           BackupTargetSecretFields.accessKeyId,
           BackupTargetSecretFields.secretAccessKey,
         ];
+      case BackupTargetKind.sftp:
+        return authType == BackupTargetAuthType.privateKey
+            ? const <String>[BackupTargetSecretFields.privateKey]
+            : const <String>[BackupTargetSecretFields.password];
     }
   }
 
   List<String> get requiredSecrets => requiredSecretFields(kind, authType);
 
-  /// Человекочитаемые подписи полей секретов.
+  /// Все секреты, допустимые для цели (обязательные и необязательные).
+  /// Используется, чтобы не удалять парольную фразу приватного ключа SSH.
+  static List<String> allowedSecretFields(
+    BackupTargetKind kind,
+    BackupTargetAuthType authType,
+  ) {
+    switch (kind) {
+      case BackupTargetKind.webdav:
+        return authType == BackupTargetAuthType.bearer
+            ? const <String>[BackupTargetSecretFields.token]
+            : const <String>[BackupTargetSecretFields.password];
+      case BackupTargetKind.s3:
+        return const <String>[
+          BackupTargetSecretFields.accessKeyId,
+          BackupTargetSecretFields.secretAccessKey,
+          BackupTargetSecretFields.sessionToken,
+        ];
+      case BackupTargetKind.sftp:
+        return authType == BackupTargetAuthType.privateKey
+            ? const <String>[
+                BackupTargetSecretFields.privateKey,
+                BackupTargetSecretFields.privateKeyPassphrase,
+              ]
+            : const <String>[BackupTargetSecretFields.password];
+    }
+  }
+
+  List<String> get allowedSecrets => allowedSecretFields(kind, authType);
+
+  /// Человекочитаемые подписи полей секретов (в винительном падеже для
+  /// сообщений «Укажите …»).
   static String secretFieldLabel(String field) {
     switch (field) {
       case BackupTargetSecretFields.password:
-        return 'пароль WebDAV';
+        return 'пароль';
       case BackupTargetSecretFields.token:
-        return 'токен доступа WebDAV';
+        return 'токен доступа';
       case BackupTargetSecretFields.accessKeyId:
         return 'Access Key ID';
       case BackupTargetSecretFields.secretAccessKey:
         return 'Secret Access Key';
+      case BackupTargetSecretFields.privateKey:
+        return 'приватный ключ SSH';
+      case BackupTargetSecretFields.privateKeyPassphrase:
+        return 'парольную фразу приватного ключа';
       default:
         return field;
     }
@@ -304,6 +376,7 @@ class BackupTargetConfig {
     bool? pathStyle,
     BackupTargetAuthType? authType,
     bool? allowInsecureHttp,
+    String? hostKeyFingerprint,
   }) {
     return BackupTargetConfig(
       id: id ?? this.id,
@@ -318,6 +391,7 @@ class BackupTargetConfig {
       pathStyle: pathStyle ?? this.pathStyle,
       authType: authType ?? this.authType,
       allowInsecureHttp: allowInsecureHttp ?? this.allowInsecureHttp,
+      hostKeyFingerprint: hostKeyFingerprint ?? this.hostKeyFingerprint,
     );
   }
 
@@ -335,6 +409,7 @@ class BackupTargetConfig {
     'pathStyle': pathStyle,
     'authType': authType.name,
     'allowInsecureHttp': allowInsecureHttp,
+    'hostKeyFingerprint': hostKeyFingerprint,
   };
 
   /// Толерантный разбор JSON: неизвестные поля игнорируются, отсутствующие
@@ -355,7 +430,7 @@ class BackupTargetConfig {
     final rawAuth = _asString(json['authType']).toLowerCase();
     var authType = BackupTargetAuthType.basic;
     for (final value in BackupTargetAuthType.values) {
-      if (value.name == rawAuth) {
+      if (value.name.toLowerCase() == rawAuth) {
         authType = value;
         break;
       }
@@ -373,6 +448,7 @@ class BackupTargetConfig {
       pathStyle: _asBool(json['pathStyle'], fallback: true),
       authType: authType,
       allowInsecureHttp: _asBool(json['allowInsecureHttp'], fallback: false),
+      hostKeyFingerprint: _asString(json['hostKeyFingerprint']).trim(),
     );
   }
 
@@ -470,7 +546,41 @@ String normalizeBackupRemotePath(String raw) {
   ).sanitizedPath;
 }
 
-/// Нормализует конфигурацию (trim, путь папки, регион в нижнем регистре).
+final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+final RegExp _whitespace = RegExp(r'\s');
+final RegExp _s3RegionRegExp = RegExp(r'^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$');
+final RegExp _s3BucketRegExp = RegExp(r'^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$');
+final RegExp _sftpFingerprintRegExp = RegExp(r'^SHA256:[A-Za-z0-9+/]{43}$');
+
+/// Нормализует отпечаток ключа SFTP-сервера OpenSSH: префикс `SHA256:`
+/// в верхнем регистре, без паддинга `=` в конце base64.
+String normalizeBackupHostKeyFingerprint(String raw) {
+  var value = raw.trim();
+  if (value.length >= 7 && value.substring(0, 7).toLowerCase() == 'sha256:') {
+    var body = value.substring(7).trim();
+    while (body.endsWith('=')) {
+      body = body.substring(0, body.length - 1).trimRight();
+    }
+    value = 'SHA256:$body';
+  }
+  return value;
+}
+
+/// Проверяет формат OpenSSH SHA-256 отпечатка ключа сервера (32 байта base64).
+bool isValidBackupHostKeyFingerprint(String raw) {
+  final value = normalizeBackupHostKeyFingerprint(raw);
+  if (!_sftpFingerprintRegExp.hasMatch(value)) {
+    return false;
+  }
+  try {
+    return base64.decode('${value.substring(7)}=').length == 32;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Нормализует конфигурацию (trim, путь папки, регион в нижнем регистре,
+/// префикс/паддинг отпечатка ключа SFTP-сервера).
 BackupTargetConfig normalizeBackupTargetConfig(BackupTargetConfig config) {
   return config.copyWith(
     name: config.name.trim(),
@@ -479,13 +589,11 @@ BackupTargetConfig normalizeBackupTargetConfig(BackupTargetConfig config) {
     username: config.username.trim(),
     region: config.region.trim().toLowerCase(),
     bucket: config.bucket.trim(),
+    hostKeyFingerprint: config.kind == BackupTargetKind.sftp
+        ? normalizeBackupHostKeyFingerprint(config.hostKeyFingerprint)
+        : '',
   );
 }
-
-final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
-final RegExp _whitespace = RegExp(r'\s');
-final RegExp _s3RegionRegExp = RegExp(r'^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$');
-final RegExp _s3BucketRegExp = RegExp(r'^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$');
 
 /// Проверяет конфигурацию цели; возвращает список понятных ошибок.
 List<String> validateBackupTargetConfig(BackupTargetConfig config) {
@@ -504,10 +612,33 @@ List<String> validateBackupTargetConfig(BackupTargetConfig config) {
 
   final endpointRaw = config.endpoint.trim();
   if (endpointRaw.isEmpty) {
-    errors.add('Укажите URL сервера');
+    errors.add(
+      config.kind == BackupTargetKind.sftp
+          ? 'Укажите адрес SFTP-сервера'
+          : 'Укажите URL сервера',
+    );
   } else if (_whitespace.hasMatch(endpointRaw) ||
       _controlChars.hasMatch(endpointRaw)) {
-    errors.add('URL не должен содержать пробелы и управляющие символы');
+    errors.add('Адрес не должен содержать пробелы и управляющие символы');
+  } else if (config.kind == BackupTargetKind.sftp) {
+    final uri = Uri.tryParse(endpointRaw);
+    if (uri == null || !uri.isAbsolute || uri.host.isEmpty) {
+      errors.add('Некорректный адрес SFTP-сервера');
+    } else if (uri.scheme.toLowerCase() != 'sftp') {
+      errors.add('Адрес SFTP должен начинаться с sftp://');
+    } else if (uri.userInfo.isNotEmpty) {
+      errors.add(
+        'Адрес SFTP не должен содержать логин или пароль — укажите их в отдельных полях',
+      );
+    } else if (uri.hasQuery || uri.hasFragment) {
+      errors.add('Адрес SFTP не должен содержать параметры запроса или якорь');
+    } else if (uri.path.isNotEmpty && uri.path != '/') {
+      errors.add(
+        'Адрес SFTP указывается без пути — папку задайте в поле «Папка на сервере»',
+      );
+    } else if (uri.hasPort && (uri.port < 1 || uri.port > 65535)) {
+      errors.add('Некорректный порт SFTP-сервера (1–65535)');
+    }
   } else {
     final uri = Uri.tryParse(endpointRaw);
     if (uri == null || !uri.isAbsolute || uri.host.isEmpty) {
@@ -560,6 +691,34 @@ List<String> validateBackupTargetConfig(BackupTargetConfig config) {
           RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(bucket)) {
         errors.add(
           'Некорректное имя bucket S3 (строчные буквы, цифры, точка и дефис)',
+        );
+      }
+    case BackupTargetKind.sftp:
+      if (config.authType == BackupTargetAuthType.bearer) {
+        errors.add(
+          'Для SFTP выберите авторизацию по паролю или приватному ключу',
+        );
+      }
+      final user = config.username.trim();
+      if (user.isEmpty) {
+        errors.add('Укажите логин SFTP');
+      } else if (_whitespace.hasMatch(user) || _controlChars.hasMatch(user)) {
+        errors.add(
+          'Логин SFTP не должен содержать пробелы и управляющие символы',
+        );
+      } else if (user.length > 128) {
+        errors.add('Логин SFTP слишком длинный (максимум 128 символов)');
+      }
+      final fingerprint = normalizeBackupHostKeyFingerprint(
+        config.hostKeyFingerprint,
+      );
+      if (fingerprint.isEmpty) {
+        errors.add(
+          'Укажите отпечаток ключа SFTP-сервера (SHA256:... из known_hosts или ssh-keygen -lf)',
+        );
+      } else if (!isValidBackupHostKeyFingerprint(fingerprint)) {
+        errors.add(
+          'Некорректный отпечаток ключа SFTP-сервера (ожидается SHA256:... в формате OpenSSH)',
         );
       }
   }

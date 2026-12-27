@@ -1012,6 +1012,26 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
       '" is larger than 100 MB and cannot be sent',
   'Ошибка приёма файла LAN Clipboard от ':
       'Failed to receive LAN Clipboard file from ',
+  ' на SFTP-сервере занят файлом, а не папкой':
+      ' on the SFTP server is occupied by a file, not a folder',
+  'Путь «': 'Path "',
+  ' не найдена на SFTP-сервере': ' not found on the SFTP server',
+  'SFTP-сервер не поддерживает операцию «':
+      'SFTP server does not support the operation "',
+  'Превышено время ожидания ответа SFTP-сервера при операции «':
+      'SFTP server response timed out during operation "',
+  'Ошибка SFTP-протокола при операции «':
+      'SFTP protocol error during operation "',
+  'Соединение с SFTP-сервером прервано при операции «':
+      'SFTP connection interrupted during operation "',
+  'Не удалось выполнить операцию SFTP «': 'Could not perform SFTP operation "',
+  'Некорректный ответ SFTP-сервера при операции «':
+      'Invalid SFTP server response during operation "',
+  'SFTP-сервер отклонил операцию «': 'SFTP server rejected operation "',
+  'Ошибка SFTP-сервера при операции «': 'SFTP server error during operation "',
+  'токен доступа': 'access token',
+  'приватный ключ SSH': 'SSH private key',
+  'парольную фразу приватного ключа': 'private key passphrase',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -4088,4 +4108,93 @@ const Map<String, String> translationsRuToEn = <String, String>{
       'Image file not found, empty, or larger than 16 MB',
   'Некорректный PNG-файл': 'Invalid PNG file',
   'Некорректный BMP-файл': 'Invalid BMP file',
+  'Внешние хранилища (WebDAV / S3 / SFTP)':
+      'External storage (WebDAV / S3 / SFTP)',
+  'Зашифрованные копии .lsyncbackup отправляются во внешние хранилища по HTTPS (или HTTP только с явным разрешением) или по SFTP (SSH). Секреты хранятся в защищённом хранилище ОС и не попадают в базу или журналы.': 'Encrypted .lsyncbackup copies are sent to external storage over HTTPS (or HTTP only with explicit permission) or SFTP (SSH). Secrets are kept in the OS secure storage and never reach the database or logs.',
+  'Добавьте WebDAV-сервер, S3-совместимое хранилище (MinIO, R2 и др.) или SFTP-сервер, чтобы хранить зашифрованную копию вне устройства.': 'Add a WebDAV server, S3-compatible storage (MinIO, R2, etc.) or an SFTP server to keep an encrypted copy off the device.',
+  'Приватный ключ SSH (PEM)': 'SSH private key (PEM)',
+  'Форматы OpenSSH, PKCS#1 RSA или SEC1 EC. Ключ хранится в защищённом хранилище.': 'OpenSSH, PKCS#1 RSA or SEC1 EC formats. The key is stored in secure storage.',
+  'Пароль SSH': 'SSH password',
+  'Приватный ключ SSH': 'SSH private key',
+  'Логин SFTP': 'SFTP login',
+  'Парольная фраза приватного ключа': 'Private key passphrase',
+  'Отпечаток ключа сервера (SHA256:...)':
+      'Server host key fingerprint (SHA256:...)',
+  'Отпечаток из known_hosts или ssh-keygen -lf. Проверяется при каждом подключении (защита от MITM).': 'Fingerprint from known_hosts or ssh-keygen -lf. Verified on every connection (MITM protection).',
+  'Адрес SFTP-сервера (sftp://...)': 'SFTP server address (sftp://...)',
+  'Папка на сервере (от домашней папки пользователя)':
+      'Folder on the server (relative to the user home)',
+  'Цель не является SFTP-хранилищем': 'Target is not SFTP storage',
+  'Некорректный адрес SFTP-сервера (ожидается sftp://host[:port])':
+      'Invalid SFTP server address (expected sftp://host[:port])',
+  'Не указан или некорректен отпечаток ключа SFTP-сервера (SHA256:...)':
+      'SFTP server host key fingerprint is missing or invalid (SHA256:...)',
+  'Для SFTP выберите авторизацию по паролю или приватному ключу':
+      'For SFTP choose password or private key authentication',
+  'Укажите адрес SFTP-сервера': 'Enter the SFTP server address',
+  'Адрес не должен содержать пробелы и управляющие символы':
+      'Address must not contain spaces or control characters',
+  'Некорректный адрес SFTP-сервера': 'Invalid SFTP server address',
+  'Адрес SFTP должен начинаться с sftp://':
+      'SFTP address must start with sftp://',
+  'Адрес SFTP не должен содержать логин или пароль — укажите их в отдельных полях': 'SFTP address must not contain a login or password — specify them in separate fields',
+  'Адрес SFTP не должен содержать параметры запроса или якорь':
+      'SFTP address must not contain query parameters or a fragment',
+  'Адрес SFTP указывается без пути — папку задайте в поле «Папка на сервере»': 'Specify the SFTP address without a path — set the folder in the "Folder on the server" field',
+  'Некорректный порт SFTP-сервера (1–65535)':
+      'Invalid SFTP server port (1–65535)',
+  'Укажите логин SFTP': 'Enter the SFTP login',
+  'Логин SFTP не должен содержать пробелы и управляющие символы':
+      'SFTP login must not contain spaces or control characters',
+  'Логин SFTP слишком длинный (максимум 128 символов)':
+      'SFTP login is too long (maximum 128 characters)',
+  'Укажите отпечаток ключа SFTP-сервера (SHA256:... из known_hosts или ssh-keygen -lf)': 'Enter the SFTP server host key fingerprint (SHA256:... from known_hosts or ssh-keygen -lf)',
+  'Некорректный отпечаток ключа SFTP-сервера (ожидается SHA256:... в формате OpenSSH)': 'Invalid SFTP server host key fingerprint (expected SHA256:... in OpenSSH format)',
+  'Приватный ключ SSH зашифрован — укажите парольную фразу приватного ключа':
+      'SSH private key is encrypted — enter the private key passphrase',
+  'Не удалось расшифровать приватный ключ SSH: проверьте парольную фразу':
+      'Could not decrypt the SSH private key: check the passphrase',
+  'Некорректный приватный ключ SSH (ожидается PEM в формате OpenSSH, PKCS#1 RSA или SEC1 EC)': 'Invalid SSH private key (expected PEM in OpenSSH, PKCS#1 RSA or SEC1 EC format)',
+  'Неподдерживаемый тип приватного ключа SSH (используйте Ed25519 или RSA/ECDSA)':
+      'Unsupported SSH private key type (use Ed25519 or RSA/ECDSA)',
+  'Не удалось прочитать приватный ключ SSH':
+      'Could not read the SSH private key',
+  'Не задан приватный ключ SSH': 'SSH private key is not set',
+  'Не задан логин SFTP': 'SFTP login is not set',
+  'Не задан пароль SSH': 'SSH password is not set',
+  'Не задан корректный отпечаток ключа SFTP-сервера (SHA256:...)':
+      'No valid SFTP server host key fingerprint is set (SHA256:...)',
+  'Отпечаток ключа SFTP-сервера не совпадает с указанным (SHA256:...) — подключение отклонено, возможна атака MITM': 'SFTP server host key fingerprint does not match the specified one (SHA256:...) — connection rejected, possible MITM attack',
+  'Превышено время ожидания подключения к SFTP-серверу':
+      'SFTP server connection timed out',
+  'Не удалось подключиться к SFTP-серверу (сеть недоступна или сервер не отвечает)': 'Could not connect to the SFTP server (network unavailable or server not responding)',
+  'Превышено время ожидания аутентификации на SFTP-сервере':
+      'SFTP server authentication timed out',
+  'Не удалось авторизоваться на SFTP-сервере по ключу: проверьте логин, приватный ключ и права пользователя': 'SFTP authentication by key failed: check the login, private key and user permissions',
+  'Не удалось авторизоваться на SFTP-сервере: проверьте логин и пароль SSH':
+      'SFTP authentication failed: check the login and SSH password',
+  'Не удалось установить SSH-соединение с SFTP-сервером':
+      'Could not establish an SSH connection to the SFTP server',
+  'Соединение с SFTP-сервером прервано при подключении':
+      'SFTP server connection interrupted during connect',
+  'Не удалось подключиться к SFTP-серверу':
+      'Could not connect to the SFTP server',
+  'SFTP-сессия уже закрыта': 'SFTP session is already closed',
+  'Соединение с SFTP-сервером не установлено':
+      'SFTP server connection is not established',
+  'Сеть недоступна при обращении к SFTP-серверу':
+      'Network unavailable while contacting the SFTP server',
+  'Файл или папка не найдены на SFTP-сервере':
+      'File or folder not found on the SFTP server',
+  'Доступ запрещён на SFTP-сервере: проверьте права пользователя на папку резервных копий': 'Access denied on the SFTP server: check user permissions for the backup folder',
+  'Соединение с SFTP-сервером потеряно': 'SFTP server connection lost',
+  'Символическая ссылка не может использоваться как резервная копия':
+      'A symbolic link cannot be used as a backup',
+  'Указанный путь является папкой, а не файлом резервной копии':
+      'The specified path is a folder, not a backup file',
+  'Не удалось выполнить операцию SFTP': 'Could not perform the SFTP operation',
+  'Подключение к SFTP установлено': 'SFTP connection established',
+  'SFTP-сервер доступен; папка для резервных копий будет создана при первой загрузке': 'SFTP server is available; the backup folder will be created on first upload',
+  'парольную фразу приватного ключа': 'private key passphrase',
+  'приватный ключ SSH': 'SSH private key',
 };

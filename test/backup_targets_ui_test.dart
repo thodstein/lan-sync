@@ -564,7 +564,10 @@ void main() {
           targetService: service,
           height: 1800,
         );
-        expect(find.text('Внешние хранилища (WebDAV / S3)'), findsOneWidget);
+        expect(
+          find.text('Внешние хранилища (WebDAV / S3 / SFTP)'),
+          findsOneWidget,
+        );
         expect(find.text('Внешние хранилища не настроены.'), findsOneWidget);
 
         await tester.tap(find.text('Добавить хранилище'));
@@ -907,8 +910,241 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull);
         expect(find.text('Хранилища 3-2-1'), findsOneWidget);
-        expect(find.text('Внешние хранилища (WebDAV / S3)'), findsOneWidget);
+        expect(
+          find.text('Внешние хранилища (WebDAV / S3 / SFTP)'),
+          findsOneWidget,
+        );
         expect(find.text('Домашний NAS'), findsOneWidget);
+        await tester.runAsync(service.dispose);
+      } finally {
+        await disposeTestServices(tester, test);
+      }
+    },
+  );
+
+  testWidgets(
+    'форма SFTP: пароль, приватный ключ, отпечаток сервера, проверка и сохранение',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final test = await createTestServices(tester, isAndroid: true);
+      final factory = _UiFakeFactory();
+      final service = _createService(test, factory);
+      const fingerprint = 'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU';
+      try {
+        await _openDialog(
+          tester,
+          () => BackupTargetFormDialog(service: service),
+          height: 1900,
+        );
+        await tester.tap(find.byKey(const Key('backup-target-kind')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('SFTP (SSH)').last);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(
+          find.byKey(const Key('backup-target-sftp-auth-type')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('backup-target-username')), findsOneWidget);
+        expect(find.byKey(const Key('backup-target-password')), findsOneWidget);
+        expect(
+          find.byKey(const Key('backup-target-host-key-fingerprint')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('backup-target-private-key')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('backup-target-allow-http')), findsNothing);
+
+        await tester.enterText(
+          find.byKey(const Key('backup-target-name')),
+          'SFTP NAS',
+        );
+        await tester.enterText(
+          find.byKey(const Key('backup-target-endpoint')),
+          'sftp://nas.example.com:2222',
+        );
+        await tester.enterText(
+          find.byKey(const Key('backup-target-remote-path')),
+          'backups',
+        );
+        await tester.enterText(
+          find.byKey(const Key('backup-target-username')),
+          'alice',
+        );
+        await tester.enterText(
+          find.byKey(const Key('backup-target-password')),
+          'ssh-secret-pass',
+        );
+
+        // Без отпечатка ключа сервера проверка не запускается.
+        await tester.ensureVisible(find.byKey(const Key('backup-target-test')));
+        await tester.tap(find.byKey(const Key('backup-target-test')));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          find.textContaining('отпечаток ключа SFTP-сервера'),
+          findsWidgets,
+        );
+        expect(factory.probeCalls, 0);
+
+        await tester.enterText(
+          find.byKey(const Key('backup-target-host-key-fingerprint')),
+          'sha256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=',
+        );
+        await tester.ensureVisible(find.byKey(const Key('backup-target-test')));
+        await tester.tap(find.byKey(const Key('backup-target-test')));
+        await _flush(tester);
+        expect(find.text('Подключение установлено'), findsOneWidget);
+        expect(factory.probeCalls, 1);
+        expect(factory.seenSecrets.last['password'], 'ssh-secret-pass');
+
+        await tester.ensureVisible(find.byKey(const Key('backup-target-save')));
+        await tester.tap(find.byKey(const Key('backup-target-save')));
+        await _flush(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Добавить внешнее хранилище'), findsNothing);
+        final targets = await tester.runAsync(service.loadTargets);
+        expect(targets, hasLength(1));
+        final saved = targets!.single;
+        expect(saved.kind, BackupTargetKind.sftp);
+        expect(saved.authType, BackupTargetAuthType.basic);
+        expect(saved.endpoint, 'sftp://nas.example.com:2222');
+        expect(saved.username, 'alice');
+        expect(saved.remotePath, 'backups');
+        expect(saved.hostKeyFingerprint, fingerprint);
+        final storedPassword = await tester.runAsync(
+          () => test.services.secretStore.read(
+            backupTargetSecretStoreKey(
+              saved.id,
+              BackupTargetSecretFields.password,
+            ),
+          ),
+        );
+        expect(storedPassword, 'ssh-secret-pass');
+
+        // Редактирование: сохранённый пароль не показывается, есть подсказка.
+        await _openDialog(
+          tester,
+          () => BackupTargetFormDialog(service: service, initial: saved),
+          height: 1900,
+        );
+        await _flush(tester);
+        expect(find.text('Изменить внешнее хранилище'), findsOneWidget);
+        expect(
+          find.textContaining('Секрет сохранён в защищённом хранилище'),
+          findsOneWidget,
+        );
+
+        // Переключение на приватный ключ SSH.
+        await tester.tap(find.byKey(const Key('backup-target-sftp-auth-type')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Приватный ключ SSH').last);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.byKey(const Key('backup-target-private-key')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('backup-target-private-key-passphrase')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('backup-target-password')), findsNothing);
+        const keyPem =
+            '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----';
+        await tester.enterText(
+          find.byKey(const Key('backup-target-private-key')),
+          '  $keyPem  ',
+        );
+        await tester.enterText(
+          find.byKey(const Key('backup-target-private-key-passphrase')),
+          'key-passphrase',
+        );
+        await tester.ensureVisible(find.byKey(const Key('backup-target-save')));
+        await tester.tap(find.byKey(const Key('backup-target-save')));
+        await _flush(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Изменить внешнее хранилище'), findsNothing);
+
+        final updated = await tester.runAsync(service.loadTargets);
+        final updatedTarget = updated!.single;
+        expect(updatedTarget.authType, BackupTargetAuthType.privateKey);
+        final keySecret = await tester.runAsync(
+          () => test.services.secretStore.read(
+            backupTargetSecretStoreKey(
+              saved.id,
+              BackupTargetSecretFields.privateKey,
+            ),
+          ),
+        );
+        expect(keySecret, keyPem);
+        final passSecret = await tester.runAsync(
+          () => test.services.secretStore.read(
+            backupTargetSecretStoreKey(
+              saved.id,
+              BackupTargetSecretFields.privateKeyPassphrase,
+            ),
+          ),
+        );
+        expect(passSecret, 'key-passphrase');
+        final oldPassword = await tester.runAsync(
+          () => test.services.secretStore.read(
+            backupTargetSecretStoreKey(
+              saved.id,
+              BackupTargetSecretFields.password,
+            ),
+          ),
+        );
+        expect(oldPassword, isNull);
+
+        // Панель показывает описание SFTP-цели.
+        await _pumpWidget(
+          tester,
+          SingleChildScrollView(
+            padding: const EdgeInsets.all(12),
+            child: BackupTargetsPanel(service: service),
+          ),
+          test: test,
+          targetService: service,
+          height: 1900,
+        );
+        await _waitFor(
+          tester,
+          find.textContaining(
+            'SFTP · Ключ SSH · alice@nas.example.com:2222/backups',
+          ),
+        );
+        expect(
+          find.textContaining(
+            'SFTP · Ключ SSH · alice@nas.example.com:2222/backups',
+          ),
+          findsOneWidget,
+        );
+
+        // Повторное открытие: ключ и фраза сохранены, поля пустые.
+        await tester.tap(find.text('Изменить'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        await _flush(tester);
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const Key('backup-target-private-key')),
+              )
+              .controller
+              ?.text,
+          isEmpty,
+        );
+        expect(
+          find.textContaining('Секрет сохранён в защищённом хранилище'),
+          findsNWidgets(2),
+        );
+        await tester.tap(find.byKey(const Key('backup-target-cancel')));
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.runAsync(service.dispose);
       } finally {
         await disposeTestServices(tester, test);
@@ -931,7 +1167,37 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
       expect(find.text('Добавить внешнее хранилище'), findsOneWidget);
+
+      // Форма SFTP с приватным ключом также не переполняется на 320dp.
+      await tester.tap(find.byKey(const Key('backup-target-kind')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('SFTP (SSH)').last);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(
+        find.byKey(const Key('backup-target-sftp-auth-type')),
+      );
+      await tester.tap(find.byKey(const Key('backup-target-sftp-auth-type')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Приватный ключ SSH').last);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const Key('backup-target-private-key')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('backup-target-host-key-fingerprint')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('backup-target-cancel')));
       await tester.tap(find.byKey(const Key('backup-target-cancel')));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.runAsync(service.dispose);
     } finally {
       await disposeTestServices(tester, test);

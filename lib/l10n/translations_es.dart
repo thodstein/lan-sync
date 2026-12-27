@@ -3188,6 +3188,92 @@ const Map<String, String> translationsRuToEs = <String, String>{
       'Archivo de imagen no encontrado, vacío o de más de 16 MB',
   'Некорректный PNG-файл': 'Archivo PNG no válido',
   'Некорректный BMP-файл': 'Archivo BMP no válido',
+  'Внешние хранилища (WebDAV / S3 / SFTP)':
+      'Almacenamiento externo (WebDAV / S3 / SFTP)',
+  'Зашифрованные копии .lsyncbackup отправляются во внешние хранилища по HTTPS (или HTTP только с явным разрешением) или по SFTP (SSH). Секреты хранятся в защищённом хранилище ОС и не попадают в базу или журналы.': 'Las copias cifradas .lsyncbackup se envían a almacenamiento externo por HTTPS (o HTTP solo con permiso explícito) o SFTP (SSH). Los secretos se guardan en el almacenamiento seguro del sistema y no llegan a la base de datos ni a los registros.',
+  'Добавьте WebDAV-сервер, S3-совместимое хранилище (MinIO, R2 и др.) или SFTP-сервер, чтобы хранить зашифрованную копию вне устройства.': 'Añada un servidor WebDAV, almacenamiento compatible con S3 (MinIO, R2, etc.) o un servidor SFTP para guardar una copia cifrada fuera del dispositivo.',
+  'Приватный ключ SSH (PEM)': 'Clave privada SSH (PEM)',
+  'Форматы OpenSSH, PKCS#1 RSA или SEC1 EC. Ключ хранится в защищённом хранилище.': 'Formatos OpenSSH, PKCS#1 RSA o SEC1 EC. La clave se guarda en el almacenamiento seguro.',
+  'Пароль SSH': 'Contraseña SSH',
+  'Приватный ключ SSH': 'Clave privada SSH',
+  'Логин SFTP': 'Usuario SFTP',
+  'Парольная фраза приватного ключа': 'Frase de contraseña de la clave privada',
+  'Отпечаток ключа сервера (SHA256:...)':
+      'Huella de la clave del servidor (SHA256:...)',
+  'Отпечаток из known_hosts или ssh-keygen -lf. Проверяется при каждом подключении (защита от MITM).': 'Huella de known_hosts o ssh-keygen -lf. Se verifica en cada conexión (protección MITM).',
+  'Адрес SFTP-сервера (sftp://...)': 'Dirección del servidor SFTP (sftp://...)',
+  'Папка на сервере (от домашней папки пользователя)':
+      'Carpeta en el servidor (relativa a la carpeta de usuario)',
+  'Цель не является SFTP-хранилищем': 'El destino no es un almacenamiento SFTP',
+  'Некорректный адрес SFTP-сервера (ожидается sftp://host[:port])':
+      'Dirección de servidor SFTP no válida (se espera sftp://host[:port])',
+  'Не указан или некорректен отпечаток ключа SFTP-сервера (SHA256:...)': 'La huella de la clave del servidor SFTP falta o no es válida (SHA256:...)',
+  'Для SFTP выберите авторизацию по паролю или приватному ключу':
+      'Para SFTP elija autenticación por contraseña o clave privada',
+  'Укажите адрес SFTP-сервера': 'Introduzca la dirección del servidor SFTP',
+  'Адрес не должен содержать пробелы и управляющие символы':
+      'La dirección no debe contener espacios ni caracteres de control',
+  'Некорректный адрес SFTP-сервера': 'Dirección de servidor SFTP no válida',
+  'Адрес SFTP должен начинаться с sftp://':
+      'La dirección SFTP debe comenzar con sftp://',
+  'Адрес SFTP не должен содержать логин или пароль — укажите их в отдельных полях': 'La dirección SFTP no debe contener usuario ni contraseña: indíquelos en campos separados',
+  'Адрес SFTP не должен содержать параметры запроса или якорь':
+      'La dirección SFTP no debe contener parámetros de consulta ni fragmento',
+  'Адрес SFTP указывается без пути — папку задайте в поле «Папка на сервере»': 'Indique la dirección SFTP sin ruta: establezca la carpeta en el campo "Carpeta en el servidor"',
+  'Некорректный порт SFTP-сервера (1–65535)':
+      'Puerto del servidor SFTP no válido (1–65535)',
+  'Укажите логин SFTP': 'Introduzca el usuario SFTP',
+  'Логин SFTP не должен содержать пробелы и управляющие символы':
+      'El usuario SFTP no debe contener espacios ni caracteres de control',
+  'Логин SFTP слишком длинный (максимум 128 символов)':
+      'El usuario SFTP es demasiado largo (máximo 128 caracteres)',
+  'Укажите отпечаток ключа SFTP-сервера (SHA256:... из known_hosts или ssh-keygen -lf)': 'Introduzca la huella de la clave del servidor SFTP (SHA256:... de known_hosts o ssh-keygen -lf)',
+  'Некорректный отпечаток ключа SFTP-сервера (ожидается SHA256:... в формате OpenSSH)': 'Huella de la clave del servidor SFTP no válida (se espera SHA256:... en formato OpenSSH)',
+  'Приватный ключ SSH зашифрован — укажите парольную фразу приватного ключа': 'La clave privada SSH está cifrada: introduzca la frase de contraseña de la clave privada',
+  'Не удалось расшифровать приватный ключ SSH: проверьте парольную фразу': 'No se pudo descifrar la clave privada SSH: compruebe la frase de contraseña',
+  'Некорректный приватный ключ SSH (ожидается PEM в формате OpenSSH, PKCS#1 RSA или SEC1 EC)': 'Clave privada SSH no válida (se espera PEM en formato OpenSSH, PKCS#1 RSA o SEC1 EC)',
+  'Неподдерживаемый тип приватного ключа SSH (используйте Ed25519 или RSA/ECDSA)':
+      'Tipo de clave privada SSH no compatible (use Ed25519 o RSA/ECDSA)',
+  'Не удалось прочитать приватный ключ SSH':
+      'No se pudo leer la clave privada SSH',
+  'Не задан приватный ключ SSH': 'La clave privada SSH no está definida',
+  'Не задан логин SFTP': 'El usuario SFTP no está definido',
+  'Не задан пароль SSH': 'La contraseña SSH no está definida',
+  'Не задан корректный отпечаток ключа SFTP-сервера (SHA256:...)': 'No se ha definido una huella válida de la clave del servidor SFTP (SHA256:...)',
+  'Отпечаток ключа SFTP-сервера не совпадает с указанным (SHA256:...) — подключение отклонено, возможна атака MITM': 'La huella de la clave del servidor SFTP no coincide con la indicada (SHA256:...): conexión rechazada, posible ataque MITM',
+  'Превышено время ожидания подключения к SFTP-серверу':
+      'Tiempo de espera agotado al conectar con el servidor SFTP',
+  'Не удалось подключиться к SFTP-серверу (сеть недоступна или сервер не отвечает)': 'No se pudo conectar con el servidor SFTP (red no disponible o servidor sin respuesta)',
+  'Превышено время ожидания аутентификации на SFTP-сервере':
+      'Tiempo de espera agotado en la autenticación del servidor SFTP',
+  'Не удалось авторизоваться на SFTP-сервере по ключу: проверьте логин, приватный ключ и права пользователя': 'Error de autenticación SFTP por clave: compruebe el usuario, la clave privada y los permisos',
+  'Не удалось авторизоваться на SFTP-сервере: проверьте логин и пароль SSH':
+      'Error de autenticación SFTP: compruebe el usuario y la contraseña SSH',
+  'Не удалось установить SSH-соединение с SFTP-сервером':
+      'No se pudo establecer una conexión SSH con el servidor SFTP',
+  'Соединение с SFTP-сервером прервано при подключении':
+      'Conexión con el servidor SFTP interrumpida al conectar',
+  'Не удалось подключиться к SFTP-серверу':
+      'No se pudo conectar con el servidor SFTP',
+  'SFTP-сессия уже закрыта': 'La sesión SFTP ya está cerrada',
+  'Соединение с SFTP-сервером не установлено':
+      'La conexión con el servidor SFTP no está establecida',
+  'Сеть недоступна при обращении к SFTP-серверу':
+      'Red no disponible al acceder al servidor SFTP',
+  'Файл или папка не найдены на SFTP-сервере':
+      'Archivo o carpeta no encontrados en el servidor SFTP',
+  'Доступ запрещён на SFTP-сервере: проверьте права пользователя на папку резервных копий': 'Acceso denegado en el servidor SFTP: compruebe los permisos del usuario para la carpeta de copias',
+  'Соединение с SFTP-сервером потеряно':
+      'Conexión con el servidor SFTP perdida',
+  'Символическая ссылка не может использоваться как резервная копия':
+      'Un enlace simbólico no puede usarse como copia de seguridad',
+  'Указанный путь является папкой, а не файлом резервной копии':
+      'La ruta indicada es una carpeta, no un archivo de copia',
+  'Не удалось выполнить операцию SFTP': 'No se pudo realizar la operación SFTP',
+  'Подключение к SFTP установлено': 'Conexión SFTP establecida',
+  'SFTP-сервер доступен; папка для резервных копий будет создана при первой загрузке': 'El servidor SFTP está disponible; la carpeta de copias se creará en la primera subida',
+  'парольную фразу приватного ключа': 'frase de contraseña de la clave privada',
+  'приватный ключ SSH': 'clave privada SSH',
 };
 
 /// Динамические замены для испанского интерфейса (до fallback на английский).
@@ -4263,4 +4349,25 @@ const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
       '" supera 100 MB y no se puede enviar',
   'Ошибка приёма файла LAN Clipboard от ':
       'Error al recibir el archivo de LAN Clipboard de ',
+  ' на SFTP-сервере занят файлом, а не папкой':
+      ' en el servidor SFTP está ocupado por un archivo, no por una carpeta',
+  'Путь «': 'Ruta "',
+  ' не найдена на SFTP-сервере': ' no encontrada en el servidor SFTP',
+  'SFTP-сервер не поддерживает операцию «':
+      'El servidor SFTP no admite la operación "',
+  'Превышено время ожидания ответа SFTP-сервера при операции «': 'Tiempo de espera agotado de la respuesta del servidor SFTP en la operación "',
+  'Ошибка SFTP-протокола при операции «':
+      'Error de protocolo SFTP en la operación "',
+  'Соединение с SFTP-сервером прервано при операции «':
+      'Conexión SFTP interrumpida en la operación "',
+  'Не удалось выполнить операцию SFTP «':
+      'No se pudo realizar la operación SFTP "',
+  'Некорректный ответ SFTP-сервера при операции «':
+      'Respuesta no válida del servidor SFTP en la operación "',
+  'SFTP-сервер отклонил операцию «': 'El servidor SFTP rechazó la operación "',
+  'Ошибка SFTP-сервера при операции «':
+      'Error del servidor SFTP en la operación "',
+  'токен доступа': 'token de acceso',
+  'приватный ключ SSH': 'clave privada SSH',
+  'парольную фразу приватного ключа': 'frase de contraseña de la clave privada',
 };

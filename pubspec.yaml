@@ -1,7 +1,7 @@
 ﻿name: lan_sync
 description: "LAN Sync — автоматическая локальная синхронизация файлов, контактов и паролей между Windows и Android без облака."
 publish_to: "none"
-version: 3.7.0+28
+version: 3.8.0+29
 
 environment:
   sdk: ^3.14.3
@@ -35,6 +35,9 @@ dependencies:
   shelf_web_socket: ^3.0.0
   web_socket_channel: ^3.0.3
   http: ^1.7.0
+  # SFTP-цели резервного копирования: SSH/SFTP-клиент на чистом Dart,
+  # with host-key verification.
+  dartssh2: ^4.5.1
 
   # Authentication and platform integration
   local_auth: ^3.0.4

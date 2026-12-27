@@ -1,5 +1,5 @@
-/// UI внешних целей резервного копирования (WebDAV / S3): панель списка,
-/// диалог добавления/редактирования, просмотр и восстановление копий с сервера.
+/// UI внешних целей резервного копирования (WebDAV / S3 / SFTP): панель
+/// списка, диалог добавления/редактирования, просмотр и восстановление копий.
 library;
 
 import 'dart:async';
@@ -67,6 +67,15 @@ String _describeTarget(BackupTargetConfig target) {
       return 'WebDAV · $auth · $endpoint$folder';
     case BackupTargetKind.s3:
       return 'S3 · ${target.bucket} · ${target.region} · $endpoint$folder';
+    case BackupTargetKind.sftp:
+      final uri = Uri.tryParse(target.endpoint);
+      final host = uri == null || uri.host.isEmpty
+          ? target.endpoint
+          : (uri.hasPort ? '${uri.host}:${uri.port}' : uri.host);
+      final auth = target.authType == BackupTargetAuthType.privateKey
+          ? 'Ключ SSH'
+          : 'Пароль';
+      return 'SFTP · $auth · ${target.username}@$host$folder';
   }
 }
 
@@ -317,7 +326,7 @@ class BackupTargetsPanelState extends State<BackupTargetsPanel> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Внешние хранилища (WebDAV / S3)',
+                'Внешние хранилища (WebDAV / S3 / SFTP)',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -327,7 +336,7 @@ class BackupTargetsPanelState extends State<BackupTargetsPanel> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Зашифрованные копии .lsyncbackup отправляются во внешние хранилища по HTTPS (или HTTP только с явным разрешением). '
+          'Зашифрованные копии .lsyncbackup отправляются во внешние хранилища по HTTPS (или HTTP только с явным разрешением) или по SFTP (SSH). '
           'Секреты хранятся в защищённом хранилище ОС и не попадают в базу или журналы.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
@@ -390,7 +399,7 @@ class BackupTargetsPanelState extends State<BackupTargetsPanel> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Добавьте WebDAV-сервер или S3-совместимое хранилище (MinIO, R2 и др.), чтобы хранить зашифрованную копию вне устройства.',
+                  'Добавьте WebDAV-сервер, S3-совместимое хранилище (MinIO, R2 и др.) или SFTP-сервер, чтобы хранить зашифрованную копию вне устройства.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -514,9 +523,11 @@ class _TargetCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Icon(
-                  target.kind == BackupTargetKind.s3
-                      ? Icons.cloud_outlined
-                      : Icons.folder_shared_outlined,
+                  switch (target.kind) {
+                    BackupTargetKind.s3 => Icons.cloud_outlined,
+                    BackupTargetKind.sftp => Icons.storage_rounded,
+                    BackupTargetKind.webdav => Icons.folder_shared_outlined,
+                  },
                   size: 22,
                   color: scheme.primary,
                 ),
@@ -680,6 +691,9 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
   final TextEditingController _bucket = TextEditingController();
   final TextEditingController _accessKeyId = TextEditingController();
   final TextEditingController _secretAccessKey = TextEditingController();
+  final TextEditingController _hostKeyFingerprint = TextEditingController();
+  final TextEditingController _privateKey = TextEditingController();
+  final TextEditingController _privateKeyPassphrase = TextEditingController();
 
   late String _id;
   BackupTargetKind _kind = BackupTargetKind.webdav;
@@ -713,8 +727,13 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
       _username.text = initial.username;
       _region.text = initial.region;
       _bucket.text = initial.bucket;
+      _hostKeyFingerprint.text = initial.hostKeyFingerprint;
       if (initial.kind == BackupTargetKind.s3 && initial.region.isEmpty) {
         _region.text = 'us-east-1';
+      }
+      if (initial.kind == BackupTargetKind.sftp &&
+          initial.authType == BackupTargetAuthType.bearer) {
+        _authType = BackupTargetAuthType.basic;
       }
       unawaited(_loadStoredSecrets());
     }
@@ -746,6 +765,9 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
     _bucket.dispose();
     _accessKeyId.dispose();
     _secretAccessKey.dispose();
+    _hostKeyFingerprint.dispose();
+    _privateKey.dispose();
+    _privateKeyPassphrase.dispose();
     super.dispose();
   }
 
@@ -772,6 +794,22 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
         if (secretKey.isNotEmpty) {
           map[BackupTargetSecretFields.secretAccessKey] = secretKey;
         }
+      case BackupTargetKind.sftp:
+        if (_authType == BackupTargetAuthType.privateKey) {
+          final key = _privateKey.text.trim();
+          if (key.isNotEmpty) {
+            map[BackupTargetSecretFields.privateKey] = key;
+          }
+          final passphrase = _privateKeyPassphrase.text;
+          if (passphrase.trim().isNotEmpty) {
+            map[BackupTargetSecretFields.privateKeyPassphrase] = passphrase;
+          }
+        } else {
+          final password = _password.text;
+          if (password.trim().isNotEmpty) {
+            map[BackupTargetSecretFields.password] = password;
+          }
+        }
     }
     return map;
   }
@@ -779,6 +817,12 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
   BackupTargetConfig _buildConfig() {
     final rawPath = _remotePath.text;
     final normalizedPath = normalizeBackupRemotePath(rawPath);
+    final useUsername =
+        _kind == BackupTargetKind.sftp ||
+        (_kind == BackupTargetKind.webdav &&
+            _authType == BackupTargetAuthType.basic);
+    final useAuthType =
+        _kind == BackupTargetKind.webdav || _kind == BackupTargetKind.sftp;
     return BackupTargetConfig(
       id: _id,
       kind: _kind,
@@ -786,18 +830,17 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
       enabled: _enabled,
       endpoint: _endpoint.text.trim(),
       remotePath: normalizedPath,
-      username:
-          _kind == BackupTargetKind.webdav &&
-              _authType == BackupTargetAuthType.basic
-          ? _username.text.trim()
-          : '',
+      username: useUsername ? _username.text.trim() : '',
       region: _kind == BackupTargetKind.s3 ? _region.text.trim() : '',
       bucket: _kind == BackupTargetKind.s3 ? _bucket.text.trim() : '',
       pathStyle: _pathStyle,
-      authType: _kind == BackupTargetKind.webdav
-          ? _authType
-          : BackupTargetAuthType.basic,
-      allowInsecureHttp: _allowInsecureHttp,
+      authType: useAuthType ? _authType : BackupTargetAuthType.basic,
+      allowInsecureHttp: _kind == BackupTargetKind.sftp
+          ? false
+          : _allowInsecureHttp,
+      hostKeyFingerprint: _kind == BackupTargetKind.sftp
+          ? normalizeBackupHostKeyFingerprint(_hostKeyFingerprint.text)
+          : '',
     );
   }
 
@@ -987,6 +1030,34 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
     );
   }
 
+  Widget _privateKeyField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        TextField(
+          key: const Key('backup-target-private-key'),
+          controller: _privateKey,
+          enabled: !_saving,
+          minLines: 3,
+          maxLines: 6,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: context.tr('Приватный ключ SSH (PEM)'),
+            hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
+            helperText: context.tr(
+              'Форматы OpenSSH, PKCS#1 RSA или SEC1 EC. Ключ хранится в защищённом хранилище.',
+            ),
+            helperMaxLines: 2,
+            alignLabelWithHint: true,
+            prefixIcon: const Icon(Icons.vpn_key_outlined),
+          ),
+        ),
+        _secretHelper(BackupTargetSecretFields.privateKey),
+      ],
+    );
+  }
+
   List<Widget> _buildFields(ThemeData theme) {
     final scheme = theme.colorScheme;
     final widgets = <Widget>[
@@ -1007,6 +1078,10 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
             value: BackupTargetKind.s3,
             child: Text('S3-совместимое хранилище'),
           ),
+          DropdownMenuItem<BackupTargetKind>(
+            value: BackupTargetKind.sftp,
+            child: Text('SFTP (SSH)'),
+          ),
         ],
         onChanged: _saving
             ? null
@@ -1016,6 +1091,10 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
                 }
                 setState(() {
                   _kind = value;
+                  if (value == BackupTargetKind.webdav ||
+                      value == BackupTargetKind.sftp) {
+                    _authType = BackupTargetAuthType.basic;
+                  }
                   _error = null;
                   _probeResult = null;
                 });
@@ -1040,14 +1119,16 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
         keyboardType: TextInputType.url,
         autocorrect: false,
         decoration: InputDecoration(
-          labelText: context.tr(
-            _kind == BackupTargetKind.s3
-                ? 'Endpoint S3 (https://...)'
-                : 'URL WebDAV-сервера (https://...)',
-          ),
-          hintText: _kind == BackupTargetKind.s3
-              ? 'https://s3.us-east-1.amazonaws.com'
-              : 'https://nas.example.com/dav/',
+          labelText: context.tr(switch (_kind) {
+            BackupTargetKind.webdav => 'URL WebDAV-сервера (https://...)',
+            BackupTargetKind.s3 => 'Endpoint S3 (https://...)',
+            BackupTargetKind.sftp => 'Адрес SFTP-сервера (sftp://...)',
+          }),
+          hintText: switch (_kind) {
+            BackupTargetKind.webdav => 'https://nas.example.com/dav/',
+            BackupTargetKind.s3 => 'https://s3.us-east-1.amazonaws.com',
+            BackupTargetKind.sftp => 'sftp://nas.example.com:22',
+          },
           prefixIcon: const Icon(Icons.link_rounded),
         ),
       ),
@@ -1058,11 +1139,12 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
         enabled: !_saving,
         autocorrect: false,
         decoration: InputDecoration(
-          labelText: context.tr(
-            _kind == BackupTargetKind.s3
-                ? 'Префикс (папка) в bucket'
-                : 'Папка на сервере',
-          ),
+          labelText: context.tr(switch (_kind) {
+            BackupTargetKind.webdav => 'Папка на сервере',
+            BackupTargetKind.s3 => 'Префикс (папка) в bucket',
+            BackupTargetKind.sftp =>
+              'Папка на сервере (от домашней папки пользователя)',
+          }),
           hintText: 'lan-sync/backups',
           prefixIcon: const Icon(Icons.folder_outlined),
         ),
@@ -1070,123 +1152,206 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
       const SizedBox(height: 10),
     ];
 
-    if (_kind == BackupTargetKind.webdav) {
-      widgets.addAll(<Widget>[
-        DropdownButtonFormField<BackupTargetAuthType>(
-          key: const Key('backup-target-auth-type'),
-          initialValue: _authType,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: context.tr('Авторизация'),
-            prefixIcon: const Icon(Icons.lock_outline_rounded),
-          ),
-          items: const <DropdownMenuItem<BackupTargetAuthType>>[
-            DropdownMenuItem<BackupTargetAuthType>(
-              value: BackupTargetAuthType.basic,
-              child: Text('Basic (логин и пароль)'),
+    switch (_kind) {
+      case BackupTargetKind.webdav:
+        widgets.addAll(<Widget>[
+          DropdownButtonFormField<BackupTargetAuthType>(
+            key: const Key('backup-target-auth-type'),
+            initialValue: _authType,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: context.tr('Авторизация'),
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
             ),
-            DropdownMenuItem<BackupTargetAuthType>(
-              value: BackupTargetAuthType.bearer,
-              child: Text('Bearer (токен)'),
+            items: const <DropdownMenuItem<BackupTargetAuthType>>[
+              DropdownMenuItem<BackupTargetAuthType>(
+                value: BackupTargetAuthType.basic,
+                child: Text('Basic (логин и пароль)'),
+              ),
+              DropdownMenuItem<BackupTargetAuthType>(
+                value: BackupTargetAuthType.bearer,
+                child: Text('Bearer (токен)'),
+              ),
+            ],
+            onChanged: _saving
+                ? null
+                : (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() {
+                      _authType = value;
+                      _error = null;
+                      _probeResult = null;
+                    });
+                  },
+          ),
+          const SizedBox(height: 10),
+          if (_authType == BackupTargetAuthType.basic) ...<Widget>[
+            TextField(
+              key: const Key('backup-target-username'),
+              controller: _username,
+              enabled: !_saving,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: context.tr('Логин'),
+                prefixIcon: const Icon(Icons.person_outline_rounded),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _secretField(
+              fieldKey: const Key('backup-target-password'),
+              controller: _password,
+              label: 'Пароль',
+              secretField: BackupTargetSecretFields.password,
+              icon: Icons.key_rounded,
+            ),
+          ] else ...<Widget>[
+            _secretField(
+              fieldKey: const Key('backup-target-token'),
+              controller: _token,
+              label: 'Токен доступа',
+              secretField: BackupTargetSecretFields.token,
+              icon: Icons.key_rounded,
             ),
           ],
-          onChanged: _saving
-              ? null
-              : (value) {
-                  if (value == null) {
-                    return;
-                  }
-                  setState(() {
-                    _authType = value;
-                    _error = null;
-                    _probeResult = null;
-                  });
-                },
-        ),
-        const SizedBox(height: 10),
-        if (_authType == BackupTargetAuthType.basic) ...<Widget>[
+        ]);
+      case BackupTargetKind.s3:
+        widgets.addAll(<Widget>[
+          TextField(
+            key: const Key('backup-target-region'),
+            controller: _region,
+            enabled: !_saving,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: context.tr('Регион'),
+              hintText: 'us-east-1',
+              prefixIcon: const Icon(Icons.public_rounded),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('backup-target-bucket'),
+            controller: _bucket,
+            enabled: !_saving,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: context.tr('Bucket'),
+              prefixIcon: const Icon(Icons.inventory_2_outlined),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _secretField(
+            fieldKey: const Key('backup-target-access-key'),
+            controller: _accessKeyId,
+            label: 'Access Key ID',
+            secretField: BackupTargetSecretFields.accessKeyId,
+            icon: Icons.vpn_key_outlined,
+            obscure: false,
+          ),
+          const SizedBox(height: 10),
+          _secretField(
+            fieldKey: const Key('backup-target-secret-key'),
+            controller: _secretAccessKey,
+            label: 'Secret Access Key',
+            secretField: BackupTargetSecretFields.secretAccessKey,
+            icon: Icons.key_rounded,
+          ),
+          SwitchListTile(
+            key: const Key('backup-target-path-style'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Path-style адресация (bucket в пути)'),
+            subtitle: const Text(
+              'Обычно включена для MinIO, Cloudflare R2 и большинства совместимых сервисов.',
+            ),
+            value: _pathStyle,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() => _pathStyle = value),
+          ),
+        ]);
+      case BackupTargetKind.sftp:
+        widgets.addAll(<Widget>[
+          DropdownButtonFormField<BackupTargetAuthType>(
+            key: const Key('backup-target-sftp-auth-type'),
+            initialValue: _authType,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: context.tr('Авторизация'),
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+            ),
+            items: const <DropdownMenuItem<BackupTargetAuthType>>[
+              DropdownMenuItem<BackupTargetAuthType>(
+                value: BackupTargetAuthType.basic,
+                child: Text('Пароль SSH'),
+              ),
+              DropdownMenuItem<BackupTargetAuthType>(
+                value: BackupTargetAuthType.privateKey,
+                child: Text('Приватный ключ SSH'),
+              ),
+            ],
+            onChanged: _saving
+                ? null
+                : (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() {
+                      _authType = value;
+                      _error = null;
+                      _probeResult = null;
+                    });
+                  },
+          ),
+          const SizedBox(height: 10),
           TextField(
             key: const Key('backup-target-username'),
             controller: _username,
             enabled: !_saving,
             autocorrect: false,
+            enableSuggestions: false,
             decoration: InputDecoration(
-              labelText: context.tr('Логин'),
+              labelText: context.tr('Логин SFTP'),
               prefixIcon: const Icon(Icons.person_outline_rounded),
             ),
           ),
           const SizedBox(height: 10),
-          _secretField(
-            fieldKey: const Key('backup-target-password'),
-            controller: _password,
-            label: 'Пароль',
-            secretField: BackupTargetSecretFields.password,
-            icon: Icons.key_rounded,
+          if (_authType == BackupTargetAuthType.privateKey) ...<Widget>[
+            _privateKeyField(),
+            const SizedBox(height: 10),
+            _secretField(
+              fieldKey: const Key('backup-target-private-key-passphrase'),
+              controller: _privateKeyPassphrase,
+              label: 'Парольная фраза приватного ключа',
+              secretField: BackupTargetSecretFields.privateKeyPassphrase,
+              icon: Icons.key_rounded,
+            ),
+          ] else
+            _secretField(
+              fieldKey: const Key('backup-target-password'),
+              controller: _password,
+              label: 'Пароль SSH',
+              secretField: BackupTargetSecretFields.password,
+              icon: Icons.key_rounded,
+            ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('backup-target-host-key-fingerprint'),
+            controller: _hostKeyFingerprint,
+            enabled: !_saving,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: context.tr('Отпечаток ключа сервера (SHA256:...)'),
+              hintText: 'SHA256:...',
+              helperText: context.tr(
+                'Отпечаток из known_hosts или ssh-keygen -lf. Проверяется при каждом подключении (защита от MITM).',
+              ),
+              helperMaxLines: 2,
+              prefixIcon: const Icon(Icons.verified_user_outlined),
+            ),
           ),
-        ] else ...<Widget>[
-          _secretField(
-            fieldKey: const Key('backup-target-token'),
-            controller: _token,
-            label: 'Токен доступа',
-            secretField: BackupTargetSecretFields.token,
-            icon: Icons.key_rounded,
-          ),
-        ],
-      ]);
-    } else {
-      widgets.addAll(<Widget>[
-        TextField(
-          key: const Key('backup-target-region'),
-          controller: _region,
-          enabled: !_saving,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: context.tr('Регион'),
-            hintText: 'us-east-1',
-            prefixIcon: const Icon(Icons.public_rounded),
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          key: const Key('backup-target-bucket'),
-          controller: _bucket,
-          enabled: !_saving,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: context.tr('Bucket'),
-            prefixIcon: const Icon(Icons.inventory_2_outlined),
-          ),
-        ),
-        const SizedBox(height: 10),
-        _secretField(
-          fieldKey: const Key('backup-target-access-key'),
-          controller: _accessKeyId,
-          label: 'Access Key ID',
-          secretField: BackupTargetSecretFields.accessKeyId,
-          icon: Icons.vpn_key_outlined,
-          obscure: false,
-        ),
-        const SizedBox(height: 10),
-        _secretField(
-          fieldKey: const Key('backup-target-secret-key'),
-          controller: _secretAccessKey,
-          label: 'Secret Access Key',
-          secretField: BackupTargetSecretFields.secretAccessKey,
-          icon: Icons.key_rounded,
-        ),
-        SwitchListTile(
-          key: const Key('backup-target-path-style'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Path-style адресация (bucket в пути)'),
-          subtitle: const Text(
-            'Обычно включена для MinIO, Cloudflare R2 и большинства совместимых сервисов.',
-          ),
-          value: _pathStyle,
-          onChanged: _saving
-              ? null
-              : (value) => setState(() => _pathStyle = value),
-        ),
-      ]);
+        ]);
     }
 
     widgets.addAll(<Widget>[
@@ -1200,37 +1365,43 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
         value: _enabled,
         onChanged: _saving ? null : (value) => setState(() => _enabled = value),
       ),
-      SwitchListTile(
-        key: const Key('backup-target-allow-http'),
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Разрешить HTTP (небезопасно)'),
-        subtitle: const Text(
-          'По умолчанию используется только HTTPS. Включайте HTTP лишь для локального сервера или тестов.',
+      if (_kind != BackupTargetKind.sftp) ...<Widget>[
+        SwitchListTile(
+          key: const Key('backup-target-allow-http'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Разрешить HTTP (небезопасно)'),
+          subtitle: const Text(
+            'По умолчанию используется только HTTPS. Включайте HTTP лишь для локального сервера или тестов.',
+          ),
+          value: _allowInsecureHttp,
+          onChanged: _saving
+              ? null
+              : (value) => unawaited(_confirmInsecureHttp(value)),
         ),
-        value: _allowInsecureHttp,
-        onChanged: _saving
-            ? null
-            : (value) => unawaited(_confirmInsecureHttp(value)),
-      ),
-      if (_allowInsecureHttp)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(Icons.warning_amber_rounded, size: 18, color: scheme.error),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Внимание: данные авторизации будут передаваться по HTTP в незашифрованном виде.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.error,
+        if (_allowInsecureHttp)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 18,
+                  color: scheme.error,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Внимание: данные авторизации будут передаваться по HTTP в незашифрованном виде.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+      ],
     ]);
     return widgets;
   }

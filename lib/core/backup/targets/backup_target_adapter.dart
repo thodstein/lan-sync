@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import '../backup_target.dart';
 import 's3_target.dart';
+import 'sftp_target.dart';
 import 'webdav_target.dart';
 
 /// Файл резервной копии, найденный во внешнем хранилище.
@@ -112,6 +113,7 @@ class BackupTargetAdapterOptions {
     this.clock,
     this.sleep,
     this.userAgent = 'LAN-Sync-Backup/1.0',
+    this.sftpSessionFactory,
   });
 
   /// Внешний HTTP-клиент (если задан — адаптер его не закрывает).
@@ -130,6 +132,9 @@ class BackupTargetAdapterOptions {
   final DateTime Function()? clock;
   final Future<void> Function(Duration)? sleep;
   final String userAgent;
+
+  /// Фабрика SFTP-сессий (инъекция fake-сессии в тестах).
+  final SftpSessionFactory? sftpSessionFactory;
 
   int get effectiveMaxAttempts => maxAttempts < 1 ? 1 : maxAttempts;
 
@@ -162,6 +167,8 @@ class DefaultBackupTargetAdapterFactory implements BackupTargetAdapterFactory {
         return WebDavTarget(config: config, secrets: secrets, options: options);
       case BackupTargetKind.s3:
         return S3Target(config: config, secrets: secrets, options: options);
+      case BackupTargetKind.sftp:
+        return SftpTarget(config: config, secrets: secrets, options: options);
     }
   }
 }

@@ -1,5 +1,5 @@
 /// Сервис внешних целей резервного копирования 3-2-1 2.0: CRUD целей
-/// WebDAV/S3, секреты только в SecretStore, проверка подключения, отправка
+/// WebDAV/S3/SFTP, секреты только в SecretStore, проверка подключения, отправка
 /// новых копий, очередь повторной отправки с backoff, ретенция на сервере,
 /// проверка и восстановление из внешней цели.
 library;
@@ -126,17 +126,20 @@ class BackupTargetService implements BackupTargetUploader {
     final index = targets.indexWhere((target) => target.id == normalized.id);
     final existing = index >= 0 ? targets[index] : null;
 
+    final allowed = normalized.allowedSecrets;
     final needed = normalized.requiredSecrets;
     final writes = <String, String>{};
-    for (final field in needed) {
-      final suppliedRaw = secrets?[field];
-      final supplied = suppliedRaw == null
+    for (final field in allowed) {
+      final raw = secrets?[field];
+      final supplied = raw == null
           ? ''
-          : (field == BackupTargetSecretFields.password
-                ? suppliedRaw
-                : suppliedRaw.trim());
-      if (supplied.isNotEmpty) {
+          : (BackupTargetSecretFields.isRaw(field) ? raw : raw.trim());
+      if (supplied.trim().isNotEmpty) {
         writes[field] = supplied;
+        continue;
+      }
+      if (!needed.contains(field)) {
+        // Необязательный секрет (например, парольная фраза ключа SSH).
         continue;
       }
       final existingValue = existing != null
@@ -188,7 +191,7 @@ class BackupTargetService implements BackupTargetUploader {
 
     // Удаляем секреты, не относящиеся к новому типу/авторизации.
     for (final field in BackupTargetSecretFields.all) {
-      if (needed.contains(field)) {
+      if (allowed.contains(field)) {
         continue;
       }
       try {
@@ -1064,12 +1067,7 @@ class BackupTargetService implements BackupTargetUploader {
       if (value == null) {
         return null;
       }
-      switch (field) {
-        case BackupTargetSecretFields.password:
-          return value;
-        default:
-          return value.trim();
-      }
+      return BackupTargetSecretFields.isRaw(field) ? value : value.trim();
     }
 
     return BackupTargetSecrets(
@@ -1078,6 +1076,10 @@ class BackupTargetService implements BackupTargetUploader {
       accessKeyId: await read(BackupTargetSecretFields.accessKeyId),
       secretAccessKey: await read(BackupTargetSecretFields.secretAccessKey),
       sessionToken: await read(BackupTargetSecretFields.sessionToken),
+      privateKey: await read(BackupTargetSecretFields.privateKey),
+      privateKeyPassphrase: await read(
+        BackupTargetSecretFields.privateKeyPassphrase,
+      ),
     );
   }
 
@@ -1092,7 +1094,7 @@ class BackupTargetService implements BackupTargetUploader {
         if (value == null || value.trim().isEmpty) {
           return;
         }
-        map[field] = field == BackupTargetSecretFields.password
+        map[field] = BackupTargetSecretFields.isRaw(field)
             ? value
             : value.trim();
       });
@@ -1108,6 +1110,8 @@ class BackupTargetService implements BackupTargetUploader {
       accessKeyId: read(BackupTargetSecretFields.accessKeyId),
       secretAccessKey: read(BackupTargetSecretFields.secretAccessKey),
       sessionToken: read(BackupTargetSecretFields.sessionToken),
+      privateKey: read(BackupTargetSecretFields.privateKey),
+      privateKeyPassphrase: read(BackupTargetSecretFields.privateKeyPassphrase),
     );
   }
 
