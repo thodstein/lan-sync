@@ -33,7 +33,7 @@ void main() {
     expect(signing, contains('не заданы'));
 
     final threat = _read('docs/THREAT_MODEL.md');
-    expect(threat, contains('v3.7.0'));
+    expect(threat, contains('v3.8.0'));
     expect(threat, contains('.kdbx'));
     expect(threat, contains('.1pux'));
     expect(threat, contains('Argon2id'));
@@ -50,15 +50,16 @@ void main() {
     expect(plan.contains('- [ ]'), isFalse);
 
     final pubspec = _read('pubspec.yaml');
-    expect(pubspec, contains('version: 3.7.0+28'));
+    expect(pubspec, contains('version: 3.8.0+29'));
     expect(pubspec, contains('hooks:'));
     expect(pubspec, contains('source: sqlcipher'));
     expect(pubspec, contains('archive:'));
     expect(pubspec, contains('xml:'));
+    expect(pubspec, contains('dartssh2:'));
     final update = _read('lib/core/updates/update_service.dart');
-    expect(update, contains("defaultValue: '3.7.0'"));
-    expect(update, contains('defaultValue: 28'));
+    expect(update, contains("defaultValue: '3.8.0'"));
+    expect(update, contains('defaultValue: 29'));
     final iss = _read('installer/lan_sync.iss');
-    expect(iss, contains('#define MyAppVersion "3.7.0"'));
+    expect(iss, contains('#define MyAppVersion "3.8.0"'));
   });
 }

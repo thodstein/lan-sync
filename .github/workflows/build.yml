@@ -67,6 +67,86 @@ jobs:
             build/lan-sync-sbom.cdx.json
           if-no-files-found: error
 
+  sftp-integration:
+    name: SFTP integration (OpenSSH loopback)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Start local OpenSSH SFTP server
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-server
+          IT_DIR="$RUNNER_TEMP/lansync-sftp-it"
+          rm -rf "$IT_DIR"
+          mkdir -p "$IT_DIR"
+          ssh-keygen -t ed25519 -f "$IT_DIR/host_key" -N '' -q
+          ssh-keygen -t ed25519 -f "$IT_DIR/client_key" -N 'lan-sync-pass' -q
+          ssh-keygen -t ed25519 -f "$IT_DIR/client_plain_key" -N '' -q
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          cat "$IT_DIR/client_key.pub" "$IT_DIR/client_plain_key.pub" > "$HOME/.ssh/lansync_it_authorized_keys"
+          chmod 600 "$HOME/.ssh/lansync_it_authorized_keys" "$IT_DIR/client_key" "$IT_DIR/client_plain_key" "$IT_DIR/host_key"
+          cat > "$IT_DIR/sshd_config" <<EOF
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey $IT_DIR/host_key
+          PidFile $IT_DIR/sshd.pid
+          AuthorizedKeysFile .ssh/lansync_it_authorized_keys
+          PubkeyAuthentication yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          UsePAM no
+          StrictModes no
+          Subsystem sftp internal-sftp
+          LogLevel VERBOSE
+          EOF
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -f "$IT_DIR/sshd_config" -E "$IT_DIR/sshd.log"
+          for i in $(seq 1 40); do
+            if (exec 3<>/dev/tcp/127.0.0.1/2222) 2>/dev/null; then exec 3>&-; break; fi
+            sleep 0.25
+          done
+          if ! (exec 3<>/dev/tcp/127.0.0.1/2222) 2>/dev/null; then
+            sudo cat "$IT_DIR/sshd.log" || true
+            exit 1
+          fi
+          FINGERPRINT=$(ssh-keygen -lf "$IT_DIR/host_key.pub" -E sha256 | awk '{print $2}')
+          {
+            echo "LAN_SYNC_SFTP_IT=1"
+            echo "LAN_SYNC_SFTP_IT_HOST=127.0.0.1"
+            echo "LAN_SYNC_SFTP_IT_PORT=2222"
+            echo "LAN_SYNC_SFTP_IT_USER=$USER"
+            echo "LAN_SYNC_SFTP_IT_KEY=$IT_DIR/client_key"
+            echo "LAN_SYNC_SFTP_IT_PASSPHRASE=lan-sync-pass"
+            echo "LAN_SYNC_SFTP_IT_PLAIN_KEY=$IT_DIR/client_plain_key"
+            echo "LAN_SYNC_SFTP_IT_FINGERPRINT=$FINGERPRINT"
+          } >> "$GITHUB_ENV"
+
+      - name: Run SFTP integration tests (real OpenSSH)
+        run: flutter test --no-pub test/sftp_integration_test.dart
+
+      - name: Stop OpenSSH server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/lansync-sftp-it/sshd.pid" ]; then
+            sudo kill "$(cat "$RUNNER_TEMP/lansync-sftp-it/sshd.pid")" || true
+          fi
+
   build-android:
     name: Android APK (release)
     runs-on: ubuntu-latest

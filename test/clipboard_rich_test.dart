@@ -666,6 +666,8 @@ void main() {
     test('лимиты отправки: изображение, количество, размер и сумма', () async {
       final harness = await _ClipboardHarness.create();
       try {
+        // Файлы-заглушки создаются через truncate; удаляем их сразу после
+        // проверки, чтобы тест не занимал сотни мегабайт на диске.
         final bigImage = await _sparseFile(
           harness.tempDir,
           'big.png',
@@ -681,6 +683,7 @@ void main() {
             ),
           ),
         );
+        await bigImage.delete();
 
         final many = <String>[];
         for (var i = 0; i < LanClipboardService.maxClipboardFiles + 1; i++) {
@@ -713,24 +716,17 @@ void main() {
             ),
           ),
         );
+        await huge.delete();
 
-        final chunkA = await _sparseFile(
+        // Суммарный лимит проверяется до отправки; достаточно одного файла
+        // 70 МБ, переданного в списке трижды.
+        final chunk = await _sparseFile(
           harness.tempDir,
           'c1.bin',
           70 * 1024 * 1024,
         );
-        final chunkB = await _sparseFile(
-          harness.tempDir,
-          'c2.bin',
-          70 * 1024 * 1024,
-        );
-        final chunkC = await _sparseFile(
-          harness.tempDir,
-          'c3.bin',
-          70 * 1024 * 1024,
-        );
         await expectLater(
-          harness.serviceA.sendFiles([chunkA.path, chunkB.path, chunkC.path]),
+          harness.serviceA.sendFiles([chunk.path, chunk.path, chunk.path]),
           throwsA(
             isA<ClipboardException>().having(
               (error) => error.message,
@@ -739,6 +735,7 @@ void main() {
             ),
           ),
         );
+        await chunk.delete();
       } finally {
         await harness.dispose();
       }
