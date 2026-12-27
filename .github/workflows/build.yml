@@ -96,16 +96,22 @@ jobs:
           ssh-keygen -t ed25519 -f "$IT_DIR/host_key" -N '' -q
           ssh-keygen -t ed25519 -f "$IT_DIR/client_key" -N 'lan-sync-pass' -q
           ssh-keygen -t ed25519 -f "$IT_DIR/client_plain_key" -N '' -q
-          mkdir -p "$HOME/.ssh"
-          chmod 700 "$HOME/.ssh"
-          cat "$IT_DIR/client_key.pub" "$IT_DIR/client_plain_key.pub" > "$HOME/.ssh/lansync_it_authorized_keys"
-          chmod 600 "$HOME/.ssh/lansync_it_authorized_keys" "$IT_DIR/client_key" "$IT_DIR/client_plain_key" "$IT_DIR/host_key"
+          # Отдельный разблокированный пользователь: у runner в /etc/shadow
+          # пароль заблокирован, и sshd с UsePAM no отклоняет вход по ключу.
+          if ! id sftptest >/dev/null 2>&1; then
+            sudo useradd -m -s /bin/bash sftptest
+          fi
+          echo 'sftptest:lan-sync-sftp-it-pass' | sudo chpasswd
+          cat "$IT_DIR/client_key.pub" "$IT_DIR/client_plain_key.pub" > "$IT_DIR/authorized_keys"
+          sudo install -d -o sftptest -g sftptest -m 700 /home/sftptest/.ssh
+          sudo install -o sftptest -g sftptest -m 600 "$IT_DIR/authorized_keys" /home/sftptest/.ssh/lansync_it_authorized_keys
+          chmod 600 "$IT_DIR/client_key" "$IT_DIR/client_plain_key" "$IT_DIR/host_key"
           cat > "$IT_DIR/sshd_config" <<EOF
           Port 2222
           ListenAddress 127.0.0.1
           HostKey $IT_DIR/host_key
           PidFile $IT_DIR/sshd.pid
-          AuthorizedKeysFile .ssh/lansync_it_authorized_keys
+          AuthorizedKeysFile %h/.ssh/lansync_it_authorized_keys
           PubkeyAuthentication yes
           PasswordAuthentication no
           KbdInteractiveAuthentication no
@@ -115,6 +121,7 @@ jobs:
           LogLevel VERBOSE
           EOF
           sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -t -f "$IT_DIR/sshd_config"
           sudo /usr/sbin/sshd -f "$IT_DIR/sshd_config" -E "$IT_DIR/sshd.log"
           for i in $(seq 1 40); do
             if (exec 3<>/dev/tcp/127.0.0.1/2222) 2>/dev/null; then exec 3>&-; break; fi
@@ -124,12 +131,13 @@ jobs:
             sudo cat "$IT_DIR/sshd.log" || true
             exit 1
           fi
+          ssh -i "$IT_DIR/client_plain_key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 sftptest@127.0.0.1 true
           FINGERPRINT=$(ssh-keygen -lf "$IT_DIR/host_key.pub" -E sha256 | awk '{print $2}')
           {
             echo "LAN_SYNC_SFTP_IT=1"
             echo "LAN_SYNC_SFTP_IT_HOST=127.0.0.1"
             echo "LAN_SYNC_SFTP_IT_PORT=2222"
-            echo "LAN_SYNC_SFTP_IT_USER=$USER"
+            echo "LAN_SYNC_SFTP_IT_USER=sftptest"
             echo "LAN_SYNC_SFTP_IT_KEY=$IT_DIR/client_key"
             echo "LAN_SYNC_SFTP_IT_PASSPHRASE=lan-sync-pass"
             echo "LAN_SYNC_SFTP_IT_PLAIN_KEY=$IT_DIR/client_plain_key"
@@ -137,7 +145,16 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run SFTP integration tests (real OpenSSH)
-        run: flutter test --no-pub test/sftp_integration_test.dart
+        shell: bash
+        run: |
+          set +e
+          flutter test --no-pub test/sftp_integration_test.dart
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo '=== sshd log (tail) ==='
+            sudo tail -n 80 "$RUNNER_TEMP/lansync-sftp-it/sshd.log" || true
+          fi
+          exit "$rc"
 
       - name: Stop OpenSSH server
         if: always()
