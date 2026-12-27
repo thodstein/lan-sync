@@ -13,7 +13,8 @@ void main() {
       final store = InMemorySecretStore();
       final service = CryptoService(secretStore: store);
       final first = await service.loadOrCreateIdentity();
-      final second = await CryptoService(secretStore: store).loadOrCreateIdentity();
+      final second = await CryptoService(secretStore: store)
+          .loadOrCreateIdentity();
       expect(first.deviceId, second.deviceId);
       expect(first.ed25519PublicKey.length, 32);
       expect(first.x25519PublicKey.length, 32);
@@ -83,7 +84,9 @@ void main() {
         service.decryptMessage(encrypted, service.randomBytes(32)),
         throwsA(anything),
       );
-      final chunk = Uint8List.fromList(List<int>.generate(1024, (i) => i % 251));
+      final chunk = Uint8List.fromList(
+        List<int>.generate(1024, (i) => i % 251),
+      );
       final encChunk = await service.encryptChunk(chunk, key, chunkIndex: 3);
       expect(
         await service.decryptChunk(encChunk, key, chunkIndex: 3),
@@ -95,40 +98,61 @@ void main() {
       );
     });
 
-    test('PIN: Argon2id и PBKDF2, экспоненциальная задержка после 5 попыток', () async {
-      var now = DateTime.utc(2026, 12, 21, 5);
-      final service = CryptoService(
-        secretStore: InMemorySecretStore(),
-        clock: () => now,
-      );
-      final argonRecord = await service.hashPin('1234');
-      expect(argonRecord.algorithm, 'argon2id');
-      expect(await service.verifyPin('1234', argonRecord), isTrue);
-      expect(await service.verifyPin('0000', argonRecord), isFalse);
+    test(
+      'PIN: Argon2id и PBKDF2, экспоненциальная задержка после 5 попыток',
+      () async {
+        var now = DateTime.utc(2026, 12, 21, 5);
+        final service = CryptoService(
+          secretStore: InMemorySecretStore(),
+          clock: () => now,
+        );
+        final argonRecord = await service.hashPin('1234');
+        expect(argonRecord.algorithm, 'argon2id');
+        expect(await service.verifyPin('1234', argonRecord), isTrue);
+        expect(await service.verifyPin('0000', argonRecord), isFalse);
 
-      final pbkdfRecord = await service.hashPin('4321', algorithm: 'pbkdf2-sha256');
-      expect(await service.verifyPin('4321', pbkdfRecord), isTrue);
+        final pbkdfRecord = await service.hashPin(
+          '4321',
+          algorithm: 'pbkdf2-sha256',
+        );
+        expect(await service.verifyPin('4321', pbkdfRecord), isTrue);
 
-      for (var i = 1; i <= 4; i++) {
-        final failure = await service.verifyPinWithLockout(pin: '0000', record: argonRecord);
-        expect(failure.success, isFalse);
-        expect(failure.locked, isFalse);
-      }
-      final fifth = await service.verifyPinWithLockout(pin: '0000', record: argonRecord);
-      expect(fifth.locked, isTrue);
-      expect(fifth.lockoutRemaining, const Duration(seconds: 30));
-      final whileLocked = await service.verifyPinWithLockout(pin: '1234', record: argonRecord);
-      expect(whileLocked.success, isFalse);
-      expect(whileLocked.locked, isTrue);
-      now = now.add(const Duration(seconds: 31));
-      final sixth = await service.verifyPinWithLockout(pin: '0000', record: argonRecord);
-      expect(sixth.locked, isTrue);
-      expect(sixth.lockoutRemaining, const Duration(seconds: 60));
-      now = now.add(const Duration(seconds: 61));
-      final success = await service.verifyPinWithLockout(pin: '1234', record: argonRecord);
-      expect(success.success, isTrue);
-      expect((await service.readPinAttemptState()).failures, 0);
-    });
+        for (var i = 1; i <= 4; i++) {
+          final failure = await service.verifyPinWithLockout(
+            pin: '0000',
+            record: argonRecord,
+          );
+          expect(failure.success, isFalse);
+          expect(failure.locked, isFalse);
+        }
+        final fifth = await service.verifyPinWithLockout(
+          pin: '0000',
+          record: argonRecord,
+        );
+        expect(fifth.locked, isTrue);
+        expect(fifth.lockoutRemaining, const Duration(seconds: 30));
+        final whileLocked = await service.verifyPinWithLockout(
+          pin: '1234',
+          record: argonRecord,
+        );
+        expect(whileLocked.success, isFalse);
+        expect(whileLocked.locked, isTrue);
+        now = now.add(const Duration(seconds: 31));
+        final sixth = await service.verifyPinWithLockout(
+          pin: '0000',
+          record: argonRecord,
+        );
+        expect(sixth.locked, isTrue);
+        expect(sixth.lockoutRemaining, const Duration(seconds: 60));
+        now = now.add(const Duration(seconds: 61));
+        final success = await service.verifyPinWithLockout(
+          pin: '1234',
+          record: argonRecord,
+        );
+        expect(success.success, isTrue);
+        expect((await service.readPinAttemptState()).failures, 0);
+      },
+    );
 
     test('Recovery Key: генерация, проверка, обёртка мастер-ключа', () async {
       final service = CryptoService(secretStore: InMemorySecretStore());
@@ -137,12 +161,27 @@ void main() {
       final key = service.generateRecoveryKey();
       expect(key.words.length, 25);
       expect(service.verifyRecoveryKey(key.phrase), isTrue);
-      expect(service.verifyRecoveryKey(key.phrase, expectedVerifier: key.verifier), isTrue);
+      expect(
+        service.verifyRecoveryKey(key.phrase, expectedVerifier: key.verifier),
+        isTrue,
+      );
       final parsed = service.parseRecoveryKey(key.printableKey);
       expect(parsed.phrase, key.phrase);
       final words = List<String>.from(key.words);
-      words[0] = words[0] == 'apple' ? 'anchor' : 'apple';
-      expect(service.verifyRecoveryKey(words.join(' ')), isFalse);
+      // Подбираем заведомо неверное первое слово: при 8-битной контрольной
+      // сумме единичная замена может случайно дать тот же байт (1/256).
+      var mutatedRejected = false;
+      for (final word in CryptoService.recoveryWords) {
+        if (word == words[0]) {
+          continue;
+        }
+        final mutated = List<String>.from(words)..[0] = word;
+        if (!service.verifyRecoveryKey(mutated.join(' '))) {
+          mutatedRejected = true;
+          break;
+        }
+      }
+      expect(mutatedRejected, isTrue);
 
       final master = service.randomBytes(32);
       final salt = service.randomBytes(16);
@@ -165,7 +204,9 @@ void main() {
       final service = CryptoService(secretStore: InMemorySecretStore());
       final dir = await Directory.systemTemp.createTemp('lansync_hash_');
       final file = File('${dir.path}/sample.bin');
-      final bytes = Uint8List.fromList(List<int>.generate(300000, (i) => (i * 7) % 256));
+      final bytes = Uint8List.fromList(
+        List<int>.generate(300000, (i) => (i * 7) % 256),
+      );
       await file.writeAsBytes(bytes);
       final expected = crypto.sha256.convert(bytes).toString();
       expect(await service.sha256File(file.path), expected);
