@@ -44,16 +44,37 @@ dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 CI-гейт `tool/coverage_gate.dart` требует не менее 75% **бизнес-логики** и
 не менее 63% **исходного кода без `*.g.dart`** (`--min 75 --min-overall 63`);
 сырой процент включая сгенерированный Drift-код выводится справочно.
-Фактические значения v3.7.0 (локальный полный прогон): 67.4% исходный код
-(29423/43657), 78.4% бизнес-логика (18771/23940), сырой lcov 62.5%
-(31677/50646), 686 passed / 1 skipped / 0 failed.
+Фактические значения v3.8.0 (локальный полный прогон): 67.4% исходный код (29773/44164), 78.1% бизнес-логика (19037/24361), сырой lcov 62.6% (32027/51153), 712 passed / 4 skipped / 0 failed.
 Покрытие повышается виджет-тестами (`test/ui_*_v35_test.dart`,
 `test/ui_coverage_v36_test.dart`, `test/ui_sections_v36_test.dart`,
 `test/ui_chat_v2_test.dart`, `test/ui_clipboard_v2_test.dart`,
 `test/ui_share_links_v2_test.dart`, `test/helpers/test_services.dart`) и
 сервисными/loopback-тестами (`test/vault_import_v2_test.dart`,
 `test/backup_*_test.dart`, `test/remote_browser_v2_test.dart`,
-`test/rule_webhook_test.dart`).
+`test/rule_webhook_test.dart`, `test/backup_sftp_test.dart`).
+
+## SFTP-интеграционный тест с реальным OpenSSH
+
+`test/sftp_integration_test.dart` по умолчанию пропускается. В CI его запускает
+job `sftp-integration` (ubuntu-latest, локальный `sshd` на `127.0.0.1:2222` с
+`internal-sftp`, host key и два client-ключа — с парольной фразой и без).
+Локально на машине с OpenSSH-сервером задайте:
+
+```bash
+LAN_SYNC_SFTP_IT=1 \
+LAN_SYNC_SFTP_IT_HOST=127.0.0.1 LAN_SYNC_SFTP_IT_PORT=2222 \
+LAN_SYNC_SFTP_IT_USER=<пользователь SSH> \
+LAN_SYNC_SFTP_IT_FINGERPRINT=SHA256:<отпечаток host key> \
+LAN_SYNC_SFTP_IT_KEY=/path/client_key \
+LAN_SYNC_SFTP_IT_PASSPHRASE=<фраза> \
+LAN_SYNC_SFTP_IT_PLAIN_KEY=/path/client_plain_key \
+flutter test --no-pub test/sftp_integration_test.dart
+```
+
+Проверяются: отказ при неверном отпечатке (MITM), приём с верным отпечатком,
+неверная парольная фраза/пароль, полный цикл probe → upload(temp+rename) →
+list → download → delete. Без реального сервера та же логика покрыта
+fake-session тестами `test/backup_sftp_test.dart`.
 
 ## Без MSVC
 
