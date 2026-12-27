@@ -50,16 +50,16 @@ void main() {
     expect(plan.contains('- [ ]'), isFalse);
 
     final pubspec = _read('pubspec.yaml');
-    expect(pubspec, contains('version: 3.8.0+29'));
+    expect(pubspec, contains('version: 3.9.0+30'));
     expect(pubspec, contains('hooks:'));
     expect(pubspec, contains('source: sqlcipher'));
     expect(pubspec, contains('archive:'));
     expect(pubspec, contains('xml:'));
     expect(pubspec, contains('dartssh2:'));
     final update = _read('lib/core/updates/update_service.dart');
-    expect(update, contains("defaultValue: '3.8.0'"));
-    expect(update, contains('defaultValue: 29'));
+    expect(update, contains("defaultValue: '3.9.0'"));
+    expect(update, contains('defaultValue: 30'));
     final iss = _read('installer/lan_sync.iss');
-    expect(iss, contains('#define MyAppVersion "3.8.0"'));
+    expect(iss, contains('#define MyAppVersion "3.9.0"'));
   });
 }

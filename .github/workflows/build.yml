@@ -43,6 +43,9 @@ jobs:
       - name: Dependency audit (lockfile policy)
         run: dart tool/dependency_audit.dart
 
+      - name: OSV vulnerability scan (pub.dev lockfile, SCA)
+        run: dart tool/osv_audit.dart
+
       - name: Localization scan (Text/context.tr)
         run: dart tool/l10n_scan.dart
 
@@ -55,8 +58,8 @@ jobs:
       - name: Coverage summary
         run: dart tool/coverage_summary.dart coverage/lcov.info
 
-      - name: Coverage gate (source without *.g.dart >= 63% and business logic >= 75%)
-        run: dart tool/coverage_gate.dart coverage/lcov.info --min 75 --min-overall 63
+      - name: Coverage gate (source without *.g.dart >= 70% and business logic >= 80%)
+        run: dart tool/coverage_gate.dart coverage/lcov.info --min 80 --min-overall 70
 
       - name: Upload coverage and SBOM
         uses: actions/upload-artifact@v7
@@ -113,7 +116,8 @@ jobs:
           PidFile $IT_DIR/sshd.pid
           AuthorizedKeysFile %h/.ssh/lansync_it_authorized_keys
           PubkeyAuthentication yes
-          PasswordAuthentication no
+          PasswordAuthentication yes
+          PermitEmptyPasswords no
           KbdInteractiveAuthentication no
           UsePAM no
           StrictModes no
@@ -140,6 +144,7 @@ jobs:
             echo "LAN_SYNC_SFTP_IT_USER=sftptest"
             echo "LAN_SYNC_SFTP_IT_KEY=$IT_DIR/client_key"
             echo "LAN_SYNC_SFTP_IT_PASSPHRASE=lan-sync-pass"
+            echo "LAN_SYNC_SFTP_IT_PASSWORD=lan-sync-sftp-it-pass"
             echo "LAN_SYNC_SFTP_IT_PLAIN_KEY=$IT_DIR/client_plain_key"
             echo "LAN_SYNC_SFTP_IT_FINGERPRINT=$FINGERPRINT"
           } >> "$GITHUB_ENV"

@@ -67,11 +67,7 @@ FileCategory fileCategoryFromWire(String value) {
 }
 
 /// Направление синхронизации.
-enum SyncDirection {
-  phoneToPc,
-  pcToPhone,
-  bidirectional,
-}
+enum SyncDirection { phoneToPc, pcToPhone, bidirectional }
 
 extension SyncDirectionX on SyncDirection {
   String get wireName => name;
@@ -133,13 +129,7 @@ extension SyncDirectionX on SyncDirection {
 }
 
 /// Состояние файла в локальном индексе.
-enum SyncFileState {
-  pending,
-  synced,
-  syncing,
-  failed,
-  deleted,
-}
+enum SyncFileState { pending, synced, syncing, failed, deleted }
 
 extension SyncFileStateX on SyncFileState {
   static SyncFileState parse(String value) {
@@ -153,11 +143,7 @@ extension SyncFileStateX on SyncFileState {
 }
 
 /// Статус записи журнала.
-enum SyncLogStatus {
-  success,
-  error,
-  conflict,
-}
+enum SyncLogStatus { success, error, conflict, warning }
 
 extension SyncLogStatusX on SyncLogStatus {
   String get label {
@@ -168,6 +154,8 @@ extension SyncLogStatusX on SyncLogStatus {
         return 'Ошибка';
       case SyncLogStatus.conflict:
         return 'Конфликт';
+      case SyncLogStatus.warning:
+        return 'Предупреждение';
     }
   }
 
@@ -182,11 +170,7 @@ extension SyncLogStatusX on SyncLogStatus {
 }
 
 /// Платформа устройства.
-enum DevicePlatform {
-  android,
-  windows,
-  unknown,
-}
+enum DevicePlatform { android, windows, unknown }
 
 extension DevicePlatformX on DevicePlatform {
   String get wireName => name;
@@ -213,10 +197,7 @@ extension DevicePlatformX on DevicePlatform {
 }
 
 /// Режим сканирования файлов.
-enum ScanMode {
-  defaultAll,
-  selective,
-}
+enum ScanMode { defaultAll, selective }
 
 extension ScanModeX on ScanMode {
   String get wireName {

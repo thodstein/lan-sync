@@ -427,6 +427,9 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'манифест с зеркала не подписан': 'el manifiesto del espejo no está firmado',
   'Подпись манифеста обновления недействительна':
       'La firma del manifiesto de actualización no es válida',
+  'Внимание: манифест без Ed25519-подписи (legacy) — проверяются только HTTPS и SHA-256.': 'Atención: manifiesto sin firma Ed25519 (legacy); solo se verifican HTTPS y SHA-256.',
+  'Манифест обновления без Ed25519-подписи (legacy-релиз GitHub): проверяются только HTTPS и SHA-256 файла. Неподписанный файл Windows без подписи манифеста будет отклонён.': 'Manifiesto de actualización sin firma Ed25519 (versión legacy de GitHub): solo se verifican HTTPS y el SHA-256 del archivo. Un archivo de Windows sin firma y sin firma de manifiesto será rechazado.',
+  'Внимание: манифест обновления без Ed25519-подписи (legacy-релиз GitHub). Проверяются только HTTPS и SHA-256 файла.': 'Atención: el manifiesto de actualización no tiene firma Ed25519 (versión legacy de GitHub). Solo se verifican HTTPS y el SHA-256 del archivo.',
   'Истекло время ожидания проверки обновлений. Проверьте подключение к интернету.': 'Se agotó el tiempo de espera al buscar actualizaciones. Comprueba la conexión a Internet.',
   'Некорректная версия в манифесте обновления':
       'Versión no válida en el manifiesto de actualización',
@@ -3274,6 +3277,24 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'SFTP-сервер доступен; папка для резервных копий будет создана при первой загрузке': 'El servidor SFTP está disponible; la carpeta de copias se creará en la primera subida',
   'парольную фразу приватного ключа': 'frase de contraseña de la clave privada',
   'приватный ключ SSH': 'clave privada SSH',
+  'Отпечаток ключа сервера изменился':
+      'La huella de la clave del servidor ha cambiado',
+  'Новый отпечаток отличается от сохранённого. Подтвердите замену только если вы проверили ключ на сервере (например, через ssh-keygen -lf или панель управления NAS).': 'La nueva huella difiere de la guardada. Confirme el reemplazo solo si ha verificado la clave en el servidor (por ejemplo, con ssh-keygen -lf o desde el panel del NAS).',
+  'Сохранённый отпечаток:': 'Huella guardada:',
+  'Новый отпечаток:': 'Nueva huella:',
+  'Подтвердить ротацию': 'Confirmar rotación',
+  'Сначала укажите корректный адрес SFTP-сервера':
+      'Indique primero una dirección de servidor SFTP válida',
+  'Импортировать из known_hosts': 'Importar desde known_hosts',
+  'Импорт отпечатка из known_hosts': 'Importar huella desde known_hosts',
+  'Вставьте содержимое known_hosts или выберите файл — будет найден SHA-256-отпечаток ключа сервера.': 'Pegue el contenido de known_hosts o elija un archivo: se encontrará la huella SHA-256 de la clave del servidor.',
+  'Сервер:': 'Servidor:',
+  'Содержимое known_hosts': 'Contenido de known_hosts',
+  'Выберите файл known_hosts': 'Elija el archivo known_hosts',
+  'Найти ключ': 'Buscar clave',
+  'Не удалось прочитать файл known_hosts':
+      'No se pudo leer el archivo known_hosts',
+  'hashed-запись': 'entrada hashed',
 };
 
 /// Динамические замены для испанского интерфейса (до fallback на английский).
@@ -4370,4 +4391,6 @@ const Map<String, String> dynamicTranslationsRuToEs = <String, String>{
   'токен доступа': 'token de acceso',
   'приватный ключ SSH': 'clave privada SSH',
   'парольную фразу приватного ключа': 'frase de contraseña de la clave privada',
+  'Ключ для ': 'Clave para ',
+  ' не найден в known_hosts': ' no encontrado en known_hosts',
 };

@@ -1,4 +1,4 @@
-# E2E-чек-лист Windows + Android (v3.4.1 / v3.5.0 / v3.6.0 / v3.7.0 / v3.8.0)
+# E2E-чек-лист Windows + Android (v3.4.1 / v3.5.0 / v3.6.0 / v3.7.0 / v3.8.0 / v3.9.0)
 
 Статусы: ✅ проверено, ⚠️ проверено частично/автотестами, ❌ не проверено
 (требуется физическое устройство/ручной сценарий).
@@ -16,6 +16,22 @@
   `test/ui_coverage_v36_test.dart` — секции настроек, диагностика, Vault,
   палитра, поиск по настройкам, шаблоны заметок; `test/ci_v36_test.dart` —
   retry Gradle, сканер локализации, гейт покрытия, документация подписи.
+- ✅ v3.9.0: backpressure-окно v2 (capability `flow: 1`, ≤16 МиБ в полёте,
+  `chunk_ack`, legacy-пиры без окна) — `test/backpressure_v2_test.dart`;
+  SFTP known_hosts/ротация — `lib/core/backup/sftp_known_hosts.dart`,
+  `test/sftp_known_hosts_test.dart`, UI-тест импорта/ротации в
+  `test/backup_targets_ui_test.dart`; докачка `.part` и SHA-256 до rename —
+  `test/backup_sftp_test.dart`; парольная авторизация в реальном OpenSSH CI-IT —
+  `test/sftp_integration_test.dart` (`LAN_SYNC_SFTP_IT_PASSWORD`); защита
+  неподписанных обновлений/откат — `test/update_mirror_v330_test.dart`;
+  OSV-SCA и SBOM в CI — `tool/osv_audit.dart`; покрытие/локализация/CI-сборки —
+  см. итоги релиза `v3.9.0` в README и `test/ci_v39_test.dart`.
+- ✅ v3.9.0: локальный полный прогон (SQLCipher-hooks временно отключены):
+  **755 passed, 5 skipped (SQLCipher + 4 SFTP IT), 0 failed**; покрытие
+  **70.5% исходный код / 80.5% бизнес-логика / 65.4% сырой lcov**;
+  `flutter analyze --no-pub` — 0 issues; `dart tool/l10n_scan.dart` — 0
+  замечаний; `dart tool/dependency_audit.dart` — OK; `dart tool/osv_audit.dart`
+  — 0 уязвимостей.
 - ✅ v3.8.0: SFTP-цели 3-2-1 — `test/backup_sftp_test.dart` (fake-session:
   fingerprint/ключи/PEM, probe, list, temp+rename upload с очисткой, download
   лимиты/симлинки, delete, маппинг ошибок, redaction), сервисные тесты
@@ -119,4 +135,12 @@
   PEM-ключ, отпечаток), проверьте подключение, создайте копию 3-2-1, проверьте
   «Файлы на сервере» → «Проверить»/«Восстановить»; отдельно проверьте отказ при
   неверном отпечатке и при неверной парольной фразе. Парольная авторизация SFTP
-  в CI-IT не проверяется (только ключи) — этот пункт обязателен при ручном E2E.
+  проверяется в CI-IT (верный пароль — полный цикл, неверный — отказ `auth`);
+  при ручном E2E дополнительно проверьте импорт `known_hosts` (обычный и
+  hashed-формат) и подтверждение ротации отпечатка при смене ключа сервера,
+  а также докачку `.part` после обрыва сети.
+- v3.9.0: ручной E2E backpressure/обновлений — проверьте на реальной паре
+  Windows↔Android передачу большого файла при медленном получателе (паузы окна
+  без роста памяти), предупреждение о legacy-манифесте/неподписанном файле
+  Windows и откат на предыдущую версию. Физические устройства и
+  Windows-сертификат в этой среде недоступны — пункты остаются ручными.

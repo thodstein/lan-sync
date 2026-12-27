@@ -405,11 +405,13 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       SyncLogStatus.success => scheme.primary,
       SyncLogStatus.error => scheme.error,
       SyncLogStatus.conflict => scheme.tertiary,
+      SyncLogStatus.warning => scheme.tertiary,
     };
     final statusIcon = switch (status) {
       SyncLogStatus.success => Icons.check_circle_rounded,
       SyncLogStatus.error => Icons.error_rounded,
       SyncLogStatus.conflict => Icons.warning_amber_rounded,
+      SyncLogStatus.warning => Icons.info_rounded,
     };
     final fileName = entry.fileName.isEmpty ? '—' : entry.fileName;
     return Card(

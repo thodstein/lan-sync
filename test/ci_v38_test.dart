@@ -35,7 +35,7 @@ void main() {
   test('SFTP: зависимости, документация и версия v3.8.0', () {
     final pubspec = _read('pubspec.yaml');
     expect(pubspec, contains('dartssh2: ^4.5.1'));
-    expect(pubspec, contains('version: 3.8.0+29'));
+    expect(pubspec, contains('version: 3.9.0+30'));
 
     final backup = _read('docs/BACKUP.md');
     expect(backup, contains('## SFTP (SSH)'));

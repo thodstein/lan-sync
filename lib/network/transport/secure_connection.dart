@@ -65,6 +65,8 @@ class SecureConnection {
     int maxBufferedBytes = defaultMaxBufferedBytes,
     Duration backpressurePollInterval = const Duration(milliseconds: 25),
     Duration backpressureTimeout = const Duration(seconds: 60),
+    this.flowControlEnabled = true,
+    this.maxInFlightChunkBytes = defaultMaxInFlightChunkBytes,
   }) : _channel = channel,
        _crypto = crypto,
        _localName = localName,
@@ -90,6 +92,20 @@ class SecureConnection {
   /// Порог исходящего буфера по умолчанию (16 МиБ), после которого отправка
   /// кадра чанка ждёт слива сокета, чтобы не копить данные в памяти.
   static const int defaultMaxBufferedBytes = 16 * 1024 * 1024;
+
+  /// Размер окна неподтверждённых чанков по умолчанию (16 МиБ).
+  static const int defaultMaxInFlightChunkBytes = 16 * 1024 * 1024;
+
+  /// Разрешено ли предлагать пиру flow-control v2 (ack-окно).
+  ///
+  /// Возможность включается только если обе стороны прислали `flow >= 1` в
+  /// рукопожатии; со старыми пирами обмен идёт в прежнем режиме без ожидания
+  /// подтверждений.
+  final bool flowControlEnabled;
+
+  /// Максимальный объём чанков «в пути» (байт), ожидающих подтверждения
+  /// получателя. 0 или отрицательное значение отключает ожидание окна.
+  int maxInFlightChunkBytes;
 
   /// Порог исходящего буфера (байт). 0 или отрицательное значение отключает
   /// ожидание backpressure.
@@ -156,6 +172,50 @@ class SecureConnection {
   SecurePeerInfo? _peer;
   int _nextRequestId = 1;
   bool _closed = false;
+
+  bool _peerOfferedFlowControl = false;
+  bool _flowControlNegotiated = false;
+  int _sentChunkBytes = 0;
+  int _ackedChunkBytes = 0;
+  int _receivedChunkBytes = 0;
+  int _flowControlPausedTotal = 0;
+  int _flowControlResumedTotal = 0;
+  final List<Completer<void>> _flowWaiters = <Completer<void>>[];
+
+  /// Согласовано ли с пиром окно подтверждений чанков (flow-control v2).
+  bool get flowControlNegotiated => _flowControlNegotiated;
+
+  /// Текущий объём отправленных, но ещё не подтверждённых чанков (байт).
+  int get inFlightChunkBytes => _sentChunkBytes > _ackedChunkBytes
+      ? _sentChunkBytes - _ackedChunkBytes
+      : 0;
+
+  /// Всего отправлено байт чанков (для диагностики/тестов).
+  int get sentChunkBytes => _sentChunkBytes;
+
+  /// Всего подтверждено получателем байт чанков.
+  int get acknowledgedChunkBytes => _ackedChunkBytes;
+
+  /// Всего принято и обработано байт чанков (по подтверждениям этой стороны).
+  int get receivedChunkBytes => _receivedChunkBytes;
+
+  /// Сколько раз отправка ждала освобождения окна подтверждений.
+  int get flowControlPausedTotal => _flowControlPausedTotal;
+
+  /// Сколько раз ожидание окна подтверждений завершилось.
+  int get flowControlResumedTotal => _flowControlResumedTotal;
+
+  /// Метрики flow-control для диагностики/health-снимков.
+  Map<String, dynamic> get flowControlMetrics => <String, dynamic>{
+    'negotiated': _flowControlNegotiated,
+    'maxInFlightBytes': maxInFlightChunkBytes,
+    'inFlightBytes': inFlightChunkBytes,
+    'sentBytes': _sentChunkBytes,
+    'ackedBytes': _ackedChunkBytes,
+    'receivedBytes': _receivedChunkBytes,
+    'paused': _flowControlPausedTotal,
+    'resumed': _flowControlResumedTotal,
+  };
 
   // Данные клиентской стороны рукопожатия.
   DeviceIdentity? _identity;
@@ -267,6 +327,14 @@ class SecureConnection {
   }
 
   void _handleControlFrame(Map<String, dynamic> message) {
+    if (message.containsKey('chunk_ack')) {
+      final ack = (message['chunk_ack'] as num?)?.toInt();
+      if (ack != null && ack > _ackedChunkBytes) {
+        _ackedChunkBytes = ack > _sentChunkBytes ? _sentChunkBytes : ack;
+        _wakeFlowWaiters();
+      }
+      return;
+    }
     if (message.containsKey('re')) {
       final id = (message['re'] as num?)?.toInt();
       if (id == null) {
@@ -405,6 +473,7 @@ class SecureConnection {
         'idX25519Pub': _clientIdentityX25519Base64,
         'nonce': _clientNonceBase64,
         'sig': base64Encode(signature),
+        if (flowControlEnabled) 'flow': LanSyncProtocol.flowControlVersion,
       };
       _sendPlaintext(hello);
     } catch (error) {
@@ -429,6 +498,9 @@ class SecureConnection {
       final idX25519B64 = _requireString(hello, 'idX25519Pub');
       final nonceB64 = _requireString(hello, 'nonce');
       final sigB64 = _requireString(hello, 'sig');
+      _peerOfferedFlowControl =
+          ((hello['flow'] as num?)?.toInt() ?? 0) >=
+          LanSyncProtocol.flowControlVersion;
 
       final ephPub = _decodeBase64(ephPubB64, 32, 'ephPub');
       final idX25519Pub = _decodeBase64(idX25519B64, 32, 'idX25519Pub');
@@ -496,6 +568,7 @@ class SecureConnection {
         'idX25519Pub': idX25519B64Local,
         'nonce': serverNonceB64,
         'sig': base64Encode(ackSignature),
+        if (flowControlEnabled) 'flow': LanSyncProtocol.flowControlVersion,
       };
       // Ack отправляется в открытом виде (ключ ещё не установлен), но содержит
       // подпись Ed25519, привязанную к nonce клиента (challenge-response).
@@ -540,6 +613,9 @@ class SecureConnection {
       final idX25519B64 = _requireString(ack, 'idX25519Pub');
       final nonceB64 = _requireString(ack, 'nonce');
       final sigB64 = _requireString(ack, 'sig');
+      _peerOfferedFlowControl =
+          ((ack['flow'] as num?)?.toInt() ?? 0) >=
+          LanSyncProtocol.flowControlVersion;
       final ephPub = _decodeBase64(ephPubB64, 32, 'ephPub');
       final idX25519Pub = _decodeBase64(idX25519B64, 32, 'idX25519Pub');
       final serverNonce = _decodeBase64(nonceB64, 16, 'nonce');
@@ -606,6 +682,13 @@ class SecureConnection {
     }
     _peer = peer;
     _sessionKey = sessionKey;
+    _flowControlNegotiated =
+        flowControlEnabled &&
+        _peerOfferedFlowControl &&
+        maxInFlightChunkBytes > 0;
+    _sentChunkBytes = 0;
+    _ackedChunkBytes = 0;
+    _receivedChunkBytes = 0;
     _handshakeTimer?.cancel();
     _handshakeTimer = null;
     _handshakeCompleter.complete(peer);
@@ -726,6 +809,113 @@ class SecureConnection {
     }
   }
 
+  /// Ждёт, пока получатель подтвердит обработку предыдущих чанков и окно
+  /// неподтверждённых данных освободится.
+  ///
+  /// Окно действует только при согласованной возможности `flow` с обеих сторон.
+  /// Пока данных в окне больше [maxInFlightChunkBytes], новый чанк не
+  /// шифруется и не добавляется в sink; проверяются отмена, закрытие
+  /// соединения и таймаут [backpressureTimeout].
+  Future<void> _waitForChunkWindow(
+    int chunkBytes,
+    TransferCancelSignal? control,
+  ) async {
+    if (!_flowControlNegotiated || maxInFlightChunkBytes <= 0) {
+      return;
+    }
+    bool blocked() =>
+        inFlightChunkBytes > 0 &&
+        inFlightChunkBytes + chunkBytes > maxInFlightChunkBytes;
+    if (!blocked()) {
+      return;
+    }
+    _flowControlPausedTotal++;
+    final watch = Stopwatch()..start();
+    try {
+      while (blocked()) {
+        if (_closed) {
+          throw const LanHandshakeException('Соединение закрыто');
+        }
+        control?.throwIfCancelled();
+        if (backpressureTimeout > Duration.zero &&
+            watch.elapsed >= backpressureTimeout) {
+          throw FileTransferException(
+            'Таймаут отправки: окно подтверждений переполнено '
+            '($inFlightChunkBytes байт в пути при окне '
+            '$maxInFlightChunkBytes)',
+          );
+        }
+        final waiter = Completer<void>();
+        _flowWaiters.add(waiter);
+        Timer? timer;
+        if (backpressureTimeout > Duration.zero) {
+          final remaining = backpressureTimeout - watch.elapsed;
+          timer = Timer(
+            remaining > Duration.zero ? remaining : Duration.zero,
+            () {
+              if (!waiter.isCompleted) {
+                waiter.complete();
+              }
+            },
+          );
+        }
+        try {
+          await Future.any<void>(<Future<void>>[
+            waiter.future,
+            _doneCompleter.future,
+            if (control != null) control.whenCancelled,
+          ]);
+        } finally {
+          timer?.cancel();
+          _flowWaiters.remove(waiter);
+        }
+        if (_closed) {
+          throw const LanHandshakeException('Соединение закрыто');
+        }
+        control?.throwIfCancelled();
+        if (backpressureTimeout > Duration.zero &&
+            watch.elapsed >= backpressureTimeout &&
+            blocked()) {
+          throw FileTransferException(
+            'Таймаут отправки: окно подтверждений переполнено '
+            '($inFlightChunkBytes байт в пути при окне '
+            '$maxInFlightChunkBytes)',
+          );
+        }
+      }
+    } finally {
+      _flowControlResumedTotal++;
+    }
+  }
+
+  void _wakeFlowWaiters() {
+    final waiters = List<Completer<void>>.from(_flowWaiters);
+    _flowWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) {
+        waiter.complete();
+      }
+    }
+  }
+
+  /// Подтверждает получателю обработку [bytes] байт чанка (flow-control v2).
+  ///
+  /// Вызывается приёмниками файлов после успешной записи/распаковки чанка;
+  /// кумулятивный счётчик отправляется одним зашифрованным control-кадром.
+  Future<void> acknowledgeChunkFrame(int bytes) async {
+    if (!_flowControlNegotiated || bytes <= 0 || _closed) {
+      return;
+    }
+    _receivedChunkBytes += bytes;
+    try {
+      await _sendEncryptedControl(<String, dynamic>{
+        'chunk_ack': _receivedChunkBytes,
+      });
+    } catch (_) {
+      // Соединение закрылось во время отправки подтверждения.
+    }
+  }
+
   /// Ждёт, пока объём исходящего буфера сокета опустится до допустимого.
   ///
   /// Пока данных в буфере больше [maxBufferedBytes], кадр не шифруется и не
@@ -790,6 +980,11 @@ class SecureConnection {
     if (key == null || _closed) {
       throw const LanHandshakeException('Соединение закрыто');
     }
+    await _waitForChunkWindow(data.length, control);
+    if (_closed) {
+      throw const LanHandshakeException('Соединение закрыто');
+    }
+    control?.throwIfCancelled();
     final limiter = _bandwidthLimiter;
     if (limiter != null) {
       await limiter.consume(data.length + 128);
@@ -805,6 +1000,9 @@ class SecureConnection {
     }
     control?.throwIfCancelled();
     _channel.sink.add(envelope);
+    if (_flowControlNegotiated) {
+      _sentChunkBytes += data.length;
+    }
   }
 
   /// Закрывает соединение и освобождает ресурсы.
@@ -820,6 +1018,7 @@ class SecureConnection {
     _closed = true;
     _handshakeTimer?.cancel();
     _handshakeTimer = null;
+    _wakeFlowWaiters();
     final failure = error ?? const LanHandshakeException('Соединение закрыто');
     if (!_handshakeCompleter.isCompleted) {
       _handshakeCompleter.completeError(failure);

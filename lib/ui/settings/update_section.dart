@@ -23,18 +23,22 @@ Future<void> installUpdateWithConfirmation(
     return;
   }
   final isAndroid = services.isAndroid;
+  final unsignedWarning = update.state.manifestSigned
+      ? ''
+      : '\n\n${context.tr('Внимание: манифест обновления без Ed25519-подписи (legacy-релиз GitHub). Проверяются только HTTPS и SHA-256 файла.')}';
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       icon: const Icon(Icons.system_update_rounded),
       title: Text('Установить обновление v${latest.version}?'),
       content: Text(
-        isAndroid
-            ? 'Откроется системный установщик Android. Подтвердите установку — LAN Sync обновится поверх текущей версии. '
-                  'Все данные, настройки, Vault, контакты и ключи сохранятся, удалять приложение не нужно.'
-            : 'LAN Sync закроется, заменит файлы приложения новой версией и автоматически запустится снова. '
-                  'Все данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать приложение не нужно.\n\n'
-                  'Обновление работает для portable-сборки в папке с правами на запись (не Program Files).',
+        (isAndroid
+                ? 'Откроется системный установщик Android. Подтвердите установку — LAN Sync обновится поверх текущей версии. '
+                      'Все данные, настройки, Vault, контакты и ключи сохранятся, удалять приложение не нужно.'
+                : 'LAN Sync закроется, заменит файлы приложения новой версией и автоматически запустится снова. '
+                      'Все данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать приложение не нужно.\n\n'
+                      'Обновление работает для portable-сборки в папке с правами на запись (не Program Files).') +
+            unsignedWarning,
       ),
       actions: <Widget>[
         TextButton(
@@ -274,6 +278,18 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                         ),
                       ],
                       const SizedBox(height: 6),
+                      if (!state.manifestSigned)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            'Внимание: манифест без Ed25519-подписи (legacy) — проверяются только HTTPS и SHA-256.',
+                            key: const Key('update-banner-unsigned-warning'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.error,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       Text(
                         'Данные, настройки, Vault, контакты и ключи сохранятся — переустанавливать и удалять приложение не нужно.',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -767,6 +783,37 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                     '${formatBytes(state.receivedBytes)} из ${formatBytes(state.totalBytes)} · проверка SHA-256 после загрузки',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (!state.manifestSigned && state.hasUpdate) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const Key('update-unsigned-warning'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 18,
+                          color: scheme.onErrorContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Манифест обновления без Ed25519-подписи (legacy-релиз GitHub): проверяются только HTTPS и SHA-256 файла. Неподписанный файл Windows без подписи манифеста будет отклонён.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

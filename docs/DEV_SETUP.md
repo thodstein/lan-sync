@@ -31,6 +31,7 @@ flutter test --no-pub                                      # нужен MSVC (SQ
 flutter test --no-pub --coverage                           # + coverage/lcov.info
 dart tool/coverage_summary.dart coverage/lcov.info
 dart tool/dependency_audit.dart
+dart tool/osv_audit.dart                                  # OSV API (SCA в CI)
 dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 ```
 
@@ -41,10 +42,15 @@ dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 `dart tool/coverage_summary.dart` печатает три показателя по `lcov.info`:
 покрытие исходного кода без сгенерированных `*.g.dart`, сырой lcov (включая
 `app_database.g.dart`) и покрытие бизнес-логики без `lib/ui` и `*.g.dart`.
-CI-гейт `tool/coverage_gate.dart` требует не менее 75% **бизнес-логики** и
-не менее 63% **исходного кода без `*.g.dart`** (`--min 75 --min-overall 63`);
+CI-гейт `tool/coverage_gate.dart` требует не менее 80% **бизнес-логики** и
+не менее 70% **исходного кода без `*.g.dart`** (`--min 80 --min-overall 70`);
 сырой процент включая сгенерированный Drift-код выводится справочно.
-Фактические значения v3.8.0 (локальный полный прогон): 67.4% исходный код (29773/44164), 78.1% бизнес-логика (19037/24361), сырой lcov 62.6% (32027/51153), 712 passed / 4 skipped / 0 failed.
+Фактические значения v3.9.0 (локальный полный прогон, SQLCipher-hooks временно
+отключены): 70.5% исходный код (31448/44581), 80.5% бизнес-логика
+(19827/24615), сырой lcov 65.4% (33703/51570), 755 passed / 5 skipped /
+0 failed; v3.8.0 для истории: 67.4% исходный код (29773/44164), 78.1%
+бизнес-логика (19037/24361), сырой lcov 62.6% (32027/51153), 712 passed /
+4 skipped / 0 failed.
 Покрытие повышается виджет-тестами (`test/ui_*_v35_test.dart`,
 `test/ui_coverage_v36_test.dart`, `test/ui_sections_v36_test.dart`,
 `test/ui_chat_v2_test.dart`, `test/ui_clipboard_v2_test.dart`,
@@ -57,8 +63,10 @@ CI-гейт `tool/coverage_gate.dart` требует не менее 75% **би�
 
 `test/sftp_integration_test.dart` по умолчанию пропускается. В CI его запускает
 job `sftp-integration` (ubuntu-latest, локальный `sshd` на `127.0.0.1:2222` с
-`internal-sftp`, host key и два client-ключа — с парольной фразой и без).
-Локально на машине с OpenSSH-сервером задайте:
+`internal-sftp`, `PubkeyAuthentication yes`, `PasswordAuthentication yes`,
+отдельный пользователь `sftptest` с паролем `lan-sync-sftp-it-pass`, host key и
+два client-ключа — с парольной фразой и без). Локально на машине с
+OpenSSH-сервером задайте:
 
 ```bash
 LAN_SYNC_SFTP_IT=1 \
@@ -67,14 +75,17 @@ LAN_SYNC_SFTP_IT_USER=<пользователь SSH> \
 LAN_SYNC_SFTP_IT_FINGERPRINT=SHA256:<отпечаток host key> \
 LAN_SYNC_SFTP_IT_KEY=/path/client_key \
 LAN_SYNC_SFTP_IT_PASSPHRASE=<фраза> \
+LAN_SYNC_SFTP_IT_PASSWORD=<пароль SSH-пользователя> \
 LAN_SYNC_SFTP_IT_PLAIN_KEY=/path/client_plain_key \
 flutter test --no-pub test/sftp_integration_test.dart
 ```
 
 Проверяются: отказ при неверном отпечатке (MITM), приём с верным отпечатком,
-неверная парольная фраза/пароль, полный цикл probe → upload(temp+rename) →
-list → download → delete. Без реального сервера та же логика покрыта
-fake-session тестами `test/backup_sftp_test.dart`.
+неверная парольная фраза/пароль, парольная авторизация (верный пароль —
+полный цикл probe → upload → list → download → delete, неверный — ошибка
+`auth`), полный цикл probe → upload(temp+rename) → list → download → delete
+незашифрованным ключом. Без реального сервера та же логика покрыта
+fake-session тестами `test/backup_sftp_test.dart` и `test/sftp_known_hosts_test.dart`.
 
 ## Без MSVC
 

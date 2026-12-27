@@ -38,12 +38,13 @@ class TransportServer {
     required PairChannelHandler onPairChannel,
     this.port = LanSyncProtocol.port,
     BandwidthLimiter? bandwidthLimiter,
-  })  : _crypto = crypto,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _lookupPairedPeer = lookupPairedPeer,
-        _onPairChannel = onPairChannel,
-        _bandwidthLimiter = bandwidthLimiter;
+    this.flowControlEnabled = true,
+  }) : _crypto = crypto,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _lookupPairedPeer = lookupPairedPeer,
+       _onPairChannel = onPairChannel,
+       _bandwidthLimiter = bandwidthLimiter;
 
   final CryptoService _crypto;
   final String _localName;
@@ -51,6 +52,9 @@ class TransportServer {
   final PairedPeerLookup _lookupPairedPeer;
   final PairChannelHandler _onPairChannel;
   final int port;
+
+  /// Предлагать ли пирам flow-control v2 (ack-окно чанков).
+  final bool flowControlEnabled;
 
   BandwidthLimiter? _bandwidthLimiter;
   HttpServer? _server;
@@ -82,17 +86,18 @@ class TransportServer {
     if (isRunning) {
       return;
     }
-    final wsHandler = webSocketHandler(
-      (WebSocketChannel channel, String? protocol) {
-        _acceptSecureChannel(channel);
-      },
-      pingInterval: const Duration(seconds: 15),
-    );
-    final pairHandler = webSocketHandler(
-      (WebSocketChannel channel, String? protocol) {
-        unawaited(_handlePairChannel(channel));
-      },
-    );
+    final wsHandler = webSocketHandler((
+      WebSocketChannel channel,
+      String? protocol,
+    ) {
+      _acceptSecureChannel(channel);
+    }, pingInterval: const Duration(seconds: 15));
+    final pairHandler = webSocketHandler((
+      WebSocketChannel channel,
+      String? protocol,
+    ) {
+      unawaited(_handlePairChannel(channel));
+    });
 
     FutureOr<shelf.Response> handler(shelf.Request request) {
       final path = request.url.path;
@@ -108,16 +113,14 @@ class TransportServer {
           'version': LanSyncProtocol.version,
           'pairing': 'enabled',
         }),
-        headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+        headers: <String, String>{
+          'content-type': 'application/json; charset=utf-8',
+        },
       );
     }
 
     try {
-      _server = await shelf_io.serve(
-        handler,
-        InternetAddress.anyIPv4,
-        port,
-      );
+      _server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port);
     } catch (error) {
       throw TransportStartException(
         'Не удалось открыть TCP-порт $port: $error. '
@@ -163,6 +166,7 @@ class TransportServer {
         lookupPairedPeer: _lookupPairedPeer,
         isServer: true,
         bandwidthLimiter: _bandwidthLimiter,
+        flowControlEnabled: flowControlEnabled,
       );
     } catch (_) {
       unawaited(channel.sink.close());
@@ -172,18 +176,20 @@ class TransportServer {
     connection.done.whenComplete(() {
       _connections.remove(connection);
     });
-    connection.handshakeFuture.then((_) {
-      if (connection.isClosed) {
-        _connections.remove(connection);
-        return;
-      }
-      if (!_connectionsController.isClosed) {
-        _connectionsController.add(connection);
-      }
-    }).catchError((Object _) {
-      _connections.remove(connection);
-      unawaited(connection.close(reason: 'Ошибка рукопожатия'));
-    });
+    connection.handshakeFuture
+        .then((_) {
+          if (connection.isClosed) {
+            _connections.remove(connection);
+            return;
+          }
+          if (!_connectionsController.isClosed) {
+            _connectionsController.add(connection);
+          }
+        })
+        .catchError((Object _) {
+          _connections.remove(connection);
+          unawaited(connection.close(reason: 'Ошибка рукопожатия'));
+        });
   }
 
   Future<void> _handlePairChannel(WebSocketChannel channel) async {
@@ -203,7 +209,9 @@ class TransportServer {
     String event,
     Map<String, dynamic> data,
   ) async {
-    final active = _connections.where((c) => c.isHandshakeComplete && !c.isClosed).toList();
+    final active = _connections
+        .where((c) => c.isHandshakeComplete && !c.isClosed)
+        .toList();
     for (final connection in active) {
       try {
         await connection.sendNotification(event, data);

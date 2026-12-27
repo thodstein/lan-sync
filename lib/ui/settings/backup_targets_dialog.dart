@@ -3,12 +3,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/backup/backup_target.dart';
 import '../../core/backup/backup_target_service.dart';
 import '../../core/backup/backup_service.dart';
+import '../../core/backup/sftp_known_hosts.dart';
 import '../../core/backup/targets/backup_target_adapter.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
@@ -707,6 +710,7 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
   String? _error;
   BackupTargetProbeResult? _probeResult;
   final Set<String> _storedSecrets = <String>{};
+  String? _rotationApprovedFingerprint;
 
   bool get _isEditing => widget.initial != null;
 
@@ -887,6 +891,98 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
     }
   }
 
+  Future<bool> _confirmFingerprintRotationIfNeeded(
+    BackupTargetConfig config,
+  ) async {
+    if (!_isEditing || config.kind != BackupTargetKind.sftp) {
+      return true;
+    }
+    final initial = widget.initial;
+    if (initial == null || initial.kind != BackupTargetKind.sftp) {
+      return true;
+    }
+    final oldFingerprint = normalizeBackupHostKeyFingerprint(
+      initial.hostKeyFingerprint,
+    );
+    final newFingerprint = config.hostKeyFingerprint;
+    if (oldFingerprint.isEmpty ||
+        newFingerprint.isEmpty ||
+        oldFingerprint == newFingerprint ||
+        _rotationApprovedFingerprint == newFingerprint) {
+      return true;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded),
+        title: const Text('Отпечаток ключа сервера изменился'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Новый отпечаток отличается от сохранённого. Подтвердите замену только если вы проверили ключ на сервере (например, через ssh-keygen -lf или панель управления NAS).',
+            ),
+            const SizedBox(height: 10),
+            const Text('Сохранённый отпечаток:'),
+            SelectableText(oldFingerprint),
+            const SizedBox(height: 6),
+            const Text('Новый отпечаток:'),
+            SelectableText(newFingerprint),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('known-hosts-rotation-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            key: const Key('known-hosts-rotation-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Подтвердить ротацию'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      _rotationApprovedFingerprint = newFingerprint;
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _importKnownHosts() async {
+    final uri = Uri.tryParse(_endpoint.text.trim());
+    if (uri == null || uri.host.isEmpty) {
+      setState(() {
+        _error = 'Сначала укажите корректный адрес SFTP-сервера';
+      });
+      return;
+    }
+    final host = uri.host;
+    final port = uri.hasPort ? uri.port : 22;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (_) => _KnownHostsImportDialog(host: host, port: port),
+    );
+    if (selected == null || !mounted) {
+      return;
+    }
+    final config = _buildConfig();
+    final approved = await _confirmFingerprintRotationIfNeeded(
+      config.copyWith(hostKeyFingerprint: selected),
+    );
+    if (!approved || !mounted) {
+      return;
+    }
+    setState(() {
+      _hostKeyFingerprint.text = selected;
+      _error = null;
+      _probeResult = null;
+    });
+  }
+
   Future<void> _testConnection() async {
     if (_testing || _saving) {
       return;
@@ -900,6 +996,9 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
       config = _validatedConfig();
     } on BackupTargetException catch (error) {
       setState(() => _error = error.message);
+      return;
+    }
+    if (!await _confirmFingerprintRotationIfNeeded(config) || !mounted) {
       return;
     }
     setState(() => _testing = true);
@@ -945,6 +1044,9 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
       config = _validatedConfig();
     } on BackupTargetException catch (error) {
       setState(() => _error = error.message);
+      return;
+    }
+    if (!await _confirmFingerprintRotationIfNeeded(config) || !mounted) {
       return;
     }
     setState(() => _saving = true);
@@ -1335,21 +1437,38 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
               icon: Icons.key_rounded,
             ),
           const SizedBox(height: 10),
-          TextField(
-            key: const Key('backup-target-host-key-fingerprint'),
-            controller: _hostKeyFingerprint,
-            enabled: !_saving,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: context.tr('Отпечаток ключа сервера (SHA256:...)'),
-              hintText: 'SHA256:...',
-              helperText: context.tr(
-                'Отпечаток из known_hosts или ssh-keygen -lf. Проверяется при каждом подключении (защита от MITM).',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              TextField(
+                key: const Key('backup-target-host-key-fingerprint'),
+                controller: _hostKeyFingerprint,
+                enabled: !_saving,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: context.tr('Отпечаток ключа сервера (SHA256:...)'),
+                  hintText: 'SHA256:...',
+                  helperText: context.tr(
+                    'Отпечаток из known_hosts или ssh-keygen -lf. Проверяется при каждом подключении (защита от MITM).',
+                  ),
+                  helperMaxLines: 2,
+                  prefixIcon: const Icon(Icons.verified_user_outlined),
+                ),
               ),
-              helperMaxLines: 2,
-              prefixIcon: const Icon(Icons.verified_user_outlined),
-            ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: const Key('backup-target-known-hosts-import'),
+                  onPressed: _saving
+                      ? null
+                      : () => unawaited(_importKnownHosts()),
+                  icon: const Icon(Icons.fingerprint_rounded, size: 18),
+                  label: const Text('Импортировать из known_hosts'),
+                ),
+              ),
+            ],
           ),
         ]);
     }
@@ -1518,6 +1637,204 @@ class _BackupTargetFormDialogState extends State<BackupTargetFormDialog> {
                 )
               : const Icon(Icons.save_outlined, size: 18),
           label: Text(_saving ? 'Сохранение…' : 'Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Диалог импорта known_hosts
+// ---------------------------------------------------------------------------
+
+class _KnownHostsImportDialog extends StatefulWidget {
+  const _KnownHostsImportDialog({required this.host, required this.port});
+
+  final String host;
+  final int port;
+
+  @override
+  State<_KnownHostsImportDialog> createState() =>
+      _KnownHostsImportDialogState();
+}
+
+class _KnownHostsImportDialogState extends State<_KnownHostsImportDialog> {
+  final TextEditingController _content = TextEditingController();
+  List<KnownHostsKey> _results = const <KnownHostsKey>[];
+  String? _selected;
+  String? _error;
+
+  String get _hostLabel =>
+      widget.port == 22 ? widget.host : '${widget.host}:${widget.port}';
+
+  @override
+  void dispose() {
+    _content.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickFile() async {
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: context.tr('Выберите файл known_hosts'),
+      );
+      if (file == null || !mounted) {
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _content.text = utf8.decode(bytes, allowMalformed: true);
+        _error = null;
+        _results = const <KnownHostsKey>[];
+        _selected = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Не удалось прочитать файл known_hosts';
+        });
+      }
+    }
+  }
+
+  void _search() {
+    final keys = findKnownHostsKeys(
+      _content.text,
+      host: widget.host,
+      port: widget.port,
+    );
+    setState(() {
+      _results = keys;
+      _selected = keys.isEmpty ? null : keys.first.fingerprint;
+      _error = keys.isEmpty
+          ? 'Ключ для $_hostLabel не найден в known_hosts'
+          : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final error = _error;
+    return AlertDialog(
+      icon: const Icon(Icons.fingerprint_rounded),
+      title: const Text('Импорт отпечатка из known_hosts'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                children: <Widget>[
+                  const Text('Сервер:'),
+                  SelectableText(_hostLabel),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Вставьте содержимое known_hosts или выберите файл — будет найден SHA-256-отпечаток ключа сервера.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('known-hosts-content'),
+                controller: _content,
+                enabled: true,
+                minLines: 4,
+                maxLines: 8,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: context.tr('Содержимое known_hosts'),
+                  hintText: 'nas.example.com ssh-ed25519 AAAA...',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: <Widget>[
+                  OutlinedButton.icon(
+                    key: const Key('known-hosts-pick-file'),
+                    onPressed: () => unawaited(_pickFile()),
+                    icon: const Icon(Icons.folder_open_outlined, size: 18),
+                    label: const Text('Выбрать файл'),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const Key('known-hosts-search'),
+                    onPressed: _search,
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: const Text('Найти ключ'),
+                  ),
+                ],
+              ),
+              if (error != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  error,
+                  key: const Key('known-hosts-error'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+              ],
+              if (_results.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 8),
+                for (var i = 0; i < _results.length; i++)
+                  ListTile(
+                    key: Key('known-hosts-option-$i'),
+                    contentPadding: EdgeInsets.zero,
+                    selected: _selected == _results[i].fingerprint,
+                    leading: Icon(
+                      _selected == _results[i].fingerprint
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: _selected == _results[i].fingerprint
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      _results[i].fingerprint,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      _results[i].hashed
+                          ? '${_results[i].keyType} · ${context.tr('hashed-запись')}'
+                          : _results[i].keyType,
+                    ),
+                    onTap: () => setState(() {
+                      _selected = _results[i].fingerprint;
+                    }),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          key: const Key('known-hosts-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          key: const Key('known-hosts-apply'),
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.of(context).pop(_selected),
+          child: const Text('Применить'),
         ),
       ],
     );

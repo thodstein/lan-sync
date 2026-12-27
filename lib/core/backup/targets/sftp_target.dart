@@ -6,9 +6,9 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:dartssh2/dartssh2.dart';
 
 import '../backup_target.dart';
@@ -109,11 +109,17 @@ abstract class SftpSession {
   Future<SftpPathInfo> statPath(String path);
   Future<List<SftpDirectoryEntry>> listDirectory(String path);
   Future<void> ensureDirectory(String path);
-  Future<void> uploadFile(String path, Uint8List bytes);
+  Future<void> uploadFile(String path, Uint8List bytes, {int offset = 0});
   Future<void> renameFile(String oldPath, String newPath);
   Future<Uint8List> downloadFile(String path, {required int maxBytes});
   Future<void> deleteFile(String path);
   Future<void> close();
+
+  /// Размер существующего временного файла для докачки (null — файла нет).
+  Future<int?> tempFileSize(String path);
+
+  /// SHA-256 (hex) файла на сервере, прочитанного потоково.
+  Future<String> sha256File(String path);
 }
 
 typedef SftpSessionFactory = SftpSession Function(
@@ -587,22 +593,89 @@ class DartSshSftpSession implements SftpSession {
   }
 
   @override
-  Future<void> uploadFile(String path, Uint8List bytes) {
+  Future<void> uploadFile(String path, Uint8List bytes, {int offset = 0}) {
     return _run('загрузка резервной копии', (sftp) async {
-      final file = await sftp.open(
-        path,
-        mode:
-            SftpFileOpenMode.write |
-            SftpFileOpenMode.create |
-            SftpFileOpenMode.truncate,
-      );
+      if (offset < 0) {
+        throw const SftpFailure(
+          SftpFailureKind.protocol,
+          'Некорректное смещение докачки файла',
+        );
+      }
+      final mode = offset == 0
+          ? SftpFileOpenMode.write |
+                SftpFileOpenMode.create |
+                SftpFileOpenMode.truncate
+          : SftpFileOpenMode.write;
+      final file = await sftp.open(path, mode: mode);
       try {
-        await file.writeBytes(bytes);
+        await file.writeBytes(bytes, offset: offset);
       } finally {
         try {
           await file.close();
         } catch (_) {}
       }
+    });
+  }
+
+  @override
+  Future<int?> tempFileSize(String path) async {
+    try {
+      final attrs = await _run(
+        'проверка временного файла',
+        (sftp) => sftp.stat(path, followLink: false),
+      );
+      if (attrs.isSymbolicLink) {
+        throw const SftpFailure(
+          SftpFailureKind.protocol,
+          'Временный файл на SFTP-сервере является символической ссылкой',
+        );
+      }
+      if (attrs.isDirectory) {
+        throw const SftpFailure(
+          SftpFailureKind.protocol,
+          'Временный путь на SFTP-сервере занят папкой',
+        );
+      }
+      return attrs.size;
+    } on SftpFailure catch (error) {
+      if (error.kind == SftpFailureKind.notFound) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<String> sha256File(String path) {
+    return _run('проверка контрольной суммы файла', (sftp) async {
+      final attrs = await sftp.stat(path, followLink: false);
+      if (attrs.isSymbolicLink || attrs.isDirectory) {
+        throw const SftpFailure(
+          SftpFailureKind.protocol,
+          'Некорректный тип файла для проверки контрольной суммы',
+        );
+      }
+      final file = await sftp.open(path, mode: SftpFileOpenMode.read);
+      final digestSink = _DigestSink();
+      final input = crypto.sha256.startChunkedConversion(digestSink);
+      try {
+        await for (final chunk in file.read()) {
+          input.add(chunk);
+        }
+        input.close();
+      } finally {
+        try {
+          await file.close();
+        } catch (_) {}
+      }
+      final digest = digestSink.value;
+      if (digest == null) {
+        throw const SftpFailure(
+          SftpFailureKind.protocol,
+          'Не удалось вычислить SHA-256 файла на SFTP-сервере',
+        );
+      }
+      return digest.toString();
     });
   }
 
@@ -923,20 +996,52 @@ class SftpTarget implements BackupTargetAdapter {
   }) async {
     validateRemoteBackupFileName(fileName);
     final finalPath = _join(fileName);
-    final tempPath = _join('.$fileName.part-${_randomToken(6)}');
+    // Стабильное имя временного файла позволяет докачать его после обрыва
+    // сети; перед rename проверяется SHA-256 прочитанного с сервера файла.
+    final tempPath = _join('.$fileName.part');
+    final localSha256 = crypto.sha256.convert(bytes).toString();
     await _call((session) async {
       await session.ensureDirectory(_remoteDir);
-      var uploaded = false;
+      var offset = 0;
       try {
-        await session.uploadFile(tempPath, bytes);
+        final existingSize = await session.tempFileSize(tempPath);
+        if (existingSize != null) {
+          if (existingSize > 0 && existingSize <= bytes.length) {
+            offset = existingSize;
+          } else if (existingSize > bytes.length) {
+            await session.deleteFile(tempPath);
+          }
+        }
+        if (offset < bytes.length) {
+          final remaining = offset == 0
+              ? bytes
+              : Uint8List.sublistView(bytes, offset);
+          await session.uploadFile(tempPath, remaining, offset: offset);
+        }
+        final remoteSha256 = await session.sha256File(tempPath);
+        if (remoteSha256.toLowerCase() != localSha256.toLowerCase()) {
+          try {
+            await session.deleteFile(tempPath);
+          } catch (_) {}
+          throw const BackupTargetException(
+            BackupTargetErrorKind.protocol,
+            message: 'Контрольная сумма загруженного файла на SFTP-сервере не совпадает',
+          );
+        }
         await session.renameFile(tempPath, finalPath);
-        uploaded = true;
-      } finally {
-        if (!uploaded) {
+      } catch (error) {
+        // При сетевом обрыве/таймауте оставляем .part для докачки при
+        // следующей попытке; при остальных ошибках удаляем временный файл.
+        final retryable =
+            error is SftpFailure &&
+            (error.kind == SftpFailureKind.network ||
+                error.kind == SftpFailureKind.timeout);
+        if (!retryable) {
           try {
             await session.deleteFile(tempPath);
           } catch (_) {}
         }
+        rethrow;
       }
     });
     return RemoteBackupFile(
@@ -993,12 +1098,14 @@ class SftpTarget implements BackupTargetAdapter {
   }
 }
 
-final Random _sftpRandom = Random.secure();
+final class _DigestSink implements Sink<crypto.Digest> {
+  crypto.Digest? value;
 
-String _randomToken(int bytes) {
-  final buffer = StringBuffer();
-  for (var i = 0; i < bytes; i++) {
-    buffer.write(_sftpRandom.nextInt(256).toRadixString(16).padLeft(2, '0'));
+  @override
+  void add(crypto.Digest data) {
+    value = data;
   }
-  return buffer.toString();
+
+  @override
+  void close() {}
 }

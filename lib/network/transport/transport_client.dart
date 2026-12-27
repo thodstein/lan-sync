@@ -28,19 +28,24 @@ class TransportClient {
     required String localPlatform,
     required PairedPeerLookup lookupPairedPeer,
     BandwidthLimiter? bandwidthLimiter,
-  })  : _crypto = crypto,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _lookupPairedPeer = lookupPairedPeer,
-        _bandwidthLimiter = bandwidthLimiter;
+    this.flowControlEnabled = true,
+  }) : _crypto = crypto,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _lookupPairedPeer = lookupPairedPeer,
+       _bandwidthLimiter = bandwidthLimiter;
 
   final CryptoService _crypto;
   final String _localName;
   final String _localPlatform;
   final PairedPeerLookup _lookupPairedPeer;
 
+  /// Предлагать ли пирам flow-control v2 (ack-окно чанков).
+  final bool flowControlEnabled;
+
   BandwidthLimiter? _bandwidthLimiter;
-  set bandwidthLimiter(BandwidthLimiter? limiter) => _bandwidthLimiter = limiter;
+  set bandwidthLimiter(BandwidthLimiter? limiter) =>
+      _bandwidthLimiter = limiter;
   BandwidthLimiter? get bandwidthLimiter => _bandwidthLimiter;
 
   /// Подключается к `host:port/ws` и проходит взаимное рукопожатие.
@@ -85,18 +90,22 @@ class TransportClient {
         isServer: false,
         expectedDeviceId: expectedDeviceId,
         bandwidthLimiter: _bandwidthLimiter,
+        flowControlEnabled: flowControlEnabled,
       );
     } catch (error) {
       try {
         await channel.sink.close();
       } catch (_) {}
-      throw TransportConnectException('Ошибка инициализации соединения: $error');
+      throw TransportConnectException(
+        'Ошибка инициализации соединения: $error',
+      );
     }
 
     try {
       await connection.handshakeFuture.timeout(
         timeout + const Duration(seconds: 6),
-        onTimeout: () => throw const LanHandshakeException('Тайм-аут рукопожатия'),
+        onTimeout: () =>
+            throw const LanHandshakeException('Тайм-аут рукопожатия'),
       );
       return connection;
     } catch (error) {

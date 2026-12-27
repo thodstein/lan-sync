@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lan_sync/core/backup/backup_target.dart';
@@ -51,6 +52,8 @@ class _FakeSftpServer {
   SftpFailure? deleteFailure;
   bool failPartDelete = false;
   bool writePartialBeforeUploadFailure = false;
+  int? partialUploadLength;
+  String? sha256Override;
   int? lastMaxDownloadBytes;
 
   static String parentOf(String path) {
@@ -247,9 +250,33 @@ class _FakeSftpSession implements SftpSession {
     }
   }
 
+  void _writeAt(String path, Uint8List bytes, int offset) {
+    if (offset == 0) {
+      server.files[path] = Uint8List.fromList(bytes);
+      return;
+    }
+    final existing = server.files[path];
+    if (existing == null || existing.length < offset) {
+      throw const SftpFailure(
+        SftpFailureKind.notFound,
+        'Файл или папка не найдены на SFTP-сервере',
+      );
+    }
+    final end = offset + bytes.length;
+    final length = existing.length > end ? existing.length : end;
+    final combined = Uint8List(length);
+    combined.setRange(0, existing.length, existing);
+    combined.setRange(offset, end, bytes);
+    server.files[path] = combined;
+  }
+
   @override
-  Future<void> uploadFile(String path, Uint8List bytes) async {
-    server.operations.add('upload:$path');
+  Future<void> uploadFile(
+    String path,
+    Uint8List bytes, {
+    int offset = 0,
+  }) async {
+    server.operations.add('upload:$path@$offset');
     if (!server.directories.contains(_FakeSftpServer.parentOf(path))) {
       throw const SftpFailure(
         SftpFailureKind.notFound,
@@ -258,12 +285,53 @@ class _FakeSftpSession implements SftpSession {
     }
     if (server.uploadFailure != null) {
       if (server.writePartialBeforeUploadFailure) {
-        server.files[path] = Uint8List.fromList(bytes);
+        final partial = server.partialUploadLength == null
+            ? bytes
+            : bytes.sublist(
+                0,
+                server.partialUploadLength! < bytes.length
+                    ? server.partialUploadLength!
+                    : bytes.length,
+              );
+        _writeAt(path, Uint8List.fromList(partial), offset);
       }
       throw server.uploadFailure!;
     }
-    server.files[path] = Uint8List.fromList(bytes);
+    _writeAt(path, bytes, offset);
     server.modified[path] = DateTime.utc(2026, 12, 27, 9, 0);
+  }
+
+  @override
+  Future<int?> tempFileSize(String path) async {
+    if (server.symlinks.contains(path)) {
+      throw const SftpFailure(
+        SftpFailureKind.protocol,
+        'Временный файл на SFTP-сервере является символической ссылкой',
+      );
+    }
+    if (server.directories.contains(path)) {
+      throw const SftpFailure(
+        SftpFailureKind.protocol,
+        'Временный путь на SFTP-сервере занят папкой',
+      );
+    }
+    return server.files[path]?.length;
+  }
+
+  @override
+  Future<String> sha256File(String path) async {
+    final data = server.files[path];
+    if (data == null) {
+      throw const SftpFailure(
+        SftpFailureKind.notFound,
+        'Файл или папка не найдены на SFTP-сервере',
+      );
+    }
+    final override = server.sha256Override;
+    if (override != null) {
+      return override;
+    }
+    return crypto.sha256.convert(data).toString();
   }
 
   @override
@@ -310,7 +378,7 @@ class _FakeSftpSession implements SftpSession {
 
   @override
   Future<void> deleteFile(String path) async {
-    if (server.failPartDelete && path.contains('.part-')) {
+    if (server.failPartDelete && path.contains('.part')) {
       throw const SftpFailure(
         SftpFailureKind.permissionDenied,
         'Доступ запрещён на SFTP-сервере: проверьте права пользователя на папку резервных копий',
@@ -1183,12 +1251,12 @@ void main() {
         final finalPath = 'team/nightly/backups/$_backupName';
         expect(factory.server.files[finalPath], bytes);
         expect(
-          factory.server.files.keys.where((key) => key.contains('.part-')),
+          factory.server.files.keys.where((key) => key.contains('.part')),
           isEmpty,
         );
         final operations = factory.server.operations;
         final uploadIndex = operations.indexWhere(
-          (op) => op.startsWith('upload:') && op.contains('.part-'),
+          (op) => op.startsWith('upload:') && op.contains('.part'),
         );
         final renameIndex = operations.indexWhere(
           (op) => op.startsWith('rename:') && op.endsWith(finalPath),
@@ -1223,7 +1291,7 @@ void main() {
       expect(uploadFactory.server.files, isEmpty);
       expect(
         uploadFactory.server.operations.any(
-          (op) => op.startsWith('delete:') && op.contains('.part-'),
+          (op) => op.startsWith('delete:') && op.contains('.part'),
         ),
         isTrue,
       );
@@ -1250,7 +1318,7 @@ void main() {
         ),
       );
       expect(
-        renameFactory.server.files.keys.where((key) => key.contains('.part-')),
+        renameFactory.server.files.keys.where((key) => key.contains('.part')),
         isEmpty,
       );
       await renameTarget.dispose();
@@ -1279,10 +1347,102 @@ void main() {
         ),
       );
       expect(
-        cleanupFactory.server.files.keys.where((key) => key.contains('.part-')),
+        cleanupFactory.server.files.keys.where((key) => key.contains('.part')),
         isNotEmpty,
       );
       await cleanupTarget.dispose();
+    });
+
+    test('upload: докачка .part с середины, перезапуск при лишних байтах и SHA-256 до rename', () async {
+      final factory = _FakeSftpFactory();
+      factory.server.seedDir('backups');
+      final bytes = Uint8List.fromList(
+        List<int>.generate(2000, (i) => (i * 7 + 3) % 251),
+      );
+      final tempPath = 'backups/.$_backupName.part';
+      final target = _target(factory);
+
+      factory.server.seedFile(tempPath, bytes.sublist(0, 777));
+      await target.upload(fileName: _backupName, bytes: bytes);
+      expect(factory.server.files['backups/$_backupName'], bytes);
+      expect(factory.server.files.containsKey(tempPath), isFalse);
+      expect(factory.server.operations, contains('upload:$tempPath@777'));
+      expect(
+        factory.server.operations.where((op) => op == 'upload:$tempPath@0'),
+        isEmpty,
+      );
+
+      // Если временный файл длиннее исходного — он удаляется и пишется заново.
+      await target.delete(_backupName);
+      factory.server.seedFile(tempPath, List<int>.filled(bytes.length + 5, 9));
+      await target.upload(fileName: _backupName, bytes: bytes);
+      expect(factory.server.files['backups/$_backupName'], bytes);
+      expect(factory.server.operations, contains('upload:$tempPath@0'));
+      await target.dispose();
+    });
+
+    test('upload: сетевой обрыв сохраняет .part для докачки, несовпадение SHA-256 удаляет temp', () async {
+      final factory = _FakeSftpFactory();
+      factory.server.seedDir('backups');
+      final bytes = Uint8List.fromList(
+        List<int>.generate(3000, (i) => (i * 11) % 253),
+      );
+      final tempPath = 'backups/.$_backupName.part';
+      factory.server.uploadFailure = const SftpFailure(
+        SftpFailureKind.network,
+        'Сеть недоступна',
+      );
+      factory.server.writePartialBeforeUploadFailure = true;
+      factory.server.partialUploadLength = 1200;
+      final first = _target(factory, maxAttempts: 1);
+      await expectLater(
+        first.upload(fileName: _backupName, bytes: bytes),
+        throwsA(
+          isA<BackupTargetException>().having(
+            (e) => e.kind,
+            'kind',
+            BackupTargetErrorKind.network,
+          ),
+        ),
+      );
+      await first.dispose();
+      expect(factory.server.files[tempPath], bytes.sublist(0, 1200));
+
+      factory.server.uploadFailure = null;
+      factory.server.writePartialBeforeUploadFailure = false;
+      final second = _target(factory);
+      await second.upload(fileName: _backupName, bytes: bytes);
+      expect(factory.server.files['backups/$_backupName'], bytes);
+      expect(factory.server.files.containsKey(tempPath), isFalse);
+      expect(factory.server.operations, contains('upload:$tempPath@1200'));
+      await second.dispose();
+
+      // Подмена содержимого на сервере: SHA-256 не совпадает, temp удаляется.
+      final badFactory = _FakeSftpFactory();
+      badFactory.server.seedDir('backups');
+      badFactory.server.sha256Override = '0' * 64;
+      final badTarget = _target(badFactory);
+      await expectLater(
+        badTarget.upload(fileName: _backupName, bytes: bytes),
+        throwsA(
+          isA<BackupTargetException>()
+              .having((e) => e.kind, 'kind', BackupTargetErrorKind.protocol)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('Контрольная сумма'),
+              ),
+        ),
+      );
+      expect(
+        badFactory.server.files.keys.where((key) => key.contains('.part')),
+        isEmpty,
+      );
+      expect(
+        badFactory.server.files.containsKey('backups/$_backupName'),
+        isFalse,
+      );
+      await badTarget.dispose();
     });
 
     test(

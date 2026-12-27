@@ -12,6 +12,7 @@ import 'package:lan_sync/core/backup/targets/backup_target_adapter.dart';
 /// `LAN_SYNC_SFTP_IT=1`, `LAN_SYNC_SFTP_IT_HOST`, `LAN_SYNC_SFTP_IT_PORT`,
 /// `LAN_SYNC_SFTP_IT_USER`, `LAN_SYNC_SFTP_IT_FINGERPRINT`,
 /// `LAN_SYNC_SFTP_IT_KEY` (зашифрованный PEM), `LAN_SYNC_SFTP_IT_PASSPHRASE`,
+/// `LAN_SYNC_SFTP_IT_PASSWORD` (пароль SSH-пользователя),
 /// `LAN_SYNC_SFTP_IT_PLAIN_KEY` (незашифрованный PEM).
 String? _env(String name) {
   final value = Platform.environment[name];
@@ -138,6 +139,42 @@ void main() {
       },
       skip: skipReason,
     );
+
+    test('парольная авторизация: верный пароль проходит полный цикл, неверный отклоняется', () async {
+      final factory = DefaultBackupTargetAdapterFactory(options: _itOptions());
+      final password = _env('LAN_SYNC_SFTP_IT_PASSWORD');
+      expect(password, isNotNull, reason: 'LAN_SYNC_SFTP_IT_PASSWORD не задан');
+      final passwordPath = '$remotePath-pw';
+      final adapter = factory.create(
+        _config(passwordPath, authType: 'basic'),
+        BackupTargetSecrets(password: password),
+      );
+      try {
+        final probe = await adapter.probe();
+        expect(probe.ok, isTrue, reason: probe.message);
+        expect(probe.folderExists, isFalse);
+        final bytes = Uint8List.fromList(
+          List<int>.generate(4096, (i) => (i * 13) % 251),
+        );
+        await adapter.upload(fileName: _fileNameA, bytes: bytes);
+        final listed = await adapter.list();
+        expect(listed.map((f) => f.name), contains(_fileNameA));
+        expect(await adapter.download(_fileNameA), bytes);
+        await adapter.delete(_fileNameA);
+        expect(await adapter.list(), isEmpty);
+      } finally {
+        await adapter.dispose();
+      }
+      final wrongAdapter = factory.create(
+        _config(passwordPath, authType: 'basic'),
+        const BackupTargetSecrets(password: 'definitely-wrong-password'),
+      );
+      final rejected = await wrongAdapter.probe();
+      await wrongAdapter.dispose();
+      expect(rejected.ok, isFalse);
+      expect(rejected.kind, BackupTargetErrorKind.auth);
+      expect(rejected.message, contains('авторизоваться'));
+    }, skip: skipReason);
 
     test('полный цикл: probe, mkdir, upload temp+rename, list, download, delete и ошибки', () async {
       final plainPem = await File(_env('LAN_SYNC_SFTP_IT_PLAIN_KEY')!)

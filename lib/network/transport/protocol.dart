@@ -35,6 +35,12 @@ class LanSyncProtocol {
   static const String pairConfirmTag = 'LAN_SYNC_PAIR_CONFIRM_V1';
   static const String pairQrType = 'lansync-pair';
 
+  /// Версия возможности управления потоком чанков (ack-окно).
+  ///
+  /// Передаётся в hello/hello_ack как необязательное поле `flow`; старые пиры
+  /// его игнорируют, а новый пир при его отсутствии работает в legacy-режиме.
+  static const int flowControlVersion = 1;
+
   static Uint8List encodeJsonFrame(Map<String, dynamic> json) {
     final payload = utf8.encode(jsonEncode(json));
     final result = Uint8List(1 + payload.length);

@@ -1,10 +1,68 @@
-# План развития LAN Sync (v3.3.x → v3.8.0)
+# План развития LAN Sync (v3.3.x → v3.9.0 и далее)
 
 Составлен 25.12.2026 по итогам аудита v3.3.0. Выполнен в режиме `/max`;
 статусы и фактические результаты отражены в README (разделы v3.4.0, v3.4.1,
-v3.5.0, v3.6.0, v3.7.0, v3.8.0) и в `docs/THREAT_MODEL.md`,
+v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`,
 `docs/BACKUP.md`.
+
+## Доведение v3.9.0 (28.12.2026): backpressure v2, SFTP known_hosts/парольный IT, защита обновлений, OSV/SCA и покрытие
+
+- [x] **Backpressure-окно v2 (п. 1.1)**: опциональная capability `flow: 1` в
+      hello/hello_ack (`LanSyncProtocol.flowControlVersion`), получатель
+      подтверждает обработанные байты кумулятивным `chunk_ack` после записи/
+      распаковки чанка (`FileTransferReceiver`/`FilePushReceiver`), отправитель
+      ждёт окно ≤ 16 МиБ (`SecureConnection.maxInFlightChunkBytes`), метрики
+      `flowControlPaused/Resumed` и счётчики; старые пиры без `flow` работают без
+      окна. Тесты `test/backpressure_v2_test.dart` (negotiation, ожидание ack,
+      legacy-пир, timeout/cancel, медленный получатель).
+- [x] **SFTP known_hosts и ротация (п. 1.3)**: `lib/core/backup/sftp_known_hosts.dart`
+      разбирает plain/hashed (`|1|salt|hash`, HMAC-SHA1), wildcard `*`/`?`,
+      отрицания `!`, порт `[host]:port`, пропускает `@cert-authority`/`@revoked`,
+      выводит тип ключа и отпечаток `SHA256:...`. В форме SFTP — импорт из
+      `known_hosts` (вставка/файл, поиск по host/port, выбор отпечатка) и
+      подтверждение ротации при изменении сохранённого отпечатка (ручной ввод
+      или импорт); TOFU по-прежнему отсутствует, отпечаток обязателен.
+      Тесты `test/sftp_known_hosts_test.dart`, `test/backup_targets_ui_test.dart`.
+- [x] **SFTP парольная авторизация в CI-IT (п. 1.4)**: `sftp-integration`
+      включает `PasswordAuthentication yes`, создаёт пользователя `sftptest` и
+      передаёт `LAN_SYNC_SFTP_IT_PASSWORD`; реальный OpenSSH-тест проверяет
+      полный цикл по паролю и отказ неверного пароля (`auth`). ProxyJump/jump
+      host остаётся на v3.10+.
+- [x] **SFTP докачка `.part` и SHA-256 (часть п. 1.5)**: `SftpTarget.upload`
+      использует стабильный `.<имя>.part`, докачивает с сохранённого смещения,
+      перезаписывает при лишних байтах, сохраняет `.part` только при сетевом
+      обрыве/таймауте и потоково считает SHA-256 файла на сервере до `rename`
+      (несовпадение удаляет temp и отклоняет загрузку). Ограничение: полная
+      потоковая передача 512 МиБ без буферизации и инкрементальные бэкапы не
+      входят в v3.9.0 (v3.10.0, п. 1.5/2.2).
+- [x] **Защита неподписанных обновлений (п. 1.8)**: legacy-манифест без
+      Ed25519-подписи допускается только напрямую с GitHub по HTTPS, помечается
+      `manifestSigned=false` и показывает явное предупреждение в UI/журнале/
+      диалоге установки; Windows-файл без Authenticode-подписи допускается
+      только при подписанном манифесте, иначе отклоняется; недействительная
+      подпись/SHA-256/размер отклоняются с очисткой `.part`; откат
+      (`prepareRollback`) проверяет подписанный манифест релиза. Тесты
+      `test/update_mirror_v330_test.dart`.
+- [x] **SCA/OSV и цепочка поставок (п. 2.6)**: `tool/osv_audit.dart` запрашивает
+      OSV API батчами по hosted-пакетам `pubspec.lock` (без кода/секретов),
+      поддерживает ретраи/тайм-ауты и валит CI при уязвимостях; шаг добавлен в
+      `analyze-and-test` рядом с `dependency_audit.dart` и SBOM CycloneDX.
+- [x] **Покрытие и диагностика (v3.9.0)**: локальный полный прогон — **755
+      passed, 5 skipped, 0 failed**; покрытие **70.5%** исходный код без
+      `*.g.dart` (31448/44581) и **80.5%** бизнес-логика (19827/24615), сырой
+      lcov 65.4%; CI-гейт поднят до `--min 80 --min-overall 70`; добавлены
+      тесты `v39_coverage_test.dart`, `v39_services_test.dart`,
+      `v39_ui_interactions_test.dart` (QuickShare, PhotoBackup, Trash,
+      Diagnostics) и `ci_v39_test.dart`; `l10n_scan` — 0 замечаний.
+- **Открытые пункты (v3.9.x+)**: оставшиеся пункты v3.9.x (OEM-батарея,
+  Share/Relay hardening), v3.10.0
+  (потоковый SFTP/инкрементальные бэкапы, мультиустройство и выбор
+  «кому/что/по какой сети», облако по мобильной сети в одно нажатие,
+  галерея/правила/автозаполнитель), v3.11.0 (видеозвонок 1:1, Chat 3.0) и
+  v4.0.0 требуют отдельных этапов; внешние блокеры (Windows-сертификат,
+  физические устройства/камера/TURN-хостинг) и честные ограничения
+  зафиксированы в README и `docs/E2E_CHECKLIST.md`.
 
 ## Доведение v3.8.0 (27.12.2026): SFTP-цели 3-2-1 и реальный OpenSSH-интеграционный тест
 

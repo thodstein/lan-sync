@@ -30,9 +30,9 @@ class AppVersion {
 
   static const String version = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '3.8.0',
+    defaultValue: '3.9.0',
   );
-  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 29);
+  static const int build = int.fromEnvironment('APP_BUILD', defaultValue: 30);
 
   static String get display => 'v$version (сборка $build)';
 }
@@ -84,6 +84,7 @@ class UpdateInfo {
     this.androidAsset,
     this.windowsAsset,
     this.androidAbiAssets = const <String, UpdateAsset>{},
+    this.manifestSigned = true,
   });
 
   final String version;
@@ -92,6 +93,11 @@ class UpdateInfo {
   final DateTime? releasedAt;
   final UpdateAsset? androidAsset;
   final UpdateAsset? windowsAsset;
+
+  /// Подписан ли манифест Ed25519-ключом приложения. Неподписанные
+  /// legacy-манифесты допускаются только напрямую с GitHub по HTTPS и
+  /// всегда сопровождаются предупреждением пользователю.
+  final bool manifestSigned;
 
   /// APK-сборки под конкретные ABI (androidArm64, androidArm, androidX64).
   final Map<String, UpdateAsset> androidAbiAssets;
@@ -135,6 +141,7 @@ class UpdateState {
     this.downloadedPath,
     this.checkedAt,
     this.source,
+    this.manifestSigned = true,
   });
 
   final UpdatePhase phase;
@@ -149,6 +156,11 @@ class UpdateState {
 
   /// Источник, из которого получен манифест: `GitHub` или хост зеркала.
   final String? source;
+
+  /// Подписан ли манифест обновления Ed25519-ключом приложения.
+  /// Для неподписанного legacy-манифеста UI показывает предупреждение,
+  /// а неподписанный Windows-бинарник без подписи манифеста отклоняется.
+  final bool manifestSigned;
 
   bool get isBusy =>
       phase == UpdatePhase.checking ||
@@ -174,6 +186,7 @@ class UpdateState {
     Object? downloadedPath = _unset,
     Object? checkedAt = _unset,
     Object? source = _unset,
+    bool? manifestSigned,
   }) {
     return UpdateState(
       phase: phase ?? this.phase,
@@ -190,6 +203,7 @@ class UpdateState {
           ? this.checkedAt
           : checkedAt as DateTime?,
       source: identical(source, _unset) ? this.source : source as String?,
+      manifestSigned: manifestSigned ?? this.manifestSigned,
     );
   }
 
@@ -260,10 +274,15 @@ class _ManifestCandidate {
 }
 
 class _ManifestFetch {
-  const _ManifestFetch({required this.info, required this.source});
+  const _ManifestFetch({
+    required this.info,
+    required this.source,
+    required this.signed,
+  });
 
   final UpdateInfo info;
   final String source;
+  final bool signed;
 }
 
 class _DownloadCandidate {
@@ -774,6 +793,7 @@ class UpdateService {
         }
         final manifest = Map<String, dynamic>.from(decoded);
         final rawSignature = manifest['signature'];
+        var signed = false;
         if (rawSignature is String && rawSignature.trim().isNotEmpty) {
           final valid = await verifyUpdateManifestSignature(
             manifest,
@@ -782,18 +802,24 @@ class UpdateService {
           if (!valid) {
             throw const UpdateException('недействительная подпись манифеста');
           }
+          signed = true;
         } else if (!candidate.direct) {
           throw const UpdateException('манифест с зеркала не подписан');
         }
         final info = _parseManifest(
           manifest,
           const <String, Map<String, dynamic>>{},
+          manifestSigned: signed,
         );
         final mirrorPrefix = candidate.mirrorPrefix;
         if (mirrorPrefix != null) {
           await _rememberMirror(mirrorPrefix);
         }
-        return _ManifestFetch(info: info, source: candidate.source);
+        return _ManifestFetch(
+          info: info,
+          source: candidate.source,
+          signed: signed,
+        );
       } on TimeoutException {
         throw UpdateException('${candidate.source}: тайм-аут');
       } on UpdateException catch (error) {
@@ -870,6 +896,7 @@ class UpdateService {
     }
     final manifestMap = Map<String, dynamic>.from(manifestDecoded);
     final rawSignature = manifestMap['signature'];
+    var signed = false;
     if (rawSignature is String && rawSignature.trim().isNotEmpty) {
       final valid = await verifyUpdateManifestSignature(
         manifestMap,
@@ -880,8 +907,9 @@ class UpdateService {
           'Подпись манифеста обновления недействительна',
         );
       }
+      signed = true;
     }
-    return _parseManifest(manifestMap, assets);
+    return _parseManifest(manifestMap, assets, manifestSigned: signed);
   }
 
   /// Откат на предыдущую установленную версию: находит её релиз на GitHub,
@@ -927,14 +955,19 @@ class UpdateService {
           'В релизе v${info.version} нет сборки для ${isAndroid ? 'Android' : 'Windows'}',
         );
       }
+      final unsignedSuffix = info.manifestSigned
+          ? ''
+          : ' Внимание: манифест без Ed25519-подписи — проверяются только HTTPS и SHA-256.';
       final next = UpdateState(
         phase: UpdatePhase.available,
         latest: info,
         asset: asset,
-        message: 'Доступен откат к v${info.version} (сборка ${info.build})',
+        message:
+            'Доступен откат к v${info.version} (сборка ${info.build})$unsignedSuffix',
         totalBytes: asset.size,
         checkedAt: _clock(),
         source: source,
+        manifestSigned: info.manifestSigned,
       );
       _emit(next);
       await _log(
@@ -1059,6 +1092,7 @@ class UpdateService {
           }
         }
       }
+      final manifestSigned = info.manifestSigned;
       final checkedAt = _clock();
       try {
         await _store.set(
@@ -1076,6 +1110,7 @@ class UpdateService {
           message: 'Установлена последняя версия: ${AppVersion.display}',
           checkedAt: checkedAt,
           source: source,
+          manifestSigned: manifestSigned,
         );
         _emit(next);
         return next;
@@ -1086,14 +1121,26 @@ class UpdateService {
           'В релизе v${info.version} нет сборки для ${isAndroid ? 'Android' : 'Windows'}',
         );
       }
+      final unsignedSuffix = manifestSigned
+          ? ''
+          : ' Внимание: манифест без Ed25519-подписи (legacy GitHub) — проверяются только HTTPS и SHA-256.';
+      if (!manifestSigned) {
+        await _log(
+          status: SyncLogStatus.warning.name,
+          message:
+              'Манифест обновления v${info.version} без Ed25519-подписи; используется legacy-проверка HTTPS и SHA-256.',
+        );
+      }
       final next = UpdateState(
         phase: UpdatePhase.available,
         latest: info,
         asset: asset,
-        message: 'Доступно обновление v${info.version} (сборка ${info.build})',
+        message:
+            'Доступно обновление v${info.version} (сборка ${info.build})$unsignedSuffix',
         totalBytes: asset.size,
         checkedAt: checkedAt,
         source: source,
+        manifestSigned: manifestSigned,
       );
       _emit(next);
       return next;
@@ -1123,8 +1170,9 @@ class UpdateService {
 
   UpdateInfo _parseManifest(
     Map<String, dynamic> manifest,
-    Map<String, Map<String, dynamic>> releaseAssets,
-  ) {
+    Map<String, Map<String, dynamic>> releaseAssets, {
+    bool manifestSigned = true,
+  }) {
     final version = '${manifest['version'] ?? ''}'.trim();
     if (version.isEmpty) {
       throw const UpdateException('Манифест обновления не содержит версии');
@@ -1202,6 +1250,7 @@ class UpdateService {
       androidAsset: parseAsset('android'),
       windowsAsset: parseAsset('windows'),
       androidAbiAssets: abiAssets,
+      manifestSigned: manifestSigned,
     );
   }
 
@@ -1478,6 +1527,9 @@ class UpdateService {
     await partFile.rename(target.path);
     final size = await target.length();
     final mirrorSuffix = viaMirror ? ' через зеркало ${candidate.label}' : '';
+    final unsignedWarning = info.manifestSigned
+        ? ''
+        : ' Внимание: манифест без Ed25519-подписи — проверены только HTTPS и SHA-256.';
     final next = _state.copyWith(
       phase: UpdatePhase.readyToInstall,
       downloadedPath: target.path,
@@ -1485,7 +1537,7 @@ class UpdateService {
       receivedBytes: size,
       totalBytes: size,
       message:
-          'Обновление v${info.version} загружено и проверено (SHA-256)$mirrorSuffix. '
+          'Обновление v${info.version} загружено и проверено (SHA-256)$mirrorSuffix.$unsignedWarning '
           'Готово к установке — данные и настройки сохранятся.',
     );
     _emit(next);
@@ -1533,6 +1585,7 @@ class UpdateService {
       // Дополнительная проверка подлинности помимо SHA-256 из манифеста:
       // APK должен быть подписан тем же сертификатом, что и установленное
       // приложение; файл Windows не должен иметь недействительную подпись.
+      var windowsBinaryUnsigned = false;
       if (isAndroid) {
         bool signatureOk = false;
         try {
@@ -1569,12 +1622,34 @@ class UpdateService {
           await _log(status: SyncLogStatus.error.name, message: message);
           return next;
         }
+        final unsignedBinary =
+            signature == SignatureState.notSigned ||
+            signature == SignatureState.unavailable;
+        if (unsignedBinary) {
+          if (!_state.manifestSigned) {
+            const message =
+                'Неподписанный файл обновления без Ed25519-подписи манифеста отклонён.';
+            final next = _state.copyWith(
+              phase: UpdatePhase.error,
+              message: message,
+            );
+            _emit(next);
+            await _log(status: SyncLogStatus.error.name, message: message);
+            return next;
+          }
+          windowsBinaryUnsigned = true;
+          await _log(
+            status: SyncLogStatus.warning.name,
+            message:
+                'Файл обновления Windows без Authenticode-подписи: подтверждены HTTPS, SHA-256 и Ed25519-подпись манифеста (${info.version}).',
+          );
+        }
       }
+      final installMessage = windowsBinaryUnsigned
+          ? 'Файл без Authenticode-подписи: подтверждены HTTPS, SHA-256 и Ed25519-подпись манифеста. Запуск установки обновления…'
+          : 'Запуск установки обновления…';
       _emit(
-        _state.copyWith(
-          phase: UpdatePhase.installing,
-          message: 'Запуск установки обновления…',
-        ),
+        _state.copyWith(phase: UpdatePhase.installing, message: installMessage),
       );
       if (isAndroid) {
         final status = await NativeBridge.installApk(path);

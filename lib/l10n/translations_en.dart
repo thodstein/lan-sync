@@ -1032,6 +1032,8 @@ const Map<String, String> dynamicTranslationsRuToEn = <String, String>{
   'токен доступа': 'access token',
   'приватный ключ SSH': 'SSH private key',
   'парольную фразу приватного ключа': 'private key passphrase',
+  'Ключ для ': 'Key for ',
+  ' не найден в known_hosts': ' not found in known_hosts',
 };
 
 /// Точные переводы статических строк интерфейса.
@@ -3057,6 +3059,9 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'манифест с зеркала не подписан': 'manifest from mirror is not signed',
   'Подпись манифеста обновления недействительна':
       'The update manifest signature is invalid',
+  'Внимание: манифест без Ed25519-подписи (legacy) — проверяются только HTTPS и SHA-256.': 'Warning: manifest without an Ed25519 signature (legacy) — only HTTPS and SHA-256 are verified.',
+  'Манифест обновления без Ed25519-подписи (legacy-релиз GitHub): проверяются только HTTPS и SHA-256 файла. Неподписанный файл Windows без подписи манифеста будет отклонён.': 'Update manifest without an Ed25519 signature (legacy GitHub release): only HTTPS and the file SHA-256 are verified. An unsigned Windows file without a manifest signature will be rejected.',
+  'Внимание: манифест обновления без Ed25519-подписи (legacy-релиз GitHub). Проверяются только HTTPS и SHA-256 файла.': 'Warning: the update manifest has no Ed25519 signature (legacy GitHub release). Only HTTPS and the file SHA-256 are verified.',
   'Проверка обновлений…': 'Checking for updates…',
   'Истекло время ожидания проверки обновлений. Проверьте подключение к интернету.':
       'Update check timed out. Check your internet connection.',
@@ -4197,4 +4202,22 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'SFTP-сервер доступен; папка для резервных копий будет создана при первой загрузке': 'SFTP server is available; the backup folder will be created on first upload',
   'парольную фразу приватного ключа': 'private key passphrase',
   'приватный ключ SSH': 'SSH private key',
+  'Отпечаток ключа сервера изменился':
+      'Server host key fingerprint has changed',
+  'Новый отпечаток отличается от сохранённого. Подтвердите замену только если вы проверили ключ на сервере (например, через ssh-keygen -lf или панель управления NAS).': 'The new fingerprint differs from the saved one. Confirm the replacement only if you have verified the key on the server (for example, via ssh-keygen -lf or the NAS control panel).',
+  'Сохранённый отпечаток:': 'Saved fingerprint:',
+  'Новый отпечаток:': 'New fingerprint:',
+  'Подтвердить ротацию': 'Confirm rotation',
+  'Сначала укажите корректный адрес SFTP-сервера':
+      'First enter a valid SFTP server address',
+  'Импортировать из known_hosts': 'Import from known_hosts',
+  'Импорт отпечатка из known_hosts': 'Import fingerprint from known_hosts',
+  'Вставьте содержимое known_hosts или выберите файл — будет найден SHA-256-отпечаток ключа сервера.': 'Paste known_hosts contents or choose a file — the server key SHA-256 fingerprint will be found.',
+  'Сервер:': 'Server:',
+  'Содержимое known_hosts': 'known_hosts contents',
+  'Выберите файл known_hosts': 'Choose a known_hosts file',
+  'Найти ключ': 'Find key',
+  'Не удалось прочитать файл known_hosts':
+      'Could not read the known_hosts file',
+  'hashed-запись': 'hashed entry',
 };

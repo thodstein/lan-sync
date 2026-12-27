@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,6 +170,24 @@ BackupTargetConfig _webdav(String id, {String name = 'Домашний NAS'}) {
     remotePath: 'backups',
     username: 'alice',
   );
+}
+
+String _knownHostsLine(String host, String keyType, List<int> material) {
+  List<int> sshString(List<int> bytes) {
+    final view = ByteData(4)..setUint32(0, bytes.length, Endian.big);
+    return <int>[...view.buffer.asUint8List(), ...bytes];
+  }
+
+  final blob = Uint8List.fromList(<int>[
+    ...sshString(utf8.encode(keyType)),
+    ...sshString(material),
+  ]);
+  final fingerprint =
+      'SHA256:${base64.encode(crypto.sha256.convert(blob).bytes).replaceAll('=', '')}';
+  return <String>[
+    '$host $keyType ${base64.encode(blob)}',
+    fingerprint,
+  ].join('\n');
 }
 
 Future<void> _flush(WidgetTester tester) async {
@@ -1145,6 +1165,149 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('backup-target-cancel')));
         await tester.pump(const Duration(milliseconds: 300));
+        await tester.runAsync(service.dispose);
+      } finally {
+        await disposeTestServices(tester, test);
+      }
+    },
+  );
+
+  testWidgets(
+    'форма SFTP: импорт отпечатка из known_hosts и подтверждение ротации',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final test = await createTestServices(tester, isAndroid: true);
+      final factory = _UiFakeFactory();
+      final service = _createService(test, factory);
+      final newFingerprint = _knownHostsLine(
+        'nas.example.com',
+        'ssh-ed25519',
+        List<int>.generate(32, (i) => i + 1),
+      ).split('\n')[1];
+      const oldFingerprint =
+          'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+      final config = BackupTargetConfig(
+        id: 'aaaaaaaaaaaaaaaa',
+        kind: BackupTargetKind.sftp,
+        name: 'SFTP NAS',
+        endpoint: 'sftp://nas.example.com:2222',
+        remotePath: 'backups',
+        username: 'alice',
+        hostKeyFingerprint: oldFingerprint,
+      );
+      try {
+        await tester.runAsync(
+          () => service.saveTarget(
+            config,
+            secrets: const <String, String?>{'password': 'ssh-pass'},
+          ),
+        );
+        await _openDialog(
+          tester,
+          () => BackupTargetFormDialog(service: service, initial: config),
+          height: 1900,
+        );
+        await _flush(tester);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('backup-target-known-hosts-import')),
+        );
+        await tester.tap(
+          find.byKey(const Key('backup-target-known-hosts-import')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Импорт отпечатка из known_hosts'), findsOneWidget);
+
+        // Нет совпадения — понятная ошибка.
+        await tester.enterText(
+          find.byKey(const Key('known-hosts-content')),
+          'other.example.com ssh-ed25519 AAAA',
+        );
+        await tester.tap(find.byKey(const Key('known-hosts-search')));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          tester.widget<Text>(find.byKey(const Key('known-hosts-error'))).data,
+          contains('не найден в known_hosts'),
+        );
+
+        final lines = _knownHostsLine(
+          '[nas.example.com]:2222',
+          'ssh-ed25519',
+          List<int>.generate(32, (i) => i + 1),
+        ).split('\n');
+        await tester.enterText(
+          find.byKey(const Key('known-hosts-content')),
+          lines.first,
+        );
+        await tester.tap(find.byKey(const Key('known-hosts-search')));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text(lines[1]), findsOneWidget);
+        await tester.tap(find.byKey(const Key('known-hosts-apply')));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // Ротация: применение нового отпечатка требует подтверждения.
+        expect(find.text('Отпечаток ключа сервера изменился'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('known-hosts-rotation-cancel')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const Key('backup-target-host-key-fingerprint')),
+              )
+              .controller
+              ?.text,
+          oldFingerprint,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('backup-target-known-hosts-import')),
+        );
+        await tester.tap(
+          find.byKey(const Key('backup-target-known-hosts-import')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(
+          find.byKey(const Key('known-hosts-content')),
+          lines.first,
+        );
+        await tester.tap(find.byKey(const Key('known-hosts-search')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const Key('known-hosts-apply')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const Key('known-hosts-rotation-confirm')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const Key('backup-target-host-key-fingerprint')),
+              )
+              .controller
+              ?.text,
+          newFingerprint,
+        );
+
+        // Ручное изменение отпечатка тоже требует подтверждения при сохранении.
+        const thirdFingerprint =
+            'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE';
+        await tester.enterText(
+          find.byKey(const Key('backup-target-host-key-fingerprint')),
+          thirdFingerprint,
+        );
+        await tester.ensureVisible(find.byKey(const Key('backup-target-save')));
+        await tester.tap(find.byKey(const Key('backup-target-save')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Отпечаток ключа сервера изменился'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('known-hosts-rotation-cancel')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Изменить внешнее хранилище'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('backup-target-save')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const Key('known-hosts-rotation-confirm')));
+        await _flush(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+        final saved = await tester.runAsync(service.loadTargets);
+        expect(saved!.single.hostKeyFingerprint, thirdFingerprint);
         await tester.runAsync(service.dispose);
       } finally {
         await disposeTestServices(tester, test);

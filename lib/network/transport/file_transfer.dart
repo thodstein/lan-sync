@@ -741,6 +741,7 @@ class FileTransferReceiver {
           onProgress(virtualReceived, expectedSize, speed);
         }
         armIdleTimer();
+        await connection.acknowledgeChunkFrame(frame.data.length);
         return;
       }
       if (frame.offset != receivedBytes) {
@@ -772,6 +773,7 @@ class FileTransferReceiver {
         onProgress(receivedBytes, expectedSize, speed);
       }
       armIdleTimer();
+      await connection.acknowledgeChunkFrame(frame.data.length);
     }
 
     Future<void> processFrames() async {
@@ -1253,6 +1255,7 @@ class FilePushReceiver {
         );
         return;
       }
+      await connection.acknowledgeChunkFrame(frame.data.length);
       final nowMicros = stopwatch.elapsedMicroseconds;
       if (onProgress != null &&
           (receivedBytes >= expectedSize ||

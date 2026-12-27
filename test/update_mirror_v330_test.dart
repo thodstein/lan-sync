@@ -10,6 +10,7 @@ import 'package:lan_sync/core/crypto/crypto_service.dart';
 import 'package:lan_sync/core/crypto/secret_store.dart';
 import 'package:lan_sync/core/updates/update_manifest.dart';
 import 'package:lan_sync/core/updates/update_service.dart';
+import 'package:lan_sync/core/utils/native_bridge.dart';
 import 'package:lan_sync/l10n/translations_de.dart';
 import 'package:lan_sync/l10n/translations_en.dart';
 import 'package:lan_sync/l10n/translations_es.dart';
@@ -71,6 +72,7 @@ void main() {
     required int build,
     required List<int> apkBytes,
     bool includeSize = true,
+    bool includeWindows = false,
   }) {
     final sha = crypto.sha256.convert(apkBytes).toString();
     return <String, dynamic>{
@@ -84,6 +86,12 @@ void main() {
           'sha256': sha,
           if (includeSize) 'size': apkBytes.length,
         },
+        if (includeWindows)
+          'windows': <String, dynamic>{
+            'name': UpdateService.windowsAssetName,
+            'sha256': sha,
+            if (includeSize) 'size': apkBytes.length,
+          },
       },
     };
   }
@@ -92,17 +100,21 @@ void main() {
     http.Client client, {
     String publicKey = '',
     List<String>? mirrors,
+    bool android = true,
+    Future<SignatureState> Function(String path)? windowsSignatureVerifier,
+    Future<bool> Function(String path)? androidSignatureVerifier,
   }) {
     return UpdateService(
       kvStore: kv,
       crypto: cryptoService,
       httpClient: client,
       updatesDirProvider: () async => tempDir,
-      isAndroidOverride: true,
-      isWindowsOverride: false,
+      isAndroidOverride: android,
+      isWindowsOverride: !android,
       clock: () => DateTime.utc(2026, 12, 24, 12),
       exitCallback: (_) {},
-      androidSignatureVerifier: (_) async => true,
+      androidSignatureVerifier: androidSignatureVerifier ?? (_) async => true,
+      windowsSignatureVerifier: windowsSignatureVerifier,
       manifestPublicKey: publicKey.isEmpty ? testPublicKey : publicKey,
       mirrorPrefixes: mirrors ?? const <String>['https://mirror.test/'],
     );
@@ -342,10 +354,195 @@ void main() {
       expect(state.phase, UpdatePhase.available, reason: state.message);
       expect(state.source, 'GitHub');
       expect(state.asset?.size, 0);
+      expect(state.manifestSigned, isFalse);
+      expect(state.latest?.manifestSigned, isFalse);
+      expect(state.message, contains('без Ed25519-подписи'));
+      expect(
+        kv.logs.any((line) => line.contains('без Ed25519-подписи')),
+        isTrue,
+      );
       expect(
         state.asset?.downloadUrl,
         'https://github.com/$_repo/releases/download/v9.9.9/${UpdateService.androidAssetName}',
       );
+      await service.dispose();
+    });
+
+    test('подписанный манифест помечается manifestSigned=true', () async {
+      final apk = List<int>.filled(64, 8);
+      final signed = await signManifest(
+        manifestFor(
+          version: '9.9.9',
+          build: AppVersion.build + 1,
+          apkBytes: apk,
+        ),
+      );
+      final client = MockClient((request) async {
+        if (request.url.toString() == _latestManifestUrl) {
+          return _jsonResponse(signed);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      final state = await service.checkForUpdates();
+      expect(state.phase, UpdatePhase.available, reason: state.message);
+      expect(state.manifestSigned, isTrue);
+      expect(state.latest?.manifestSigned, isTrue);
+      expect(state.message, isNot(contains('без Ed25519-подписи')));
+      await service.dispose();
+    });
+
+    test('Windows: неподписанный бинарник без подписи манифеста отклоняется, подмена SHA-256 удаляет .part', () async {
+      final zipBytes = List<int>.generate(256, (i) => i % 251);
+      final unsignedManifest = manifestFor(
+        version: '9.9.9',
+        build: AppVersion.build + 1,
+        apkBytes: zipBytes,
+        includeWindows: true,
+      );
+      final winUrl =
+          'https://github.com/$_repo/releases/download/v9.9.9/${UpdateService.windowsAssetName}';
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        if (url == _latestManifestUrl) {
+          return _jsonResponse(unsignedManifest);
+        }
+        if (url == winUrl) {
+          return http.Response.bytes(zipBytes, 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(
+        client,
+        android: false,
+        windowsSignatureVerifier: (_) async => SignatureState.notSigned,
+      );
+      final checked = await service.checkForUpdates();
+      expect(checked.phase, UpdatePhase.available, reason: checked.message);
+      expect(checked.manifestSigned, isFalse);
+      final downloaded = await service.downloadLatest();
+      expect(
+        downloaded.phase,
+        UpdatePhase.readyToInstall,
+        reason: downloaded.message,
+      );
+      final installed = await service.installDownloaded();
+      expect(installed.phase, UpdatePhase.error);
+      expect(installed.message, contains('без Ed25519-подписи манифеста'));
+      expect(
+        kv.logs.any((line) => line.contains('без Ed25519-подписи манифеста')),
+        isTrue,
+      );
+      await service.dispose();
+    });
+
+    test('Windows: неподписанный бинарник с подписанным манифестом не отклоняется до установки', () async {
+      final zipBytes = List<int>.generate(256, (i) => (i * 3) % 251);
+      final signed = await signManifest(
+        manifestFor(
+          version: '9.9.9',
+          build: AppVersion.build + 1,
+          apkBytes: zipBytes,
+          includeWindows: true,
+        ),
+      );
+      final winUrl =
+          'https://github.com/$_repo/releases/download/v9.9.9/${UpdateService.windowsAssetName}';
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        if (url == _latestManifestUrl) {
+          return _jsonResponse(signed);
+        }
+        if (url == winUrl) {
+          return http.Response.bytes(zipBytes, 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(
+        client,
+        android: false,
+        windowsSignatureVerifier: (_) async => SignatureState.notSigned,
+      );
+      final checked = await service.checkForUpdates();
+      expect(checked.phase, UpdatePhase.available, reason: checked.message);
+      expect(checked.manifestSigned, isTrue);
+      final downloaded = await service.downloadLatest();
+      expect(
+        downloaded.phase,
+        UpdatePhase.readyToInstall,
+        reason: downloaded.message,
+      );
+      expect(downloaded.manifestSigned, isTrue);
+      await service.dispose();
+    });
+
+    test('тампер SHA-256 при скачивании: .part удаляется, установка недоступна', () async {
+      final apk = List<int>.generate(256, (i) => (i * 7) % 251);
+      final signed = await signManifest(
+        manifestFor(
+          version: '9.9.9',
+          build: AppVersion.build + 1,
+          apkBytes: apk,
+        ),
+      );
+      final apkUrl =
+          'https://github.com/$_repo/releases/download/v9.9.9/${UpdateService.androidAssetName}';
+      final tampered = List<int>.from(apk)..[0] = (apk[0] + 1) % 256;
+      final client = MockClient((request) async {
+        final url = request.url.toString();
+        if (url == _latestManifestUrl) {
+          return _jsonResponse(signed);
+        }
+        if (url == apkUrl) {
+          return http.Response.bytes(tampered, 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      final checked = await service.checkForUpdates();
+      expect(checked.phase, UpdatePhase.available, reason: checked.message);
+      final result = await service.downloadLatest();
+      expect(result.phase, UpdatePhase.error);
+      expect(result.message, contains('SHA-256'));
+      expect(await File('${tempDir.path}/.part').exists(), isFalse);
+      expect(
+        tempDir.listSync().whereType<File>().where(
+          (file) => file.path.endsWith('.part') || file.path.endsWith('.apk'),
+        ),
+        isEmpty,
+      );
+      final install = await service.installDownloaded();
+      expect(install.phase, UpdatePhase.error);
+      await service.dispose();
+    });
+
+    test('откат на предыдущую версию находит подписанный манифест релиза', () async {
+      await kv.set('update_last_installed_version', '9.9.8');
+      final apk = List<int>.filled(64, 9);
+      final signed = await signManifest(
+        manifestFor(
+          version: '9.9.8',
+          build: AppVersion.build + 1,
+          apkBytes: apk,
+        ),
+      );
+      final previousManifestUrl =
+          'https://github.com/$_repo/releases/download/v9.9.8/${UpdateService.updateManifestAssetName}';
+      final client = MockClient((request) async {
+        if (request.url.toString() == previousManifestUrl) {
+          return _jsonResponse(signed);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService(client);
+      await service.recordLaunchVersion();
+      expect(await service.previousVersion(), '9.9.8');
+      expect(await service.isRollbackAvailable(), isTrue);
+      final state = await service.prepareRollback();
+      expect(state.phase, UpdatePhase.available, reason: state.message);
+      expect(state.latest?.version, '9.9.8');
+      expect(state.manifestSigned, isTrue);
+      expect(state.message, contains('откат'));
       await service.dispose();
     });
 

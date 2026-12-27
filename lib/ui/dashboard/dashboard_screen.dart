@@ -1845,6 +1845,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         icon = Icons.priority_high_rounded;
         color = scheme.error;
         background = scheme.errorContainer;
+      case SyncLogStatus.warning:
+        icon = Icons.info_outline_rounded;
+        color = scheme.tertiary;
+        background = scheme.tertiaryContainer;
     }
     final subtitleParts = <String>[
       formatDateTime(entry.timestamp),
