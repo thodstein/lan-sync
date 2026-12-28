@@ -1,7 +1,7 @@
 ﻿name: lan_sync
 description: "LAN Sync — автоматическая локальная синхронизация файлов, контактов и паролей между Windows и Android без облака."
 publish_to: "none"
-version: 3.9.0+30
+version: 3.10.0+31
 
 environment:
   sdk: ^3.14.3
@@ -59,6 +59,8 @@ dependencies:
   record: ^7.2.0
   audioplayers: ^6.8.1
   video_player: ^2.14.1
+  # E2EE видеозвонки 1:1 (WebRTC/DTLS-SRTP): Android + Windows.
+  flutter_webrtc: ^1.8.0
   pointycastle: ^4.0.0
   archive: ^4.0.9
   xml: ^7.2.0

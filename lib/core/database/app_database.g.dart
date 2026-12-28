@@ -95,6 +95,96 @@ class $PairedDevicesTable extends PairedDevices
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _x25519PublicKeyMeta = const VerificationMeta(
+    'x25519PublicKey',
+  );
+  @override
+  late final GeneratedColumn<String> x25519PublicKey = GeneratedColumn<String>(
+    'x25519_public_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _roleMeta = const VerificationMeta('role');
+  @override
+  late final GeneratedColumn<String> role = GeneratedColumn<String>(
+    'role',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('trusted'),
+  );
+  static const VerificationMeta _groupLabelMeta = const VerificationMeta(
+    'groupLabel',
+  );
+  @override
+  late final GeneratedColumn<String> groupLabel = GeneratedColumn<String>(
+    'group_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _keyIdMeta = const VerificationMeta('keyId');
+  @override
+  late final GeneratedColumn<String> keyId = GeneratedColumn<String>(
+    'key_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _networkPolicyMeta = const VerificationMeta(
+    'networkPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> networkPolicy = GeneratedColumn<String>(
+    'network_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('auto'),
+  );
+  static const VerificationMeta _revokedAtMeta = const VerificationMeta(
+    'revokedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> revokedAt = GeneratedColumn<DateTime>(
+    'revoked_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastSeenAtMeta = const VerificationMeta(
+    'lastSeenAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastSeenAt = GeneratedColumn<DateTime>(
+    'last_seen_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastRouteMeta = const VerificationMeta(
+    'lastRoute',
+  );
+  @override
+  late final GeneratedColumn<String> lastRoute = GeneratedColumn<String>(
+    'last_route',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -105,6 +195,14 @@ class $PairedDevicesTable extends PairedDevices
     port,
     pairedAt,
     lastSyncAt,
+    x25519PublicKey,
+    role,
+    groupLabel,
+    keyId,
+    networkPolicy,
+    revokedAt,
+    lastSeenAt,
+    lastRoute,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -174,6 +272,63 @@ class $PairedDevicesTable extends PairedDevices
         ),
       );
     }
+    if (data.containsKey('x25519_public_key')) {
+      context.handle(
+        _x25519PublicKeyMeta,
+        x25519PublicKey.isAcceptableOrUnknown(
+          data['x25519_public_key']!,
+          _x25519PublicKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('role')) {
+      context.handle(
+        _roleMeta,
+        role.isAcceptableOrUnknown(data['role']!, _roleMeta),
+      );
+    }
+    if (data.containsKey('group_label')) {
+      context.handle(
+        _groupLabelMeta,
+        groupLabel.isAcceptableOrUnknown(data['group_label']!, _groupLabelMeta),
+      );
+    }
+    if (data.containsKey('key_id')) {
+      context.handle(
+        _keyIdMeta,
+        keyId.isAcceptableOrUnknown(data['key_id']!, _keyIdMeta),
+      );
+    }
+    if (data.containsKey('network_policy')) {
+      context.handle(
+        _networkPolicyMeta,
+        networkPolicy.isAcceptableOrUnknown(
+          data['network_policy']!,
+          _networkPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('revoked_at')) {
+      context.handle(
+        _revokedAtMeta,
+        revokedAt.isAcceptableOrUnknown(data['revoked_at']!, _revokedAtMeta),
+      );
+    }
+    if (data.containsKey('last_seen_at')) {
+      context.handle(
+        _lastSeenAtMeta,
+        lastSeenAt.isAcceptableOrUnknown(
+          data['last_seen_at']!,
+          _lastSeenAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_route')) {
+      context.handle(
+        _lastRouteMeta,
+        lastRoute.isAcceptableOrUnknown(data['last_route']!, _lastRouteMeta),
+      );
+    }
     return context;
   }
 
@@ -215,6 +370,38 @@ class $PairedDevicesTable extends PairedDevices
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_sync_at'],
       ),
+      x25519PublicKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}x25519_public_key'],
+      )!,
+      role: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}role'],
+      )!,
+      groupLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_label'],
+      )!,
+      keyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key_id'],
+      )!,
+      networkPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}network_policy'],
+      )!,
+      revokedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}revoked_at'],
+      ),
+      lastSeenAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_seen_at'],
+      ),
+      lastRoute: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_route'],
+      )!,
     );
   }
 
@@ -235,6 +422,30 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
 
   /// Время последней успешной синхронизации с устройством.
   final DateTime? lastSyncAt;
+
+  /// Публичный ключ X25519 устройства (из QR/подтверждения сопряжения).
+  final String x25519PublicKey;
+
+  /// Роль устройства в сети: owner / trusted / guest.
+  final String role;
+
+  /// Пользовательская группа/метка устройства.
+  final String groupLabel;
+
+  /// Идентификатор/отпечаток ключа E2EE (для аудита и отзыва).
+  final String keyId;
+
+  /// Политика сети: auto / lanOnly / cloudOnly / wifiOnly / mobileAllowed.
+  final String networkPolicy;
+
+  /// Время отзыва доступа (null — устройство активно).
+  final DateTime? revokedAt;
+
+  /// Время последней активности/присутствия устройства.
+  final DateTime? lastSeenAt;
+
+  /// Последний известный маршрут связи: lan / cloud / offline.
+  final String lastRoute;
   const PairedDevice({
     required this.id,
     required this.name,
@@ -244,6 +455,14 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     required this.port,
     required this.pairedAt,
     this.lastSyncAt,
+    required this.x25519PublicKey,
+    required this.role,
+    required this.groupLabel,
+    required this.keyId,
+    required this.networkPolicy,
+    this.revokedAt,
+    this.lastSeenAt,
+    required this.lastRoute,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -258,6 +477,18 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     if (!nullToAbsent || lastSyncAt != null) {
       map['last_sync_at'] = Variable<DateTime>(lastSyncAt);
     }
+    map['x25519_public_key'] = Variable<String>(x25519PublicKey);
+    map['role'] = Variable<String>(role);
+    map['group_label'] = Variable<String>(groupLabel);
+    map['key_id'] = Variable<String>(keyId);
+    map['network_policy'] = Variable<String>(networkPolicy);
+    if (!nullToAbsent || revokedAt != null) {
+      map['revoked_at'] = Variable<DateTime>(revokedAt);
+    }
+    if (!nullToAbsent || lastSeenAt != null) {
+      map['last_seen_at'] = Variable<DateTime>(lastSeenAt);
+    }
+    map['last_route'] = Variable<String>(lastRoute);
     return map;
   }
 
@@ -273,6 +504,18 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       lastSyncAt: lastSyncAt == null && nullToAbsent
           ? const Value.absent()
           : Value(lastSyncAt),
+      x25519PublicKey: Value(x25519PublicKey),
+      role: Value(role),
+      groupLabel: Value(groupLabel),
+      keyId: Value(keyId),
+      networkPolicy: Value(networkPolicy),
+      revokedAt: revokedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(revokedAt),
+      lastSeenAt: lastSeenAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSeenAt),
+      lastRoute: Value(lastRoute),
     );
   }
 
@@ -290,6 +533,14 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       port: serializer.fromJson<int>(json['port']),
       pairedAt: serializer.fromJson<DateTime>(json['pairedAt']),
       lastSyncAt: serializer.fromJson<DateTime?>(json['lastSyncAt']),
+      x25519PublicKey: serializer.fromJson<String>(json['x25519PublicKey']),
+      role: serializer.fromJson<String>(json['role']),
+      groupLabel: serializer.fromJson<String>(json['groupLabel']),
+      keyId: serializer.fromJson<String>(json['keyId']),
+      networkPolicy: serializer.fromJson<String>(json['networkPolicy']),
+      revokedAt: serializer.fromJson<DateTime?>(json['revokedAt']),
+      lastSeenAt: serializer.fromJson<DateTime?>(json['lastSeenAt']),
+      lastRoute: serializer.fromJson<String>(json['lastRoute']),
     );
   }
   @override
@@ -304,6 +555,14 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       'port': serializer.toJson<int>(port),
       'pairedAt': serializer.toJson<DateTime>(pairedAt),
       'lastSyncAt': serializer.toJson<DateTime?>(lastSyncAt),
+      'x25519PublicKey': serializer.toJson<String>(x25519PublicKey),
+      'role': serializer.toJson<String>(role),
+      'groupLabel': serializer.toJson<String>(groupLabel),
+      'keyId': serializer.toJson<String>(keyId),
+      'networkPolicy': serializer.toJson<String>(networkPolicy),
+      'revokedAt': serializer.toJson<DateTime?>(revokedAt),
+      'lastSeenAt': serializer.toJson<DateTime?>(lastSeenAt),
+      'lastRoute': serializer.toJson<String>(lastRoute),
     };
   }
 
@@ -316,6 +575,14 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     int? port,
     DateTime? pairedAt,
     Value<DateTime?> lastSyncAt = const Value.absent(),
+    String? x25519PublicKey,
+    String? role,
+    String? groupLabel,
+    String? keyId,
+    String? networkPolicy,
+    Value<DateTime?> revokedAt = const Value.absent(),
+    Value<DateTime?> lastSeenAt = const Value.absent(),
+    String? lastRoute,
   }) => PairedDevice(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -325,6 +592,14 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     port: port ?? this.port,
     pairedAt: pairedAt ?? this.pairedAt,
     lastSyncAt: lastSyncAt.present ? lastSyncAt.value : this.lastSyncAt,
+    x25519PublicKey: x25519PublicKey ?? this.x25519PublicKey,
+    role: role ?? this.role,
+    groupLabel: groupLabel ?? this.groupLabel,
+    keyId: keyId ?? this.keyId,
+    networkPolicy: networkPolicy ?? this.networkPolicy,
+    revokedAt: revokedAt.present ? revokedAt.value : this.revokedAt,
+    lastSeenAt: lastSeenAt.present ? lastSeenAt.value : this.lastSeenAt,
+    lastRoute: lastRoute ?? this.lastRoute,
   );
   PairedDevice copyWithCompanion(PairedDevicesCompanion data) {
     return PairedDevice(
@@ -338,6 +613,22 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
       lastSyncAt: data.lastSyncAt.present
           ? data.lastSyncAt.value
           : this.lastSyncAt,
+      x25519PublicKey: data.x25519PublicKey.present
+          ? data.x25519PublicKey.value
+          : this.x25519PublicKey,
+      role: data.role.present ? data.role.value : this.role,
+      groupLabel: data.groupLabel.present
+          ? data.groupLabel.value
+          : this.groupLabel,
+      keyId: data.keyId.present ? data.keyId.value : this.keyId,
+      networkPolicy: data.networkPolicy.present
+          ? data.networkPolicy.value
+          : this.networkPolicy,
+      revokedAt: data.revokedAt.present ? data.revokedAt.value : this.revokedAt,
+      lastSeenAt: data.lastSeenAt.present
+          ? data.lastSeenAt.value
+          : this.lastSeenAt,
+      lastRoute: data.lastRoute.present ? data.lastRoute.value : this.lastRoute,
     );
   }
 
@@ -351,7 +642,15 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
           ..write('lastIp: $lastIp, ')
           ..write('port: $port, ')
           ..write('pairedAt: $pairedAt, ')
-          ..write('lastSyncAt: $lastSyncAt')
+          ..write('lastSyncAt: $lastSyncAt, ')
+          ..write('x25519PublicKey: $x25519PublicKey, ')
+          ..write('role: $role, ')
+          ..write('groupLabel: $groupLabel, ')
+          ..write('keyId: $keyId, ')
+          ..write('networkPolicy: $networkPolicy, ')
+          ..write('revokedAt: $revokedAt, ')
+          ..write('lastSeenAt: $lastSeenAt, ')
+          ..write('lastRoute: $lastRoute')
           ..write(')'))
         .toString();
   }
@@ -366,6 +665,14 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
     port,
     pairedAt,
     lastSyncAt,
+    x25519PublicKey,
+    role,
+    groupLabel,
+    keyId,
+    networkPolicy,
+    revokedAt,
+    lastSeenAt,
+    lastRoute,
   );
   @override
   bool operator ==(Object other) =>
@@ -378,7 +685,15 @@ class PairedDevice extends DataClass implements Insertable<PairedDevice> {
           other.lastIp == this.lastIp &&
           other.port == this.port &&
           other.pairedAt == this.pairedAt &&
-          other.lastSyncAt == this.lastSyncAt);
+          other.lastSyncAt == this.lastSyncAt &&
+          other.x25519PublicKey == this.x25519PublicKey &&
+          other.role == this.role &&
+          other.groupLabel == this.groupLabel &&
+          other.keyId == this.keyId &&
+          other.networkPolicy == this.networkPolicy &&
+          other.revokedAt == this.revokedAt &&
+          other.lastSeenAt == this.lastSeenAt &&
+          other.lastRoute == this.lastRoute);
 }
 
 class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
@@ -390,6 +705,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
   final Value<int> port;
   final Value<DateTime> pairedAt;
   final Value<DateTime?> lastSyncAt;
+  final Value<String> x25519PublicKey;
+  final Value<String> role;
+  final Value<String> groupLabel;
+  final Value<String> keyId;
+  final Value<String> networkPolicy;
+  final Value<DateTime?> revokedAt;
+  final Value<DateTime?> lastSeenAt;
+  final Value<String> lastRoute;
   const PairedDevicesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -399,6 +722,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     this.port = const Value.absent(),
     this.pairedAt = const Value.absent(),
     this.lastSyncAt = const Value.absent(),
+    this.x25519PublicKey = const Value.absent(),
+    this.role = const Value.absent(),
+    this.groupLabel = const Value.absent(),
+    this.keyId = const Value.absent(),
+    this.networkPolicy = const Value.absent(),
+    this.revokedAt = const Value.absent(),
+    this.lastSeenAt = const Value.absent(),
+    this.lastRoute = const Value.absent(),
   });
   PairedDevicesCompanion.insert({
     this.id = const Value.absent(),
@@ -409,6 +740,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     this.port = const Value.absent(),
     required DateTime pairedAt,
     this.lastSyncAt = const Value.absent(),
+    this.x25519PublicKey = const Value.absent(),
+    this.role = const Value.absent(),
+    this.groupLabel = const Value.absent(),
+    this.keyId = const Value.absent(),
+    this.networkPolicy = const Value.absent(),
+    this.revokedAt = const Value.absent(),
+    this.lastSeenAt = const Value.absent(),
+    this.lastRoute = const Value.absent(),
   }) : name = Value(name),
        platform = Value(platform),
        publicKey = Value(publicKey),
@@ -422,6 +761,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     Expression<int>? port,
     Expression<DateTime>? pairedAt,
     Expression<DateTime>? lastSyncAt,
+    Expression<String>? x25519PublicKey,
+    Expression<String>? role,
+    Expression<String>? groupLabel,
+    Expression<String>? keyId,
+    Expression<String>? networkPolicy,
+    Expression<DateTime>? revokedAt,
+    Expression<DateTime>? lastSeenAt,
+    Expression<String>? lastRoute,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -432,6 +779,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
       if (port != null) 'port': port,
       if (pairedAt != null) 'paired_at': pairedAt,
       if (lastSyncAt != null) 'last_sync_at': lastSyncAt,
+      if (x25519PublicKey != null) 'x25519_public_key': x25519PublicKey,
+      if (role != null) 'role': role,
+      if (groupLabel != null) 'group_label': groupLabel,
+      if (keyId != null) 'key_id': keyId,
+      if (networkPolicy != null) 'network_policy': networkPolicy,
+      if (revokedAt != null) 'revoked_at': revokedAt,
+      if (lastSeenAt != null) 'last_seen_at': lastSeenAt,
+      if (lastRoute != null) 'last_route': lastRoute,
     });
   }
 
@@ -444,6 +799,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     Value<int>? port,
     Value<DateTime>? pairedAt,
     Value<DateTime?>? lastSyncAt,
+    Value<String>? x25519PublicKey,
+    Value<String>? role,
+    Value<String>? groupLabel,
+    Value<String>? keyId,
+    Value<String>? networkPolicy,
+    Value<DateTime?>? revokedAt,
+    Value<DateTime?>? lastSeenAt,
+    Value<String>? lastRoute,
   }) {
     return PairedDevicesCompanion(
       id: id ?? this.id,
@@ -454,6 +817,14 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
       port: port ?? this.port,
       pairedAt: pairedAt ?? this.pairedAt,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+      x25519PublicKey: x25519PublicKey ?? this.x25519PublicKey,
+      role: role ?? this.role,
+      groupLabel: groupLabel ?? this.groupLabel,
+      keyId: keyId ?? this.keyId,
+      networkPolicy: networkPolicy ?? this.networkPolicy,
+      revokedAt: revokedAt ?? this.revokedAt,
+      lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      lastRoute: lastRoute ?? this.lastRoute,
     );
   }
 
@@ -484,6 +855,30 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
     if (lastSyncAt.present) {
       map['last_sync_at'] = Variable<DateTime>(lastSyncAt.value);
     }
+    if (x25519PublicKey.present) {
+      map['x25519_public_key'] = Variable<String>(x25519PublicKey.value);
+    }
+    if (role.present) {
+      map['role'] = Variable<String>(role.value);
+    }
+    if (groupLabel.present) {
+      map['group_label'] = Variable<String>(groupLabel.value);
+    }
+    if (keyId.present) {
+      map['key_id'] = Variable<String>(keyId.value);
+    }
+    if (networkPolicy.present) {
+      map['network_policy'] = Variable<String>(networkPolicy.value);
+    }
+    if (revokedAt.present) {
+      map['revoked_at'] = Variable<DateTime>(revokedAt.value);
+    }
+    if (lastSeenAt.present) {
+      map['last_seen_at'] = Variable<DateTime>(lastSeenAt.value);
+    }
+    if (lastRoute.present) {
+      map['last_route'] = Variable<String>(lastRoute.value);
+    }
     return map;
   }
 
@@ -497,7 +892,15 @@ class PairedDevicesCompanion extends UpdateCompanion<PairedDevice> {
           ..write('lastIp: $lastIp, ')
           ..write('port: $port, ')
           ..write('pairedAt: $pairedAt, ')
-          ..write('lastSyncAt: $lastSyncAt')
+          ..write('lastSyncAt: $lastSyncAt, ')
+          ..write('x25519PublicKey: $x25519PublicKey, ')
+          ..write('role: $role, ')
+          ..write('groupLabel: $groupLabel, ')
+          ..write('keyId: $keyId, ')
+          ..write('networkPolicy: $networkPolicy, ')
+          ..write('revokedAt: $revokedAt, ')
+          ..write('lastSeenAt: $lastSeenAt, ')
+          ..write('lastRoute: $lastRoute')
           ..write(')'))
         .toString();
   }
@@ -5443,6 +5846,65 @@ class $ChatMessagesTable extends ChatMessages
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _threadRootIdMeta = const VerificationMeta(
+    'threadRootId',
+  );
+  @override
+  late final GeneratedColumn<String> threadRootId = GeneratedColumn<String>(
+    'thread_root_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deletedByMeta = const VerificationMeta(
+    'deletedBy',
+  );
+  @override
+  late final GeneratedColumn<String> deletedBy = GeneratedColumn<String>(
+    'deleted_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _waveformJsonMeta = const VerificationMeta(
+    'waveformJson',
+  );
+  @override
+  late final GeneratedColumn<String> waveformJson = GeneratedColumn<String>(
+    'waveform_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _mediaMimeMeta = const VerificationMeta(
+    'mediaMime',
+  );
+  @override
+  late final GeneratedColumn<String> mediaMime = GeneratedColumn<String>(
+    'media_mime',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -5464,6 +5926,11 @@ class $ChatMessagesTable extends ChatMessages
     editedAt,
     isPinned,
     pinnedAt,
+    threadRootId,
+    deletedAt,
+    deletedBy,
+    waveformJson,
+    mediaMime,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5609,6 +6076,42 @@ class $ChatMessagesTable extends ChatMessages
         pinnedAt.isAcceptableOrUnknown(data['pinned_at']!, _pinnedAtMeta),
       );
     }
+    if (data.containsKey('thread_root_id')) {
+      context.handle(
+        _threadRootIdMeta,
+        threadRootId.isAcceptableOrUnknown(
+          data['thread_root_id']!,
+          _threadRootIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('deleted_by')) {
+      context.handle(
+        _deletedByMeta,
+        deletedBy.isAcceptableOrUnknown(data['deleted_by']!, _deletedByMeta),
+      );
+    }
+    if (data.containsKey('waveform_json')) {
+      context.handle(
+        _waveformJsonMeta,
+        waveformJson.isAcceptableOrUnknown(
+          data['waveform_json']!,
+          _waveformJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('media_mime')) {
+      context.handle(
+        _mediaMimeMeta,
+        mediaMime.isAcceptableOrUnknown(data['media_mime']!, _mediaMimeMeta),
+      );
+    }
     return context;
   }
 
@@ -5694,6 +6197,26 @@ class $ChatMessagesTable extends ChatMessages
         DriftSqlType.dateTime,
         data['${effectivePrefix}pinned_at'],
       ),
+      threadRootId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}thread_root_id'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      deletedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deleted_by'],
+      )!,
+      waveformJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}waveform_json'],
+      )!,
+      mediaMime: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}media_mime'],
+      )!,
     );
   }
 
@@ -5740,6 +6263,21 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
 
   /// Время закрепления сообщения (UTC); null — сообщение не закреплено.
   final DateTime? pinnedAt;
+
+  /// Корень ветки/треда (id первого сообщения ветки; пусто — обычное сообщение).
+  final String threadRootId;
+
+  /// Время мягкого удаления сообщения (null — не удалено).
+  final DateTime? deletedAt;
+
+  /// Кто удалил сообщение (локальное имя/идентификатор).
+  final String deletedBy;
+
+  /// Волна голосового сообщения (JSON-массив нормализованных амплитуд 0..1).
+  final String waveformJson;
+
+  /// MIME-тип медиавложения (видео/аудио/изображение).
+  final String mediaMime;
   const ChatMessageRow({
     required this.id,
     required this.peerId,
@@ -5760,6 +6298,11 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     this.editedAt,
     required this.isPinned,
     this.pinnedAt,
+    required this.threadRootId,
+    this.deletedAt,
+    required this.deletedBy,
+    required this.waveformJson,
+    required this.mediaMime,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5787,6 +6330,13 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     if (!nullToAbsent || pinnedAt != null) {
       map['pinned_at'] = Variable<DateTime>(pinnedAt);
     }
+    map['thread_root_id'] = Variable<String>(threadRootId);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['deleted_by'] = Variable<String>(deletedBy);
+    map['waveform_json'] = Variable<String>(waveformJson);
+    map['media_mime'] = Variable<String>(mediaMime);
     return map;
   }
 
@@ -5815,6 +6365,13 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       pinnedAt: pinnedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(pinnedAt),
+      threadRootId: Value(threadRootId),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      deletedBy: Value(deletedBy),
+      waveformJson: Value(waveformJson),
+      mediaMime: Value(mediaMime),
     );
   }
 
@@ -5843,6 +6400,11 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       editedAt: serializer.fromJson<DateTime?>(json['editedAt']),
       isPinned: serializer.fromJson<bool>(json['isPinned']),
       pinnedAt: serializer.fromJson<DateTime?>(json['pinnedAt']),
+      threadRootId: serializer.fromJson<String>(json['threadRootId']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      deletedBy: serializer.fromJson<String>(json['deletedBy']),
+      waveformJson: serializer.fromJson<String>(json['waveformJson']),
+      mediaMime: serializer.fromJson<String>(json['mediaMime']),
     );
   }
   @override
@@ -5868,6 +6430,11 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       'editedAt': serializer.toJson<DateTime?>(editedAt),
       'isPinned': serializer.toJson<bool>(isPinned),
       'pinnedAt': serializer.toJson<DateTime?>(pinnedAt),
+      'threadRootId': serializer.toJson<String>(threadRootId),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'deletedBy': serializer.toJson<String>(deletedBy),
+      'waveformJson': serializer.toJson<String>(waveformJson),
+      'mediaMime': serializer.toJson<String>(mediaMime),
     };
   }
 
@@ -5891,6 +6458,11 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     Value<DateTime?> editedAt = const Value.absent(),
     bool? isPinned,
     Value<DateTime?> pinnedAt = const Value.absent(),
+    String? threadRootId,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? deletedBy,
+    String? waveformJson,
+    String? mediaMime,
   }) => ChatMessageRow(
     id: id ?? this.id,
     peerId: peerId ?? this.peerId,
@@ -5911,6 +6483,11 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     editedAt: editedAt.present ? editedAt.value : this.editedAt,
     isPinned: isPinned ?? this.isPinned,
     pinnedAt: pinnedAt.present ? pinnedAt.value : this.pinnedAt,
+    threadRootId: threadRootId ?? this.threadRootId,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    deletedBy: deletedBy ?? this.deletedBy,
+    waveformJson: waveformJson ?? this.waveformJson,
+    mediaMime: mediaMime ?? this.mediaMime,
   );
   ChatMessageRow copyWithCompanion(ChatMessagesCompanion data) {
     return ChatMessageRow(
@@ -5945,6 +6522,15 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
       editedAt: data.editedAt.present ? data.editedAt.value : this.editedAt,
       isPinned: data.isPinned.present ? data.isPinned.value : this.isPinned,
       pinnedAt: data.pinnedAt.present ? data.pinnedAt.value : this.pinnedAt,
+      threadRootId: data.threadRootId.present
+          ? data.threadRootId.value
+          : this.threadRootId,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      deletedBy: data.deletedBy.present ? data.deletedBy.value : this.deletedBy,
+      waveformJson: data.waveformJson.present
+          ? data.waveformJson.value
+          : this.waveformJson,
+      mediaMime: data.mediaMime.present ? data.mediaMime.value : this.mediaMime,
     );
   }
 
@@ -5969,13 +6555,18 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           ..write('groupId: $groupId, ')
           ..write('editedAt: $editedAt, ')
           ..write('isPinned: $isPinned, ')
-          ..write('pinnedAt: $pinnedAt')
+          ..write('pinnedAt: $pinnedAt, ')
+          ..write('threadRootId: $threadRootId, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deletedBy: $deletedBy, ')
+          ..write('waveformJson: $waveformJson, ')
+          ..write('mediaMime: $mediaMime')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     peerId,
     senderName,
@@ -5995,7 +6586,12 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
     editedAt,
     isPinned,
     pinnedAt,
-  );
+    threadRootId,
+    deletedAt,
+    deletedBy,
+    waveformJson,
+    mediaMime,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -6018,7 +6614,12 @@ class ChatMessageRow extends DataClass implements Insertable<ChatMessageRow> {
           other.groupId == this.groupId &&
           other.editedAt == this.editedAt &&
           other.isPinned == this.isPinned &&
-          other.pinnedAt == this.pinnedAt);
+          other.pinnedAt == this.pinnedAt &&
+          other.threadRootId == this.threadRootId &&
+          other.deletedAt == this.deletedAt &&
+          other.deletedBy == this.deletedBy &&
+          other.waveformJson == this.waveformJson &&
+          other.mediaMime == this.mediaMime);
 }
 
 class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
@@ -6041,6 +6642,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
   final Value<DateTime?> editedAt;
   final Value<bool> isPinned;
   final Value<DateTime?> pinnedAt;
+  final Value<String> threadRootId;
+  final Value<DateTime?> deletedAt;
+  final Value<String> deletedBy;
+  final Value<String> waveformJson;
+  final Value<String> mediaMime;
   final Value<int> rowid;
   const ChatMessagesCompanion({
     this.id = const Value.absent(),
@@ -6062,6 +6668,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.editedAt = const Value.absent(),
     this.isPinned = const Value.absent(),
     this.pinnedAt = const Value.absent(),
+    this.threadRootId = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.deletedBy = const Value.absent(),
+    this.waveformJson = const Value.absent(),
+    this.mediaMime = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatMessagesCompanion.insert({
@@ -6084,6 +6695,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     this.editedAt = const Value.absent(),
     this.isPinned = const Value.absent(),
     this.pinnedAt = const Value.absent(),
+    this.threadRootId = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.deletedBy = const Value.absent(),
+    this.waveformJson = const Value.absent(),
+    this.mediaMime = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        body = Value(body),
@@ -6108,6 +6724,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Expression<DateTime>? editedAt,
     Expression<bool>? isPinned,
     Expression<DateTime>? pinnedAt,
+    Expression<String>? threadRootId,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? deletedBy,
+    Expression<String>? waveformJson,
+    Expression<String>? mediaMime,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6130,6 +6751,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       if (editedAt != null) 'edited_at': editedAt,
       if (isPinned != null) 'is_pinned': isPinned,
       if (pinnedAt != null) 'pinned_at': pinnedAt,
+      if (threadRootId != null) 'thread_root_id': threadRootId,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (deletedBy != null) 'deleted_by': deletedBy,
+      if (waveformJson != null) 'waveform_json': waveformJson,
+      if (mediaMime != null) 'media_mime': mediaMime,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6154,6 +6780,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     Value<DateTime?>? editedAt,
     Value<bool>? isPinned,
     Value<DateTime?>? pinnedAt,
+    Value<String>? threadRootId,
+    Value<DateTime?>? deletedAt,
+    Value<String>? deletedBy,
+    Value<String>? waveformJson,
+    Value<String>? mediaMime,
     Value<int>? rowid,
   }) {
     return ChatMessagesCompanion(
@@ -6176,6 +6807,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
       editedAt: editedAt ?? this.editedAt,
       isPinned: isPinned ?? this.isPinned,
       pinnedAt: pinnedAt ?? this.pinnedAt,
+      threadRootId: threadRootId ?? this.threadRootId,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deletedBy: deletedBy ?? this.deletedBy,
+      waveformJson: waveformJson ?? this.waveformJson,
+      mediaMime: mediaMime ?? this.mediaMime,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6240,6 +6876,21 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
     if (pinnedAt.present) {
       map['pinned_at'] = Variable<DateTime>(pinnedAt.value);
     }
+    if (threadRootId.present) {
+      map['thread_root_id'] = Variable<String>(threadRootId.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (deletedBy.present) {
+      map['deleted_by'] = Variable<String>(deletedBy.value);
+    }
+    if (waveformJson.present) {
+      map['waveform_json'] = Variable<String>(waveformJson.value);
+    }
+    if (mediaMime.present) {
+      map['media_mime'] = Variable<String>(mediaMime.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6268,6 +6919,11 @@ class ChatMessagesCompanion extends UpdateCompanion<ChatMessageRow> {
           ..write('editedAt: $editedAt, ')
           ..write('isPinned: $isPinned, ')
           ..write('pinnedAt: $pinnedAt, ')
+          ..write('threadRootId: $threadRootId, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deletedBy: $deletedBy, ')
+          ..write('waveformJson: $waveformJson, ')
+          ..write('mediaMime: $mediaMime, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -9909,6 +10565,16 @@ class $TransferHistoryTable extends TransferHistory
         requiredDuringInsert: false,
         defaultValue: const Constant(''),
       );
+  static const VerificationMeta _routeMeta = const VerificationMeta('route');
+  @override
+  late final GeneratedColumn<String> route = GeneratedColumn<String>(
+    'route',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _startedAtMeta = const VerificationMeta(
     'startedAt',
   );
@@ -9946,6 +10612,7 @@ class $TransferHistoryTable extends TransferHistory
     sha256,
     localPath,
     remoteRelativePath,
+    route,
     startedAt,
     updatedAt,
   ];
@@ -10044,6 +10711,12 @@ class $TransferHistoryTable extends TransferHistory
         ),
       );
     }
+    if (data.containsKey('route')) {
+      context.handle(
+        _routeMeta,
+        route.isAcceptableOrUnknown(data['route']!, _routeMeta),
+      );
+    }
     if (data.containsKey('started_at')) {
       context.handle(
         _startedAtMeta,
@@ -10121,6 +10794,10 @@ class $TransferHistoryTable extends TransferHistory
         DriftSqlType.string,
         data['${effectivePrefix}remote_relative_path'],
       )!,
+      route: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}route'],
+      )!,
       startedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}started_at'],
@@ -10155,6 +10832,9 @@ class TransferHistoryRow extends DataClass
 
   /// Относительный путь файла на удалённом устройстве (для точечного повтора).
   final String remoteRelativePath;
+
+  /// Фактический маршрут передачи: lan / cloud / local.
+  final String route;
   final DateTime startedAt;
   final DateTime updatedAt;
   const TransferHistoryRow({
@@ -10171,6 +10851,7 @@ class TransferHistoryRow extends DataClass
     required this.sha256,
     required this.localPath,
     required this.remoteRelativePath,
+    required this.route,
     required this.startedAt,
     required this.updatedAt,
   });
@@ -10192,6 +10873,7 @@ class TransferHistoryRow extends DataClass
     map['sha256'] = Variable<String>(sha256);
     map['local_path'] = Variable<String>(localPath);
     map['remote_relative_path'] = Variable<String>(remoteRelativePath);
+    map['route'] = Variable<String>(route);
     map['started_at'] = Variable<DateTime>(startedAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -10214,6 +10896,7 @@ class TransferHistoryRow extends DataClass
       sha256: Value(sha256),
       localPath: Value(localPath),
       remoteRelativePath: Value(remoteRelativePath),
+      route: Value(route),
       startedAt: Value(startedAt),
       updatedAt: Value(updatedAt),
     );
@@ -10240,6 +10923,7 @@ class TransferHistoryRow extends DataClass
       remoteRelativePath: serializer.fromJson<String>(
         json['remoteRelativePath'],
       ),
+      route: serializer.fromJson<String>(json['route']),
       startedAt: serializer.fromJson<DateTime>(json['startedAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -10261,6 +10945,7 @@ class TransferHistoryRow extends DataClass
       'sha256': serializer.toJson<String>(sha256),
       'localPath': serializer.toJson<String>(localPath),
       'remoteRelativePath': serializer.toJson<String>(remoteRelativePath),
+      'route': serializer.toJson<String>(route),
       'startedAt': serializer.toJson<DateTime>(startedAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -10280,6 +10965,7 @@ class TransferHistoryRow extends DataClass
     String? sha256,
     String? localPath,
     String? remoteRelativePath,
+    String? route,
     DateTime? startedAt,
     DateTime? updatedAt,
   }) => TransferHistoryRow(
@@ -10296,6 +10982,7 @@ class TransferHistoryRow extends DataClass
     sha256: sha256 ?? this.sha256,
     localPath: localPath ?? this.localPath,
     remoteRelativePath: remoteRelativePath ?? this.remoteRelativePath,
+    route: route ?? this.route,
     startedAt: startedAt ?? this.startedAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -10320,6 +11007,7 @@ class TransferHistoryRow extends DataClass
       remoteRelativePath: data.remoteRelativePath.present
           ? data.remoteRelativePath.value
           : this.remoteRelativePath,
+      route: data.route.present ? data.route.value : this.route,
       startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -10341,6 +11029,7 @@ class TransferHistoryRow extends DataClass
           ..write('sha256: $sha256, ')
           ..write('localPath: $localPath, ')
           ..write('remoteRelativePath: $remoteRelativePath, ')
+          ..write('route: $route, ')
           ..write('startedAt: $startedAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -10362,6 +11051,7 @@ class TransferHistoryRow extends DataClass
     sha256,
     localPath,
     remoteRelativePath,
+    route,
     startedAt,
     updatedAt,
   );
@@ -10382,6 +11072,7 @@ class TransferHistoryRow extends DataClass
           other.sha256 == this.sha256 &&
           other.localPath == this.localPath &&
           other.remoteRelativePath == this.remoteRelativePath &&
+          other.route == this.route &&
           other.startedAt == this.startedAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -10400,6 +11091,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
   final Value<String> sha256;
   final Value<String> localPath;
   final Value<String> remoteRelativePath;
+  final Value<String> route;
   final Value<DateTime> startedAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -10417,6 +11109,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     this.sha256 = const Value.absent(),
     this.localPath = const Value.absent(),
     this.remoteRelativePath = const Value.absent(),
+    this.route = const Value.absent(),
     this.startedAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -10435,6 +11128,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     this.sha256 = const Value.absent(),
     this.localPath = const Value.absent(),
     this.remoteRelativePath = const Value.absent(),
+    this.route = const Value.absent(),
     required DateTime startedAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -10455,6 +11149,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     Expression<String>? sha256,
     Expression<String>? localPath,
     Expression<String>? remoteRelativePath,
+    Expression<String>? route,
     Expression<DateTime>? startedAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -10474,6 +11169,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
       if (localPath != null) 'local_path': localPath,
       if (remoteRelativePath != null)
         'remote_relative_path': remoteRelativePath,
+      if (route != null) 'route': route,
       if (startedAt != null) 'started_at': startedAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -10494,6 +11190,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     Value<String>? sha256,
     Value<String>? localPath,
     Value<String>? remoteRelativePath,
+    Value<String>? route,
     Value<DateTime>? startedAt,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -10512,6 +11209,7 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
       sha256: sha256 ?? this.sha256,
       localPath: localPath ?? this.localPath,
       remoteRelativePath: remoteRelativePath ?? this.remoteRelativePath,
+      route: route ?? this.route,
       startedAt: startedAt ?? this.startedAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -10560,6 +11258,9 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
     if (remoteRelativePath.present) {
       map['remote_relative_path'] = Variable<String>(remoteRelativePath.value);
     }
+    if (route.present) {
+      map['route'] = Variable<String>(route.value);
+    }
     if (startedAt.present) {
       map['started_at'] = Variable<DateTime>(startedAt.value);
     }
@@ -10588,8 +11289,1088 @@ class TransferHistoryCompanion extends UpdateCompanion<TransferHistoryRow> {
           ..write('sha256: $sha256, ')
           ..write('localPath: $localPath, ')
           ..write('remoteRelativePath: $remoteRelativePath, ')
+          ..write('route: $route, ')
           ..write('startedAt: $startedAt, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ChatMessageHistoriesTable extends ChatMessageHistories
+    with TableInfo<$ChatMessageHistoriesTable, ChatMessageHistoryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChatMessageHistoriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _messageIdMeta = const VerificationMeta(
+    'messageId',
+  );
+  @override
+  late final GeneratedColumn<String> messageId = GeneratedColumn<String>(
+    'message_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+    'action',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _previousBodyMeta = const VerificationMeta(
+    'previousBody',
+  );
+  @override
+  late final GeneratedColumn<String> previousBody = GeneratedColumn<String>(
+    'previous_body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _newBodyMeta = const VerificationMeta(
+    'newBody',
+  );
+  @override
+  late final GeneratedColumn<String> newBody = GeneratedColumn<String>(
+    'new_body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _timestampMeta = const VerificationMeta(
+    'timestamp',
+  );
+  @override
+  late final GeneratedColumn<DateTime> timestamp = GeneratedColumn<DateTime>(
+    'timestamp',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actorNameMeta = const VerificationMeta(
+    'actorName',
+  );
+  @override
+  late final GeneratedColumn<String> actorName = GeneratedColumn<String>(
+    'actor_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    messageId,
+    action,
+    previousBody,
+    newBody,
+    timestamp,
+    actorName,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chat_message_histories';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ChatMessageHistoryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('message_id')) {
+      context.handle(
+        _messageIdMeta,
+        messageId.isAcceptableOrUnknown(data['message_id']!, _messageIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_messageIdMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(
+        _actionMeta,
+        action.isAcceptableOrUnknown(data['action']!, _actionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_actionMeta);
+    }
+    if (data.containsKey('previous_body')) {
+      context.handle(
+        _previousBodyMeta,
+        previousBody.isAcceptableOrUnknown(
+          data['previous_body']!,
+          _previousBodyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('new_body')) {
+      context.handle(
+        _newBodyMeta,
+        newBody.isAcceptableOrUnknown(data['new_body']!, _newBodyMeta),
+      );
+    }
+    if (data.containsKey('timestamp')) {
+      context.handle(
+        _timestampMeta,
+        timestamp.isAcceptableOrUnknown(data['timestamp']!, _timestampMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_timestampMeta);
+    }
+    if (data.containsKey('actor_name')) {
+      context.handle(
+        _actorNameMeta,
+        actorName.isAcceptableOrUnknown(data['actor_name']!, _actorNameMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ChatMessageHistoryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChatMessageHistoryRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      messageId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}message_id'],
+      )!,
+      action: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}action'],
+      )!,
+      previousBody: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}previous_body'],
+      )!,
+      newBody: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}new_body'],
+      )!,
+      timestamp: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}timestamp'],
+      )!,
+      actorName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}actor_name'],
+      )!,
+    );
+  }
+
+  @override
+  $ChatMessageHistoriesTable createAlias(String alias) {
+    return $ChatMessageHistoriesTable(attachedDatabase, alias);
+  }
+}
+
+class ChatMessageHistoryRow extends DataClass
+    implements Insertable<ChatMessageHistoryRow> {
+  final int id;
+  final String messageId;
+  final String action;
+  final String previousBody;
+  final String newBody;
+  final DateTime timestamp;
+  final String actorName;
+  const ChatMessageHistoryRow({
+    required this.id,
+    required this.messageId,
+    required this.action,
+    required this.previousBody,
+    required this.newBody,
+    required this.timestamp,
+    required this.actorName,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['message_id'] = Variable<String>(messageId);
+    map['action'] = Variable<String>(action);
+    map['previous_body'] = Variable<String>(previousBody);
+    map['new_body'] = Variable<String>(newBody);
+    map['timestamp'] = Variable<DateTime>(timestamp);
+    map['actor_name'] = Variable<String>(actorName);
+    return map;
+  }
+
+  ChatMessageHistoriesCompanion toCompanion(bool nullToAbsent) {
+    return ChatMessageHistoriesCompanion(
+      id: Value(id),
+      messageId: Value(messageId),
+      action: Value(action),
+      previousBody: Value(previousBody),
+      newBody: Value(newBody),
+      timestamp: Value(timestamp),
+      actorName: Value(actorName),
+    );
+  }
+
+  factory ChatMessageHistoryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChatMessageHistoryRow(
+      id: serializer.fromJson<int>(json['id']),
+      messageId: serializer.fromJson<String>(json['messageId']),
+      action: serializer.fromJson<String>(json['action']),
+      previousBody: serializer.fromJson<String>(json['previousBody']),
+      newBody: serializer.fromJson<String>(json['newBody']),
+      timestamp: serializer.fromJson<DateTime>(json['timestamp']),
+      actorName: serializer.fromJson<String>(json['actorName']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'messageId': serializer.toJson<String>(messageId),
+      'action': serializer.toJson<String>(action),
+      'previousBody': serializer.toJson<String>(previousBody),
+      'newBody': serializer.toJson<String>(newBody),
+      'timestamp': serializer.toJson<DateTime>(timestamp),
+      'actorName': serializer.toJson<String>(actorName),
+    };
+  }
+
+  ChatMessageHistoryRow copyWith({
+    int? id,
+    String? messageId,
+    String? action,
+    String? previousBody,
+    String? newBody,
+    DateTime? timestamp,
+    String? actorName,
+  }) => ChatMessageHistoryRow(
+    id: id ?? this.id,
+    messageId: messageId ?? this.messageId,
+    action: action ?? this.action,
+    previousBody: previousBody ?? this.previousBody,
+    newBody: newBody ?? this.newBody,
+    timestamp: timestamp ?? this.timestamp,
+    actorName: actorName ?? this.actorName,
+  );
+  ChatMessageHistoryRow copyWithCompanion(ChatMessageHistoriesCompanion data) {
+    return ChatMessageHistoryRow(
+      id: data.id.present ? data.id.value : this.id,
+      messageId: data.messageId.present ? data.messageId.value : this.messageId,
+      action: data.action.present ? data.action.value : this.action,
+      previousBody: data.previousBody.present
+          ? data.previousBody.value
+          : this.previousBody,
+      newBody: data.newBody.present ? data.newBody.value : this.newBody,
+      timestamp: data.timestamp.present ? data.timestamp.value : this.timestamp,
+      actorName: data.actorName.present ? data.actorName.value : this.actorName,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatMessageHistoryRow(')
+          ..write('id: $id, ')
+          ..write('messageId: $messageId, ')
+          ..write('action: $action, ')
+          ..write('previousBody: $previousBody, ')
+          ..write('newBody: $newBody, ')
+          ..write('timestamp: $timestamp, ')
+          ..write('actorName: $actorName')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    messageId,
+    action,
+    previousBody,
+    newBody,
+    timestamp,
+    actorName,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChatMessageHistoryRow &&
+          other.id == this.id &&
+          other.messageId == this.messageId &&
+          other.action == this.action &&
+          other.previousBody == this.previousBody &&
+          other.newBody == this.newBody &&
+          other.timestamp == this.timestamp &&
+          other.actorName == this.actorName);
+}
+
+class ChatMessageHistoriesCompanion
+    extends UpdateCompanion<ChatMessageHistoryRow> {
+  final Value<int> id;
+  final Value<String> messageId;
+  final Value<String> action;
+  final Value<String> previousBody;
+  final Value<String> newBody;
+  final Value<DateTime> timestamp;
+  final Value<String> actorName;
+  const ChatMessageHistoriesCompanion({
+    this.id = const Value.absent(),
+    this.messageId = const Value.absent(),
+    this.action = const Value.absent(),
+    this.previousBody = const Value.absent(),
+    this.newBody = const Value.absent(),
+    this.timestamp = const Value.absent(),
+    this.actorName = const Value.absent(),
+  });
+  ChatMessageHistoriesCompanion.insert({
+    this.id = const Value.absent(),
+    required String messageId,
+    required String action,
+    this.previousBody = const Value.absent(),
+    this.newBody = const Value.absent(),
+    required DateTime timestamp,
+    this.actorName = const Value.absent(),
+  }) : messageId = Value(messageId),
+       action = Value(action),
+       timestamp = Value(timestamp);
+  static Insertable<ChatMessageHistoryRow> custom({
+    Expression<int>? id,
+    Expression<String>? messageId,
+    Expression<String>? action,
+    Expression<String>? previousBody,
+    Expression<String>? newBody,
+    Expression<DateTime>? timestamp,
+    Expression<String>? actorName,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (messageId != null) 'message_id': messageId,
+      if (action != null) 'action': action,
+      if (previousBody != null) 'previous_body': previousBody,
+      if (newBody != null) 'new_body': newBody,
+      if (timestamp != null) 'timestamp': timestamp,
+      if (actorName != null) 'actor_name': actorName,
+    });
+  }
+
+  ChatMessageHistoriesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? messageId,
+    Value<String>? action,
+    Value<String>? previousBody,
+    Value<String>? newBody,
+    Value<DateTime>? timestamp,
+    Value<String>? actorName,
+  }) {
+    return ChatMessageHistoriesCompanion(
+      id: id ?? this.id,
+      messageId: messageId ?? this.messageId,
+      action: action ?? this.action,
+      previousBody: previousBody ?? this.previousBody,
+      newBody: newBody ?? this.newBody,
+      timestamp: timestamp ?? this.timestamp,
+      actorName: actorName ?? this.actorName,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (messageId.present) {
+      map['message_id'] = Variable<String>(messageId.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (previousBody.present) {
+      map['previous_body'] = Variable<String>(previousBody.value);
+    }
+    if (newBody.present) {
+      map['new_body'] = Variable<String>(newBody.value);
+    }
+    if (timestamp.present) {
+      map['timestamp'] = Variable<DateTime>(timestamp.value);
+    }
+    if (actorName.present) {
+      map['actor_name'] = Variable<String>(actorName.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatMessageHistoriesCompanion(')
+          ..write('id: $id, ')
+          ..write('messageId: $messageId, ')
+          ..write('action: $action, ')
+          ..write('previousBody: $previousBody, ')
+          ..write('newBody: $newBody, ')
+          ..write('timestamp: $timestamp, ')
+          ..write('actorName: $actorName')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ChatGroupKeyEnvelopesTable extends ChatGroupKeyEnvelopes
+    with TableInfo<$ChatGroupKeyEnvelopesTable, ChatGroupKeyEnvelopeRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChatGroupKeyEnvelopesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _groupIdMeta = const VerificationMeta(
+    'groupId',
+  );
+  @override
+  late final GeneratedColumn<String> groupId = GeneratedColumn<String>(
+    'group_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _epochMeta = const VerificationMeta('epoch');
+  @override
+  late final GeneratedColumn<int> epoch = GeneratedColumn<int>(
+    'epoch',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _keyIdMeta = const VerificationMeta('keyId');
+  @override
+  late final GeneratedColumn<String> keyId = GeneratedColumn<String>(
+    'key_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _memberDeviceIdMeta = const VerificationMeta(
+    'memberDeviceId',
+  );
+  @override
+  late final GeneratedColumn<String> memberDeviceId = GeneratedColumn<String>(
+    'member_device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _x25519PublicKeyMeta = const VerificationMeta(
+    'x25519PublicKey',
+  );
+  @override
+  late final GeneratedColumn<String> x25519PublicKey = GeneratedColumn<String>(
+    'x25519_public_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _ephemeralPublicKeyMeta =
+      const VerificationMeta('ephemeralPublicKey');
+  @override
+  late final GeneratedColumn<String> ephemeralPublicKey =
+      GeneratedColumn<String>(
+        'ephemeral_public_key',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
+  static const VerificationMeta _nonceMeta = const VerificationMeta('nonce');
+  @override
+  late final GeneratedColumn<String> nonce = GeneratedColumn<String>(
+    'nonce',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _ciphertextMeta = const VerificationMeta(
+    'ciphertext',
+  );
+  @override
+  late final GeneratedColumn<String> ciphertext = GeneratedColumn<String>(
+    'ciphertext',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _signatureMeta = const VerificationMeta(
+    'signature',
+  );
+  @override
+  late final GeneratedColumn<String> signature = GeneratedColumn<String>(
+    'signature',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    groupId,
+    epoch,
+    keyId,
+    memberDeviceId,
+    x25519PublicKey,
+    ephemeralPublicKey,
+    nonce,
+    ciphertext,
+    signature,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chat_group_key_envelopes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ChatGroupKeyEnvelopeRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('group_id')) {
+      context.handle(
+        _groupIdMeta,
+        groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_groupIdMeta);
+    }
+    if (data.containsKey('epoch')) {
+      context.handle(
+        _epochMeta,
+        epoch.isAcceptableOrUnknown(data['epoch']!, _epochMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_epochMeta);
+    }
+    if (data.containsKey('key_id')) {
+      context.handle(
+        _keyIdMeta,
+        keyId.isAcceptableOrUnknown(data['key_id']!, _keyIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyIdMeta);
+    }
+    if (data.containsKey('member_device_id')) {
+      context.handle(
+        _memberDeviceIdMeta,
+        memberDeviceId.isAcceptableOrUnknown(
+          data['member_device_id']!,
+          _memberDeviceIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_memberDeviceIdMeta);
+    }
+    if (data.containsKey('x25519_public_key')) {
+      context.handle(
+        _x25519PublicKeyMeta,
+        x25519PublicKey.isAcceptableOrUnknown(
+          data['x25519_public_key']!,
+          _x25519PublicKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ephemeral_public_key')) {
+      context.handle(
+        _ephemeralPublicKeyMeta,
+        ephemeralPublicKey.isAcceptableOrUnknown(
+          data['ephemeral_public_key']!,
+          _ephemeralPublicKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('nonce')) {
+      context.handle(
+        _nonceMeta,
+        nonce.isAcceptableOrUnknown(data['nonce']!, _nonceMeta),
+      );
+    }
+    if (data.containsKey('ciphertext')) {
+      context.handle(
+        _ciphertextMeta,
+        ciphertext.isAcceptableOrUnknown(data['ciphertext']!, _ciphertextMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ciphertextMeta);
+    }
+    if (data.containsKey('signature')) {
+      context.handle(
+        _signatureMeta,
+        signature.isAcceptableOrUnknown(data['signature']!, _signatureMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {groupId, epoch, memberDeviceId};
+  @override
+  ChatGroupKeyEnvelopeRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChatGroupKeyEnvelopeRow(
+      groupId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_id'],
+      )!,
+      epoch: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}epoch'],
+      )!,
+      keyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key_id'],
+      )!,
+      memberDeviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}member_device_id'],
+      )!,
+      x25519PublicKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}x25519_public_key'],
+      )!,
+      ephemeralPublicKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ephemeral_public_key'],
+      )!,
+      nonce: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nonce'],
+      )!,
+      ciphertext: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ciphertext'],
+      )!,
+      signature: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}signature'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ChatGroupKeyEnvelopesTable createAlias(String alias) {
+    return $ChatGroupKeyEnvelopesTable(attachedDatabase, alias);
+  }
+}
+
+class ChatGroupKeyEnvelopeRow extends DataClass
+    implements Insertable<ChatGroupKeyEnvelopeRow> {
+  final String groupId;
+  final int epoch;
+  final String keyId;
+  final String memberDeviceId;
+  final String x25519PublicKey;
+  final String ephemeralPublicKey;
+  final String nonce;
+  final String ciphertext;
+  final String signature;
+  final DateTime createdAt;
+  const ChatGroupKeyEnvelopeRow({
+    required this.groupId,
+    required this.epoch,
+    required this.keyId,
+    required this.memberDeviceId,
+    required this.x25519PublicKey,
+    required this.ephemeralPublicKey,
+    required this.nonce,
+    required this.ciphertext,
+    required this.signature,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['group_id'] = Variable<String>(groupId);
+    map['epoch'] = Variable<int>(epoch);
+    map['key_id'] = Variable<String>(keyId);
+    map['member_device_id'] = Variable<String>(memberDeviceId);
+    map['x25519_public_key'] = Variable<String>(x25519PublicKey);
+    map['ephemeral_public_key'] = Variable<String>(ephemeralPublicKey);
+    map['nonce'] = Variable<String>(nonce);
+    map['ciphertext'] = Variable<String>(ciphertext);
+    map['signature'] = Variable<String>(signature);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ChatGroupKeyEnvelopesCompanion toCompanion(bool nullToAbsent) {
+    return ChatGroupKeyEnvelopesCompanion(
+      groupId: Value(groupId),
+      epoch: Value(epoch),
+      keyId: Value(keyId),
+      memberDeviceId: Value(memberDeviceId),
+      x25519PublicKey: Value(x25519PublicKey),
+      ephemeralPublicKey: Value(ephemeralPublicKey),
+      nonce: Value(nonce),
+      ciphertext: Value(ciphertext),
+      signature: Value(signature),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ChatGroupKeyEnvelopeRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChatGroupKeyEnvelopeRow(
+      groupId: serializer.fromJson<String>(json['groupId']),
+      epoch: serializer.fromJson<int>(json['epoch']),
+      keyId: serializer.fromJson<String>(json['keyId']),
+      memberDeviceId: serializer.fromJson<String>(json['memberDeviceId']),
+      x25519PublicKey: serializer.fromJson<String>(json['x25519PublicKey']),
+      ephemeralPublicKey: serializer.fromJson<String>(
+        json['ephemeralPublicKey'],
+      ),
+      nonce: serializer.fromJson<String>(json['nonce']),
+      ciphertext: serializer.fromJson<String>(json['ciphertext']),
+      signature: serializer.fromJson<String>(json['signature']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'groupId': serializer.toJson<String>(groupId),
+      'epoch': serializer.toJson<int>(epoch),
+      'keyId': serializer.toJson<String>(keyId),
+      'memberDeviceId': serializer.toJson<String>(memberDeviceId),
+      'x25519PublicKey': serializer.toJson<String>(x25519PublicKey),
+      'ephemeralPublicKey': serializer.toJson<String>(ephemeralPublicKey),
+      'nonce': serializer.toJson<String>(nonce),
+      'ciphertext': serializer.toJson<String>(ciphertext),
+      'signature': serializer.toJson<String>(signature),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ChatGroupKeyEnvelopeRow copyWith({
+    String? groupId,
+    int? epoch,
+    String? keyId,
+    String? memberDeviceId,
+    String? x25519PublicKey,
+    String? ephemeralPublicKey,
+    String? nonce,
+    String? ciphertext,
+    String? signature,
+    DateTime? createdAt,
+  }) => ChatGroupKeyEnvelopeRow(
+    groupId: groupId ?? this.groupId,
+    epoch: epoch ?? this.epoch,
+    keyId: keyId ?? this.keyId,
+    memberDeviceId: memberDeviceId ?? this.memberDeviceId,
+    x25519PublicKey: x25519PublicKey ?? this.x25519PublicKey,
+    ephemeralPublicKey: ephemeralPublicKey ?? this.ephemeralPublicKey,
+    nonce: nonce ?? this.nonce,
+    ciphertext: ciphertext ?? this.ciphertext,
+    signature: signature ?? this.signature,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ChatGroupKeyEnvelopeRow copyWithCompanion(
+    ChatGroupKeyEnvelopesCompanion data,
+  ) {
+    return ChatGroupKeyEnvelopeRow(
+      groupId: data.groupId.present ? data.groupId.value : this.groupId,
+      epoch: data.epoch.present ? data.epoch.value : this.epoch,
+      keyId: data.keyId.present ? data.keyId.value : this.keyId,
+      memberDeviceId: data.memberDeviceId.present
+          ? data.memberDeviceId.value
+          : this.memberDeviceId,
+      x25519PublicKey: data.x25519PublicKey.present
+          ? data.x25519PublicKey.value
+          : this.x25519PublicKey,
+      ephemeralPublicKey: data.ephemeralPublicKey.present
+          ? data.ephemeralPublicKey.value
+          : this.ephemeralPublicKey,
+      nonce: data.nonce.present ? data.nonce.value : this.nonce,
+      ciphertext: data.ciphertext.present
+          ? data.ciphertext.value
+          : this.ciphertext,
+      signature: data.signature.present ? data.signature.value : this.signature,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatGroupKeyEnvelopeRow(')
+          ..write('groupId: $groupId, ')
+          ..write('epoch: $epoch, ')
+          ..write('keyId: $keyId, ')
+          ..write('memberDeviceId: $memberDeviceId, ')
+          ..write('x25519PublicKey: $x25519PublicKey, ')
+          ..write('ephemeralPublicKey: $ephemeralPublicKey, ')
+          ..write('nonce: $nonce, ')
+          ..write('ciphertext: $ciphertext, ')
+          ..write('signature: $signature, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    groupId,
+    epoch,
+    keyId,
+    memberDeviceId,
+    x25519PublicKey,
+    ephemeralPublicKey,
+    nonce,
+    ciphertext,
+    signature,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChatGroupKeyEnvelopeRow &&
+          other.groupId == this.groupId &&
+          other.epoch == this.epoch &&
+          other.keyId == this.keyId &&
+          other.memberDeviceId == this.memberDeviceId &&
+          other.x25519PublicKey == this.x25519PublicKey &&
+          other.ephemeralPublicKey == this.ephemeralPublicKey &&
+          other.nonce == this.nonce &&
+          other.ciphertext == this.ciphertext &&
+          other.signature == this.signature &&
+          other.createdAt == this.createdAt);
+}
+
+class ChatGroupKeyEnvelopesCompanion
+    extends UpdateCompanion<ChatGroupKeyEnvelopeRow> {
+  final Value<String> groupId;
+  final Value<int> epoch;
+  final Value<String> keyId;
+  final Value<String> memberDeviceId;
+  final Value<String> x25519PublicKey;
+  final Value<String> ephemeralPublicKey;
+  final Value<String> nonce;
+  final Value<String> ciphertext;
+  final Value<String> signature;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ChatGroupKeyEnvelopesCompanion({
+    this.groupId = const Value.absent(),
+    this.epoch = const Value.absent(),
+    this.keyId = const Value.absent(),
+    this.memberDeviceId = const Value.absent(),
+    this.x25519PublicKey = const Value.absent(),
+    this.ephemeralPublicKey = const Value.absent(),
+    this.nonce = const Value.absent(),
+    this.ciphertext = const Value.absent(),
+    this.signature = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ChatGroupKeyEnvelopesCompanion.insert({
+    required String groupId,
+    required int epoch,
+    required String keyId,
+    required String memberDeviceId,
+    this.x25519PublicKey = const Value.absent(),
+    this.ephemeralPublicKey = const Value.absent(),
+    this.nonce = const Value.absent(),
+    required String ciphertext,
+    this.signature = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : groupId = Value(groupId),
+       epoch = Value(epoch),
+       keyId = Value(keyId),
+       memberDeviceId = Value(memberDeviceId),
+       ciphertext = Value(ciphertext),
+       createdAt = Value(createdAt);
+  static Insertable<ChatGroupKeyEnvelopeRow> custom({
+    Expression<String>? groupId,
+    Expression<int>? epoch,
+    Expression<String>? keyId,
+    Expression<String>? memberDeviceId,
+    Expression<String>? x25519PublicKey,
+    Expression<String>? ephemeralPublicKey,
+    Expression<String>? nonce,
+    Expression<String>? ciphertext,
+    Expression<String>? signature,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (groupId != null) 'group_id': groupId,
+      if (epoch != null) 'epoch': epoch,
+      if (keyId != null) 'key_id': keyId,
+      if (memberDeviceId != null) 'member_device_id': memberDeviceId,
+      if (x25519PublicKey != null) 'x25519_public_key': x25519PublicKey,
+      if (ephemeralPublicKey != null)
+        'ephemeral_public_key': ephemeralPublicKey,
+      if (nonce != null) 'nonce': nonce,
+      if (ciphertext != null) 'ciphertext': ciphertext,
+      if (signature != null) 'signature': signature,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ChatGroupKeyEnvelopesCompanion copyWith({
+    Value<String>? groupId,
+    Value<int>? epoch,
+    Value<String>? keyId,
+    Value<String>? memberDeviceId,
+    Value<String>? x25519PublicKey,
+    Value<String>? ephemeralPublicKey,
+    Value<String>? nonce,
+    Value<String>? ciphertext,
+    Value<String>? signature,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ChatGroupKeyEnvelopesCompanion(
+      groupId: groupId ?? this.groupId,
+      epoch: epoch ?? this.epoch,
+      keyId: keyId ?? this.keyId,
+      memberDeviceId: memberDeviceId ?? this.memberDeviceId,
+      x25519PublicKey: x25519PublicKey ?? this.x25519PublicKey,
+      ephemeralPublicKey: ephemeralPublicKey ?? this.ephemeralPublicKey,
+      nonce: nonce ?? this.nonce,
+      ciphertext: ciphertext ?? this.ciphertext,
+      signature: signature ?? this.signature,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (groupId.present) {
+      map['group_id'] = Variable<String>(groupId.value);
+    }
+    if (epoch.present) {
+      map['epoch'] = Variable<int>(epoch.value);
+    }
+    if (keyId.present) {
+      map['key_id'] = Variable<String>(keyId.value);
+    }
+    if (memberDeviceId.present) {
+      map['member_device_id'] = Variable<String>(memberDeviceId.value);
+    }
+    if (x25519PublicKey.present) {
+      map['x25519_public_key'] = Variable<String>(x25519PublicKey.value);
+    }
+    if (ephemeralPublicKey.present) {
+      map['ephemeral_public_key'] = Variable<String>(ephemeralPublicKey.value);
+    }
+    if (nonce.present) {
+      map['nonce'] = Variable<String>(nonce.value);
+    }
+    if (ciphertext.present) {
+      map['ciphertext'] = Variable<String>(ciphertext.value);
+    }
+    if (signature.present) {
+      map['signature'] = Variable<String>(signature.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChatGroupKeyEnvelopesCompanion(')
+          ..write('groupId: $groupId, ')
+          ..write('epoch: $epoch, ')
+          ..write('keyId: $keyId, ')
+          ..write('memberDeviceId: $memberDeviceId, ')
+          ..write('x25519PublicKey: $x25519PublicKey, ')
+          ..write('ephemeralPublicKey: $ephemeralPublicKey, ')
+          ..write('nonce: $nonce, ')
+          ..write('ciphertext: $ciphertext, ')
+          ..write('signature: $signature, ')
+          ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -10629,6 +12410,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TransferHistoryTable transferHistory = $TransferHistoryTable(
     this,
   );
+  late final $ChatMessageHistoriesTable chatMessageHistories =
+      $ChatMessageHistoriesTable(this);
+  late final $ChatGroupKeyEnvelopesTable chatGroupKeyEnvelopes =
+      $ChatGroupKeyEnvelopesTable(this);
   late final Index idxFileIndexRelCat = Index(
     'idx_file_index_rel_cat',
     'CREATE INDEX idx_file_index_rel_cat ON file_index (relative_path, category)',
@@ -10669,6 +12454,14 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_transfer_history_status',
     'CREATE INDEX idx_transfer_history_status ON transfer_history (status)',
   );
+  late final Index idxChatHistoryMessage = Index(
+    'idx_chat_history_message',
+    'CREATE INDEX idx_chat_history_message ON chat_message_histories (message_id, timestamp)',
+  );
+  late final Index idxGroupKeysGroup = Index(
+    'idx_group_keys_group',
+    'CREATE INDEX idx_group_keys_group ON chat_group_key_envelopes (group_id, epoch)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -10694,6 +12487,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     remoteQueueEntries,
     notificationEntries,
     transferHistory,
+    chatMessageHistories,
+    chatGroupKeyEnvelopes,
     idxFileIndexRelCat,
     idxFileIndexState,
     idxSyncLogsTimestamp,
@@ -10704,6 +12499,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxChatMessagesSentId,
     idxTransferHistoryUpdated,
     idxTransferHistoryStatus,
+    idxChatHistoryMessage,
+    idxGroupKeysGroup,
   ];
 }
 
@@ -10717,6 +12514,14 @@ typedef $$PairedDevicesTableCreateCompanionBuilder =
       Value<int> port,
       required DateTime pairedAt,
       Value<DateTime?> lastSyncAt,
+      Value<String> x25519PublicKey,
+      Value<String> role,
+      Value<String> groupLabel,
+      Value<String> keyId,
+      Value<String> networkPolicy,
+      Value<DateTime?> revokedAt,
+      Value<DateTime?> lastSeenAt,
+      Value<String> lastRoute,
     });
 typedef $$PairedDevicesTableUpdateCompanionBuilder =
     PairedDevicesCompanion Function({
@@ -10728,6 +12533,14 @@ typedef $$PairedDevicesTableUpdateCompanionBuilder =
       Value<int> port,
       Value<DateTime> pairedAt,
       Value<DateTime?> lastSyncAt,
+      Value<String> x25519PublicKey,
+      Value<String> role,
+      Value<String> groupLabel,
+      Value<String> keyId,
+      Value<String> networkPolicy,
+      Value<DateTime?> revokedAt,
+      Value<DateTime?> lastSeenAt,
+      Value<String> lastRoute,
     });
 
 class $$PairedDevicesTableFilterComposer
@@ -10776,6 +12589,46 @@ class $$PairedDevicesTableFilterComposer
 
   ColumnFilters<DateTime> get lastSyncAt => $composableBuilder(
     column: $table.lastSyncAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get x25519PublicKey => $composableBuilder(
+    column: $table.x25519PublicKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get groupLabel => $composableBuilder(
+    column: $table.groupLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get keyId => $composableBuilder(
+    column: $table.keyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get networkPolicy => $composableBuilder(
+    column: $table.networkPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get revokedAt => $composableBuilder(
+    column: $table.revokedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSeenAt => $composableBuilder(
+    column: $table.lastSeenAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastRoute => $composableBuilder(
+    column: $table.lastRoute,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -10828,6 +12681,46 @@ class $$PairedDevicesTableOrderingComposer
     column: $table.lastSyncAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get x25519PublicKey => $composableBuilder(
+    column: $table.x25519PublicKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get groupLabel => $composableBuilder(
+    column: $table.groupLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get keyId => $composableBuilder(
+    column: $table.keyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get networkPolicy => $composableBuilder(
+    column: $table.networkPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get revokedAt => $composableBuilder(
+    column: $table.revokedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSeenAt => $composableBuilder(
+    column: $table.lastSeenAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastRoute => $composableBuilder(
+    column: $table.lastRoute,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PairedDevicesTableAnnotationComposer
@@ -10864,6 +12757,38 @@ class $$PairedDevicesTableAnnotationComposer
     column: $table.lastSyncAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get x25519PublicKey => $composableBuilder(
+    column: $table.x25519PublicKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get role =>
+      $composableBuilder(column: $table.role, builder: (column) => column);
+
+  GeneratedColumn<String> get groupLabel => $composableBuilder(
+    column: $table.groupLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get keyId =>
+      $composableBuilder(column: $table.keyId, builder: (column) => column);
+
+  GeneratedColumn<String> get networkPolicy => $composableBuilder(
+    column: $table.networkPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get revokedAt =>
+      $composableBuilder(column: $table.revokedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastSeenAt => $composableBuilder(
+    column: $table.lastSeenAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastRoute =>
+      $composableBuilder(column: $table.lastRoute, builder: (column) => column);
 }
 
 class $$PairedDevicesTableTableManager
@@ -10905,6 +12830,14 @@ class $$PairedDevicesTableTableManager
                 Value<int> port = const Value.absent(),
                 Value<DateTime> pairedAt = const Value.absent(),
                 Value<DateTime?> lastSyncAt = const Value.absent(),
+                Value<String> x25519PublicKey = const Value.absent(),
+                Value<String> role = const Value.absent(),
+                Value<String> groupLabel = const Value.absent(),
+                Value<String> keyId = const Value.absent(),
+                Value<String> networkPolicy = const Value.absent(),
+                Value<DateTime?> revokedAt = const Value.absent(),
+                Value<DateTime?> lastSeenAt = const Value.absent(),
+                Value<String> lastRoute = const Value.absent(),
               }) => PairedDevicesCompanion(
                 id: id,
                 name: name,
@@ -10914,6 +12847,14 @@ class $$PairedDevicesTableTableManager
                 port: port,
                 pairedAt: pairedAt,
                 lastSyncAt: lastSyncAt,
+                x25519PublicKey: x25519PublicKey,
+                role: role,
+                groupLabel: groupLabel,
+                keyId: keyId,
+                networkPolicy: networkPolicy,
+                revokedAt: revokedAt,
+                lastSeenAt: lastSeenAt,
+                lastRoute: lastRoute,
               ),
           createCompanionCallback:
               ({
@@ -10925,6 +12866,14 @@ class $$PairedDevicesTableTableManager
                 Value<int> port = const Value.absent(),
                 required DateTime pairedAt,
                 Value<DateTime?> lastSyncAt = const Value.absent(),
+                Value<String> x25519PublicKey = const Value.absent(),
+                Value<String> role = const Value.absent(),
+                Value<String> groupLabel = const Value.absent(),
+                Value<String> keyId = const Value.absent(),
+                Value<String> networkPolicy = const Value.absent(),
+                Value<DateTime?> revokedAt = const Value.absent(),
+                Value<DateTime?> lastSeenAt = const Value.absent(),
+                Value<String> lastRoute = const Value.absent(),
               }) => PairedDevicesCompanion.insert(
                 id: id,
                 name: name,
@@ -10934,6 +12883,14 @@ class $$PairedDevicesTableTableManager
                 port: port,
                 pairedAt: pairedAt,
                 lastSyncAt: lastSyncAt,
+                x25519PublicKey: x25519PublicKey,
+                role: role,
+                groupLabel: groupLabel,
+                keyId: keyId,
+                networkPolicy: networkPolicy,
+                revokedAt: revokedAt,
+                lastSeenAt: lastSeenAt,
+                lastRoute: lastRoute,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -13515,6 +15472,11 @@ typedef $$ChatMessagesTableCreateCompanionBuilder =
       Value<DateTime?> editedAt,
       Value<bool> isPinned,
       Value<DateTime?> pinnedAt,
+      Value<String> threadRootId,
+      Value<DateTime?> deletedAt,
+      Value<String> deletedBy,
+      Value<String> waveformJson,
+      Value<String> mediaMime,
       Value<int> rowid,
     });
 typedef $$ChatMessagesTableUpdateCompanionBuilder =
@@ -13538,6 +15500,11 @@ typedef $$ChatMessagesTableUpdateCompanionBuilder =
       Value<DateTime?> editedAt,
       Value<bool> isPinned,
       Value<DateTime?> pinnedAt,
+      Value<String> threadRootId,
+      Value<DateTime?> deletedAt,
+      Value<String> deletedBy,
+      Value<String> waveformJson,
+      Value<String> mediaMime,
       Value<int> rowid,
     });
 
@@ -13642,6 +15609,31 @@ class $$ChatMessagesTableFilterComposer
 
   ColumnFilters<DateTime> get pinnedAt => $composableBuilder(
     column: $table.pinnedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get threadRootId => $composableBuilder(
+    column: $table.threadRootId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deletedBy => $composableBuilder(
+    column: $table.deletedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get waveformJson => $composableBuilder(
+    column: $table.waveformJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mediaMime => $composableBuilder(
+    column: $table.mediaMime,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -13749,6 +15741,31 @@ class $$ChatMessagesTableOrderingComposer
     column: $table.pinnedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get threadRootId => $composableBuilder(
+    column: $table.threadRootId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deletedBy => $composableBuilder(
+    column: $table.deletedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get waveformJson => $composableBuilder(
+    column: $table.waveformJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mediaMime => $composableBuilder(
+    column: $table.mediaMime,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatMessagesTableAnnotationComposer
@@ -13828,6 +15845,25 @@ class $$ChatMessagesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get pinnedAt =>
       $composableBuilder(column: $table.pinnedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get threadRootId => $composableBuilder(
+    column: $table.threadRootId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get deletedBy =>
+      $composableBuilder(column: $table.deletedBy, builder: (column) => column);
+
+  GeneratedColumn<String> get waveformJson => $composableBuilder(
+    column: $table.waveformJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mediaMime =>
+      $composableBuilder(column: $table.mediaMime, builder: (column) => column);
 }
 
 class $$ChatMessagesTableTableManager
@@ -13880,6 +15916,11 @@ class $$ChatMessagesTableTableManager
                 Value<DateTime?> editedAt = const Value.absent(),
                 Value<bool> isPinned = const Value.absent(),
                 Value<DateTime?> pinnedAt = const Value.absent(),
+                Value<String> threadRootId = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> deletedBy = const Value.absent(),
+                Value<String> waveformJson = const Value.absent(),
+                Value<String> mediaMime = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion(
                 id: id,
@@ -13901,6 +15942,11 @@ class $$ChatMessagesTableTableManager
                 editedAt: editedAt,
                 isPinned: isPinned,
                 pinnedAt: pinnedAt,
+                threadRootId: threadRootId,
+                deletedAt: deletedAt,
+                deletedBy: deletedBy,
+                waveformJson: waveformJson,
+                mediaMime: mediaMime,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -13924,6 +15970,11 @@ class $$ChatMessagesTableTableManager
                 Value<DateTime?> editedAt = const Value.absent(),
                 Value<bool> isPinned = const Value.absent(),
                 Value<DateTime?> pinnedAt = const Value.absent(),
+                Value<String> threadRootId = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> deletedBy = const Value.absent(),
+                Value<String> waveformJson = const Value.absent(),
+                Value<String> mediaMime = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatMessagesCompanion.insert(
                 id: id,
@@ -13945,6 +15996,11 @@ class $$ChatMessagesTableTableManager
                 editedAt: editedAt,
                 isPinned: isPinned,
                 pinnedAt: pinnedAt,
+                threadRootId: threadRootId,
+                deletedAt: deletedAt,
+                deletedBy: deletedBy,
+                waveformJson: waveformJson,
+                mediaMime: mediaMime,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -15902,6 +17958,7 @@ typedef $$TransferHistoryTableCreateCompanionBuilder =
       Value<String> sha256,
       Value<String> localPath,
       Value<String> remoteRelativePath,
+      Value<String> route,
       required DateTime startedAt,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -15921,6 +17978,7 @@ typedef $$TransferHistoryTableUpdateCompanionBuilder =
       Value<String> sha256,
       Value<String> localPath,
       Value<String> remoteRelativePath,
+      Value<String> route,
       Value<DateTime> startedAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -15997,6 +18055,11 @@ class $$TransferHistoryTableFilterComposer
 
   ColumnFilters<String> get remoteRelativePath => $composableBuilder(
     column: $table.remoteRelativePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get route => $composableBuilder(
+    column: $table.route,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -16085,6 +18148,11 @@ class $$TransferHistoryTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get route => $composableBuilder(
+    column: $table.route,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get startedAt => $composableBuilder(
     column: $table.startedAt,
     builder: (column) => ColumnOrderings(column),
@@ -16150,6 +18218,9 @@ class $$TransferHistoryTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get route =>
+      $composableBuilder(column: $table.route, builder: (column) => column);
+
   GeneratedColumn<DateTime> get startedAt =>
       $composableBuilder(column: $table.startedAt, builder: (column) => column);
 
@@ -16207,6 +18278,7 @@ class $$TransferHistoryTableTableManager
                 Value<String> sha256 = const Value.absent(),
                 Value<String> localPath = const Value.absent(),
                 Value<String> remoteRelativePath = const Value.absent(),
+                Value<String> route = const Value.absent(),
                 Value<DateTime> startedAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -16224,6 +18296,7 @@ class $$TransferHistoryTableTableManager
                 sha256: sha256,
                 localPath: localPath,
                 remoteRelativePath: remoteRelativePath,
+                route: route,
                 startedAt: startedAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -16243,6 +18316,7 @@ class $$TransferHistoryTableTableManager
                 Value<String> sha256 = const Value.absent(),
                 Value<String> localPath = const Value.absent(),
                 Value<String> remoteRelativePath = const Value.absent(),
+                Value<String> route = const Value.absent(),
                 required DateTime startedAt,
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -16260,6 +18334,7 @@ class $$TransferHistoryTableTableManager
                 sha256: sha256,
                 localPath: localPath,
                 remoteRelativePath: remoteRelativePath,
+                route: route,
                 startedAt: startedAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -16300,6 +18375,602 @@ typedef $$TransferHistoryTableProcessedTableManager =
         >,
       ),
       TransferHistoryRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ChatMessageHistoriesTableCreateCompanionBuilder =
+    ChatMessageHistoriesCompanion Function({
+      Value<int> id,
+      required String messageId,
+      required String action,
+      Value<String> previousBody,
+      Value<String> newBody,
+      required DateTime timestamp,
+      Value<String> actorName,
+    });
+typedef $$ChatMessageHistoriesTableUpdateCompanionBuilder =
+    ChatMessageHistoriesCompanion Function({
+      Value<int> id,
+      Value<String> messageId,
+      Value<String> action,
+      Value<String> previousBody,
+      Value<String> newBody,
+      Value<DateTime> timestamp,
+      Value<String> actorName,
+    });
+
+class $$ChatMessageHistoriesTableFilterComposer
+    extends Composer<_$AppDatabase, $ChatMessageHistoriesTable> {
+  $$ChatMessageHistoriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get messageId => $composableBuilder(
+    column: $table.messageId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get previousBody => $composableBuilder(
+    column: $table.previousBody,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get newBody => $composableBuilder(
+    column: $table.newBody,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get timestamp => $composableBuilder(
+    column: $table.timestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get actorName => $composableBuilder(
+    column: $table.actorName,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ChatMessageHistoriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChatMessageHistoriesTable> {
+  $$ChatMessageHistoriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get messageId => $composableBuilder(
+    column: $table.messageId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get previousBody => $composableBuilder(
+    column: $table.previousBody,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get newBody => $composableBuilder(
+    column: $table.newBody,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get timestamp => $composableBuilder(
+    column: $table.timestamp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get actorName => $composableBuilder(
+    column: $table.actorName,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ChatMessageHistoriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChatMessageHistoriesTable> {
+  $$ChatMessageHistoriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get messageId =>
+      $composableBuilder(column: $table.messageId, builder: (column) => column);
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
+
+  GeneratedColumn<String> get previousBody => $composableBuilder(
+    column: $table.previousBody,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get newBody =>
+      $composableBuilder(column: $table.newBody, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get timestamp =>
+      $composableBuilder(column: $table.timestamp, builder: (column) => column);
+
+  GeneratedColumn<String> get actorName =>
+      $composableBuilder(column: $table.actorName, builder: (column) => column);
+}
+
+class $$ChatMessageHistoriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ChatMessageHistoriesTable,
+          ChatMessageHistoryRow,
+          $$ChatMessageHistoriesTableFilterComposer,
+          $$ChatMessageHistoriesTableOrderingComposer,
+          $$ChatMessageHistoriesTableAnnotationComposer,
+          $$ChatMessageHistoriesTableCreateCompanionBuilder,
+          $$ChatMessageHistoriesTableUpdateCompanionBuilder,
+          (
+            ChatMessageHistoryRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ChatMessageHistoriesTable,
+              ChatMessageHistoryRow
+            >,
+          ),
+          ChatMessageHistoryRow,
+          PrefetchHooks Function()
+        > {
+  $$ChatMessageHistoriesTableTableManager(
+    _$AppDatabase db,
+    $ChatMessageHistoriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChatMessageHistoriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChatMessageHistoriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ChatMessageHistoriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> messageId = const Value.absent(),
+                Value<String> action = const Value.absent(),
+                Value<String> previousBody = const Value.absent(),
+                Value<String> newBody = const Value.absent(),
+                Value<DateTime> timestamp = const Value.absent(),
+                Value<String> actorName = const Value.absent(),
+              }) => ChatMessageHistoriesCompanion(
+                id: id,
+                messageId: messageId,
+                action: action,
+                previousBody: previousBody,
+                newBody: newBody,
+                timestamp: timestamp,
+                actorName: actorName,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String messageId,
+                required String action,
+                Value<String> previousBody = const Value.absent(),
+                Value<String> newBody = const Value.absent(),
+                required DateTime timestamp,
+                Value<String> actorName = const Value.absent(),
+              }) => ChatMessageHistoriesCompanion.insert(
+                id: id,
+                messageId: messageId,
+                action: action,
+                previousBody: previousBody,
+                newBody: newBody,
+                timestamp: timestamp,
+                actorName: actorName,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $ChatMessageHistoriesTable,
+                    ChatMessageHistoryRow
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ChatMessageHistoriesTable,
+                    ChatMessageHistoryRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ChatMessageHistoriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ChatMessageHistoriesTable,
+      ChatMessageHistoryRow,
+      $$ChatMessageHistoriesTableFilterComposer,
+      $$ChatMessageHistoriesTableOrderingComposer,
+      $$ChatMessageHistoriesTableAnnotationComposer,
+      $$ChatMessageHistoriesTableCreateCompanionBuilder,
+      $$ChatMessageHistoriesTableUpdateCompanionBuilder,
+      (
+        ChatMessageHistoryRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ChatMessageHistoriesTable,
+          ChatMessageHistoryRow
+        >,
+      ),
+      ChatMessageHistoryRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ChatGroupKeyEnvelopesTableCreateCompanionBuilder =
+    ChatGroupKeyEnvelopesCompanion Function({
+      required String groupId,
+      required int epoch,
+      required String keyId,
+      required String memberDeviceId,
+      Value<String> x25519PublicKey,
+      Value<String> ephemeralPublicKey,
+      Value<String> nonce,
+      required String ciphertext,
+      Value<String> signature,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$ChatGroupKeyEnvelopesTableUpdateCompanionBuilder =
+    ChatGroupKeyEnvelopesCompanion Function({
+      Value<String> groupId,
+      Value<int> epoch,
+      Value<String> keyId,
+      Value<String> memberDeviceId,
+      Value<String> x25519PublicKey,
+      Value<String> ephemeralPublicKey,
+      Value<String> nonce,
+      Value<String> ciphertext,
+      Value<String> signature,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$ChatGroupKeyEnvelopesTableFilterComposer
+    extends Composer<_$AppDatabase, $ChatGroupKeyEnvelopesTable> {
+  $$ChatGroupKeyEnvelopesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get epoch => $composableBuilder(
+    column: $table.epoch,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get keyId => $composableBuilder(
+    column: $table.keyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get memberDeviceId => $composableBuilder(
+    column: $table.memberDeviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get x25519PublicKey => $composableBuilder(
+    column: $table.x25519PublicKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ephemeralPublicKey => $composableBuilder(
+    column: $table.ephemeralPublicKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nonce => $composableBuilder(
+    column: $table.nonce,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ciphertext => $composableBuilder(
+    column: $table.ciphertext,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get signature => $composableBuilder(
+    column: $table.signature,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ChatGroupKeyEnvelopesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChatGroupKeyEnvelopesTable> {
+  $$ChatGroupKeyEnvelopesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get epoch => $composableBuilder(
+    column: $table.epoch,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get keyId => $composableBuilder(
+    column: $table.keyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get memberDeviceId => $composableBuilder(
+    column: $table.memberDeviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get x25519PublicKey => $composableBuilder(
+    column: $table.x25519PublicKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ephemeralPublicKey => $composableBuilder(
+    column: $table.ephemeralPublicKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nonce => $composableBuilder(
+    column: $table.nonce,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ciphertext => $composableBuilder(
+    column: $table.ciphertext,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get signature => $composableBuilder(
+    column: $table.signature,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ChatGroupKeyEnvelopesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChatGroupKeyEnvelopesTable> {
+  $$ChatGroupKeyEnvelopesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get groupId =>
+      $composableBuilder(column: $table.groupId, builder: (column) => column);
+
+  GeneratedColumn<int> get epoch =>
+      $composableBuilder(column: $table.epoch, builder: (column) => column);
+
+  GeneratedColumn<String> get keyId =>
+      $composableBuilder(column: $table.keyId, builder: (column) => column);
+
+  GeneratedColumn<String> get memberDeviceId => $composableBuilder(
+    column: $table.memberDeviceId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get x25519PublicKey => $composableBuilder(
+    column: $table.x25519PublicKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get ephemeralPublicKey => $composableBuilder(
+    column: $table.ephemeralPublicKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nonce =>
+      $composableBuilder(column: $table.nonce, builder: (column) => column);
+
+  GeneratedColumn<String> get ciphertext => $composableBuilder(
+    column: $table.ciphertext,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get signature =>
+      $composableBuilder(column: $table.signature, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ChatGroupKeyEnvelopesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ChatGroupKeyEnvelopesTable,
+          ChatGroupKeyEnvelopeRow,
+          $$ChatGroupKeyEnvelopesTableFilterComposer,
+          $$ChatGroupKeyEnvelopesTableOrderingComposer,
+          $$ChatGroupKeyEnvelopesTableAnnotationComposer,
+          $$ChatGroupKeyEnvelopesTableCreateCompanionBuilder,
+          $$ChatGroupKeyEnvelopesTableUpdateCompanionBuilder,
+          (
+            ChatGroupKeyEnvelopeRow,
+            BaseReferences<
+              _$AppDatabase,
+              $ChatGroupKeyEnvelopesTable,
+              ChatGroupKeyEnvelopeRow
+            >,
+          ),
+          ChatGroupKeyEnvelopeRow,
+          PrefetchHooks Function()
+        > {
+  $$ChatGroupKeyEnvelopesTableTableManager(
+    _$AppDatabase db,
+    $ChatGroupKeyEnvelopesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChatGroupKeyEnvelopesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$ChatGroupKeyEnvelopesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ChatGroupKeyEnvelopesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> groupId = const Value.absent(),
+                Value<int> epoch = const Value.absent(),
+                Value<String> keyId = const Value.absent(),
+                Value<String> memberDeviceId = const Value.absent(),
+                Value<String> x25519PublicKey = const Value.absent(),
+                Value<String> ephemeralPublicKey = const Value.absent(),
+                Value<String> nonce = const Value.absent(),
+                Value<String> ciphertext = const Value.absent(),
+                Value<String> signature = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ChatGroupKeyEnvelopesCompanion(
+                groupId: groupId,
+                epoch: epoch,
+                keyId: keyId,
+                memberDeviceId: memberDeviceId,
+                x25519PublicKey: x25519PublicKey,
+                ephemeralPublicKey: ephemeralPublicKey,
+                nonce: nonce,
+                ciphertext: ciphertext,
+                signature: signature,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String groupId,
+                required int epoch,
+                required String keyId,
+                required String memberDeviceId,
+                Value<String> x25519PublicKey = const Value.absent(),
+                Value<String> ephemeralPublicKey = const Value.absent(),
+                Value<String> nonce = const Value.absent(),
+                required String ciphertext,
+                Value<String> signature = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ChatGroupKeyEnvelopesCompanion.insert(
+                groupId: groupId,
+                epoch: epoch,
+                keyId: keyId,
+                memberDeviceId: memberDeviceId,
+                x25519PublicKey: x25519PublicKey,
+                ephemeralPublicKey: ephemeralPublicKey,
+                nonce: nonce,
+                ciphertext: ciphertext,
+                signature: signature,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $ChatGroupKeyEnvelopesTable,
+                    ChatGroupKeyEnvelopeRow
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ChatGroupKeyEnvelopesTable,
+                    ChatGroupKeyEnvelopeRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ChatGroupKeyEnvelopesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ChatGroupKeyEnvelopesTable,
+      ChatGroupKeyEnvelopeRow,
+      $$ChatGroupKeyEnvelopesTableFilterComposer,
+      $$ChatGroupKeyEnvelopesTableOrderingComposer,
+      $$ChatGroupKeyEnvelopesTableAnnotationComposer,
+      $$ChatGroupKeyEnvelopesTableCreateCompanionBuilder,
+      $$ChatGroupKeyEnvelopesTableUpdateCompanionBuilder,
+      (
+        ChatGroupKeyEnvelopeRow,
+        BaseReferences<
+          _$AppDatabase,
+          $ChatGroupKeyEnvelopesTable,
+          ChatGroupKeyEnvelopeRow
+        >,
+      ),
+      ChatGroupKeyEnvelopeRow,
       PrefetchHooks Function()
     >;
 
@@ -16346,4 +19017,8 @@ class $AppDatabaseManager {
       $$NotificationEntriesTableTableManager(_db, _db.notificationEntries);
   $$TransferHistoryTableTableManager get transferHistory =>
       $$TransferHistoryTableTableManager(_db, _db.transferHistory);
+  $$ChatMessageHistoriesTableTableManager get chatMessageHistories =>
+      $$ChatMessageHistoriesTableTableManager(_db, _db.chatMessageHistories);
+  $$ChatGroupKeyEnvelopesTableTableManager get chatGroupKeyEnvelopes =>
+      $$ChatGroupKeyEnvelopesTableTableManager(_db, _db.chatGroupKeyEnvelopes);
 }

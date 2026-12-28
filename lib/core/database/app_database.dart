@@ -1,6 +1,7 @@
 /// Локальная база данных LAN Sync (Drift / SQLite).
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -8,6 +9,7 @@ import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../crypto/crypto_service.dart';
 import '../crypto/secret_store.dart';
 import '../models/enums.dart';
 import 'db_encryption.dart';
@@ -35,6 +37,30 @@ class PairedDevices extends Table {
 
   /// Время последней успешной синхронизации с устройством.
   DateTimeColumn get lastSyncAt => dateTime().nullable()();
+
+  /// Публичный ключ X25519 устройства (из QR/подтверждения сопряжения).
+  TextColumn get x25519PublicKey => text().withDefault(const Constant(''))();
+
+  /// Роль устройства в сети: owner / trusted / guest.
+  TextColumn get role => text().withDefault(const Constant('trusted'))();
+
+  /// Пользовательская группа/метка устройства.
+  TextColumn get groupLabel => text().withDefault(const Constant(''))();
+
+  /// Идентификатор/отпечаток ключа E2EE (для аудита и отзыва).
+  TextColumn get keyId => text().withDefault(const Constant(''))();
+
+  /// Политика сети: auto / lanOnly / cloudOnly / wifiOnly / mobileAllowed.
+  TextColumn get networkPolicy => text().withDefault(const Constant('auto'))();
+
+  /// Время отзыва доступа (null — устройство активно).
+  DateTimeColumn get revokedAt => dateTime().nullable()();
+
+  /// Время последней активности/присутствия устройства.
+  DateTimeColumn get lastSeenAt => dateTime().nullable()();
+
+  /// Последний известный маршрут связи: lan / cloud / offline.
+  TextColumn get lastRoute => text().withDefault(const Constant(''))();
 }
 
 /// История передач центра передач (Drift, schema v8).
@@ -57,6 +83,9 @@ class TransferHistory extends Table {
 
   /// Относительный путь файла на удалённом устройстве (для точечного повтора).
   TextColumn get remoteRelativePath => text().withDefault(const Constant(''))();
+
+  /// Фактический маршрут передачи: lan / cloud / local.
+  TextColumn get route => text().withDefault(const Constant(''))();
   DateTimeColumn get startedAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 
@@ -183,8 +212,56 @@ class ChatMessages extends Table {
   /// Время закрепления сообщения (UTC); null — сообщение не закреплено.
   DateTimeColumn get pinnedAt => dateTime().nullable()();
 
+  /// Корень ветки/треда (id первого сообщения ветки; пусто — обычное сообщение).
+  TextColumn get threadRootId => text().withDefault(const Constant(''))();
+
+  /// Время мягкого удаления сообщения (null — не удалено).
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  /// Кто удалил сообщение (локальное имя/идентификатор).
+  TextColumn get deletedBy => text().withDefault(const Constant(''))();
+
+  /// Волна голосового сообщения (JSON-массив нормализованных амплитуд 0..1).
+  TextColumn get waveformJson => text().withDefault(const Constant('[]'))();
+
+  /// MIME-тип медиавложения (видео/аудио/изображение).
+  TextColumn get mediaMime => text().withDefault(const Constant(''))();
+
   @override
   Set<Column> get primaryKey => {id};
+}
+
+/// История редактирования и удаления сообщений LAN-чата (Chat 3.0).
+@DataClassName('ChatMessageHistoryRow')
+@TableIndex(name: 'idx_chat_history_message', columns: {#messageId, #timestamp})
+class ChatMessageHistories extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get messageId => text()();
+  TextColumn get action => text()();
+  TextColumn get previousBody => text().withDefault(const Constant(''))();
+  TextColumn get newBody => text().withDefault(const Constant(''))();
+  DateTimeColumn get timestamp => dateTime()();
+  TextColumn get actorName => text().withDefault(const Constant(''))();
+}
+
+/// Обёрнутые ключи групповых чатов (шифрованные X25519+AES-GCM на каждого
+/// участника; открытый групповой ключ в БД не хранится).
+@DataClassName('ChatGroupKeyEnvelopeRow')
+@TableIndex(name: 'idx_group_keys_group', columns: {#groupId, #epoch})
+class ChatGroupKeyEnvelopes extends Table {
+  TextColumn get groupId => text()();
+  IntColumn get epoch => integer()();
+  TextColumn get keyId => text()();
+  TextColumn get memberDeviceId => text()();
+  TextColumn get x25519PublicKey => text().withDefault(const Constant(''))();
+  TextColumn get ephemeralPublicKey => text().withDefault(const Constant(''))();
+  TextColumn get nonce => text().withDefault(const Constant(''))();
+  TextColumn get ciphertext => text()();
+  TextColumn get signature => text().withDefault(const Constant(''))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {groupId, epoch, memberDeviceId};
 }
 
 /// Локально закреплённые беседы (группы и личные чаты). Пины не
@@ -583,6 +660,48 @@ class KvKeys {
   /// Windows: протокол lansync:// и Jump List настроены (локально).
   static const String windowsIntegrationConfigured =
       'windows_integration_configured';
+
+  /// Облако в одно нажатие (v3.10.0): тумблер, явное согласие на мобильные
+  /// данные, лимиты трафика, kill switch, квитанции и состояние подключений.
+  static const String cloudEnabled = 'cloud_enabled';
+  static const String cloudConsentAccepted = 'cloud_consent_accepted';
+  static const String cloudMobileDataAllowed = 'cloud_mobile_data_allowed';
+  static const String cloudRoamingAllowed = 'cloud_roaming_allowed';
+  static const String cloudWifiOnly = 'cloud_wifi_only';
+  static const String cloudMonthlyLimitMb = 'cloud_monthly_limit_mb';
+  static const String cloudUsage = 'cloud_usage_v1';
+  static const String cloudReceipts = 'cloud_receipts_v1';
+  static const String cloudKillSwitch = 'cloud_kill_switch';
+  static const String cloudLastError = 'cloud_last_error';
+  static const String cloudLastConnectedAt = 'cloud_last_connected_at';
+
+  /// Мультиустройство/маршрутизация передач: сохранённые политики и очередь.
+  static const String transferRouterQueue = 'transfer_router_queue_v1';
+  static const String devicePresenceCache = 'device_presence_cache_v1';
+
+  /// Инкрементальные резервные копии: манифест цепочки и ключи шифрования
+  /// цепочки (обёрнутые ключом парольной фразы, не переносятся в настройках).
+  static const String backupChainManifest = 'backup_chain_manifest_v1';
+  static const String backupChainKey = 'backup_chain_key_v1';
+
+  /// Медиа-галерея: локальный индекс/кэш миниатюр (не переносится).
+  static const String mediaGalleryCache = 'media_gallery_cache_v1';
+
+  /// Оформление v4.0: вариант иконок и анимации интерфейса.
+  static const String appIconVariant = 'app_icon_variant';
+  static const String appMotionEnabled = 'app_motion_enabled';
+
+  /// Версия пройденного онбординга 2.0 и выбранные в мастере параметры.
+  static const String onboardingVersion = 'onboarding_version';
+  static const String onboardingProfile = 'onboarding_profile';
+
+  /// Правила: ревизии/откат изменений и подпись версии (локальная история).
+  static const String automationRuleRevisions = 'automation_rule_revisions_v1';
+
+  /// Автозаполнитель Vault: политика привязки к origin и онбординг расширения.
+  static const String vaultAutofillOnboarding = 'vault_autofill_onboarding_v1';
+  static const String vaultAutofillOriginPolicy =
+      'vault_autofill_origin_policy_v1';
 }
 
 /// Список шаблонов по умолчанию.
@@ -629,6 +748,8 @@ const List<String> defaultIgnorePatterns = <String>[
     RemoteQueueEntries,
     NotificationEntries,
     TransferHistory,
+    ChatMessageHistories,
+    ChatGroupKeyEnvelopes,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -681,7 +802,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   /// Максимальное число закреплённых сообщений в одной беседе.
   static const int maxChatPinnedMessages = 50;
@@ -857,6 +978,121 @@ class AppDatabase extends _$AppDatabase {
             'ON chat_messages (group_id, sent_at)',
           );
         }
+        if (from < 11) {
+          // v11: мультиустройство (роли/политики сети/ключи), Chat 3.0
+          // (ветки/история/волна/медиа), групповые ключи и маршрут передач.
+          Future<void> ensureColumn(
+            String table,
+            String column,
+            TableInfo<Table, Object?> info,
+            GeneratedColumn<Object> tableColumn,
+          ) async {
+            final rows = await customSelect('PRAGMA table_info("$table")')
+                .get();
+            final existing = rows.map((row) => '${row.data['name']}').toSet();
+            if (!existing.contains(column)) {
+              await m.addColumn(info, tableColumn);
+            }
+          }
+
+          await ensureTable('paired_devices', pairedDevices);
+          await ensureTable('chat_messages', chatMessages);
+          await ensureTable('transfer_history', transferHistory);
+          await ensureColumn(
+            'paired_devices',
+            'x25519_public_key',
+            pairedDevices,
+            pairedDevices.x25519PublicKey,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'role',
+            pairedDevices,
+            pairedDevices.role,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'group_label',
+            pairedDevices,
+            pairedDevices.groupLabel,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'key_id',
+            pairedDevices,
+            pairedDevices.keyId,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'network_policy',
+            pairedDevices,
+            pairedDevices.networkPolicy,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'revoked_at',
+            pairedDevices,
+            pairedDevices.revokedAt,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'last_seen_at',
+            pairedDevices,
+            pairedDevices.lastSeenAt,
+          );
+          await ensureColumn(
+            'paired_devices',
+            'last_route',
+            pairedDevices,
+            pairedDevices.lastRoute,
+          );
+          await ensureColumn(
+            'chat_messages',
+            'thread_root_id',
+            chatMessages,
+            chatMessages.threadRootId,
+          );
+          await ensureColumn(
+            'chat_messages',
+            'deleted_at',
+            chatMessages,
+            chatMessages.deletedAt,
+          );
+          await ensureColumn(
+            'chat_messages',
+            'deleted_by',
+            chatMessages,
+            chatMessages.deletedBy,
+          );
+          await ensureColumn(
+            'chat_messages',
+            'waveform_json',
+            chatMessages,
+            chatMessages.waveformJson,
+          );
+          await ensureColumn(
+            'chat_messages',
+            'media_mime',
+            chatMessages,
+            chatMessages.mediaMime,
+          );
+          await ensureColumn(
+            'transfer_history',
+            'route',
+            transferHistory,
+            transferHistory.route,
+          );
+          await ensureTable('chat_message_histories', chatMessageHistories);
+          await ensureTable('chat_group_key_envelopes', chatGroupKeyEnvelopes);
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_chat_history_message '
+            'ON chat_message_histories (message_id, timestamp)',
+          );
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_group_keys_group '
+            'ON chat_group_key_envelopes (group_id, epoch)',
+          );
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
@@ -964,12 +1200,16 @@ class AppDatabase extends _$AppDatabase {
     required String name,
     required String platform,
     required String publicKey,
+    String x25519PublicKey = '',
     String lastIp = '',
     int port = 48720,
     DateTime? pairedAt,
+    String role = 'trusted',
+    String groupLabel = '',
   }) async {
     final existing = await getPairedDeviceByPublicKey(publicKey);
     if (existing != null) {
+      final existingX = existing.x25519PublicKey.trim();
       await (update(
         pairedDevices,
       )..where((t) => t.id.equals(existing.id))).write(
@@ -979,23 +1219,74 @@ class AppDatabase extends _$AppDatabase {
           lastIp: Value(lastIp.isEmpty ? existing.lastIp : lastIp),
           port: Value(port),
           pairedAt: Value(pairedAt ?? existing.pairedAt),
+          x25519PublicKey: Value(
+            x25519PublicKey.trim().isEmpty ? existingX : x25519PublicKey.trim(),
+          ),
+          role: Value(existing.role.isEmpty ? role : existing.role),
+          groupLabel: Value(
+            groupLabel.isEmpty && existing.groupLabel.isNotEmpty
+                ? existing.groupLabel
+                : groupLabel,
+          ),
+          keyId: Value(
+            existing.keyId.isEmpty
+                ? CryptoService.deviceIdFromPublicKey(base64Decode(publicKey))
+                : existing.keyId,
+          ),
+          revokedAt: const Value(null),
         ),
       );
       return (select(
         pairedDevices,
       )..where((t) => t.id.equals(existing.id))).getSingle();
     }
+    var keyId = '';
+    try {
+      keyId = CryptoService.deviceIdFromPublicKey(base64Decode(publicKey));
+    } catch (_) {
+      keyId = '';
+    }
     final id = await into(pairedDevices).insert(
       PairedDevicesCompanion.insert(
         name: name,
         platform: platform,
         publicKey: publicKey,
+        x25519PublicKey: Value(x25519PublicKey.trim()),
+        keyId: Value(keyId),
+        role: Value(role.isEmpty ? 'trusted' : role),
+        groupLabel: Value(groupLabel.trim()),
         lastIp: Value(lastIp),
         port: Value(port),
         pairedAt: pairedAt ?? DateTime.now(),
       ),
     );
     return (select(pairedDevices)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  /// Обновляет роль, метку группы и сетевую политику устройства.
+  Future<void> updatePairedDevicePolicy({
+    required int id,
+    String? role,
+    String? groupLabel,
+    String? networkPolicy,
+    String? lastRoute,
+    DateTime? lastSeenAt,
+  }) async {
+    await (update(pairedDevices)..where((t) => t.id.equals(id))).write(
+      PairedDevicesCompanion(
+        role: role == null ? const Value.absent() : Value(role),
+        groupLabel: groupLabel == null
+            ? const Value.absent()
+            : Value(groupLabel.trim()),
+        networkPolicy: networkPolicy == null
+            ? const Value.absent()
+            : Value(networkPolicy),
+        lastRoute: lastRoute == null ? const Value.absent() : Value(lastRoute),
+        lastSeenAt: lastSeenAt == null
+            ? const Value.absent()
+            : Value(lastSeenAt),
+      ),
+    );
   }
 
   Future<void> updatePairedDeviceAddress({
@@ -2673,5 +2964,106 @@ class AppDatabase extends _$AppDatabase {
       removed++;
     }
     return removed;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Мультиустройство: отзыв и ключи устройств
+  // ---------------------------------------------------------------------------
+
+  /// Отзывает (или восстанавливает при null) доступ сопряжённого устройства.
+  Future<void> setPairedDeviceRevoked(int id, DateTime? revokedAt) async {
+    await (update(pairedDevices)..where((t) => t.id.equals(id))).write(
+      PairedDevicesCompanion(
+        revokedAt: Value(revokedAt),
+        lastRoute: revokedAt == null ? const Value('') : const Value('offline'),
+      ),
+    );
+  }
+
+  /// Обновляет присутствие/маршрут устройства, не меняя остальные поля.
+  Future<void> touchPairedDevicePresence({
+    required int id,
+    required String route,
+    DateTime? seenAt,
+  }) async {
+    await (update(pairedDevices)..where((t) => t.id.equals(id))).write(
+      PairedDevicesCompanion(
+        lastRoute: Value(route),
+        lastSeenAt: Value(seenAt ?? DateTime.now().toUtc()),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chat 3.0: история изменений и групповые ключи
+  // ---------------------------------------------------------------------------
+
+  Future<void> addChatMessageHistory(
+    ChatMessageHistoriesCompanion entry,
+  ) async {
+    await into(chatMessageHistories).insert(entry);
+  }
+
+  Future<List<ChatMessageHistoryRow>> getChatMessageHistory(String messageId) {
+    return (select(chatMessageHistories)
+          ..where((t) => t.messageId.equals(messageId))
+          ..orderBy(<OrderClauseGenerator<$ChatMessageHistoriesTable>>[
+            (t) => OrderingTerm(expression: t.timestamp),
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .get();
+  }
+
+  Future<void> upsertChatGroupKeyEnvelope(
+    ChatGroupKeyEnvelopesCompanion envelope,
+  ) async {
+    await into(chatGroupKeyEnvelopes).insertOnConflictUpdate(envelope);
+  }
+
+  Future<List<ChatGroupKeyEnvelopeRow>> getChatGroupKeyEnvelopes(
+    String groupId, {
+    int? epoch,
+  }) {
+    final query = select(chatGroupKeyEnvelopes)
+      ..where((t) => t.groupId.equals(groupId));
+    if (epoch != null) {
+      query.where((t) => t.epoch.equals(epoch));
+    }
+    query.orderBy(<OrderClauseGenerator<$ChatGroupKeyEnvelopesTable>>[
+      (t) => OrderingTerm(expression: t.epoch, mode: OrderingMode.desc),
+      (t) => OrderingTerm(expression: t.memberDeviceId),
+    ]);
+    return query.get();
+  }
+
+  Future<int> nextChatGroupKeyEpoch(String groupId) async {
+    final rows = await getChatGroupKeyEnvelopes(groupId);
+    var maxEpoch = 0;
+    for (final row in rows) {
+      if (row.epoch > maxEpoch) {
+        maxEpoch = row.epoch;
+      }
+    }
+    return maxEpoch + 1;
+  }
+
+  Future<void> deleteChatGroupKeyEnvelopes(String groupId) {
+    return (delete(
+      chatGroupKeyEnvelopes,
+    )..where((t) => t.groupId.equals(groupId))).go();
+  }
+
+  /// Мягко удаляет сообщение (Chat 3.0), сохраняя запись для истории.
+  Future<void> softDeleteChatMessage(
+    String id, {
+    required DateTime deletedAt,
+    required String deletedBy,
+  }) async {
+    await (update(chatMessages)..where((t) => t.id.equals(id))).write(
+      ChatMessagesCompanion(
+        deletedAt: Value(deletedAt),
+        deletedBy: Value(deletedBy),
+      ),
+    );
   }
 }

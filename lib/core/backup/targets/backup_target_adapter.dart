@@ -74,6 +74,116 @@ abstract class BackupTargetAdapter {
   Future<void> dispose();
 }
 
+/// Контракт адаптера с потоковой загрузкой и скачиванием файлов.
+///
+/// Его реализуют адаптеры с потоковым транспортом (SFTP). Адаптеры без этого
+/// контракта (WebDAV, S3, fake-адаптеры) не ломаются: для них расширение
+/// [BackupTargetAdapterStreaming] предоставляет реализации по умолчанию через
+/// [BackupTargetAdapter.upload] и [BackupTargetAdapter.download].
+abstract interface class StreamingBackupTargetAdapter
+    implements BackupTargetAdapter {
+  /// Потоковая загрузка файла без полной буферизации в памяти.
+  ///
+  /// Поток [bytes] должен содержать ровно [length] байт. [onProgress]
+  /// вызывается по мере отправки с количеством уже отправленных и общим
+  /// числом байт.
+  Future<RemoteBackupFile> uploadStream({
+    required String fileName,
+    required Stream<List<int>> bytes,
+    required int length,
+    String? contentType,
+    void Function(int sent, int total)? onProgress,
+  });
+
+  /// Потоковое скачивание файла в локальный файл [localPath] с прогрессом.
+  Future<void> downloadToFile(
+    String fileName,
+    String localPath, {
+    void Function(int received, int total)? onProgress,
+  });
+}
+
+/// Потоковые методы с реализациями по умолчанию для любого
+/// [BackupTargetAdapter].
+///
+/// Если адаптер реализует [StreamingBackupTargetAdapter] (например,
+/// [SftpTarget]), вызов делегируется его потоковой реализации. Иначе поток
+/// накапливается и передаётся в существующие [BackupTargetAdapter.upload] /
+/// [BackupTargetAdapter.download].
+extension BackupTargetAdapterStreaming on BackupTargetAdapter {
+  /// Потоковая загрузка файла (по умолчанию через [BackupTargetAdapter.upload]).
+  Future<RemoteBackupFile> uploadStream({
+    required String fileName,
+    required Stream<List<int>> bytes,
+    required int length,
+    String? contentType,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final self = this;
+    if (self is StreamingBackupTargetAdapter) {
+      return self.uploadStream(
+        fileName: fileName,
+        bytes: bytes,
+        length: length,
+        contentType: contentType,
+        onProgress: onProgress,
+      );
+    }
+    if (length < 0) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'Некорректный размер загружаемого файла',
+      );
+    }
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in bytes) {
+      if (builder.length + chunk.length > length) {
+        throw const BackupTargetException(
+          BackupTargetErrorKind.protocol,
+          message: 'Поток загрузки содержит больше байт, чем заявленный размер файла',
+        );
+      }
+      builder.add(chunk);
+      onProgress?.call(builder.length, length);
+    }
+    if (builder.length != length) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.protocol,
+        message: 'Поток загрузки завершился раньше заявленного размера файла',
+      );
+    }
+    final data = builder.takeBytes();
+    final result = await upload(
+      fileName: fileName,
+      bytes: data,
+      contentType: contentType,
+    );
+    onProgress?.call(length, length);
+    return result;
+  }
+
+  /// Потоковое скачивание в локальный файл (по умолчанию через
+  /// [BackupTargetAdapter.download]).
+  Future<void> downloadToFile(
+    String fileName,
+    String localPath, {
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final self = this;
+    if (self is StreamingBackupTargetAdapter) {
+      return self.downloadToFile(fileName, localPath, onProgress: onProgress);
+    }
+    final data = await download(fileName);
+    final file = File(localPath);
+    final parent = file.parent;
+    if (!await parent.exists()) {
+      await parent.create(recursive: true);
+    }
+    await file.writeAsBytes(data, flush: true);
+    onProgress?.call(data.length, data.length);
+  }
+}
+
 /// Фабрика адаптеров по конфигурации и секретам.
 abstract class BackupTargetAdapterFactory {
   BackupTargetAdapter create(
@@ -110,6 +220,7 @@ class BackupTargetAdapterOptions {
     this.maxRetryDelay = const Duration(seconds: 30),
     this.maxResponseBytes = 4 * 1024 * 1024,
     this.maxDownloadBytes = 512 * 1024 * 1024,
+    this.maxUploadBytes = 512 * 1024 * 1024,
     this.clock,
     this.sleep,
     this.userAgent = 'LAN-Sync-Backup/1.0',
@@ -129,6 +240,9 @@ class BackupTargetAdapterOptions {
 
   /// Лимит скачиваемого файла резервной копии (512 МиБ).
   final int maxDownloadBytes;
+
+  /// Лимит потоково загружаемого файла резервной копии (512 МиБ).
+  final int maxUploadBytes;
   final DateTime Function()? clock;
   final Future<void> Function(Duration)? sleep;
   final String userAgent;

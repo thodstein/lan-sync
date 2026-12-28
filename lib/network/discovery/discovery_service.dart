@@ -23,11 +23,11 @@ class DiscoveryService {
     this.port = LanSyncProtocol.port,
     this.serviceType = LanSyncProtocol.serviceType,
     NetworkInfo? networkInfo,
-  })  : _db = db,
-        _crypto = crypto,
-        _localName = localName,
-        _localPlatform = localPlatform,
-        _networkInfo = networkInfo ?? NetworkInfo();
+  }) : _db = db,
+       _crypto = crypto,
+       _localName = localName,
+       _localPlatform = localPlatform,
+       _networkInfo = networkInfo ?? NetworkInfo();
 
   final AppDatabase _db;
   final CryptoService _crypto;
@@ -171,8 +171,7 @@ class DiscoveryService {
       _broadcastSubscription = broadcast.eventStream?.listen((event) {
         _lastBroadcastEventAt = DateTime.now();
         if (event is BonsoirBroadcastNameAlreadyExistsEvent) {
-          _lastError =
-              'Имя сервиса mDNS уже занято в сети — попробуйте перезапустить обнаружение.';
+          _lastError = 'Имя сервиса mDNS уже занято в сети — попробуйте перезапустить обнаружение.';
         }
       });
       await broadcast.start();
@@ -363,15 +362,17 @@ class DiscoveryService {
         continue;
       }
       if (peer.lastIp.isNotEmpty) {
-        result.add(DiscoveredPeer(
-          deviceId: peer.deviceId,
-          name: peer.name,
-          platform: peer.platform,
-          ip: peer.lastIp,
-          port: peer.port,
-          paired: true,
-          fromMdns: false,
-        ));
+        result.add(
+          DiscoveredPeer(
+            deviceId: peer.deviceId,
+            name: peer.name,
+            platform: peer.platform,
+            ip: peer.lastIp,
+            port: peer.port,
+            paired: true,
+            fromMdns: false,
+          ),
+        );
       }
     }
     // Сопряжённые устройства — в приоритете.
@@ -445,7 +446,8 @@ class DiscoveryService {
   /// Проверяет текущую Wi-Fi сеть по таблице TrustedNetworks.
   Future<TrustedNetworkStatus> getTrustedNetworkStatus() async {
     final trustedOnlyMode =
-        (await _db.getKv(KvKeys.trustedOnlyMode, defaultValue: 'false')) == 'true';
+        (await _db.getKv(KvKeys.trustedOnlyMode, defaultValue: 'false')) ==
+        'true';
     String? ssid;
     String? bssid;
     String? ip;

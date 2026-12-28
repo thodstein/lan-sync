@@ -29,9 +29,11 @@ class DuplicatesDialog extends StatelessWidget {
               report.isEmpty
                   ? 'Дубликатов не найдено: все проиндексированные файлы уникальны по содержимому.'
                   : 'Групп дубликатов: ${report.totalGroups} · лишних копий: ${report.totalDuplicateFiles} · '
-                      'потенциально можно освободить: ${formatBytes(report.reclaimableBytes)}. '
-                      'Файлы не удаляются автоматически — отчёт показывает, где лежат одинаковые копии.',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        'потенциально можно освободить: ${formatBytes(report.reclaimableBytes)}. '
+                        'Файлы не удаляются автоматически — отчёт показывает, где лежат одинаковые копии.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 10),
             Expanded(
@@ -46,7 +48,10 @@ class DuplicatesDialog extends StatelessWidget {
                             color: scheme.primary,
                           ),
                           const SizedBox(height: 10),
-                          Text('Дубликатов нет', style: theme.textTheme.titleMedium),
+                          Text(
+                            'Дубликатов нет',
+                            style: theme.textTheme.titleMedium,
+                          ),
                         ],
                       ),
                     )
@@ -63,15 +68,20 @@ class DuplicatesDialog extends StatelessWidget {
                               children: <Widget>[
                                 Row(
                                   children: <Widget>[
-                                    Icon(Icons.copy_all_rounded, size: 18, color: scheme.primary),
+                                    Icon(
+                                      Icons.copy_all_rounded,
+                                      size: 18,
+                                      color: scheme.primary,
+                                    ),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
                                         '${group.count} копии · ${formatBytes(group.size)} каждая · '
                                         'экономия ${formatBytes(group.wastedBytes)}',
-                                        style: theme.textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                       ),
                                     ),
                                   ],
@@ -89,11 +99,15 @@ class DuplicatesDialog extends StatelessWidget {
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 3),
                                     child: Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: <Widget>[
                                         const Padding(
                                           padding: EdgeInsets.only(top: 2),
-                                          child: Icon(Icons.description_outlined, size: 14),
+                                          child: Icon(
+                                            Icons.description_outlined,
+                                            size: 14,
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
                                         Expanded(

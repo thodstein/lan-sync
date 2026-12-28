@@ -62,7 +62,14 @@ class ChatExportMessage {
     required this.attachmentName,
     required this.attachmentSize,
     required this.voiceDurationMs,
+    this.threadRootId = '',
+    this.deletedAtMs,
+    this.deletedBy = '',
+    this.waveform = const <double>[],
+    this.mediaMime = '',
   });
+
+  static const String deletedBodyPlaceholder = 'Сообщение удалено';
 
   final String id;
   final String kind;
@@ -78,14 +85,38 @@ class ChatExportMessage {
   final String attachmentName;
   final int attachmentSize;
   final int voiceDurationMs;
+  final String threadRootId;
+  final int? deletedAtMs;
+  final String deletedBy;
+  final List<double> waveform;
+  final String mediaMime;
+
+  bool get isDeleted => deletedAtMs != null;
 
   factory ChatExportMessage.fromRow(ChatMessageRow row) {
+    final waveform = <double>[];
+    final rawWaveform = row.waveformJson.trim();
+    if (rawWaveform.isNotEmpty && rawWaveform != '[]') {
+      try {
+        final decoded = jsonDecode(rawWaveform);
+        if (decoded is List) {
+          for (final item in decoded.take(256)) {
+            if (item is num && item.isFinite) {
+              waveform.add(item.toDouble().clamp(0.0, 1.0).toDouble());
+            }
+          }
+        }
+      } catch (_) {
+        // Повреждённая волна не должна ломать экспорт.
+      }
+    }
+    final deleted = row.deletedAt != null;
     return ChatExportMessage(
       id: row.id,
       kind: row.kind,
       senderName: row.senderName,
       outgoing: row.outgoing,
-      body: row.body,
+      body: deleted ? deletedBodyPlaceholder : row.body,
       status: row.status,
       sentAtMs: row.sentAt.toUtc().millisecondsSinceEpoch,
       editedAtMs: row.editedAt?.toUtc().millisecondsSinceEpoch,
@@ -95,6 +126,11 @@ class ChatExportMessage {
       attachmentName: row.attachmentName,
       attachmentSize: row.attachmentSize,
       voiceDurationMs: row.voiceDurationMs,
+      threadRootId: row.threadRootId,
+      deletedAtMs: row.deletedAt?.toUtc().millisecondsSinceEpoch,
+      deletedBy: row.deletedBy,
+      waveform: List<double>.unmodifiable(waveform),
+      mediaMime: row.mediaMime,
     );
   }
 
@@ -115,6 +151,11 @@ class ChatExportMessage {
     'attachmentName': attachmentName,
     'attachmentSize': attachmentSize,
     'voiceDurationMs': voiceDurationMs,
+    if (threadRootId.isNotEmpty) 'threadRootId': threadRootId,
+    if (deletedAtMs != null) 'deletedAtMs': deletedAtMs,
+    if (deletedBy.isNotEmpty) 'deletedBy': deletedBy,
+    if (waveform.isNotEmpty) 'waveform': waveform,
+    if (mediaMime.isNotEmpty) 'mediaMime': mediaMime,
   };
 }
 
@@ -530,6 +571,45 @@ class ChatExportService {
     );
     final attachmentSize = readInt('attachmentSize', min: 0);
     final voiceDurationMs = readInt('voiceDurationMs', min: 0);
+    String readOptionalString(String key, {int maxLength = maxFieldLength}) {
+      final value = map[key];
+      if (value == null) {
+        return '';
+      }
+      if (value is! String || value.length > maxLength) {
+        throw const ChatExportException('Повреждённый экспорт переписки');
+      }
+      return value;
+    }
+
+    final threadRootId = readOptionalString('threadRootId', maxLength: 512);
+    final deletedAtRaw = map['deletedAtMs'];
+    int? deletedAtMs;
+    if (deletedAtRaw != null) {
+      if (deletedAtRaw is! int || deletedAtRaw < 0) {
+        throw const ChatExportException('Повреждённый экспорт переписки');
+      }
+      deletedAtMs = deletedAtRaw;
+    }
+    final deletedBy = readOptionalString('deletedBy', maxLength: 512);
+    final mediaMime = readOptionalString('mediaMime', maxLength: 128);
+    final waveform = <double>[];
+    final waveformRaw = map['waveform'];
+    if (waveformRaw != null) {
+      if (waveformRaw is! List || waveformRaw.length > 256) {
+        throw const ChatExportException('Повреждённый экспорт переписки');
+      }
+      for (final item in waveformRaw) {
+        if (item is! num) {
+          throw const ChatExportException('Повреждённый экспорт переписки');
+        }
+        final value = item.toDouble();
+        if (!value.isFinite || value < 0 || value > 1) {
+          throw const ChatExportException('Повреждённый экспорт переписки');
+        }
+        waveform.add(value);
+      }
+    }
     return ChatExportMessage(
       id: id,
       kind: kind,
@@ -545,6 +625,11 @@ class ChatExportService {
       attachmentName: attachmentName,
       attachmentSize: attachmentSize,
       voiceDurationMs: voiceDurationMs,
+      threadRootId: threadRootId,
+      deletedAtMs: deletedAtMs,
+      deletedBy: deletedBy,
+      waveform: List<double>.unmodifiable(waveform),
+      mediaMime: mediaMime,
     );
   }
 }

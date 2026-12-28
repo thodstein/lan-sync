@@ -125,6 +125,8 @@ class MainActivity : FlutterFragmentActivity() {
                 "setSecureFlag" -> setSecureFlag(call, result)
                 "isSecureFlagEnabled" -> result.success(isSecureFlagEnabled())
                 "getFreeSpace" -> getFreeSpace(call, result)
+                "getBackgroundRestrictions" -> getBackgroundRestrictions(result)
+                "getNetworkTransport" -> getNetworkTransport(result)
                 "installApk" -> installApk(call, result)
                 "verifyApkSignature" -> verifyApkSignature(call, result)
                 "pickDirectory" -> pickDirectory(result)
@@ -142,6 +144,17 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "callSetSpeaker" -> callSetSpeaker(call, result)
                 "showNotification" -> showNotification(call, result)
+                "cancelNotification" -> {
+                    try {
+                        val id = call.argument<Int>("id") ?: NOTIFICATION_ID
+                        val manager =
+                            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        manager.cancel(id)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
                 "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
                 "openNotificationListenerSettings" -> openNotificationListenerSettings(result)
                 "setNotificationImportantOnly" -> {
@@ -364,6 +377,99 @@ class MainActivity : FlutterFragmentActivity() {
             result.error(
                 "FREE_SPACE_ERROR",
                 "Не удалось получить свободное место: ${error.message}",
+                null,
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Диагностика ограничений фоновой работы (OEM-прошивки, экономия заряда)
+    // ---------------------------------------------------------------------
+
+    private fun getBackgroundRestrictions(result: MethodChannel.Result) {
+        try {
+            val power = getSystemService(POWER_SERVICE) as? android.os.PowerManager
+            val activity = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val ignoringBattery =
+                try {
+                    power?.isIgnoringBatteryOptimizations(packageName) == true
+                } catch (_: Exception) {
+                    false
+                }
+            val powerSave =
+                try {
+                    power?.isPowerSaveMode == true
+                } catch (_: Exception) {
+                    false
+                }
+            val backgroundRestricted =
+                try {
+                    activity?.isBackgroundRestricted == true
+                } catch (_: Exception) {
+                    false
+                }
+            val manufacturer = (android.os.Build.MANUFACTURER ?: "").trim()
+            val brand = (android.os.Build.BRAND ?: "").trim()
+            val model = (android.os.Build.MODEL ?: "").trim()
+            result.success(
+                mapOf(
+                    "manufacturer" to manufacturer,
+                    "brand" to brand,
+                    "model" to model,
+                    "sdkInt" to android.os.Build.VERSION.SDK_INT,
+                    "ignoringBatteryOptimizations" to ignoringBattery,
+                    "powerSaveMode" to powerSave,
+                    "backgroundRestricted" to backgroundRestricted,
+                ),
+            )
+        } catch (error: Exception) {
+            result.error(
+                "BACKGROUND_DIAGNOSTICS_ERROR",
+                "Не удалось получить ограничения фона: ${error.message}",
+                null,
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Тип активной сети для политик облачного режима и правил (без координат)
+    // ---------------------------------------------------------------------
+
+    private fun getNetworkTransport(result: MethodChannel.Result) {
+        try {
+            val cm =
+                getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val network = cm.activeNetwork
+            val caps =
+                if (network != null) {
+                    cm.getNetworkCapabilities(network)
+                } else {
+                    null
+                }
+            val wifi =
+                caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                    caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true
+            val cellular =
+                caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+            val vpn = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+            val online =
+                caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            val metered =
+                caps != null &&
+                    !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            result.success(
+                mapOf(
+                    "online" to online,
+                    "wifi" to wifi,
+                    "cellular" to cellular,
+                    "vpn" to vpn,
+                    "metered" to metered,
+                ),
+            )
+        } catch (error: Exception) {
+            result.error(
+                "NETWORK_TRANSPORT_ERROR",
+                "Не удалось определить тип сети: ${error.message}",
                 null,
             )
         }

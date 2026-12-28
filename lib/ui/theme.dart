@@ -5,6 +5,18 @@ import 'l10n_ui.dart';
 
 const Color _brandSeed = Color(0xFF00695C);
 
+/// Контраст двух цветов по WCAG 2.x: `(L1 + 0.05) / (L2 + 0.05)`.
+///
+/// Используется в аудите доступности (обычный текст ≥ 4.5:1, крупный
+/// текст/иконки ≥ 3:1).
+double lanSyncContrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final lighter = la >= lb ? la : lb;
+  final darker = la >= lb ? lb : la;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 /// Доступные акцентные палитры (ключ хранится в KeyValueStore).
 const Map<String, Color> lanSyncAccentColors = <String, Color>{
   'teal': Color(0xFF00695C),
@@ -13,6 +25,163 @@ const Map<String, Color> lanSyncAccentColors = <String, Color>{
   'violet': Color(0xFF7B1FA2),
   'orange': Color(0xFFE65100),
 };
+
+/// Варианты стиля значков/логотипа внутри приложения (KeyValueStore).
+class LanSyncIconVariants {
+  LanSyncIconVariants._();
+
+  static const String brand = 'brand';
+  static const String mono = 'mono';
+  static const String classic = 'classic';
+
+  static const List<String> values = <String>[brand, mono, classic];
+
+  static String normalize(String? raw) {
+    final value = (raw ?? '').trim().toLowerCase();
+    return values.contains(value) ? value : brand;
+  }
+}
+
+/// Экспрессивные токены форм/градиентов/движения LAN Sync.
+///
+/// Подключены как [ThemeExtension] в [buildLanSyncTheme]; значения совпадают
+/// с радиусом и акцентами компонентных тем, чтобы новые экраны и студия темы
+/// использовали единую шкалу.
+class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
+  const LanSyncThemeTokens({
+    required this.cardRadius,
+    required this.dialogRadius,
+    required this.controlRadius,
+    required this.chipRadius,
+    required this.focusRingWidth,
+    required this.motionFastMs,
+    required this.motionMediumMs,
+    required this.brandSeed,
+    required this.gradientStart,
+    required this.gradientEnd,
+  });
+
+  final double cardRadius;
+  final double dialogRadius;
+  final double controlRadius;
+  final double chipRadius;
+  final double focusRingWidth;
+  final int motionFastMs;
+  final int motionMediumMs;
+  final Color brandSeed;
+  final Color gradientStart;
+  final Color gradientEnd;
+
+  static LanSyncThemeTokens of(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<LanSyncThemeTokens>() ??
+        (theme.brightness == Brightness.dark
+            ? LanSyncThemeTokens.forScheme(theme.colorScheme, dark: true)
+            : LanSyncThemeTokens.forScheme(theme.colorScheme, dark: false));
+  }
+
+  static LanSyncThemeTokens forScheme(
+    ColorScheme scheme, {
+    required bool dark,
+  }) {
+    return LanSyncThemeTokens(
+      cardRadius: 16,
+      dialogRadius: 20,
+      controlRadius: 12,
+      chipRadius: 10,
+      focusRingWidth: 2,
+      motionFastMs: 120,
+      motionMediumMs: 240,
+      brandSeed: scheme.primary,
+      gradientStart: scheme.primaryContainer,
+      gradientEnd: scheme.tertiaryContainer,
+    );
+  }
+
+  @override
+  LanSyncThemeTokens copyWith({
+    double? cardRadius,
+    double? dialogRadius,
+    double? controlRadius,
+    double? chipRadius,
+    double? focusRingWidth,
+    int? motionFastMs,
+    int? motionMediumMs,
+    Color? brandSeed,
+    Color? gradientStart,
+    Color? gradientEnd,
+  }) {
+    return LanSyncThemeTokens(
+      cardRadius: cardRadius ?? this.cardRadius,
+      dialogRadius: dialogRadius ?? this.dialogRadius,
+      controlRadius: controlRadius ?? this.controlRadius,
+      chipRadius: chipRadius ?? this.chipRadius,
+      focusRingWidth: focusRingWidth ?? this.focusRingWidth,
+      motionFastMs: motionFastMs ?? this.motionFastMs,
+      motionMediumMs: motionMediumMs ?? this.motionMediumMs,
+      brandSeed: brandSeed ?? this.brandSeed,
+      gradientStart: gradientStart ?? this.gradientStart,
+      gradientEnd: gradientEnd ?? this.gradientEnd,
+    );
+  }
+
+  @override
+  LanSyncThemeTokens lerp(ThemeExtension<LanSyncThemeTokens>? other, double t) {
+    if (other is! LanSyncThemeTokens) {
+      return this;
+    }
+    return LanSyncThemeTokens(
+      cardRadius: cardRadius + (other.cardRadius - cardRadius) * t,
+      dialogRadius: dialogRadius + (other.dialogRadius - dialogRadius) * t,
+      controlRadius: controlRadius + (other.controlRadius - controlRadius) * t,
+      chipRadius: chipRadius + (other.chipRadius - chipRadius) * t,
+      focusRingWidth:
+          focusRingWidth + (other.focusRingWidth - focusRingWidth) * t,
+      motionFastMs: (motionFastMs + (other.motionFastMs - motionFastMs) * t)
+          .round(),
+      motionMediumMs:
+          (motionMediumMs + (other.motionMediumMs - motionMediumMs) * t)
+              .round(),
+      brandSeed: Color.lerp(brandSeed, other.brandSeed, t)!,
+      gradientStart: Color.lerp(gradientStart, other.gradientStart, t)!,
+      gradientEnd: Color.lerp(gradientEnd, other.gradientEnd, t)!,
+    );
+  }
+}
+
+/// Плавный переход страниц (fade + лёгкий сдвиг), уважающий reduce motion:
+/// при `MediaQuery.disableAnimations` переходы отключаются.
+class LanSyncPageTransitionsBuilder extends PageTransitionsBuilder {
+  const LanSyncPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return child;
+    }
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.02),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      ),
+    );
+  }
+}
 
 /// Семантические цвета статусов (успех / предупреждение / информация),
 /// которых нет в стандартной [ColorScheme].
@@ -39,15 +208,15 @@ class LanSyncStatusColors extends ThemeExtension<LanSyncStatusColors> {
 
   /// Палитра для светлой темы.
   static const LanSyncStatusColors light = LanSyncStatusColors(
-    success: Color(0xFF2E7D32),
+    success: Color(0xFF1B5E20),
     onSuccess: Color(0xFFFFFFFF),
     successContainer: Color(0xFFD7F2DC),
     onSuccessContainer: Color(0xFF0B3D1A),
-    warning: Color(0xFFA15C00),
+    warning: Color(0xFF7A4100),
     onWarning: Color(0xFFFFFFFF),
     warningContainer: Color(0xFFFFE7C2),
     onWarningContainer: Color(0xFF3D2200),
-    info: Color(0xFF1565C0),
+    info: Color(0xFF0D47A1),
     onInfo: Color(0xFFFFFFFF),
     infoContainer: Color(0xFFD9E8FF),
     onInfoContainer: Color(0xFF0A2E5C),
@@ -260,6 +429,7 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
   final statusColors = isDark
       ? LanSyncStatusColors.dark
       : LanSyncStatusColors.light;
+  final tokens = LanSyncThemeTokens.forScheme(scheme, dark: isDark);
 
   const inputRadius = BorderRadius.all(Radius.circular(12));
   const cardRadius = BorderRadius.all(Radius.circular(16));
@@ -276,7 +446,21 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
     scaffoldBackgroundColor: scheme.surface,
     visualDensity: VisualDensity.standard,
     textTheme: textTheme,
-    extensions: <ThemeExtension<dynamic>>[statusColors],
+    extensions: <ThemeExtension<dynamic>>[statusColors, tokens],
+    focusColor: scheme.primary.withValues(alpha: 0.16),
+    hoverColor: scheme.onSurface.withValues(alpha: 0.06),
+    highlightColor: scheme.primary.withValues(alpha: 0.10),
+    splashColor: scheme.primary.withValues(alpha: 0.12),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: LanSyncPageTransitionsBuilder(),
+        TargetPlatform.windows: LanSyncPageTransitionsBuilder(),
+        TargetPlatform.linux: LanSyncPageTransitionsBuilder(),
+        TargetPlatform.macOS: LanSyncPageTransitionsBuilder(),
+        TargetPlatform.iOS: LanSyncPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: LanSyncPageTransitionsBuilder(),
+      },
+    ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: scheme.primary,
       selectionColor: scheme.primary.withValues(alpha: 0.3),

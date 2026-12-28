@@ -10,11 +10,9 @@ import '../../core/models/file_models.dart';
 /// Отчёт носит информационный характер: файлы автоматически не удаляются,
 /// пользователь сам решает, какую копию оставить.
 class DuplicateFinderService {
-  DuplicateFinderService({
-    required AppDatabase db,
-    DateTime Function()? clock,
-  })  : _db = db,
-        _clock = clock ?? DateTime.now;
+  DuplicateFinderService({required AppDatabase db, DateTime Function()? clock})
+    : _db = db,
+      _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final DateTime Function() _clock;
@@ -27,7 +25,9 @@ class DuplicateFinderService {
       if (row.syncState == SyncFileState.deleted.name || row.sha256.isEmpty) {
         continue;
       }
-      buckets.putIfAbsent('${row.sha256}|${row.size}', () => <FileIndexEntry>[]).add(row);
+      buckets
+          .putIfAbsent('${row.sha256}|${row.size}', () => <FileIndexEntry>[])
+          .add(row);
     }
     final groups = <DuplicateGroup>[];
     for (final bucket in buckets.values) {
@@ -43,21 +43,25 @@ class DuplicateFinderService {
         if (!seenPaths.add(key)) {
           continue;
         }
-        refs.add(DuplicateFileRef(
-          relativePath: row.relativePath,
-          absolutePath: row.absolutePath,
-          category: row.category,
-        ));
+        refs.add(
+          DuplicateFileRef(
+            relativePath: row.relativePath,
+            absolutePath: row.absolutePath,
+            category: row.category,
+          ),
+        );
       }
       if (refs.length < 2) {
         continue;
       }
       refs.sort((a, b) => a.relativePath.compareTo(b.relativePath));
-      groups.add(DuplicateGroup(
-        sha256: bucket.first.sha256,
-        size: bucket.first.size,
-        entries: List<DuplicateFileRef>.unmodifiable(refs),
-      ));
+      groups.add(
+        DuplicateGroup(
+          sha256: bucket.first.sha256,
+          size: bucket.first.size,
+          entries: List<DuplicateFileRef>.unmodifiable(refs),
+        ),
+      );
     }
     groups.sort((a, b) {
       final byWaste = b.wastedBytes.compareTo(a.wastedBytes);

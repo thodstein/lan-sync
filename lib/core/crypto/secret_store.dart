@@ -20,11 +20,12 @@ abstract class SecretStore {
 /// корректно работать с Windows Credential Manager.
 class SecureSecretStore implements SecretStore {
   SecureSecretStore({FlutterSecureStorage? storage})
-      : _storage = storage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions(),
-              wOptions: WindowsOptions(),
-            );
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(),
+            wOptions: WindowsOptions(),
+          );
 
   final FlutterSecureStorage _storage;
 
@@ -59,7 +60,7 @@ class SecureSecretStore implements SecretStore {
 /// Оперативное хранилище для unit-тестов и сценариев восстановления.
 class InMemorySecretStore implements SecretStore {
   InMemorySecretStore([Map<String, String>? initial])
-      : _values = <String, String>{...?initial};
+    : _values = <String, String>{...?initial};
 
   final Map<String, String> _values;
 

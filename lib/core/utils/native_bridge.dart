@@ -181,6 +181,51 @@ class NativeBridge {
     return bytes ~/ (1024 * 1024);
   }
 
+  /// Тип активной сети Android (online/wifi/cellular/vpn/metered) без
+  /// геолокации и чтения SSID. `null` вне Android/в тестовой среде.
+  static Future<Map<String, dynamic>?> getNetworkTransport() async {
+    if (!isAndroid) {
+      return null;
+    }
+    try {
+      final result = await channel.invokeMethod<dynamic>('getNetworkTransport');
+      if (result is Map) {
+        return Map<String, dynamic>.from(result);
+      }
+      return null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Диагностика фоновых ограничений Android (OEM, экономия заряда,
+  /// игнорирование оптимизации батареи, ограничение фоновой активности).
+  /// Возвращает `null` вне Android/в тестовой среде без MethodChannel.
+  static Future<Map<String, dynamic>?> getBackgroundRestrictions() async {
+    if (!isAndroid) {
+      return null;
+    }
+    try {
+      final result = await channel.invokeMethod<dynamic>(
+        'getBackgroundRestrictions',
+      );
+      if (result is Map) {
+        return Map<String, dynamic>.from(result);
+      }
+      return null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Нативный выбор папки на Android (ACTION_OPEN_DOCUMENT_TREE) с возвратом
   /// реального пути файловой системы. `null` — пользователь отменил выбор.
   static Future<String?> pickDirectory() async {
@@ -265,6 +310,24 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
       }
     }
     return false;
+  }
+
+  /// Отменяет ранее показанное системное уведомление Android по [id].
+  static Future<bool> cancelSystemNotification({int id = 48721}) async {
+    if (!isAndroid) {
+      return false;
+    }
+    try {
+      final result = await channel.invokeMethod<bool>(
+        'cancelNotification',
+        <String, dynamic>{'id': id},
+      );
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
   }
 
   /// Выдан ли доступ к прослушиванию уведомлений (Android).

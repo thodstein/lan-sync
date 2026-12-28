@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/enums.dart';
 import '../../core/rules/rule_automation_service.dart';
+import '../../core/rules/rule_revision_store.dart';
 import '../../core/rules/rules_engine.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
@@ -24,7 +25,10 @@ bool _isEventType(AutomationRuleType type) =>
     type == AutomationRuleType.networkChanged ||
     type == AutomationRuleType.syncCompleted ||
     type == AutomationRuleType.cron ||
-    type == AutomationRuleType.chatEvent;
+    type == AutomationRuleType.chatEvent ||
+    type == AutomationRuleType.charging ||
+    type == AutomationRuleType.geofence ||
+    type == AutomationRuleType.timeReached;
 
 bool _isLegacyAction(AutomationRuleAction action) =>
     action == AutomationRuleAction.pause ||
@@ -51,6 +55,12 @@ IconData _ruleTypeIcon(AutomationRuleType type) {
       return Icons.alarm_rounded;
     case AutomationRuleType.chatEvent:
       return Icons.chat_bubble_outline_rounded;
+    case AutomationRuleType.charging:
+      return Icons.battery_charging_full_rounded;
+    case AutomationRuleType.geofence:
+      return Icons.my_location_rounded;
+    case AutomationRuleType.timeReached:
+      return Icons.access_time_filled_rounded;
   }
 }
 
@@ -114,7 +124,7 @@ class _AutomationRulesSectionState
   bool _busy = false;
 
   RulesEngine get _engine =>
-      widget.engine ?? RulesEngine(db: ref.read(appServicesProvider).db);
+      widget.engine ?? ref.read(appServicesProvider).rules;
 
   @override
   void initState() {
@@ -247,6 +257,18 @@ class _AutomationRulesSectionState
     }
   }
 
+  Future<void> _openRevisions() async {
+    final restored = await showDialog<bool>(
+      context: context,
+      builder: (_) => _RuleRevisionsDialog(engine: _engine),
+    );
+    if (restored != true || !mounted) {
+      return;
+    }
+    await _reload();
+    _snack('Правила восстановлены из выбранной версии.');
+  }
+
   Future<void> _addTemplate(AutomationRule template) async {
     try {
       final rules = List<AutomationRule>.of(await _engine.loadRules());
@@ -371,6 +393,12 @@ class _AutomationRulesSectionState
                   fontWeight: FontWeight.w700,
                 ),
               ),
+            ),
+            IconButton(
+              key: const ValueKey<String>('rule-revisions-button'),
+              tooltip: context.tr('История версий'),
+              onPressed: () => unawaited(_openRevisions()),
+              icon: const Icon(Icons.history_rounded),
             ),
             TextButton.icon(
               onPressed: _openEditor,
@@ -607,6 +635,19 @@ class _RuleEditorDialog extends StatefulWidget {
   State<_RuleEditorDialog> createState() => _RuleEditorDialogState();
 }
 
+class _ConditionDraft {
+  _ConditionDraft()
+    : field = RuleConditionField.batteryLevel,
+      operator = RuleConditionOperator.gte,
+      value = TextEditingController(text: '50');
+
+  RuleConditionField field;
+  RuleConditionOperator operator;
+  final TextEditingController value;
+
+  void dispose() => value.dispose();
+}
+
 class _RuleEditorDialogState extends State<_RuleEditorDialog> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _start = TextEditingController(text: '23:00');
@@ -622,11 +663,19 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
   final TextEditingController _scriptArgs = TextEditingController();
   final TextEditingController _cooldown = TextEditingController(text: '0');
   final TextEditingController _webhookUrl = TextEditingController();
+  final TextEditingController _atTime = TextEditingController(text: '09:00');
+  final TextEditingController _geofenceZoneId = TextEditingController();
+  final TextEditingController _geofenceLabel = TextEditingController();
 
   AutomationRuleType _type = AutomationRuleType.schedule;
   AutomationRuleAction _action = AutomationRuleAction.pause;
   int _daysMask = 127;
   bool _requireTrusted = false;
+  bool _chargingConnected = true;
+  bool _geofenceInside = true;
+  String _networkType = '';
+  final List<_ConditionDraft> _conditions = <_ConditionDraft>[];
+  RuleConditionCombinator _conditionCombinator = RuleConditionCombinator.and;
   String _platform = '';
   String _category = '';
   String _chatEventKind = '';
@@ -666,6 +715,12 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     _scriptArgs.dispose();
     _cooldown.dispose();
     _webhookUrl.dispose();
+    _atTime.dispose();
+    _geofenceZoneId.dispose();
+    _geofenceLabel.dispose();
+    for (final condition in _conditions) {
+      condition.dispose();
+    }
     super.dispose();
   }
 
@@ -889,9 +944,40 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
       final maxSize = int.tryParse(_maxSize.text.trim()) ?? 0;
       if (_type == AutomationRuleType.network &&
           !_requireTrusted &&
-          _ssid.text.trim().isEmpty) {
+          _ssid.text.trim().isEmpty &&
+          _networkType.isEmpty) {
         _setError('Укажите маску SSID или включите «Только доверенные сети»');
         return;
+      }
+      var atMinute = -1;
+      if (_type == AutomationRuleType.timeReached) {
+        final parsed = _parseTime(_atTime.text);
+        if (parsed == null) {
+          _setError('Время срабатывания должно быть в формате ЧЧ:ММ');
+          return;
+        }
+        if ((_daysMask & 127) == 0) {
+          _setError('Не выбран ни один день недели');
+          return;
+        }
+        atMinute = parsed;
+      }
+      GeofenceTrigger? geofence;
+      if (_type == AutomationRuleType.geofence) {
+        final zoneId = _geofenceZoneId.text.trim();
+        if (zoneId.isEmpty) {
+          _setError('Укажите ID геозоны');
+          return;
+        }
+        geofence = GeofenceTrigger(
+          zoneId: zoneId,
+          zoneLabel: _geofenceLabel.text.trim(),
+        );
+        final zoneError = geofence.validate();
+        if (zoneError != null) {
+          _setError(zoneError);
+          return;
+        }
       }
       if (_type == AutomationRuleType.device &&
           _device.text.trim().isEmpty &&
@@ -998,6 +1084,14 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
         webhookMethod = normalizeWebhookMethod(_webhookMethod);
       }
 
+      RuleCondition? conditionGroup;
+      try {
+        conditionGroup = _parseConditions();
+      } on FormatException catch (error) {
+        _setError('Проверьте дополнительное условие: ${error.message}');
+        return;
+      }
+
       final rule = AutomationRule(
         id: '',
         name: name,
@@ -1022,6 +1116,12 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
         chatEventKind: chatEventKind,
         webhookUrl: webhookUrl,
         webhookMethod: webhookMethod,
+        geofence: geofence,
+        geofenceInside: _geofenceInside,
+        chargingConnected: _chargingConnected,
+        atMinute: atMinute,
+        networkType: _networkType,
+        conditionGroup: conditionGroup,
       );
       if (!mounted) {
         return;
@@ -1068,6 +1168,353 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
         hintText: hint,
         prefixIcon: const Icon(Icons.notes_rounded),
       ),
+    );
+  }
+
+  void _addCondition() {
+    setState(() {
+      _conditions.add(_ConditionDraft());
+    });
+  }
+
+  void _removeCondition(int index) {
+    setState(() {
+      _conditions.removeAt(index).dispose();
+    });
+  }
+
+  RuleCondition? _parseConditions() {
+    if (_conditions.isEmpty) {
+      return null;
+    }
+    final leaves = <RuleCondition>[];
+    for (final draft in _conditions) {
+      final field = draft.field;
+      final operator = draft.operator;
+      final raw = draft.value.text.trim();
+      Object? value;
+      switch (field) {
+        case RuleConditionField.batteryLevel:
+        case RuleConditionField.fileSize:
+          if (operator == RuleConditionOperator.inList) {
+            final items = raw
+                .split(',')
+                .map((item) => item.trim())
+                .where((item) => item.isNotEmpty)
+                .toList(growable: false);
+            final parsed = <num>[];
+            for (final item in items) {
+              final number = num.tryParse(item.replaceAll(',', '.'));
+              if (number == null) {
+                throw FormatException(
+                  'Поле «${field.label}»: в списке должно быть число',
+                );
+              }
+              parsed.add(number);
+            }
+            value = parsed;
+          } else {
+            final number = num.tryParse(raw.replaceAll(',', '.'));
+            if (number == null) {
+              throw FormatException('Поле «${field.label}»: укажите число');
+            }
+            value = number;
+          }
+        case RuleConditionField.charging:
+        case RuleConditionField.trustedNetwork:
+        case RuleConditionField.deviceOnline:
+        case RuleConditionField.geofenceInside:
+          final normalized = raw.toLowerCase();
+          if (normalized == 'да' ||
+              normalized == 'true' ||
+              normalized == '1' ||
+              normalized == 'yes') {
+            value = true;
+          } else if (normalized == 'нет' ||
+              normalized == 'false' ||
+              normalized == '0' ||
+              normalized == 'no') {
+            value = false;
+          } else {
+            throw FormatException(
+              'Поле «${field.label}»: укажите «да» или «нет»',
+            );
+          }
+        case RuleConditionField.ssid:
+        case RuleConditionField.peerId:
+        case RuleConditionField.fileCategory:
+        case RuleConditionField.filePattern:
+        case RuleConditionField.timeWindow:
+        case RuleConditionField.geofenceZone:
+        case RuleConditionField.networkType:
+        case RuleConditionField.chatKind:
+          if (operator == RuleConditionOperator.inList) {
+            value = raw
+                .split(',')
+                .map((item) => item.trim())
+                .where((item) => item.isNotEmpty)
+                .toList(growable: false);
+          } else {
+            value = raw;
+          }
+      }
+      final leaf = RuleCondition.leaf(
+        field: field,
+        operator: operator,
+        value: value,
+      );
+      final leafError = RuleCondition.validate(leaf);
+      if (leafError != null) {
+        throw FormatException(leafError);
+      }
+      leaves.add(leaf);
+    }
+    if (leaves.length == 1) {
+      return leaves.single;
+    }
+    final group = RuleCondition.group(
+      combinator: _conditionCombinator,
+      children: leaves,
+    );
+    final groupError = RuleCondition.validate(group);
+    if (groupError != null) {
+      throw FormatException(groupError);
+    }
+    return group;
+  }
+
+  String _conditionHint(RuleConditionField field, RuleConditionOperator op) {
+    if (op == RuleConditionOperator.inList) {
+      return 'значения через запятую';
+    }
+    switch (field) {
+      case RuleConditionField.batteryLevel:
+      case RuleConditionField.fileSize:
+        return 'число';
+      case RuleConditionField.charging:
+      case RuleConditionField.trustedNetwork:
+      case RuleConditionField.deviceOnline:
+      case RuleConditionField.geofenceInside:
+        return 'да или нет';
+      case RuleConditionField.networkType:
+        return 'wifi / mobile / roaming / offline / any';
+      case RuleConditionField.ssid:
+        return 'Office*';
+      case RuleConditionField.peerId:
+        return 'Pixel*';
+      case RuleConditionField.timeWindow:
+        return '09:00-17:00';
+      case RuleConditionField.fileCategory:
+        return 'videos';
+      case RuleConditionField.filePattern:
+        return '*.tmp';
+      case RuleConditionField.chatKind:
+        return 'text / attachment / voice / group';
+      case RuleConditionField.geofenceZone:
+        return 'home';
+    }
+  }
+
+  Widget _buildConditionBuilder(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.rule_rounded, size: 18, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Дополнительное условие (предусловие)',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey<String>('rule-condition-add'),
+                tooltip: context.tr('Добавить условие'),
+                onPressed: _addCondition,
+                icon: const Icon(Icons.add_rounded, size: 20),
+              ),
+            ],
+          ),
+          if (_conditions.isEmpty)
+            Text(
+              'Необязательно: условие проверяется перед выполнением действия для любого триггера.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            )
+          else ...<Widget>[
+            const SizedBox(height: 6),
+            DropdownButtonFormField<RuleConditionCombinator>(
+              key: const ValueKey<String>('rule-condition-combinator'),
+              initialValue: _conditionCombinator,
+              decoration: InputDecoration(
+                labelText: context.tr('Логика условий'),
+                prefixIcon: const Icon(Icons.account_tree_outlined),
+              ),
+              items: <DropdownMenuItem<RuleConditionCombinator>>[
+                DropdownMenuItem<RuleConditionCombinator>(
+                  value: RuleConditionCombinator.and,
+                  child: Text(context.tr('И (все условия)')),
+                ),
+                DropdownMenuItem<RuleConditionCombinator>(
+                  value: RuleConditionCombinator.or,
+                  child: Text(context.tr('ИЛИ (любое условие)')),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _conditionCombinator = value);
+                }
+              },
+            ),
+            for (var i = 0; i < _conditions.length; i++) ...<Widget>[
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    flex: 4,
+                    child: DropdownButtonFormField<RuleConditionField>(
+                      key: ValueKey<String>(
+                        'rule-condition-field-$i-${_conditions[i].field.name}',
+                      ),
+                      initialValue: _conditions[i].field,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Поле'),
+                      items: <DropdownMenuItem<RuleConditionField>>[
+                        for (final field in RuleConditionField.values)
+                          DropdownMenuItem<RuleConditionField>(
+                            value: field,
+                            child: Text(field.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) {
+                          return;
+                        }
+                        setState(() {
+                          final draft = _conditions[i];
+                          draft.field = value;
+                          final allowed = RuleCondition.allowedOperators(value);
+                          if (!allowed.contains(draft.operator)) {
+                            draft.operator = allowed.first;
+                          }
+                          draft.value.text = switch (value) {
+                            RuleConditionField.batteryLevel => '50',
+                            RuleConditionField.fileSize => '10',
+                            RuleConditionField.charging ||
+                            RuleConditionField.trustedNetwork ||
+                            RuleConditionField.deviceOnline ||
+                            RuleConditionField.geofenceInside => 'да',
+                            RuleConditionField.networkType => 'wifi',
+                            RuleConditionField.ssid => 'Office*',
+                            RuleConditionField.peerId => 'Pixel*',
+                            RuleConditionField.timeWindow => '09:00-17:00',
+                            RuleConditionField.fileCategory => 'videos',
+                            RuleConditionField.filePattern => '*.tmp',
+                            RuleConditionField.chatKind => 'text',
+                            RuleConditionField.geofenceZone => 'home',
+                          };
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 3,
+                    child: DropdownButtonFormField<RuleConditionOperator>(
+                      key: ValueKey<String>(
+                        'rule-condition-op-$i-${_conditions[i].field.name}-${_conditions[i].operator.name}',
+                      ),
+                      initialValue: _conditions[i].operator,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Оператор'),
+                      items: <DropdownMenuItem<RuleConditionOperator>>[
+                        for (final op in RuleCondition.allowedOperators(
+                          _conditions[i].field,
+                        ))
+                          DropdownMenuItem<RuleConditionOperator>(
+                            value: op,
+                            child: Text(op.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => _conditions[i].operator = value);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 5,
+                    child: TextField(
+                      key: ValueKey<String>('rule-condition-value-$i'),
+                      controller: _conditions[i].value,
+                      decoration: InputDecoration(
+                        labelText: 'Значение',
+                        hintText: _conditionHint(
+                          _conditions[i].field,
+                          _conditions[i].operator,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Удалить'),
+                    onPressed: () => _removeCondition(i),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetworkTypeField() {
+    return DropdownButtonFormField<String>(
+      key: const ValueKey<String>('rule-network-type'),
+      initialValue: _networkType,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: context.tr('Тип сети'),
+        prefixIcon: const Icon(Icons.wifi_rounded),
+      ),
+      items: <DropdownMenuItem<String>>[
+        DropdownMenuItem<String>(value: '', child: Text(context.tr('Любая'))),
+        DropdownMenuItem<String>(
+          value: 'wifi',
+          child: Text(context.tr('Wi-Fi')),
+        ),
+        DropdownMenuItem<String>(
+          value: 'mobile',
+          child: Text(context.tr('Мобильная сеть')),
+        ),
+        DropdownMenuItem<String>(
+          value: 'roaming',
+          child: Text(context.tr('Роуминг')),
+        ),
+        DropdownMenuItem<String>(
+          value: 'offline',
+          child: Text(context.tr('Офлайн')),
+        ),
+      ],
+      onChanged: (value) => setState(() => _networkType = value ?? ''),
     );
   }
 
@@ -1129,6 +1576,8 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
               prefixIcon: Icon(Icons.wifi_rounded),
             ),
           ),
+          const SizedBox(height: 10),
+          _buildNetworkTypeField(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Только доверенные сети'),
@@ -1146,9 +1595,104 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
               hintText: 'Office*',
             ),
           ),
+          const SizedBox(height: 10),
+          _buildNetworkTypeField(),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Только доверенные сети'),
+            value: _requireTrusted,
+            onChanged: (value) => setState(() => _requireTrusted = value),
+          ),
           const SizedBox(height: 4),
           Text(
-            'Правило срабатывает при переходе на сеть, подходящую под маску (или на любую другую, если маска пуста).',
+            'Правило срабатывает при переходе на сеть, подходящую под маску, тип и доверенность (или на любую другую, если условия пусты).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ];
+      case AutomationRuleType.charging:
+        return <Widget>[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Срабатывать при подключении зарядки'),
+            subtitle: const Text(
+              'Выключено — срабатывание при отключении зарядки.',
+            ),
+            value: _chargingConnected,
+            onChanged: (value) => setState(() => _chargingConnected = value),
+          ),
+          Text(
+            'Состояние зарядки опрашивается локально с заданным интервалом.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ];
+      case AutomationRuleType.geofence:
+        return <Widget>[
+          TextField(
+            controller: _geofenceZoneId,
+            decoration: const InputDecoration(
+              labelText: 'ID геозоны (локальная ссылка)',
+              hintText: 'home',
+              prefixIcon: Icon(Icons.my_location_rounded),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _geofenceLabel,
+            decoration: const InputDecoration(
+              labelText: 'Название зоны',
+              hintText: 'Дом',
+              prefixIcon: Icon(Icons.label_outline_rounded),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Событие входа в зону'),
+            subtitle: const Text(
+              'Выключено — срабатывание при выходе из зоны.',
+            ),
+            value: _geofenceInside,
+            onChanged: (value) => setState(() => _geofenceInside = value),
+          ),
+          Text(
+            'Координаты не хранятся: проверка выполняется локально провайдером геозон по ID зоны.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ];
+      case AutomationRuleType.timeReached:
+        const weekdays = <String>['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+        return <Widget>[
+          Text('Дни недели', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: <Widget>[
+              for (var day = 0; day < 7; day++)
+                FilterChip(
+                  label: Text(weekdays[day]),
+                  selected: (_daysMask & (1 << day)) != 0,
+                  onSelected: (_) =>
+                      setState(() => _daysMask = _daysMask ^ (1 << day)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _atTime,
+            decoration: const InputDecoration(
+              labelText: 'Время срабатывания (ЧЧ:ММ)',
+              prefixIcon: Icon(Icons.access_time_filled_rounded),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Правило срабатывает один раз в день, когда наступает указанное время (пропущенное время догоняется в этот же день).',
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -1643,6 +2187,10 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
                               value != AutomationRuleType.deviceConnected) {
                             _platform = '';
                           }
+                          if (value != AutomationRuleType.network &&
+                              value != AutomationRuleType.networkChanged) {
+                            _networkType = '';
+                          }
                         });
                       },
                     ),
@@ -1682,6 +2230,8 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
               ),
               const SizedBox(height: 12),
               ..._buildTypeFields(theme),
+              const SizedBox(height: 10),
+              _buildConditionBuilder(theme),
               if (isEvent) ...<Widget>[
                 const SizedBox(height: 10),
                 TextField(
@@ -1946,6 +2496,201 @@ class _WebhookAllowlistDialogState extends State<_WebhookAllowlistDialog> {
               ? null
               : () => unawaited(_save()),
           child: const Text('Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RuleRevisionsDialog extends StatefulWidget {
+  const _RuleRevisionsDialog({required this.engine});
+
+  final RulesEngine engine;
+
+  @override
+  State<_RuleRevisionsDialog> createState() => _RuleRevisionsDialogState();
+}
+
+class _RuleRevisionsDialogState extends State<_RuleRevisionsDialog> {
+  List<RuleRevision> _revisions = const <RuleRevision>[];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final revisions = await widget.engine.listRevisions();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _revisions = revisions;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _error = 'Не удалось загрузить историю версий: $error';
+      });
+    }
+  }
+
+  Future<void> _rollback(RuleRevision revision) async {
+    if (_busy) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.restore_rounded),
+        title: const Text('Восстановить правила из этой версии?'),
+        content: const Text(
+          'Текущие правила будут заменены выбранной версией. '
+          'Будет создана новая ревизия с пометкой отката.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(context.tr('Отмена')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(context.tr('Восстановить')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.engine.rollbackRevision(revision.id);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = 'Не удалось восстановить версию: $error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AlertDialog(
+      icon: const Icon(Icons.history_rounded),
+      title: Text(context.tr('История версий')),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Каждое сохранение правил создаёт ревизию с контрольной суммой SHA-256. '
+                'Подписанные ревизии (Ed25519) проверяются перед откатом; хранятся последние 50 версий.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_error != null) ...<Widget>[
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.error,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: _busy ? null : () => unawaited(_load()),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(context.tr('Повторить')),
+                ),
+              ],
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_revisions.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'Сохранённых версий пока нет.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                for (final revision in _revisions)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(
+                      revision.isRollback
+                          ? Icons.restore_rounded
+                          : Icons.description_outlined,
+                      size: 20,
+                      color: scheme.primary,
+                    ),
+                    title: Text(
+                      '${formatDateTime(revision.atLocal)} · правил: ${revision.ruleCount}',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    subtitle: Text(
+                      '${revision.signed ? 'Подписано (Ed25519)' : 'Без подписи'}'
+                      '${revision.isRollback ? ' · откат к ${revision.rollbackOf}' : ''}\n'
+                      'SHA-256: ${revision.shortSha}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    trailing: TextButton.icon(
+                      key: ValueKey<String>(
+                        'rule-revision-restore-${revision.id}',
+                      ),
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_rollback(revision)),
+                      icon: const Icon(Icons.restore_rounded, size: 18),
+                      label: Text(context.tr('Восстановить')),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text(context.tr('Закрыть')),
         ),
       ],
     );

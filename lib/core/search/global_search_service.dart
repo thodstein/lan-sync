@@ -6,6 +6,9 @@ import 'dart:convert';
 import '../../vault/passwords/password_vault_service.dart';
 import '../database/app_database.dart';
 import '../models/enums.dart';
+import '../rules/rules_engine.dart';
+import 'fuzzy_matcher.dart';
+import 'settings_catalog.dart';
 
 /// Результат глобального поиска, сгруппированный по разделам приложения.
 class GlobalSearchResults {
@@ -15,6 +18,9 @@ class GlobalSearchResults {
     this.contacts = const <GlobalSearchContactHit>[],
     this.messages = const <GlobalSearchMessageHit>[],
     this.logs = const <GlobalSearchLogHit>[],
+    this.rules = const <GlobalSearchRuleHit>[],
+    this.settings = const <GlobalSearchSettingHit>[],
+    this.attachments = const <GlobalSearchAttachmentHit>[],
   });
 
   final List<GlobalSearchFileHit> files;
@@ -23,13 +29,25 @@ class GlobalSearchResults {
   final List<GlobalSearchMessageHit> messages;
   final List<GlobalSearchLogHit> logs;
 
+  /// Правила автоматизации (Rules Engine), найденные по имени/сообщению/типу.
+  final List<GlobalSearchRuleHit> rules;
+
+  /// Разделы и настройки приложения из единого каталога.
+  final List<GlobalSearchSettingHit> settings;
+
+  /// Вложения LAN-чата (имя файла и тип вложения).
+  final List<GlobalSearchAttachmentHit> attachments;
+
   /// Ни одной группы с результатами.
   bool get isEmpty =>
       files.isEmpty &&
       vaultEntries.isEmpty &&
       contacts.isEmpty &&
       messages.isEmpty &&
-      logs.isEmpty;
+      logs.isEmpty &&
+      rules.isEmpty &&
+      settings.isEmpty &&
+      attachments.isEmpty;
 
   /// Суммарное количество найденных элементов по всем группам.
   int get totalCount =>
@@ -37,7 +55,10 @@ class GlobalSearchResults {
       vaultEntries.length +
       contacts.length +
       messages.length +
-      logs.length;
+      logs.length +
+      rules.length +
+      settings.length +
+      attachments.length;
 }
 
 /// Найденный проиндексированный файл.
@@ -139,14 +160,104 @@ class GlobalSearchLogHit {
   final String status;
 }
 
-/// Поиск по файлам, Vault, контактам, сообщениям и журналу операций.
+/// Найденное правило автоматизации (без секретов: URL/скрипты не индексируются).
+class GlobalSearchRuleHit {
+  const GlobalSearchRuleHit({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.action,
+    this.typeLabel = '',
+    this.actionLabel = '',
+    this.message = '',
+    this.condition = '',
+    this.enabled = true,
+  });
+
+  final String id;
+  final String name;
+
+  /// Машинное имя типа (`schedule`, `filter`, `cron`, ...).
+  final String type;
+
+  /// Машинное имя действия (`pause`, `notify`, `webhook`, ...).
+  final String action;
+
+  /// Человекочитаемая подпись типа (для отображения).
+  final String typeLabel;
+
+  /// Человекочитаемая подпись действия (для отображения).
+  final String actionLabel;
+  final String message;
+
+  /// Краткое описание условия срабатывания.
+  final String condition;
+  final bool enabled;
+
+  /// Строка-подзаголовок для палитры.
+  String get subtitle {
+    final parts = <String>[
+      if (typeLabel.trim().isNotEmpty) typeLabel.trim(),
+      if (actionLabel.trim().isNotEmpty) actionLabel.trim(),
+      if (condition.trim().isNotEmpty && condition.trim() != typeLabel.trim())
+        condition.trim(),
+    ];
+    return parts.join(' · ');
+  }
+}
+
+/// Найденный раздел/настройка приложения из каталога.
+class GlobalSearchSettingHit {
+  const GlobalSearchSettingHit({
+    required this.section,
+    required this.title,
+    required this.subtitle,
+    this.keywords = '',
+  });
+
+  final String section;
+  final String title;
+  final String subtitle;
+  final String keywords;
+}
+
+/// Найденное вложение LAN-чата (имя файла и тип/kind).
+class GlobalSearchAttachmentHit {
+  const GlobalSearchAttachmentHit({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.senderName,
+    required this.sentAt,
+    this.sizeBytes = 0,
+    this.outgoing = false,
+  });
+
+  /// Идентификатор сообщения-владельца вложения.
+  final String id;
+  final String name;
+
+  /// Тип вложения/сообщения (`file`, `voice`, `image`, ...).
+  final String kind;
+  final String senderName;
+  final DateTime sentAt;
+  final int sizeBytes;
+  final bool outgoing;
+}
+
+/// Поиск по файлам, Vault, контактам, сообщениям, вложениям, журналу,
+/// правилам автоматизации и настройкам.
 ///
-/// Поиск нечувствителен к регистру; при нескольких словах каждое слово должно
-/// встречаться в целевом тексте записи. Внутри группы результаты упорядочены по
-/// качеству совпадения (точное > префикс > начало слова > подстрока), при
-/// равенстве — сначала более новые. Сбой чтения любой группы не прерывает поиск:
-/// такая группа просто остаётся пустой. Пароли Vault никогда не расшифровываются
-/// и не попадают в результаты.
+/// Поиск нечувствителен к регистру и `ё/е`, поддерживает несколько слов и
+/// нечёткий поиск (fuzzy subsequence) для опечаток. При нескольких словах
+/// каждое слово должно встречаться в целевом тексте записи (как подстрока
+/// либо как нечёткая подпоследовательность). Внутри группы результаты
+/// упорядочены по качеству совпадения (точное > префикс > начало слова >
+/// подстрока > слова в поле > слова в разных полях > нечёткое совпадение),
+/// при равенстве — сначала более новые. Сбой чтения любой группы не прерывает
+/// поиск: такая группа просто остаётся пустой. Пароли Vault никогда не
+/// расшифровываются и не попадают в результаты; секреты правил (URL/скрипты)
+/// также не индексируются.
 class GlobalSearchService {
   GlobalSearchService({
     required AppDatabase db,
@@ -171,6 +282,11 @@ class GlobalSearchService {
   /// Длина сниппета по умолчанию для сообщений/логов.
   static const int previewLength = 120;
 
+  /// Максимальная длина одного слова запроса (защита от гигантских строк).
+  static const int maxQueryTermLength = 64;
+
+  static const FuzzyMatcher _fuzzy = FuzzyMatcher();
+
   /// Выполняет поиск по всем группам. Пустой/пробельный запрос возвращает
   /// пустой результат без обращения к БД.
   Future<GlobalSearchResults> search(String rawQuery) async {
@@ -178,10 +294,15 @@ class GlobalSearchService {
     if (trimmed.isEmpty) {
       return const GlobalSearchResults();
     }
-    final query = trimmed.toLowerCase();
+    final query = FuzzyMatcher.normalize(trimmed);
     final terms = query
         .split(RegExp(r'\s+'))
         .where((term) => term.isNotEmpty)
+        .map(
+          (term) => term.length > maxQueryTermLength
+              ? term.substring(0, maxQueryTermLength)
+              : term,
+        )
         .toList(growable: false);
     if (terms.isEmpty) {
       return const GlobalSearchResults();
@@ -207,6 +328,18 @@ class GlobalSearchService {
       () => _searchLogs(query, terms),
       const <GlobalSearchLogHit>[],
     );
+    final rulesFuture = _guard(
+      () => _searchRules(query, terms),
+      const <GlobalSearchRuleHit>[],
+    );
+    final settingsFuture = _guard(
+      () async => _searchSettings(query, terms),
+      const <GlobalSearchSettingHit>[],
+    );
+    final attachmentsFuture = _guard(
+      () => _searchAttachments(query, terms),
+      const <GlobalSearchAttachmentHit>[],
+    );
 
     return GlobalSearchResults(
       files: await filesFuture,
@@ -214,6 +347,9 @@ class GlobalSearchService {
       contacts: await contactsFuture,
       messages: await messagesFuture,
       logs: await logsFuture,
+      rules: await rulesFuture,
+      settings: await settingsFuture,
+      attachments: await attachmentsFuture,
     );
   }
 
@@ -293,12 +429,12 @@ class GlobalSearchService {
           entry.syncState == SyncFileState.failed.name) {
         continue;
       }
-      final tier = _matchTier(
+      final quality = _matchQuality(
         fields: <String>[entry.relativePath, entry.category],
         query: query,
         terms: terms,
       );
-      if (tier == null) {
+      if (quality == null) {
         continue;
       }
       scored.add(
@@ -310,7 +446,8 @@ class GlobalSearchService {
             modifiedAt: entry.modifiedAt.toUtc(),
             absolutePath: entry.absolutePath,
           ),
-          tier: tier,
+          tier: quality.tier,
+          fuzzyScore: quality.score,
           timestamp: entry.modifiedAt.toUtc(),
           tieBreaker: entry.relativePath,
         ),
@@ -338,7 +475,7 @@ class GlobalSearchService {
       }
       // Пароль (encryptedPassword) намеренно не участвует в поиске и не
       // попадает в результат.
-      final tier = _matchTier(
+      final quality = _matchQuality(
         fields: <String>[
           entry.title,
           entry.username,
@@ -349,7 +486,7 @@ class GlobalSearchService {
         query: query,
         terms: terms,
       );
-      if (tier == null) {
+      if (quality == null) {
         continue;
       }
       scored.add(
@@ -360,7 +497,8 @@ class GlobalSearchService {
             username: entry.username,
             url: entry.url,
           ),
-          tier: tier,
+          tier: quality.tier,
+          fuzzyScore: quality.score,
           timestamp: entry.updatedAt,
           tieBreaker: entry.title,
         ),
@@ -381,7 +519,7 @@ class GlobalSearchService {
       }
       final phones = _decodeJsonList(record.phonesJson);
       final emails = _decodeJsonList(record.emailsJson);
-      final tier = _matchTier(
+      final quality = _matchQuality(
         fields: <String>[
           record.displayName,
           ...phones,
@@ -392,7 +530,7 @@ class GlobalSearchService {
         query: query,
         terms: terms,
       );
-      if (tier == null) {
+      if (quality == null) {
         continue;
       }
       scored.add(
@@ -402,7 +540,8 @@ class GlobalSearchService {
             displayName: record.displayName,
             subtitle: _contactSubtitle(record, phones, emails),
           ),
-          tier: tier,
+          tier: quality.tier,
+          fuzzyScore: quality.score,
           timestamp: record.updatedAt,
           tieBreaker: record.displayName,
         ),
@@ -418,7 +557,7 @@ class GlobalSearchService {
     final messages = await _db.getChatMessages(limit: 2000);
     final scored = <_Scored<GlobalSearchMessageHit>>[];
     for (final message in messages) {
-      final tier = _matchTier(
+      final quality = _matchQuality(
         fields: <String>[
           message.body,
           message.attachmentName,
@@ -427,7 +566,7 @@ class GlobalSearchService {
         query: query,
         terms: terms,
       );
-      if (tier == null) {
+      if (quality == null) {
         continue;
       }
       final source = message.body.trim().isNotEmpty
@@ -442,7 +581,8 @@ class GlobalSearchService {
             sentAt: message.sentAt.toUtc(),
             outgoing: message.outgoing,
           ),
-          tier: tier,
+          tier: quality.tier,
+          fuzzyScore: quality.score,
           timestamp: message.sentAt.toUtc(),
           tieBreaker: message.id,
         ),
@@ -458,12 +598,12 @@ class GlobalSearchService {
     final logs = await _db.getLogs(limit: 2000);
     final scored = <_Scored<GlobalSearchLogHit>>[];
     for (final log in logs) {
-      final tier = _matchTier(
+      final quality = _matchQuality(
         fields: <String>[log.fileName, log.message, log.category],
         query: query,
         terms: terms,
       );
-      if (tier == null) {
+      if (quality == null) {
         continue;
       }
       final source = log.message.trim().isNotEmpty ? log.message : log.fileName;
@@ -476,13 +616,187 @@ class GlobalSearchService {
             timestamp: log.timestamp.toUtc(),
             status: log.status,
           ),
-          tier: tier,
+          tier: quality.tier,
+          fuzzyScore: quality.score,
           timestamp: log.timestamp.toUtc(),
           tieBreaker: '${log.id}',
         ),
       );
     }
     return _rankAndLimit(scored);
+  }
+
+  Future<List<GlobalSearchRuleHit>> _searchRules(
+    String query,
+    List<String> terms,
+  ) async {
+    final raw = await _db.getKv(KvKeys.automationRules);
+    if (raw == null || raw.trim().isEmpty) {
+      return const <GlobalSearchRuleHit>[];
+    }
+    Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return const <GlobalSearchRuleHit>[];
+    }
+    if (decoded is! List) {
+      return const <GlobalSearchRuleHit>[];
+    }
+    final scored = <_Scored<GlobalSearchRuleHit>>[];
+    for (final item in decoded) {
+      if (item is! Map) {
+        continue;
+      }
+      AutomationRule rule;
+      try {
+        rule = AutomationRule.fromJson(Map<String, dynamic>.from(item));
+      } catch (_) {
+        continue;
+      }
+      // Секреты правила (webhookUrl/scriptPath/scriptArgs) намеренно не
+      // участвуют в поиске и не попадают в результаты.
+      final quality = _matchQuality(
+        fields: <String>[
+          rule.name,
+          rule.message,
+          rule.type.name,
+          rule.type.label,
+          rule.action.name,
+          rule.action.label,
+          rule.conditionLabel,
+          'rules правило',
+        ],
+        query: query,
+        terms: terms,
+      );
+      if (quality == null) {
+        continue;
+      }
+      scored.add(
+        _Scored<GlobalSearchRuleHit>(
+          item: GlobalSearchRuleHit(
+            id: rule.id,
+            name: rule.name,
+            type: rule.type.name,
+            action: rule.action.name,
+            typeLabel: rule.type.label,
+            actionLabel: rule.action.label,
+            message: rule.message,
+            condition: rule.conditionLabel,
+            enabled: rule.enabled,
+          ),
+          tier: quality.tier,
+          fuzzyScore: quality.score,
+          timestamp: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+          tieBreaker: rule.name,
+        ),
+      );
+    }
+    return _rankAndLimit(scored);
+  }
+
+  List<GlobalSearchSettingHit> _searchSettings(
+    String query,
+    List<String> terms,
+  ) {
+    final scored = <_Scored<GlobalSearchSettingHit>>[];
+    for (var index = 0; index < lanSyncSettingsCatalog.length; index++) {
+      final item = lanSyncSettingsCatalog[index];
+      final quality = _matchQuality(
+        fields: <String>[
+          item.title,
+          item.subtitle,
+          item.keywords,
+          item.section,
+        ],
+        query: query,
+        terms: terms,
+      );
+      if (quality == null) {
+        continue;
+      }
+      scored.add(
+        _Scored<GlobalSearchSettingHit>(
+          item: GlobalSearchSettingHit(
+            section: item.section,
+            title: item.title,
+            subtitle: item.subtitle,
+            keywords: item.keywords,
+          ),
+          tier: quality.tier,
+          fuzzyScore: quality.score,
+          timestamp: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+          tieBreaker: index.toString().padLeft(4, '0'),
+        ),
+      );
+    }
+    return _rankAndLimit(scored);
+  }
+
+  Future<List<GlobalSearchAttachmentHit>> _searchAttachments(
+    String query,
+    List<String> terms,
+  ) async {
+    final messages = await _db.getChatMessages(limit: 2000);
+    final scored = <_Scored<GlobalSearchAttachmentHit>>[];
+    for (final message in messages) {
+      final name = message.attachmentName.trim();
+      if (name.isEmpty) {
+        continue;
+      }
+      final kind = message.kind.trim().isEmpty
+          ? 'file'
+          : message.kind.trim().toLowerCase();
+      final quality = _matchQuality(
+        fields: <String>[
+          name,
+          kind,
+          _attachmentKindLabel(kind),
+          message.mediaMime,
+        ],
+        query: query,
+        terms: terms,
+      );
+      if (quality == null) {
+        continue;
+      }
+      scored.add(
+        _Scored<GlobalSearchAttachmentHit>(
+          item: GlobalSearchAttachmentHit(
+            id: message.id,
+            name: name,
+            kind: kind,
+            senderName: message.senderName,
+            sentAt: message.sentAt.toUtc(),
+            sizeBytes: message.attachmentSize,
+            outgoing: message.outgoing,
+          ),
+          tier: quality.tier,
+          fuzzyScore: quality.score,
+          timestamp: message.sentAt.toUtc(),
+          tieBreaker: message.id,
+        ),
+      );
+    }
+    return _rankAndLimit(scored);
+  }
+
+  static String _attachmentKindLabel(String kind) {
+    switch (kind) {
+      case 'voice':
+        return 'голосовое сообщение voice audio';
+      case 'image':
+      case 'photo':
+        return 'изображение image photo';
+      case 'video':
+        return 'видео video';
+      case 'file':
+      case 'document':
+        return 'файл file документ document';
+      default:
+        return kind;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -509,6 +823,12 @@ class GlobalSearchService {
       if (byTier != 0) {
         return byTier;
       }
+      if (a.tier >= 6) {
+        final byScore = b.fuzzyScore.compareTo(a.fuzzyScore);
+        if (byScore != 0) {
+          return byScore;
+        }
+      }
       final byTime = b.timestamp.compareTo(a.timestamp);
       if (byTime != 0) {
         return byTime;
@@ -521,48 +841,70 @@ class GlobalSearchService {
         .toList(growable: false);
   }
 
-  /// Возвращает ранг совпадения (0 — лучше) или `null`, если не совпало.
-  ///
-  /// Ранги: 0 — точное совпадение поля, 1 — префикс поля, 2 — начало слова,
-  /// 3 — подстрока, 4 — все слова в одном поле (не подряд), 5 — все слова
-  /// разбросаны по разным полям.
-  static int? _matchTier({
+  /// Полное качество совпадения (ранг + оценка fuzzy) либо `null`.
+  static _MatchQuality? _matchQuality({
     required List<String> fields,
     required String query,
     required List<String> terms,
   }) {
     final normalizedFields = <String>[
       for (final field in fields)
-        if (field.trim().isNotEmpty) field.toLowerCase(),
+        if (field.trim().isNotEmpty) FuzzyMatcher.normalize(field),
     ];
     if (normalizedFields.isEmpty) {
       return null;
     }
     final combined = normalizedFields.join('\n');
+    var allSubstring = true;
     for (final term in terms) {
       if (!combined.contains(term)) {
-        return null;
+        allSubstring = false;
+        break;
       }
     }
-    int? best;
-    for (final field in normalizedFields) {
-      final tier = _fieldTier(field, query);
-      if (tier != null && (best == null || tier < best)) {
-        best = tier;
-      }
-    }
-    if (best != null) {
-      return best;
-    }
-    if (terms.length > 1) {
+    if (allSubstring) {
+      int? best;
       for (final field in normalizedFields) {
-        if (terms.every(field.contains)) {
-          return 4;
+        final tier = _fieldTier(field, query);
+        if (tier != null && (best == null || tier < best)) {
+          best = tier;
         }
       }
-      return 5;
+      if (best != null) {
+        return _MatchQuality(tier: best);
+      }
+      if (terms.length > 1) {
+        for (final field in normalizedFields) {
+          if (terms.every(field.contains)) {
+            return const _MatchQuality(tier: 4);
+          }
+        }
+        return const _MatchQuality(tier: 5);
+      }
+      return const _MatchQuality(tier: 3);
     }
-    return 3;
+
+    // Нечёткий фолбэк: каждое слово запроса должно найтись как
+    // подпоследовательность хотя бы в одном из полей записи.
+    var totalScore = 0.0;
+    for (final term in terms) {
+      double? bestTermScore;
+      for (final field in normalizedFields) {
+        final match = _fuzzy.match(term, field);
+        if (match == null) {
+          continue;
+        }
+        if (bestTermScore == null || match.score > bestTermScore) {
+          bestTermScore = match.score;
+        }
+      }
+      if (bestTermScore == null) {
+        return null;
+      }
+      totalScore += bestTermScore;
+    }
+    final average = terms.isEmpty ? 0.0 : totalScore / terms.length;
+    return _MatchQuality(tier: 6, score: average);
   }
 
   static int? _fieldTier(String field, String query) {
@@ -601,8 +943,10 @@ class GlobalSearchService {
 
   static const String _wordSeparators = ' /\\_.-:,;()[]{}|+@#=&?!\'"';
 
+  static final Set<int> _separatorCodes = _wordSeparators.codeUnits.toSet();
+
   static bool _isWordSeparator(int codeUnit) {
-    return codeUnit <= 0x20 || _wordSeparators.codeUnits.contains(codeUnit);
+    return codeUnit <= 0x20 || _separatorCodes.contains(codeUnit);
   }
 
   static bool _isLowSurrogate(int codeUnit) =>
@@ -650,16 +994,25 @@ class GlobalSearchService {
   }
 }
 
+class _MatchQuality {
+  const _MatchQuality({required this.tier, this.score = 0});
+
+  final int tier;
+  final double score;
+}
+
 class _Scored<T> {
   const _Scored({
     required this.item,
     required this.tier,
     required this.timestamp,
     required this.tieBreaker,
+    this.fuzzyScore = 0,
   });
 
   final T item;
   final int tier;
+  final double fuzzyScore;
   final DateTime timestamp;
   final String tieBreaker;
 }

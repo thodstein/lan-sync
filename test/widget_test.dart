@@ -16,7 +16,9 @@ Widget _app(Widget home, {Locale locale = const Locale('ru')}) {
 }
 
 void main() {
-  testWidgets('локализованный Text переводит статические строки на English', (tester) async {
+  testWidgets('локализованный Text переводит статические строки на English', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _app(
         const Column(
@@ -40,12 +42,18 @@ void main() {
     expect(find.text('Дашборд'), findsOneWidget);
   });
 
-  testWidgets('PasswordStrengthView отображает оценку и энтропию', (tester) async {
-    await tester.pumpWidget(_app(const PasswordStrengthView(password: 'Tr0ub4dor&3!xQ')));
+  testWidgets('PasswordStrengthView отображает оценку и энтропию', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(const PasswordStrengthView(password: 'Tr0ub4dor&3!xQ')),
+    );
     expect(find.textContaining('бит'), findsOneWidget);
   });
 
-  testWidgets('TransferRecordTile показывает файл, прогресс и статус', (tester) async {
+  testWidgets('TransferRecordTile показывает файл, прогресс и статус', (
+    tester,
+  ) async {
     final now = DateTime.utc(2026, 12, 21, 12);
     final record = TransferRecord(
       id: 't1',
@@ -60,16 +68,22 @@ void main() {
       updatedAt: now,
       status: TransferRecordStatus.active,
     );
-    await tester.pumpWidget(_app(Padding(
-      padding: const EdgeInsets.all(16),
-      child: TransferRecordTile(record: record),
-    )));
+    await tester.pumpWidget(
+      _app(
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: TransferRecordTile(record: record),
+        ),
+      ),
+    );
     expect(find.text('photo.jpg'), findsOneWidget);
     expect(find.textContaining('Pixel'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 
-  testWidgets('CleanupCandidatesDialog показывает подтверждённые файлы', (tester) async {
+  testWidgets('CleanupCandidatesDialog показывает подтверждённые файлы', (
+    tester,
+  ) async {
     final plan = CleanupPlan(
       generatedAt: DateTime.utc(2026, 12, 21),
       olderThanDays: 60,

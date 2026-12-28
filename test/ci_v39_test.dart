@@ -8,7 +8,7 @@ import 'package:lan_sync/l10n/translations_es.dart';
 String _read(String path) => File(path).readAsStringSync();
 
 void main() {
-  test('CI v3.9: OSV/SCA, парольный SFTP IT, backpressure и гейт 70/80', () {
+  test('CI v3.9+: OSV/SCA, парольный SFTP IT, backpressure и гейт 75/85', () {
     final build = _read('.github/workflows/build.yml');
     expect(build, contains('sftp-integration:'));
     expect(build, contains('PasswordAuthentication yes'));
@@ -19,7 +19,7 @@ void main() {
     expect(
       build,
       contains(
-        'coverage_gate.dart coverage/lcov.info --min 80 --min-overall 70',
+        'coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75',
       ),
     );
     expect(
@@ -74,14 +74,18 @@ void main() {
 
   test('v3.9.0: версия, защита обновлений, документация и переводы', () {
     final pubspec = _read('pubspec.yaml');
-    expect(pubspec, contains('version: 3.9.0+30'));
+    final versionMatch = RegExp(r'version: (\d+\.\d+\.\d+)\+(\d+)')
+        .firstMatch(pubspec);
+    expect(versionMatch, isNotNull);
+    final version = versionMatch!.group(1)!;
+    final build = versionMatch.group(2)!;
     expect(pubspec, contains('hooks:'));
     expect(pubspec, contains('source: sqlcipher'));
     expect(pubspec, contains('dartssh2: ^4.5.1'));
 
     final update = _read('lib/core/updates/update_service.dart');
-    expect(update, contains("defaultValue: '3.9.0'"));
-    expect(update, contains('defaultValue: 30'));
+    expect(update, contains("defaultValue: '$version'"));
+    expect(update, contains('defaultValue: $build'));
     expect(update, contains('manifestSigned'));
     expect(update, contains('без Ed25519-подписи'));
     expect(
@@ -91,7 +95,7 @@ void main() {
       ),
     );
     final iss = _read('installer/lan_sync.iss');
-    expect(iss, contains('#define MyAppVersion "3.9.0"'));
+    expect(iss, contains('#define MyAppVersion "$version"'));
 
     final plan = _read('docs/PLAN.md');
     expect(plan, contains('Доведение v3.9.0'));
@@ -125,12 +129,13 @@ void main() {
 
     final devSetup = _read('docs/DEV_SETUP.md');
     expect(devSetup, contains('osv_audit.dart'));
-    expect(devSetup, contains('--min 80 --min-overall 70'));
+    expect(devSetup, contains('--min 85 --min-overall 75'));
     expect(devSetup, contains('LAN_SYNC_SFTP_IT_PASSWORD'));
 
     final e2e = _read('docs/E2E_CHECKLIST.md');
     expect(e2e, contains('v3.9.0'));
     expect(e2e, contains('known_hosts'));
+    expect(e2e, contains('v4.0.0'));
 
     const keys = <String>[
       'Внимание: манифест без Ed25519-подписи (legacy) — проверяются только HTTPS и SHA-256.',

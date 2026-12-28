@@ -90,6 +90,11 @@ ChatMessageRow _row({
     isPinned: false,
     pinnedAt: null,
     editedAt: editedAt,
+    threadRootId: '',
+    deletedAt: null,
+    deletedBy: '',
+    waveformJson: '[]',
+    mediaMime: '',
   );
 }
 
@@ -184,12 +189,12 @@ void main() {
 
   group('Drift v10: схема и миграция', () {
     test(
-      'новая БД: schemaVersion 10, колонки, таблица пинов и индексы',
+      'новая БД: schemaVersion 11, колонки, таблица пинов и индексы',
       () async {
         final db = AppDatabase(NativeDatabase.memory());
         try {
-          expect(db.schemaVersion, 10);
-          expect(await _userVersion(db), 10);
+          expect(db.schemaVersion, 11);
+          expect(await _userVersion(db), 11);
           expect(
             await _columns(db, 'chat_messages'),
             containsAll(<String>['is_pinned', 'pinned_at']),
@@ -228,7 +233,7 @@ void main() {
     test('миграция v9 → v10 сохраняет сообщения и добавляет пины', () async {
       final db = _openLegacyV9();
       try {
-        expect(await _userVersion(db), 10);
+        expect(await _userVersion(db), 11);
         expect(
           await _columns(db, 'chat_messages'),
           containsAll(<String>['is_pinned', 'pinned_at']),

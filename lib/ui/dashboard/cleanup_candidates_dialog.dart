@@ -30,7 +30,9 @@ class CleanupCandidatesDialog extends StatelessWidget {
               'Старше ${plan.olderThanDays} дн. · подтверждено на ПК сверкой SHA-256 · '
               'можно освободить ${formatBytes(plan.totalBytes)}. После удаления файлы исчезнут с телефона, '
               'копии на ПК останутся. Не прошли сверку: ${plan.skippedUnverified}.',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 10),
             Expanded(

@@ -8,24 +8,27 @@ import 'dart:math' as math;
 ///
 /// Лимит 0 (или отрицательный) означает «без ограничения».
 class TokenBucketRateLimiter {
-  TokenBucketRateLimiter({
-    required int bytesPerSecond,
-    int? burstCapacityBytes,
-  })  : bytesPerSecond = bytesPerSecond,
-        _capacity = bytesPerSecond <= 0
-            ? 0
-            : (burstCapacityBytes ?? bytesPerSecond).clamp(bytesPerSecond, 1 << 40),
-        _tokens = bytesPerSecond <= 0
-            ? 0
-            : math.min(
-                (burstCapacityBytes ?? bytesPerSecond).toDouble(),
-                math.max(4096.0, bytesPerSecond * 0.1),
-              ) {
+  TokenBucketRateLimiter({required int bytesPerSecond, int? burstCapacityBytes})
+    : bytesPerSecond = bytesPerSecond,
+      _capacity = bytesPerSecond <= 0
+          ? 0
+          : (burstCapacityBytes ?? bytesPerSecond).clamp(
+              bytesPerSecond,
+              1 << 40,
+            ),
+      _tokens = bytesPerSecond <= 0
+          ? 0
+          : math.min(
+              (burstCapacityBytes ?? bytesPerSecond).toDouble(),
+              math.max(4096.0, bytesPerSecond * 0.1),
+            ) {
     _stopwatch.start();
   }
 
   /// Лимит из настроек приложения (МБ/с, 0 = без лимита).
-  factory TokenBucketRateLimiter.fromMegabytesPerSecond(int megabytesPerSecond) {
+  factory TokenBucketRateLimiter.fromMegabytesPerSecond(
+    int megabytesPerSecond,
+  ) {
     if (megabytesPerSecond <= 0) {
       return TokenBucketRateLimiter(bytesPerSecond: 0);
     }
@@ -51,7 +54,8 @@ class TokenBucketRateLimiter {
     if (elapsed <= Duration.zero) {
       return;
     }
-    final added = elapsed.inMicroseconds *
+    final added =
+        elapsed.inMicroseconds *
         bytesPerSecond /
         Duration.microsecondsPerSecond;
     _tokens = math.min(_capacityDouble, _tokens + added);

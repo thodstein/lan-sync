@@ -19,6 +19,8 @@ import '../../network/transport/transfer_tuning.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import '../dashboard/cloud_mode_dialog.dart';
+import 'backup_chain_dialog.dart';
 import 'backup_schedule_section.dart';
 import 'backup_targets_dialog.dart';
 
@@ -584,6 +586,16 @@ class _ReliabilitySectionState extends ConsumerState<ReliabilitySection> {
                             icon: const Icon(Icons.backup_outlined),
                             label: const Text('Резервные копии 3-2-1'),
                           ),
+                          OutlinedButton.icon(
+                            onPressed: () => unawaited(
+                              showDialog<void>(
+                                context: context,
+                                builder: (_) => const CloudModeDialog(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.cloud_outlined),
+                            label: const Text('Облачный режим'),
+                          ),
                         ],
                       ),
                       if (_lastAuditAt != null ||
@@ -1091,6 +1103,18 @@ class _BackupsDialogState extends ConsumerState<_BackupsDialog> {
               ),
       ),
       actions: <Widget>[
+        TextButton.icon(
+          onPressed: _busy
+              ? null
+              : () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const BackupChainDialog(),
+                  ),
+                ),
+          icon: const Icon(Icons.account_tree_outlined, size: 18),
+          label: const Text('Цепочка и инкременты'),
+        ),
         TextButton.icon(
           onPressed: _busy
               ? null

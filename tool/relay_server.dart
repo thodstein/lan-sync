@@ -46,6 +46,7 @@ class RelayConfig {
     this.trustProxyHeaders = false,
     this.pingInterval = defaultPingInterval,
     this.partialFrameTimeout = defaultPartialFrameTimeout,
+    this.authPublicKey,
   });
 
   static const String defaultHost = '0.0.0.0';
@@ -88,6 +89,10 @@ class RelayConfig {
 
   /// Максимальное время на сборку одного частичного WebSocket-кадра.
   final Duration partialFrameTimeout;
+
+  /// Опциональный публичный ключ Ed25519 (base64) для проверки токенов
+  /// доступа к `/ws`. Можно указать несколько ключей через запятую.
+  final String? authPublicKey;
 }
 
 /// Результат чистого разбора конфигурации (env + CLI).
@@ -124,6 +129,7 @@ Options:
   --ping-interval <duration>       WebSocket ping interval, 0 disables (default: 30s)
   --partial-frame-timeout <dur>    Max time to assemble one partial WS frame (default: 30s)
   --trust-proxy-headers[=bool]     Use X-Forwarded-For for client IP limit accounting (default: false)
+  --auth-public-key <base64>       Require signed CloudAccessToken on /ws (Ed25519 pubkey, comma-separated allowed)
   --help                           Show this help and exit
 
 Environment variables (CLI flags take precedence over env):
@@ -131,7 +137,8 @@ Environment variables (CLI flags take precedence over env):
   RELAY_MAX_ENDPOINT_ID_LENGTH, RELAY_ROOM_IDLE_TTL, RELAY_SWEEP_INTERVAL,
   RELAY_MAX_CONNECTIONS_PER_IP, RELAY_MAX_ROOMS_PER_IP, RELAY_MAX_CONNECTIONS_TOTAL,
   RELAY_MAX_BUFFERED_BYTES, RELAY_SHUTDOWN_GRACE_PERIOD, RELAY_PING_INTERVAL,
-  RELAY_PARTIAL_FRAME_TIMEOUT, RELAY_TRUST_PROXY_HEADERS
+  RELAY_PARTIAL_FRAME_TIMEOUT, RELAY_TRUST_PROXY_HEADERS,
+  LAN_SYNC_RELAY_AUTH_PUBLIC_KEY
 
 Durations accept plain seconds or suffixes ms/s/m/h (for example: 30s, 5m, 500ms).
 The maximum duration is 365 days (8760h).
@@ -221,6 +228,459 @@ bool _parseBoolOption(String name, String raw) {
   }
 }
 
+Uint8List? _tryDecodeAuthPublicKey(String raw) {
+  final normalized = raw.trim().replaceAll('-', '+').replaceAll('_', '/');
+  if (normalized.isEmpty) {
+    return null;
+  }
+  try {
+    final padded = normalized.padRight(
+      normalized.length + ((4 - normalized.length % 4) % 4),
+      '=',
+    );
+    final decoded = base64Decode(padded);
+    if (decoded.length != 32) {
+      return null;
+    }
+    return Uint8List.fromList(decoded);
+  } catch (_) {
+    return null;
+  }
+}
+
+List<Uint8List> _parseAuthPublicKeys(String? raw) {
+  if (raw == null || raw.trim().isEmpty) {
+    return const <Uint8List>[];
+  }
+  final keys = <Uint8List>[];
+  for (final part in raw.split(',')) {
+    final trimmed = part.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('authPublicKey: пустой публичный ключ в списке');
+    }
+    final decoded = _tryDecodeAuthPublicKey(trimmed);
+    if (decoded == null) {
+      throw ArgumentError(
+        'authPublicKey: ожидается base64 Ed25519-ключ (32 байта)',
+      );
+    }
+    keys.add(decoded);
+  }
+  if (keys.isEmpty) {
+    throw ArgumentError('authPublicKey: не задано ни одного ключа');
+  }
+  return keys;
+}
+
+String _validateAuthPublicKeyOption(String name, String raw) {
+  final parts = raw
+      .split(',')
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toList(growable: false);
+  if (parts.isEmpty) {
+    throw _ConfigException('$name: key must not be empty');
+  }
+  for (final part in parts) {
+    if (_tryDecodeAuthPublicKey(part) == null) {
+      throw _ConfigException(
+        '$name: expected base64 Ed25519 public key (32 bytes)',
+      );
+    }
+  }
+  return parts.join(',');
+}
+
+Uint8List? _tryDecodeRelayBase64Url(String input) {
+  try {
+    final normalized = input.replaceAll('-', '+').replaceAll('_', '/');
+    final padded = normalized.padRight(
+      normalized.length + ((4 - normalized.length % 4) % 4),
+      '=',
+    );
+    return Uint8List.fromList(base64Decode(padded));
+  } catch (_) {
+    return null;
+  }
+}
+
+bool _relayBytesEqual(List<int> a, List<int> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff == 0;
+}
+
+// ---------------------------------------------------------------------------
+// SHA-512 и проверка Ed25519-подписей (чистый Dart, без внешних пакетов)
+// ---------------------------------------------------------------------------
+
+const List<int> _sha512K = <int>[
+  0x428a2f98d728ae22,
+  0x7137449123ef65cd,
+  0xb5c0fbcfec4d3b2f,
+  0xe9b5dba58189dbbc,
+  0x3956c25bf348b538,
+  0x59f111f1b605d019,
+  0x923f82a4af194f9b,
+  0xab1c5ed5da6d8118,
+  0xd807aa98a3030242,
+  0x12835b0145706fbe,
+  0x243185be4ee4b28c,
+  0x550c7dc3d5ffb4e2,
+  0x72be5d74f27b896f,
+  0x80deb1fe3b1696b1,
+  0x9bdc06a725c71235,
+  0xc19bf174cf692694,
+  0xe49b69c19ef14ad2,
+  0xefbe4786384f25e3,
+  0x0fc19dc68b8cd5b5,
+  0x240ca1cc77ac9c65,
+  0x2de92c6f592b0275,
+  0x4a7484aa6ea6e483,
+  0x5cb0a9dcbd41fbd4,
+  0x76f988da831153b5,
+  0x983e5152ee66dfab,
+  0xa831c66d2db43210,
+  0xb00327c898fb213f,
+  0xbf597fc7beef0ee4,
+  0xc6e00bf33da88fc2,
+  0xd5a79147930aa725,
+  0x06ca6351e003826f,
+  0x142929670a0e6e70,
+  0x27b70a8546d22ffc,
+  0x2e1b21385c26c926,
+  0x4d2c6dfc5ac42aed,
+  0x53380d139d95b3df,
+  0x650a73548baf63de,
+  0x766a0abb3c77b2a8,
+  0x81c2c92e47edaee6,
+  0x92722c851482353b,
+  0xa2bfe8a14cf10364,
+  0xa81a664bbc423001,
+  0xc24b8b70d0f89791,
+  0xc76c51a30654be30,
+  0xd192e819d6ef5218,
+  0xd69906245565a910,
+  0xf40e35855771202a,
+  0x106aa07032bbd1b8,
+  0x19a4c116b8d2d0c8,
+  0x1e376c085141ab53,
+  0x2748774cdf8eeb99,
+  0x34b0bcb5e19b48a8,
+  0x391c0cb3c5c95a63,
+  0x4ed8aa4ae3418acb,
+  0x5b9cca4f7763e373,
+  0x682e6ff3d6b2b8a3,
+  0x748f82ee5defb2fc,
+  0x78a5636f43172f60,
+  0x84c87814a1f0ab72,
+  0x8cc702081a6439ec,
+  0x90befffa23631e28,
+  0xa4506cebde82bde9,
+  0xbef9a3f7b2c67915,
+  0xc67178f2e372532b,
+  0xca273eceea26619c,
+  0xd186b8c721c0c207,
+  0xeada7dd6cde0eb1e,
+  0xf57d4f7fee6ed178,
+  0x06f067aa72176fba,
+  0x0a637dc5a2c898a6,
+  0x113f9804bef90dae,
+  0x1b710b35131c471b,
+  0x28db77f523047d84,
+  0x32caab7b40c72493,
+  0x3c9ebe0a15c9bebc,
+  0x431d67c49c100d4c,
+  0x4cc5d4becb3e42b6,
+  0x597f299cfc657e2a,
+  0x5fcb6fab3ad6faec,
+  0x6c44198c4a475817,
+];
+
+int _rotr64(int x, int n) => (x >>> n) | (x << (64 - n));
+
+List<int> _sha512(List<int> data) {
+  var h0 = 0x6a09e667f3bcc908;
+  var h1 = 0xbb67ae8584caa73b;
+  var h2 = 0x3c6ef372fe94f82b;
+  var h3 = 0xa54ff53a5f1d36f1;
+  var h4 = 0x510e527fade682d1;
+  var h5 = 0x9b05688c2b3e6c1f;
+  var h6 = 0x1f83d9abfb41bd6b;
+  var h7 = 0x5be0cd19137e2179;
+  final bitLength = data.length * 8;
+  final paddedLength = ((data.length + 17 + 127) ~/ 128) * 128;
+  final message = Uint8List(paddedLength);
+  message.setRange(0, data.length, data);
+  message[data.length] = 0x80;
+  var len = bitLength;
+  for (var i = 0; i < 8; i++) {
+    message[paddedLength - 1 - i] = len & 0xff;
+    len ~/= 256;
+  }
+  final words = List<int>.filled(80, 0);
+  for (var chunk = 0; chunk < paddedLength; chunk += 128) {
+    for (var i = 0; i < 16; i++) {
+      final o = chunk + i * 8;
+      words[i] =
+          (message[o] << 56) |
+          (message[o + 1] << 48) |
+          (message[o + 2] << 40) |
+          (message[o + 3] << 32) |
+          (message[o + 4] << 24) |
+          (message[o + 5] << 16) |
+          (message[o + 6] << 8) |
+          message[o + 7];
+    }
+    for (var i = 16; i < 80; i++) {
+      final x = words[i - 15];
+      final y = words[i - 2];
+      final s0 = _rotr64(x, 1) ^ _rotr64(x, 8) ^ (x >>> 7);
+      final s1 = _rotr64(y, 19) ^ _rotr64(y, 61) ^ (y >>> 6);
+      words[i] = words[i - 16] + s0 + words[i - 7] + s1;
+    }
+    var a = h0;
+    var b = h1;
+    var c = h2;
+    var d = h3;
+    var e = h4;
+    var f = h5;
+    var g = h6;
+    var h = h7;
+    for (var i = 0; i < 80; i++) {
+      final s1 = _rotr64(e, 14) ^ _rotr64(e, 18) ^ _rotr64(e, 41);
+      final ch = (e & f) ^ ((~e) & g);
+      final temp1 = h + s1 + ch + _sha512K[i] + words[i];
+      final s0 = _rotr64(a, 28) ^ _rotr64(a, 34) ^ _rotr64(a, 39);
+      final maj = (a & b) ^ (a & c) ^ (b & c);
+      final temp2 = s0 + maj;
+      h = g;
+      g = f;
+      f = e;
+      e = d + temp1;
+      d = c;
+      c = b;
+      b = a;
+      a = temp1 + temp2;
+    }
+    h0 += a;
+    h1 += b;
+    h2 += c;
+    h3 += d;
+    h4 += e;
+    h5 += f;
+    h6 += g;
+    h7 += h;
+  }
+  final digest = Uint8List(64);
+  final hs = <int>[h0, h1, h2, h3, h4, h5, h6, h7];
+  for (var i = 0; i < 8; i++) {
+    var v = hs[i];
+    for (var j = 7; j >= 0; j--) {
+      digest[i * 8 + j] = v & 0xff;
+      v = v >>> 8;
+    }
+  }
+  return digest;
+}
+
+final BigInt _edP = (BigInt.one << 255) - BigInt.from(19);
+final BigInt _edL =
+    (BigInt.one << 252) +
+    BigInt.parse('27742317777372353535851937790883648493');
+final BigInt _edD =
+    (BigInt.from(-121665) * BigInt.from(121666).modInverse(_edP)) % _edP;
+final BigInt _edSqrtM1 = BigInt.two.modPow((_edP - BigInt.one) >> 2, _edP);
+
+class _EdPoint {
+  const _EdPoint(this.x, this.y, this.z, this.t);
+
+  final BigInt x;
+  final BigInt y;
+  final BigInt z;
+  final BigInt t;
+}
+
+_EdPoint _edAdd(_EdPoint p1, _EdPoint p2) {
+  final mod = _edP;
+  final a = ((p1.y - p1.x) * (p2.y - p2.x)) % mod;
+  final b = ((p1.y + p1.x) * (p2.y + p2.x)) % mod;
+  final c = (p1.t * BigInt.two * _edD * p2.t) % mod;
+  final d = (p1.z * BigInt.two * p2.z) % mod;
+  final e = (b - a) % mod;
+  final f = (d - c) % mod;
+  final g = (d + c) % mod;
+  final h = (b + a) % mod;
+  return _EdPoint((e * f) % mod, (g * h) % mod, (f * g) % mod, (e * h) % mod);
+}
+
+_EdPoint _edDouble(_EdPoint p) {
+  final mod = _edP;
+  final a = (p.x * p.x) % mod;
+  final b = (p.y * p.y) % mod;
+  final c = (BigInt.two * p.z * p.z) % mod;
+  final h = (a + b) % mod;
+  final xy = (p.x + p.y) % mod;
+  final e = (h - xy * xy) % mod;
+  final g = (a - b) % mod;
+  final f = (c + g) % mod;
+  return _EdPoint((e * f) % mod, (g * h) % mod, (f * g) % mod, (e * h) % mod);
+}
+
+_EdPoint _edMul(_EdPoint point, BigInt scalar) {
+  var result = _EdPoint(BigInt.zero, BigInt.one, BigInt.one, BigInt.zero);
+  var addend = point;
+  var k = scalar;
+  while (k > BigInt.zero) {
+    if (k.isOdd) {
+      result = _edAdd(result, addend);
+    }
+    addend = _edDouble(addend);
+    k = k >> 1;
+  }
+  return result;
+}
+
+bool _edEqual(_EdPoint p1, _EdPoint p2) {
+  final mod = _edP;
+  return (p1.x * p2.z - p2.x * p1.z) % mod == BigInt.zero &&
+      (p1.y * p2.z - p2.y * p1.z) % mod == BigInt.zero;
+}
+
+_EdPoint? _decodeEdPoint(List<int> bytes) {
+  if (bytes.length != 32) {
+    return null;
+  }
+  final mod = _edP;
+  var y = BigInt.zero;
+  for (var i = 31; i >= 0; i--) {
+    y = (y << 8) | BigInt.from(bytes[i]);
+  }
+  final sign = (y >> 255).toInt() & 1;
+  y = y & ((BigInt.one << 255) - BigInt.one);
+  if (y >= mod) {
+    return null;
+  }
+  final y2 = (y * y) % mod;
+  final u = (y2 - BigInt.one) % mod;
+  final v = (_edD * y2 + BigInt.one) % mod;
+  var x =
+      (u *
+          v.modPow(BigInt.from(3), mod) *
+          (u * v.modPow(BigInt.from(7), mod)).modPow(
+            (mod - BigInt.from(5)) >> 3,
+            mod,
+          )) %
+      mod;
+  final vx2 = (v * x * x) % mod;
+  if (vx2 != u) {
+    if (vx2 != (mod - u) % mod) {
+      return null;
+    }
+    x = (x * _edSqrtM1) % mod;
+    if ((v * x * x) % mod != u) {
+      return null;
+    }
+  }
+  if (x == BigInt.zero && sign == 1) {
+    return null;
+  }
+  if (x.isOdd != (sign == 1)) {
+    x = (mod - x) % mod;
+  }
+  return _EdPoint(x, y, BigInt.one, (x * y) % mod);
+}
+
+_EdPoint? _basePointCache;
+
+_EdPoint _basePoint() {
+  final cached = _basePointCache;
+  if (cached != null) {
+    return cached;
+  }
+  const bytes = <int>[
+    0x58,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+    0x66,
+  ];
+  final point = _decodeEdPoint(bytes);
+  if (point == null) {
+    throw StateError('Некорректная базовая точка Ed25519');
+  }
+  _basePointCache = point;
+  return point;
+}
+
+/// Проверяет Ed25519-подпись (RFC 8032) без внешних зависимостей.
+bool verifyEd25519Signature({
+  required List<int> message,
+  required List<int> signature,
+  required List<int> publicKey,
+}) {
+  if (signature.length != 64 || publicKey.length != 32) {
+    return false;
+  }
+  final aPoint = _decodeEdPoint(publicKey);
+  final rPoint = _decodeEdPoint(signature.sublist(0, 32));
+  if (aPoint == null || rPoint == null) {
+    return false;
+  }
+  var s = BigInt.zero;
+  for (var i = 63; i >= 32; i--) {
+    s = (s << 8) | BigInt.from(signature[i]);
+  }
+  if (s >= _edL) {
+    return false;
+  }
+  final hash = _sha512(<int>[
+    ...signature.sublist(0, 32),
+    ...publicKey,
+    ...message,
+  ]);
+  var k = BigInt.zero;
+  for (var i = 63; i >= 0; i--) {
+    k = (k << 8) | BigInt.from(hash[i]);
+  }
+  k = k % _edL;
+  final left = _edMul(_basePoint(), s);
+  final right = _edAdd(rPoint, _edMul(aPoint, k));
+  return _edEqual(left, right);
+}
+
 /// Чистая функция разбора env + CLI. CLI переопределяет env, env — дефолты.
 ///
 /// Ошибки не завершают процесс: возвращается [RelayConfigResult.error];
@@ -248,6 +708,7 @@ RelayConfigResult parseRelayConfig({
   var trustProxyHeaders = RelayConfig.defaultTrustProxyHeaders;
   var pingInterval = RelayConfig.defaultPingInterval;
   var partialFrameTimeout = RelayConfig.defaultPartialFrameTimeout;
+  String? authPublicKey;
 
   try {
     String? envValue(String key) {
@@ -369,6 +830,15 @@ RelayConfigResult parseRelayConfig({
         envTrustProxy,
       );
     }
+    final envAuthPublicKey =
+        envValue('LAN_SYNC_RELAY_AUTH_PUBLIC_KEY') ??
+        envValue('RELAY_AUTH_PUBLIC_KEY');
+    if (envAuthPublicKey != null) {
+      authPublicKey = _validateAuthPublicKeyOption(
+        'LAN_SYNC_RELAY_AUTH_PUBLIC_KEY',
+        envAuthPublicKey,
+      );
+    }
 
     for (var i = 0; i < args.length; i++) {
       final arg = args[i];
@@ -471,6 +941,11 @@ RelayConfigResult parseRelayConfig({
           trustProxyHeaders = inlineValue == null
               ? true
               : _parseBoolOption('--trust-proxy-headers', inlineValue);
+        case '--auth-public-key':
+          authPublicKey = _validateAuthPublicKeyOption(
+            '--auth-public-key',
+            takeValue(),
+          );
         default:
           throw _ConfigException('Unknown option: $name');
       }
@@ -500,6 +975,7 @@ RelayConfigResult parseRelayConfig({
       trustProxyHeaders: trustProxyHeaders,
       pingInterval: pingInterval,
       partialFrameTimeout: partialFrameTimeout,
+      authPublicKey: authPublicKey,
     ),
   );
 }
@@ -1352,6 +1828,14 @@ class _UpgradeCheck {
   final String? error;
 }
 
+class _RelayAuthFailure {
+  const _RelayAuthFailure(this.reason, this.statusCode, this.message);
+
+  final String reason;
+  final int statusCode;
+  final String message;
+}
+
 // ---------------------------------------------------------------------------
 // RelayServer
 // ---------------------------------------------------------------------------
@@ -1374,8 +1858,10 @@ class RelayServer {
     this.trustProxyHeaders = RelayConfig.defaultTrustProxyHeaders,
     this.pingInterval = RelayConfig.defaultPingInterval,
     this.partialFrameTimeout = RelayConfig.defaultPartialFrameTimeout,
+    this.authPublicKey,
     DateTime Function()? clock,
   }) : clock = clock ?? _defaultClock {
+    _authPublicKeys = _parseAuthPublicKeys(authPublicKey);
     // Проверки в теле конструктора (а не assert): работают и в AOT-сборке.
     if (maxFrameBytes <= 0 ||
         maxFrameBytes > RelayConfig.maxAllowedFrameBytes) {
@@ -1496,6 +1982,7 @@ class RelayServer {
       trustProxyHeaders: config.trustProxyHeaders,
       pingInterval: config.pingInterval,
       partialFrameTimeout: config.partialFrameTimeout,
+      authPublicKey: config.authPublicKey,
       clock: clock,
     );
   }
@@ -1543,8 +2030,15 @@ class RelayServer {
   /// Максимальное время на сборку одного частичного кадра.
   final Duration partialFrameTimeout;
 
+  /// Опциональный список Ed25519-ключей для проверки CloudAccessToken.
+  final String? authPublicKey;
+  late final List<Uint8List> _authPublicKeys;
+
   /// Источник времени (инъектируется в тестах).
   final DateTime Function() clock;
+
+  /// Требуется ли токен доступа на `/ws`.
+  bool get authRequired => _authPublicKeys.isNotEmpty;
 
   HttpServer? _server;
   Timer? _sweepTimer;
@@ -1559,6 +2053,7 @@ class RelayServer {
   final Map<String, int> _reservedByIp = <String, int>{};
   final Map<String, int> _reservedRoomsByIp = <String, int>{};
   final Map<String, int> _rejected = <String, int>{};
+  final Map<String, int> _authFailures = <String, int>{};
 
   int _reservedConnections = 0;
   int _reservedRooms = 0;
@@ -1808,6 +2303,23 @@ class RelayServer {
         'lansync_relay_rejected_total{reason="$reason"} ${_rejected[reason]}',
       );
     }
+    buffer
+      ..writeln(
+        '# HELP lansync_relay_auth_required Требуется ли токен доступа на /ws (1/0).',
+      )
+      ..writeln('# TYPE lansync_relay_auth_required gauge')
+      ..writeln('lansync_relay_auth_required ${authRequired ? 1 : 0}')
+      ..writeln(
+        '# HELP lansync_relay_auth_failures_total Отклонённые токены доступа по причине.',
+      )
+      ..writeln('# TYPE lansync_relay_auth_failures_total counter');
+    final authKeys = _authFailures.keys.toList(growable: false)..sort();
+    for (final reason in authKeys) {
+      buffer.writeln(
+        'lansync_relay_auth_failures_total{reason="$reason"} '
+        '${_authFailures[reason]}',
+      );
+    }
     return buffer.toString();
   }
 
@@ -1843,6 +2355,11 @@ class RelayServer {
       'shutdownGraceSeconds': shutdownGracePeriod.inSeconds,
       'partialFrameTimeoutMs': partialFrameTimeout.inMilliseconds,
       'trustProxyHeaders': trustProxyHeaders,
+      'authRequired': authRequired,
+      'authFailuresTotal': _authFailures.values.fold<int>(
+        0,
+        (sum, value) => sum + value,
+      ),
     };
   }
 
@@ -1889,6 +2406,212 @@ class RelayServer {
     } else {
       map[key] = value - 1;
     }
+  }
+
+  _RelayAuthFailure? _verifyAccessToken(
+    HttpRequest request,
+    Map<String, String> query,
+    String self,
+    String peer,
+  ) {
+    final queryToken = (query['token'] ?? '').trim();
+    var headerToken = '';
+    final authorization = request.headers['authorization'];
+    if (authorization != null) {
+      if (authorization.length > 1) {
+        return const _RelayAuthFailure(
+          'malformed',
+          HttpStatus.unauthorized,
+          'Invalid Authorization header',
+        );
+      }
+      final rawHeader = authorization.single.trim();
+      if (rawHeader.isNotEmpty) {
+        final lower = rawHeader.toLowerCase();
+        if (!lower.startsWith('bearer ')) {
+          return const _RelayAuthFailure(
+            'malformed',
+            HttpStatus.unauthorized,
+            'Authorization must use Bearer token',
+          );
+        }
+        headerToken = rawHeader.substring(7).trim();
+      }
+    }
+    if (queryToken.isNotEmpty &&
+        headerToken.isNotEmpty &&
+        queryToken != headerToken) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Conflicting access tokens',
+      );
+    }
+    final token = queryToken.isNotEmpty ? queryToken : headerToken;
+    if (token.isEmpty) {
+      return const _RelayAuthFailure(
+        'missing',
+        HttpStatus.unauthorized,
+        'Access token required',
+      );
+    }
+    final parts = token.split('.');
+    if (parts.length != 2 || parts[0].isEmpty || parts[1].isEmpty) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Malformed access token',
+      );
+    }
+    final payloadBytes = _tryDecodeRelayBase64Url(parts[0]);
+    final signature = _tryDecodeRelayBase64Url(parts[1]);
+    if (payloadBytes == null || signature == null || signature.length != 64) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Malformed access token',
+      );
+    }
+    Map<String, dynamic> payload;
+    try {
+      final decoded = jsonDecode(utf8.decode(payloadBytes));
+      if (decoded is! Map) {
+        throw const FormatException('payload');
+      }
+      payload = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Malformed access token',
+      );
+    }
+    const allowedKeys = <String>{
+      'v',
+      'self',
+      'peer',
+      'room',
+      'iat',
+      'exp',
+      'nonce',
+      'jti',
+    };
+    if (payload.keys.any((key) => !allowedKeys.contains(key)) ||
+        payload.length != allowedKeys.length) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Malformed access token',
+      );
+    }
+    final v = payload['v'];
+    final iat = payload['iat'];
+    final exp = payload['exp'];
+    final tokenSelf = payload['self'];
+    final tokenPeer = payload['peer'];
+    final room = payload['room'];
+    final nonce = payload['nonce'];
+    final jti = payload['jti'];
+    if (v is! int ||
+        iat is! int ||
+        exp is! int ||
+        tokenSelf is! String ||
+        tokenPeer is! String ||
+        room is! String ||
+        nonce is! String ||
+        jti is! String ||
+        tokenSelf.trim().isEmpty ||
+        tokenPeer.trim().isEmpty ||
+        room.trim().isEmpty ||
+        nonce.trim().isEmpty ||
+        jti.trim().isEmpty) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Malformed access token',
+      );
+    }
+    if (v != 1) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Unsupported access token version',
+      );
+    }
+    if (exp <= iat) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Malformed access token',
+      );
+    }
+    final canonical = jsonEncode(<String, dynamic>{
+      'exp': exp,
+      'iat': iat,
+      'jti': jti.trim(),
+      'nonce': nonce.trim(),
+      'peer': tokenPeer.trim(),
+      'room': room.trim(),
+      'self': tokenSelf.trim(),
+      'v': v,
+    });
+    final canonicalBytes = utf8.encode(canonical);
+    if (!_relayBytesEqual(canonicalBytes, payloadBytes)) {
+      return const _RelayAuthFailure(
+        'malformed',
+        HttpStatus.unauthorized,
+        'Non-canonical access token',
+      );
+    }
+    var signatureValid = false;
+    for (final publicKey in _authPublicKeys) {
+      if (verifyEd25519Signature(
+        message: canonicalBytes,
+        signature: signature,
+        publicKey: publicKey,
+      )) {
+        signatureValid = true;
+        break;
+      }
+    }
+    if (!signatureValid) {
+      return const _RelayAuthFailure(
+        'bad_signature',
+        HttpStatus.unauthorized,
+        'Invalid access token signature',
+      );
+    }
+    final nowSeconds = _now().millisecondsSinceEpoch ~/ 1000;
+    if (nowSeconds >= exp) {
+      return const _RelayAuthFailure(
+        'expired',
+        HttpStatus.unauthorized,
+        'Access token expired',
+      );
+    }
+    if (iat > nowSeconds + 300) {
+      return const _RelayAuthFailure(
+        'not_yet_valid',
+        HttpStatus.unauthorized,
+        'Access token issued in the future',
+      );
+    }
+    if (tokenSelf.trim() != self || tokenPeer.trim() != peer) {
+      return const _RelayAuthFailure(
+        'device_mismatch',
+        HttpStatus.forbidden,
+        'Access token is bound to another device',
+      );
+    }
+    final expectedRoom = (<String>[self, peer]..sort()).join('|');
+    if (room.trim() != expectedRoom) {
+      return const _RelayAuthFailure(
+        'room_mismatch',
+        HttpStatus.forbidden,
+        'Access token is bound to another room',
+      );
+    }
+    return null;
   }
 
   Future<void> _handleRequest(HttpRequest request) async {
@@ -1998,6 +2721,21 @@ class RelayServer {
         'self and peer must be 1..$maxEndpointIdLength chars of [A-Za-z0-9._:-]',
       );
       return;
+    }
+    if (authRequired) {
+      final failure = _verifyAccessToken(request, wsQuery, self, peer);
+      if (failure != null) {
+        _authFailures[failure.reason] =
+            (_authFailures[failure.reason] ?? 0) + 1;
+        _log('relay: отклонён токен доступа (${failure.reason})');
+        await _rejectHttp(
+          request,
+          'auth_failed',
+          failure.statusCode,
+          failure.message,
+        );
+        return;
+      }
     }
 
     final ip = _clientIp(request);

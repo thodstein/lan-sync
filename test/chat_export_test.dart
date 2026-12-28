@@ -159,6 +159,12 @@ ChatMessageRow _row({
     voiceDurationMs: voiceDurationMs,
     groupId: groupId,
     isPinned: false,
+    pinnedAt: null,
+    threadRootId: '',
+    deletedAt: null,
+    deletedBy: '',
+    waveformJson: '[]',
+    mediaMime: '',
   );
 }
 

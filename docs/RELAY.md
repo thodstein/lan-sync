@@ -87,23 +87,24 @@ server {
 `main` сообщение печатается в `stderr`, процесс завершается с кодом **2**;
 `--help` печатает справку и завершается с кодом 0.
 
-| Параметр              | Env                            | CLI                                                   | Дефолт              | Описание                                                                   |
-| --------------------- | ------------------------------ | ----------------------------------------------------- | ------------------- | -------------------------------------------------------------------------- |
-| `host`                | `RELAY_HOST`                   | `--host <addr>`                                       | `0.0.0.0`           | Адрес прослушивания                                                        |
-| `port`                | `RELAY_PORT`                   | `--port <port>`                                       | `8787`              | TCP-порт (`0` — эфемерный, для тестов)                                     |
-| `maxRooms`            | `RELAY_MAX_ROOMS`              | `--max-rooms <n>`                                     | `4096`              | Максимум ожидающих комнат                                                  |
-| `maxFrameBytes`       | `RELAY_MAX_FRAME_BYTES`        | `--max-frame-bytes <n>`                               | `16777216` (16 МиБ) | Максимальный payload одного WebSocket-сообщения; больше — close `1009`     |
-| `maxEndpointIdLength` | `RELAY_MAX_ENDPOINT_ID_LENGTH` | `--max-endpoint-id-length <n>`                        | `128`               | Максимальная длина `self`/`peer`                                           |
-| `roomIdleTtl`         | `RELAY_ROOM_IDLE_TTL`          | `--room-idle-ttl <dur>`                               | `5m`                | TTL бездействия ожидающей комнаты                                          |
-| `sweepInterval`       | `RELAY_SWEEP_INTERVAL`         | `--sweep-interval <dur>`                              | `30s`               | Интервал фоновой очистки комнат                                            |
-| `maxConnectionsPerIp` | `RELAY_MAX_CONNECTIONS_PER_IP` | `--max-connections-per-ip <n>` (алиас `--max-per-ip`) | `64`                | Одновременных соединений с одного IP                                       |
-| `maxRoomsPerIp`       | `RELAY_MAX_ROOMS_PER_IP`       | `--max-rooms-per-ip <n>`                              | `64`                | Одновременных ожидающих комнат с одного IP                                 |
-| `maxConnectionsTotal` | `RELAY_MAX_CONNECTIONS_TOTAL`  | `--max-connections-total <n>`                         | `10000`             | Общий максимум одновременных соединений                                    |
-| `maxBufferedBytes`    | `RELAY_MAX_BUFFERED_BYTES`     | `--max-buffered-bytes <n>`                            | `4194304` (4 МиБ)   | Порог исходящей очереди пира для backpressure                              |
-| `shutdownGracePeriod` | `RELAY_SHUTDOWN_GRACE_PERIOD`  | `--shutdown-grace <duration>`                         | `5s`                | Таймаут graceful shutdown                                                  |
-| `pingInterval`        | `RELAY_PING_INTERVAL`          | `--ping-interval <duration>`                          | `30s`               | WebSocket ping; `0` отключает                                              |
-| `partialFrameTimeout` | `RELAY_PARTIAL_FRAME_TIMEOUT`  | `--partial-frame-timeout <dur>`                       | `30s`               | Дедлайн сборки одного частичного кадра; истёк — close `1008` frame timeout |
-| `trustProxyHeaders`   | `RELAY_TRUST_PROXY_HEADERS`    | `--trust-proxy-headers[=bool]`                        | `false`             | Брать IP из первого `X-Forwarded-For` (только за доверенным прокси!)       |
+| Параметр              | Env                              | CLI                                                   | Дефолт              | Описание                                                                                       |
+| --------------------- | -------------------------------- | ----------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `host`                | `RELAY_HOST`                     | `--host <addr>`                                       | `0.0.0.0`           | Адрес прослушивания                                                                            |
+| `port`                | `RELAY_PORT`                     | `--port <port>`                                       | `8787`              | TCP-порт (`0` — эфемерный, для тестов)                                                         |
+| `maxRooms`            | `RELAY_MAX_ROOMS`                | `--max-rooms <n>`                                     | `4096`              | Максимум ожидающих комнат                                                                      |
+| `maxFrameBytes`       | `RELAY_MAX_FRAME_BYTES`          | `--max-frame-bytes <n>`                               | `16777216` (16 МиБ) | Максимальный payload одного WebSocket-сообщения; больше — close `1009`                         |
+| `maxEndpointIdLength` | `RELAY_MAX_ENDPOINT_ID_LENGTH`   | `--max-endpoint-id-length <n>`                        | `128`               | Максимальная длина `self`/`peer`                                                               |
+| `roomIdleTtl`         | `RELAY_ROOM_IDLE_TTL`            | `--room-idle-ttl <dur>`                               | `5m`                | TTL бездействия ожидающей комнаты                                                              |
+| `sweepInterval`       | `RELAY_SWEEP_INTERVAL`           | `--sweep-interval <dur>`                              | `30s`               | Интервал фоновой очистки комнат                                                                |
+| `maxConnectionsPerIp` | `RELAY_MAX_CONNECTIONS_PER_IP`   | `--max-connections-per-ip <n>` (алиас `--max-per-ip`) | `64`                | Одновременных соединений с одного IP                                                           |
+| `maxRoomsPerIp`       | `RELAY_MAX_ROOMS_PER_IP`         | `--max-rooms-per-ip <n>`                              | `64`                | Одновременных ожидающих комнат с одного IP                                                     |
+| `maxConnectionsTotal` | `RELAY_MAX_CONNECTIONS_TOTAL`    | `--max-connections-total <n>`                         | `10000`             | Общий максимум одновременных соединений                                                        |
+| `maxBufferedBytes`    | `RELAY_MAX_BUFFERED_BYTES`       | `--max-buffered-bytes <n>`                            | `4194304` (4 МиБ)   | Порог исходящей очереди пира для backpressure                                                  |
+| `shutdownGracePeriod` | `RELAY_SHUTDOWN_GRACE_PERIOD`    | `--shutdown-grace <duration>`                         | `5s`                | Таймаут graceful shutdown                                                                      |
+| `pingInterval`        | `RELAY_PING_INTERVAL`            | `--ping-interval <duration>`                          | `30s`               | WebSocket ping; `0` отключает                                                                  |
+| `partialFrameTimeout` | `RELAY_PARTIAL_FRAME_TIMEOUT`    | `--partial-frame-timeout <dur>`                       | `30s`               | Дедлайн сборки одного частичного кадра; истёк — close `1008` frame timeout                     |
+| `trustProxyHeaders`   | `RELAY_TRUST_PROXY_HEADERS`      | `--trust-proxy-headers[=bool]`                        | `false`             | Брать IP из первого `X-Forwarded-For` (только за доверенным прокси!)                           |
+| `authPublicKey`       | `LAN_SYNC_RELAY_AUTH_PUBLIC_KEY` | `--auth-public-key <base64>`                          | не задан            | Требовать подписанный `CloudAccessToken` на `/ws` (Ed25519, можно список ключей через запятую) |
 
 Длительности (`<dur>`) принимаются в секундах без суффикса или с суффиксом
 `ms`/`s`/`m`/`h` (например `30s`, `5m`, `500ms`), максимум — **365 дней**
@@ -131,7 +132,8 @@ HTTP keep-alive/простаивающие соединения ограниче
   `maxEndpointIdLength`, `maxConnectionsPerIp`, `maxRoomsPerIp`,
   `maxConnectionsTotal`, `maxBufferedBytes`, `roomIdleTtlSeconds`,
   `sweepIntervalSeconds`, `shutdownGraceSeconds`, `partialFrameTimeoutMs`,
-  `trustProxyHeaders`. Не раскрывает ID устройств и содержимое кадров.
+  `trustProxyHeaders`, `authRequired`, `authFailuresTotal`. Не раскрывает ID
+  устройств и содержимое кадров.
 - `GET /readyz` — readiness-проба для Docker/балансировщика:
   - `200 {"status":"ready"}` — сервер запущен и не в draining;
   - `503 {"status":"draining"}` — идёт плавная остановка;
@@ -155,7 +157,11 @@ HTTP keep-alive/простаивающие соединения ограниче
     `not_found`, `upgrade_required`, `invalid_peer`, `invalid_id`,
     `too_many_rooms`, `too_many_connections`, `ip_connection_limit`,
     `ip_room_limit`, `draining`, `frame_too_large`, `frame_timeout`,
-    `slow_consumer`, `upgrade_failed`.
+    `slow_consumer`, `upgrade_failed`, `auth_failed`;
+  - `lansync_relay_auth_required` (1/0) и
+    `lansync_relay_auth_failures_total{reason="..."}` — отказы проверки токена
+    (`missing`, `malformed`, `bad_signature`, `expired`, `not_yet_valid`,
+    `room_mismatch`, `device_mismatch`).
 
 ## Валидация, лимиты и коды ответов
 
@@ -302,6 +308,92 @@ location = /readyz {
     access_log off;
 }
 ```
+
+## Облачный режим, токены доступа и приватность
+
+### Режим «Облако» в одно нажатие
+
+`CloudModeService` (`lib/network/relay/cloud_mode_service.dart`) управляет
+тумблером «Облако» поверх `RelayTunnelService` и KV-настроек:
+
+- **Явное согласие**: первый `enable()` без `cloudConsentAccepted` возвращает
+  состояние `needsConsent` и не запускает ни relay, ни мобильный трафик;
+  `acceptConsent()` сохраняет согласие (по умолчанию разрешает мобильные
+  данные, роуминг — отдельным флагом), после чего `enable()` включает режим.
+- **Kill switch**: `activateKillSwitch()` мгновенно останавливает туннель и
+  запрещает облачные/мобильные передачи до явного `resetKillSwitch()`;
+  облако после сброса остаётся выключенным до нового `enable()`.
+- **Сеть**: `wifiOnly` запрещает облако вне Wi-Fi; мобильная сеть требует
+  согласия `cloudMobileDataAllowed`; роуминг дополнительно требует
+  `cloudRoamingAllowed`; при экономии заряда (режим энергосбережения или
+  разряженная батарея без зарядки) фоновые передачи приостанавливаются.
+- **LAN↔облако**: LAN предпочтителен; при его потере поднимается облачный
+  туннель, при возврате LAN туннель останавливается (если не включён
+  `keepCloudWhenLanAvailable`).
+- **Авто-поиск устройств**: сопряжённые устройства подключаются автоматически
+  (включая keepalive и переподключение с экспоненциальным backoff);
+  отозванные устройства (`DeviceRegistryService`) исключаются из авто-подключений
+  и принудительно отключаются при отзыве. Токен передаётся только в query
+  конкретного WebSocket-подключения и не попадает в журналы.
+- **Лимиты и квитанции**: `cloudMonthlyLimitMb` (0 — без лимита) ограничивает
+  облачный трафик за календарный месяц (UTC); учёт `cloudUsage` и квитанции
+  `cloudReceipts` (время, peer, байты, маршрут, период) сбрасываются по месяцу;
+  при исчерпании лимита туннель останавливается, состояние `limitReached`.
+  LAN-трафик не расходует облачный лимит.
+
+### Токены `CloudAccessToken`
+
+`lib/network/relay/cloud_access_token.dart` выпускает короткоживущие токены
+(по умолчанию 5 минут) с Ed25519-подписью ключа устройства:
+
+```text
+base64url(канонический JSON).base64url(подпись Ed25519)
+```
+
+Канонический JSON содержит ровно поля `v`, `self`, `peer`, `room`, `iat`,
+`exp`, `nonce`, `jti` в фиксированном порядке; `room = sorted(self, peer)`
+через `|`. Проверка включает подпись, каноничность, срок действия, привязку к
+`self`/`peer`/`room` и список отзыва `jti`/deviceId (`CloudTokenRevocationStore`
+или провайдер). Токен передаётся в `/ws?self=...&peer=...&token=<token>` или
+заголовком `Authorization: Bearer <token>`; в логи и метрики он не попадает.
+
+### Включение проверки на relay
+
+```bash
+dart run tool/relay_server.dart \
+  --port 8787 \
+  --auth-public-key "<base64 Ed25519 public key>"
+# или: LAN_SYNC_RELAY_AUTH_PUBLIC_KEY="<key1>,<key2>" docker run ...
+```
+
+Если ключ не задан, relay работает в прежнем режиме без проверки токенов
+(обратная совместимость). При заданном ключе `/ws` без валидного токена,
+с просроченным/неверно подписанным токеном отвечает `401`, при несовпадении
+`self`/`peer`/`room` — `403` (до WebSocket upgrade); попытки учитываются в
+`lansync_relay_auth_failures_total` и `authFailuresTotal` в `/health`.
+Несколько ключей через запятую позволяют доверять нескольким устройствам
+одного аккаунта.
+
+### Приватность, лимиты и стоимость трафика
+
+Relay **не видит открытый текст**: он пересылает только WebSocket-кадры, а
+поверх канала работает `SecureConnection` (X25519 + Ed25519 + AES-256-GCM);
+даже при включённой проверке токенов relay видит лишь метаданные комнаты
+(`self`/`peer`, время, размер кадров) и шифрованные байты. Тест
+`test/v310_cloud_mode_test.dart` поднимает перехватывающий relay и проверяет,
+что в пересылаемых кадрах нет открытого текста, а E2EE-пиры обмениваются
+данными. Relay не хранит содержимое кадров и историю; метрики обезличены.
+
+Ограничения и квоты: `maxFrameBytes` (16 МиБ), `maxRooms`, лимиты
+подключений/комнат на IP и общий лимит, `maxBufferedBytes` (backpressure),
+`roomIdleTtl`, `partialFrameTimeout`, `shutdownGracePeriod`. При включённой
+проверке токенов дополнительно действуют короткий TTL токена (5 минут),
+привязка к комнате и отзыв. Стоимость трафика определяет хостинг relay и
+мобильный оператор: облачный режим считает байты в обе стороны и позволяет
+задать месячный лимит МБ; LAN-трафик (включая Wi-Fi Direct) бесплатен и не
+проходит через relay. Для продакшена ставьте relay за TLS (`wss://`) и
+ограничивайте полосу пропускания на стороне reverse-proxy/хостинга; в Docker
+используйте `--auth-public-key` и healthcheck `/readyz`.
 
 ## Проверка
 

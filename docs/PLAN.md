@@ -6,6 +6,126 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`,
 `docs/BACKUP.md`.
 
+## Доведение v3.10.0 → v3.11.0 → v4.0.0 (29.12.2026): полный остаток плана
+
+- [x] **v3.10.0 · Потоковый SFTP (п. 1.5)**: `BackupTargetAdapterStreaming` и
+      `SftpSessionStreaming` (extension с fallback для старых fake-адаптеров),
+      чанки ≤256 КиБ, стабильный `.<имя>.part`, докачка с offset, потоковый
+      SHA-256 локально и на сервере до `rename`, потоковое скачивание в
+      локальный `.part` с лимитом `maxDownloadBytes` и запретом symlink/папок;
+      тесты `test/v310_backup_streaming_test.dart` (8 МиБ, resume, SHA-mismatch,
+      лимиты, fallback, делегирование).
+- [x] **v3.10.0 · Инкрементальные бэкапы (п. 2.2)**: `IncrementalBackupService`
+      — цепочка полный `.lsyncfull` + инкременты `.lsyncinc` (upsert/delete по
+      PK, tombstones), манифест `lan-sync-backup-chain.json`, AES-256-GCM ключом
+      эпохи с AAD, обёртка ключа PBKDF2-HMAC-SHA256 ≥100 000 + AES-GCM, SHA-256
+      конверта/файла, восстановление на любую точку с предварительной проверкой
+      всей цепочки, `verifyChain`, ретенция без разрыва цепочки, ротация
+      ключа/смена фразы, `cleanupTempFiles`, совместимость со старыми
+      `.lsyncbackup`; экспорт/импорт настроек внешних целей без секретов;
+      UI `BackupChainDialog`; тесты `v310_incremental_backup_test.dart`,
+      `v310_backup_config_export_test.dart`.
+- [x] **v3.10.0 · Мультиустройство 3+ (п. 3.1.1)**: Drift schema v11
+      (`PairedDevices`: x25519_public_key, role, group_label, key_id,
+      network_policy, revoked_at, last_seen_at, last_route; X25519-ключ
+      пишется при сопряжении; миграция с любой старой версии идемпотентна);
+      `DeviceRegistryService` (роли owner/trusted/guest, метки, политики сети,
+      отзыв/восстановление, присутствие, события, исключение отозванных);
+      `TransferRouterService` (получатели, типы payload, матрица сетей,
+      fallback LAN→облако, офлайн-очередь в KV без секретов, независимые
+      очереди/лимиты/повторы, пауза/отмена/повтор, фактический маршрут и
+      причина); UI `SendToDeviceDialog`; loopback 3+ узлов и матрица в
+      `test/v310_multidevice_router_test.dart`.
+- [x] **v3.10.0 · Облако в одно нажатие (п. 3.1.2)**: `CloudModeService`
+      (тумблер, явное согласие на облако/мобильные данные, Wi-Fi only,
+      роуминг, экономия заряда, месячный лимит, квитанции, kill switch,
+      авто-подключение через relay, LAN↔облако, keepalive/переподключение,
+      журнал без токенов); `CloudAccessToken` (Ed25519, TTL 5 мин, привязка
+      room/self/peer, отзыв); relay-сервер `--auth-public-key`/
+      `LAN_SYNC_RELAY_AUTH_PUBLIC_KEY` (401/403, метрики, обратная
+      совместимость без ключа); негативные тесты недешифруемости relay;
+      UI `CloudModeDialog` и тумблер на дашборде; `docs/PRIVACY_CLOUD.md`,
+      `docs/RELAY.md`; тесты `v310_cloud_mode_test.dart`,
+      `v310_cloud_token_test.dart`.
+- [x] **v3.10.0 · Медиа-галерея (п. 3)**: `MediaGalleryService` (фото/видео/
+      голосовые из индекса и чата, фильтры/поиск/пагинация, проверка
+      путей/лимитов/отсутствующих файлов), `MediaPreviewCache` (LRU 128 МиБ),
+      `ExifSanitizer` (JPEG/PNG/WebP без EXIF/XMP/GPS, потоковый `sanitizeFile`),
+      `MediaGalleryDialog` (изображения/видео/аудио, безопасное сохранение);
+      тесты `v310_media_gallery_test.dart`.
+- [x] **v3.10.0 · Автозаполнитель Vault 2.0 (п. 3)**: мост API v2
+      (`/api/ping`, `/api/entries`, `/api/password`, `/api/totp`, `/api/card`,
+      `/api/address`, `/api/passkeys`, `POST /api/passkey/assertion` ES256),
+      строгий origin/rpId binding, маскирование, CVV только по явному запросу,
+      rate-limit, security-заголовки/CSP; расширение `browser_extension 2.0.0`
+      (логины/TOTP/карты/адреса/passkey assertion, MAIN-world hook, онбординг,
+      CSP, без eval/innerHTML/внешних скриптов, JS-тесты); тесты
+      `v310_vault_autofill_test.dart`, `browser_extension/test`.
+- [x] **v3.10.0 · Rules Engine 4.0 (п. 2.4/3)**: триггеры charging, geofence
+      (без координат, только zoneId/метка + провайдер), timeReached,
+      NetworkState; конструктор условий `RuleCondition` (AND/OR, ограничения
+      глубины/узлов/длины значений, операторы), dry-run всех 11 действий с
+      трассировкой без побочных эффектов, лимиты правил/полей/cron/частоты
+      webhook, подписанные Ed25519 ревизии правил (`RuleRevisionStore`) с
+      проверкой/откатом; UI-конструктор и история версий; тесты
+      `v310_rules4_test.dart` + регрессии `rules_v3`/`rules_dry_run`/
+      `rule_webhook`.
+- [x] **v3.10.0 · Надёжность фона, OEM-батарея, диагностика (п. 1.7/3)**:
+      Android MethodChannel `getBackgroundRestrictions` и
+      `getNetworkTransport`; `BatteryDiagnosticsService` + диалог «Фон и
+      батарея» (OEM-бренды, оптимизация батареи, экономия, фон, лимит
+      dataSync Android 15); `BackgroundResumeService` (возобновление
+      прерванных передач с cooldown); `LogExportService` (редакция паролей/
+      токенов/JWT/Bearer/PEM/seed, каталог кодов ошибок и рекомендаций);
+      `tool/secret_scan.dart` в CI; тесты `v310_background_services_test.dart`.
+- [x] **v3.11.0 · Видеозвонок 1:1 (п. 3.1.3)**: `WebRtcGateway`/
+      `DeviceWebRtcGateway` на `flutter_webrtc 1.8.0` (Android/Windows),
+      `VideoCallService` — signaling `video_call_invite/accept/reject/ice/end`
+      поверх E2EE `SecureConnection`, ICE host/STUN/TURN, LAN/облако,
+      входящий/исходящий вызов, mute/камера/переключение камеры/динамик/PiP/
+      таймер/история, разрешения и уведомления, ICE restart при смене сети,
+      очистка треков/peer connection; UI `VideoCallOverlay`/
+      `VideoCallHistoryDialog`; loopback/fake-медиа тесты
+      `v311_video_call_test.dart`, `v311_webrtc_gateway_test.dart`.
+- [x] **v3.11.0 · Chat 3.0 и групповые ключи (п. 3)**: schema v11
+      (`thread_root_id`, мягкое удаление, `waveform_json`, `media_mime`,
+      `ChatMessageHistories`, `ChatGroupKeyEnvelopes`), ветки/ответы,
+      редактирование с историей/откатом, мягкое удаление с заглушкой,
+      голосовые с волной, видеосообщения, поиск вложений, RPC
+      `chat_history_request`/`chat_group_key_envelope`; `GroupKeyService`
+      (AES-256 ключ эпохи, X25519+HKDF+AES-GCM обёртки на участника,
+      Ed25519-подпись, ротация/исключение, шифрованные групповые сообщения,
+      отсутствие открытого ключа в БД); UI-диалоги ветки/истории/ключей;
+      тесты `v311_chat3_test.dart`, `v311_group_keys_test.dart`.
+- [x] **v4.0.0 · Онбординг 2.0, поиск/палитра, темы, доступность (п. 3)**:
+      пятишаговый мастер онбординга с сохранением языка/темы/профиля/папок/
+      бэкапов; `FuzzyMatcher`, расширенный `GlobalSearchService` (правила,
+      настройки, вложения, 10k записей), палитра с фильтрами/подсветкой/
+      клавиатурой/недавними запросами/действиями; `ThemeStudioDialog` (тема/
+      акценты/стиль значков/анимации/reduce motion), исправленный контраст AA,
+      Semantics/фокус/адаптив 320dp–4K; тесты `v40_search_test.dart`,
+      `v40_ux_test.dart`, `v40_a11y_test.dart`.
+- [x] **v4.0.0 · Качество, тесты, производительность, документация**:
+      fuzz/property-тесты и бенчмарки, покрытие **76.8%** исходного кода без
+      `*.g.dart` (45030/58669) и **87.0%** бизнес-логики (29464/33860) при
+      порогах ≥75%/≥85% (гейт `--min 85 --min-overall 75`), `secret_scan` в CI,
+      SBOM/OSV/dependency_audit, ADR и обновлённые
+      README/PLAN/THREAT_MODEL/BACKUP/DEV_SETUP/E2E_CHECKLIST/UPDATES/
+      WINDOWS_SIGNING/RELAY/PRIVACY_CLOUD.
+- **Честные ограничения v3.10.0–v4.0.0**: Windows Authenticode-подписи
+  EXE/установщика/MSIX требуют `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD`
+  (в CI dry-run); физический E2E Windows↔Android (3+ устройства, Wi-Fi↔LTE,
+  реальные камеры/микрофоны, TURN-хостинг, OEM-прошивки) недоступен в среде —
+  автоматизирован loopback/эмулятором/тестами и зафиксирован в
+  `docs/E2E_CHECKLIST.md`; production-провайдер геозон требует платформенного
+  `GeofenceProvider` (координаты не хранятся в правилах/истории); на Android
+  foreground-типы `camera|microphone` разрешены в манифесте, но запуск
+  отдельной FGS для звонка требует ручной проверки на устройстве; создание
+  passkey в браузерном расширении не выполняется (только assertion; создание —
+  в Vault приложения); Expo/лаунчер-иконка Android не меняется динамически
+  (меняется внутриприложенческий стиль значков); CVV не автозаполняется
+  расширением.
+
 ## Доведение v3.9.0 (28.12.2026): backpressure v2, SFTP known_hosts/парольный IT, защита обновлений, OSV/SCA и покрытие
 
 - [x] **Backpressure-окно v2 (п. 1.1)**: опциональная capability `flow: 1` в

@@ -7,14 +7,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:path/path.dart' as p;
 
+import '../../core/crypto/crypto_service.dart';
 import '../../core/database/app_database.dart';
 import '../../core/models/enums.dart';
 import '../../network/transport/protocol.dart';
 import '../../network/transport/secure_connection.dart';
+import 'group_key_service.dart';
 
 /// Ошибка LAN-чата.
 class ChatException implements Exception {
@@ -158,12 +161,41 @@ class LanChatService {
     required AppDatabase db,
     required String localName,
     DateTime Function()? clock,
+    CryptoService? crypto,
+    GroupKeyService? groupKeys,
   }) : _db = db,
        _localName = localName,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _groupKeys =
+           groupKeys ??
+           (crypto != null
+               ? GroupKeyService(
+                   db: db,
+                   crypto: crypto,
+                   clock: clock ?? DateTime.now,
+                 )
+               : null);
 
   /// Максимальная длина текста сообщения при редактировании (символов).
   static const int maxEditLength = 8000;
+
+  /// Максимальный размер вложения/видеосообщения (байт).
+  static const int maxAttachmentBytes = 200 * 1024 * 1024;
+
+  /// Максимальное число значений волны голосового/видеосообщения.
+  static const int maxWaveformSamples = 256;
+
+  /// Максимальная длительность голосового/видеосообщения (мс).
+  static const int maxMediaDurationMs = 24 * 60 * 60 * 1000;
+
+  /// Максимальная длина MIME-типа медиавложения.
+  static const int maxMediaMimeLength = 128;
+
+  /// Текст-заглушка для мягко удалённого сообщения.
+  static const String deletedMessagePlaceholder = 'Сообщение удалено';
+
+  /// Максимальная глубина ветки (вложенные ветки запрещены).
+  static const int maxThreadDepth = 1;
 
   /// Максимальная длина названия группы (символов).
   static const int maxGroupNameLength = 80;
@@ -183,7 +215,11 @@ class LanChatService {
   final AppDatabase _db;
   final String _localName;
   final DateTime Function() _clock;
+  final GroupKeyService? _groupKeys;
   final Random _random = Random.secure();
+
+  /// Сервис шифрованных групповых ключей (если передан crypto/groupKeys).
+  GroupKeyService? get groupKeys => _groupKeys;
 
   final StreamController<ChatMessageRow> _eventsController =
       StreamController<ChatMessageRow>.broadcast();
@@ -440,6 +476,9 @@ class LanChatService {
     }
     groups[index] = updated;
     await _saveGroups(groups);
+    if (membersChanged) {
+      await _rotateGroupKeysIfPresent(updated.id, updated.memberIds);
+    }
     if (renamed || membersChanged) {
       final now = _clock().toUtc();
       final messages = _buildGroupChangeMessages(
@@ -675,6 +714,9 @@ class LanChatService {
     }
     groups[index] = updated;
     await _saveGroups(groups);
+    if (membersChanged) {
+      await _rotateGroupKeysIfPresent(updated.id, updated.memberIds);
+    }
     if (removedIds.isNotEmpty) {
       _clearTypingForMembers(removedIds);
     }
@@ -728,6 +770,7 @@ class LanChatService {
       groups.removeAt(index);
       await _saveGroups(groups);
       await _db.deleteGroupChatMessages(existing.id);
+      await _db.deleteChatGroupKeyEnvelopes(existing.id);
       _clearGroupTyping(existing.id, existing);
       return;
     }
@@ -744,6 +787,7 @@ class LanChatService {
       createdAt: existing.createdAt,
     );
     await _saveGroups(groups);
+    await _rotateGroupKeysIfPresent(existing.id, remainingIds);
     final message = _buildSystemMessage(
       groupId: existing.id,
       body: 'Участник покинул группу: $displayName',
@@ -800,7 +844,27 @@ class LanChatService {
     groups.removeWhere((group) => group.id == id);
     await _saveGroups(groups);
     await _db.deleteGroupChatMessages(id);
+    await _db.deleteChatGroupKeyEnvelopes(id);
     _clearGroupTyping(id, removed);
+  }
+
+  /// Ротирует ключ группы при изменении состава, если ключи уже созданы.
+  Future<void> _rotateGroupKeysIfPresent(
+    String groupId,
+    List<String> memberIds,
+  ) async {
+    final keys = _groupKeys;
+    if (keys == null) {
+      return;
+    }
+    try {
+      if (await keys.hasGroupKeys(groupId)) {
+        await keys.rotateGroupKey(groupId, memberIds);
+      }
+    } on GroupKeyException {
+      // Ошибка ротации не должна ломать обновление состава группы; статус
+      // ключей можно повторить через rotateGroupKey/UI.
+    }
   }
 
   bool _sameStringMap(Map<String, String> a, Map<String, String> b) {
@@ -839,6 +903,11 @@ class LanChatService {
       groupId: groupId,
       isPinned: false,
       pinnedAt: null,
+      threadRootId: '',
+      deletedAt: null,
+      deletedBy: '',
+      waveformJson: '[]',
+      mediaMime: '',
     );
   }
 
@@ -1133,6 +1202,9 @@ class LanChatService {
     String kind = 'text',
     int voiceDurationMs = 0,
     String groupId = '',
+    String threadRootId = '',
+    String waveformJson = '[]',
+    String mediaMime = '',
   }) {
     return ChatMessageRow(
       id: id,
@@ -1153,6 +1225,11 @@ class LanChatService {
       groupId: groupId,
       isPinned: false,
       pinnedAt: null,
+      threadRootId: threadRootId,
+      deletedAt: null,
+      deletedBy: '',
+      waveformJson: waveformJson.isEmpty ? '[]' : waveformJson,
+      mediaMime: mediaMime,
     );
   }
 
@@ -1176,6 +1253,11 @@ class LanChatService {
       groupId: Value(message.groupId),
       isPinned: Value(message.isPinned),
       pinnedAt: Value(message.pinnedAt),
+      threadRootId: Value(message.threadRootId),
+      deletedAt: Value(message.deletedAt),
+      deletedBy: Value(message.deletedBy),
+      waveformJson: Value(message.waveformJson),
+      mediaMime: Value(message.mediaMime),
     );
   }
 
@@ -1203,7 +1285,14 @@ class LanChatService {
     String groupName = '',
     List<String> groupMemberIds = const <String>[],
     Map<String, String> groupMemberNames = const <String, String>{},
+    String threadRootId = '',
+    String waveformJson = '[]',
+    String mediaMime = '',
   }) {
+    List<double>? waveform;
+    if (waveformJson.trim().isNotEmpty && waveformJson.trim() != '[]') {
+      waveform = decodeWaveformJson(waveformJson);
+    }
     return <String, dynamic>{
       'id': id,
       'senderName': _localName,
@@ -1215,6 +1304,9 @@ class LanChatService {
       if (replyPreview.isNotEmpty) 'replyPreview': replyPreview,
       if (kind != 'text') 'kind': kind,
       if (voiceDurationMs > 0) 'voiceDurationMs': voiceDurationMs,
+      if (threadRootId.isNotEmpty) 'threadRootId': threadRootId,
+      if (waveform != null && waveform.isNotEmpty) 'waveform': waveform,
+      if (mediaMime.isNotEmpty) 'mediaMime': mediaMime,
       if (groupId.isNotEmpty) 'groupId': groupId,
       if (groupId.isNotEmpty) 'groupName': groupName,
       if (groupId.isNotEmpty) 'groupMemberIds': groupMemberIds,
@@ -1234,6 +1326,399 @@ class LanChatService {
     return null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Chat 3.0: волна, MIME, ветки и история
+  // ---------------------------------------------------------------------------
+
+  /// Нормализует амплитуды волны в диапазон 0..1 и ограничивает длину
+  /// [maxSamples] (усреднением по корзинам).
+  static List<double> normalizeWaveform(
+    Iterable<num> values, {
+    int maxSamples = maxWaveformSamples,
+  }) {
+    final limit = maxSamples.clamp(1, maxWaveformSamples);
+    final clamped = <double>[];
+    for (final value in values) {
+      final number = value.toDouble();
+      if (!number.isFinite) {
+        clamped.add(0);
+      } else {
+        clamped.add(number.clamp(0.0, 1.0).toDouble());
+      }
+    }
+    if (clamped.isEmpty) {
+      return const <double>[];
+    }
+    if (clamped.length <= limit) {
+      return clamped
+          .map((value) => double.parse(value.toStringAsFixed(4)))
+          .toList(growable: false);
+    }
+    final result = <double>[];
+    for (var i = 0; i < limit; i++) {
+      final start = (i * clamped.length / limit).floor();
+      final end = (((i + 1) * clamped.length / limit).ceil()).clamp(
+        start + 1,
+        clamped.length,
+      );
+      var sum = 0.0;
+      for (var j = start; j < end; j++) {
+        sum += clamped[j];
+      }
+      final average = sum / (end - start);
+      result.add(double.parse(average.toStringAsFixed(4)));
+    }
+    return result;
+  }
+
+  /// Сериализует нормализованную волну в JSON-массив.
+  static String encodeWaveform(Iterable<num> values) {
+    final normalized = normalizeWaveform(values);
+    return jsonEncode(
+      normalized
+          .map((value) => double.parse(value.toStringAsFixed(4)))
+          .toList(),
+    );
+  }
+
+  /// Строго разбирает JSON-массив волны (0..1, не более 256 значений).
+  static List<double> decodeWaveformJson(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return const <double>[];
+    }
+    Object? decoded;
+    try {
+      decoded = jsonDecode(trimmed);
+    } catch (_) {
+      throw const ChatException('Некорректная волна медиасообщения');
+    }
+    if (decoded is! List || decoded.length > maxWaveformSamples) {
+      throw const ChatException('Некорректная волна медиасообщения');
+    }
+    final result = <double>[];
+    for (final item in decoded) {
+      if (item is! num) {
+        throw const ChatException('Некорректная волна медиасообщения');
+      }
+      final value = item.toDouble();
+      if (!value.isFinite || value < 0 || value > 1) {
+        throw const ChatException('Некорректная волна медиасообщения');
+      }
+      result.add(double.parse(value.toStringAsFixed(4)));
+    }
+    return result;
+  }
+
+  String _parseIncomingWaveform(Map<String, dynamic> params) {
+    final rawList = params['waveform'];
+    if (rawList != null) {
+      if (rawList is! List || rawList.length > maxWaveformSamples) {
+        throw const ChatException('Некорректная волна медиасообщения');
+      }
+      final values = <double>[];
+      for (final item in rawList) {
+        if (item is! num) {
+          throw const ChatException('Некорректная волна медиасообщения');
+        }
+        final value = item.toDouble();
+        if (!value.isFinite || value < 0 || value > 1) {
+          throw const ChatException('Некорректная волна медиасообщения');
+        }
+        values.add(value);
+      }
+      return encodeWaveform(values);
+    }
+    final rawJson = params['waveformJson'];
+    if (rawJson is String && rawJson.trim().isNotEmpty) {
+      return encodeWaveform(decodeWaveformJson(rawJson));
+    }
+    return '[]';
+  }
+
+  void _validateIncomingMedia({
+    required String kind,
+    required String attachmentName,
+    required int attachmentSize,
+    required int voiceDurationMs,
+    required String mediaMime,
+  }) {
+    if (attachmentSize < 0 || attachmentSize > maxAttachmentBytes) {
+      throw const ChatException('Некорректный размер вложения LAN-чата');
+    }
+    if (voiceDurationMs < 0 || voiceDurationMs > maxMediaDurationMs) {
+      throw const ChatException('Некорректная длительность медиасообщения');
+    }
+    if (kind == 'video' && attachmentName.isEmpty) {
+      throw const ChatException('Видеосообщение без вложения');
+    }
+    if (mediaMime.isNotEmpty) {
+      if (mediaMime.length > maxMediaMimeLength ||
+          !_mediaMimePattern.hasMatch(mediaMime)) {
+        throw const ChatException('Некорректный MIME-тип медиасообщения');
+      }
+      if (kind == 'video' && !mediaMime.startsWith('video/')) {
+        throw const ChatException('Некорректный MIME-тип видеосообщения');
+      }
+    }
+  }
+
+  static final RegExp _mediaMimePattern = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}$',
+  );
+
+  /// Разрешает MIME-тип: переданный аргумент или вывод из расширения файла.
+  static String resolveMediaMime(
+    String raw, {
+    required String fileName,
+    String kind = '',
+  }) {
+    final provided = raw.trim().toLowerCase();
+    if (provided.isNotEmpty) {
+      if (provided.length > maxMediaMimeLength ||
+          !_mediaMimePattern.hasMatch(provided)) {
+        throw const ChatException('Некорректный MIME-тип медиасообщения');
+      }
+      return provided;
+    }
+    return inferMediaMime(fileName, kind: kind);
+  }
+
+  /// Определяет MIME-тип по расширению файла.
+  static String inferMediaMime(String fileName, {String kind = ''}) {
+    final extension = p.extension(fileName.trim()).toLowerCase();
+    const audioMap = <String, String>{
+      '.wav': 'audio/wav',
+      '.wave': 'audio/wav',
+      '.m4a': 'audio/mp4',
+      '.aac': 'audio/aac',
+      '.mp3': 'audio/mpeg',
+      '.ogg': 'audio/ogg',
+      '.oga': 'audio/ogg',
+      '.opus': 'audio/opus',
+      '.webm': 'audio/webm',
+      '.flac': 'audio/flac',
+      '.amr': 'audio/amr',
+      '.3gp': 'audio/3gpp',
+    };
+    const videoMap = <String, String>{
+      '.mp4': 'video/mp4',
+      '.m4v': 'video/x-m4v',
+      '.mov': 'video/quicktime',
+      '.webm': 'video/webm',
+      '.mkv': 'video/x-matroska',
+      '.avi': 'video/x-msvideo',
+      '.wmv': 'video/x-ms-wmv',
+      '.3gp': 'video/3gpp',
+      '.mpg': 'video/mpeg',
+      '.mpeg': 'video/mpeg',
+      '.flv': 'video/x-flv',
+    };
+    const imageMap = <String, String>{
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.gif': 'image/gif',
+      '.webp': 'image/webp',
+      '.bmp': 'image/bmp',
+      '.heic': 'image/heic',
+      '.heif': 'image/heif',
+      '.tif': 'image/tiff',
+      '.tiff': 'image/tiff',
+    };
+    if (kind == 'voice' || kind == 'video') {
+      if (kind == 'video') {
+        final video = videoMap[extension];
+        if (video != null) {
+          return video;
+        }
+      }
+      final audio = audioMap[extension];
+      if (audio != null) {
+        return audio;
+      }
+      if (kind == 'video') {
+        final video = videoMap[extension];
+        if (video != null) {
+          return video;
+        }
+      }
+    }
+    return videoMap[extension] ??
+        audioMap[extension] ??
+        imageMap[extension] ??
+        '';
+  }
+
+  /// Вычисляет нормализованную волну из WAV/PCM16-байтов. Для иных форматов
+  /// возвращает пустой список.
+  static List<double> parseWavWaveform(
+    Uint8List bytes, {
+    int maxSamples = maxWaveformSamples,
+  }) {
+    if (bytes.length < 44) {
+      return const <double>[];
+    }
+    bool ascii(int offset, String text) {
+      if (offset + text.length > bytes.length) {
+        return false;
+      }
+      for (var i = 0; i < text.length; i++) {
+        if (bytes[offset + i] != text.codeUnitAt(i)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    if (!ascii(0, 'RIFF') || !ascii(8, 'WAVE')) {
+      return const <double>[];
+    }
+    final data = ByteData.sublistView(bytes);
+    int? audioFormat;
+    int? channels;
+    int? bitsPerSample;
+    int? dataOffset;
+    int? dataLength;
+    var offset = 12;
+    while (offset + 8 <= bytes.length) {
+      final chunkSize = data.getUint32(offset + 4, Endian.little);
+      final payloadStart = offset + 8;
+      if (ascii(offset, 'fmt ') &&
+          chunkSize >= 16 &&
+          payloadStart + 16 <= bytes.length) {
+        audioFormat = data.getUint16(payloadStart, Endian.little);
+        channels = data.getUint16(payloadStart + 2, Endian.little);
+        bitsPerSample = data.getUint16(payloadStart + 14, Endian.little);
+      } else if (ascii(offset, 'data')) {
+        dataOffset = payloadStart;
+        final available = bytes.length - payloadStart;
+        dataLength = chunkSize <= available ? chunkSize : available;
+        break;
+      }
+      final next = payloadStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+      if (next <= offset) {
+        break;
+      }
+      offset = next;
+    }
+    if (audioFormat != 1 ||
+        bitsPerSample != 16 ||
+        (channels ?? 0) < 1 ||
+        dataOffset == null ||
+        (dataLength ?? 0) < 2) {
+      return const <double>[];
+    }
+    final usableLength = dataLength! - (dataLength % 2);
+    final sampleCount = usableLength ~/ 2;
+    if (sampleCount <= 0) {
+      return const <double>[];
+    }
+    final bucketCount = min(
+      maxSamples.clamp(1, maxWaveformSamples),
+      sampleCount,
+    );
+    final rms = <double>[];
+    for (var bucket = 0; bucket < bucketCount; bucket++) {
+      final startSample = (bucket * sampleCount / bucketCount).floor();
+      final endSample = (((bucket + 1) * sampleCount / bucketCount).ceil())
+          .clamp(startSample + 1, sampleCount);
+      var sumSquares = 0.0;
+      for (var i = startSample; i < endSample; i++) {
+        final sample = data.getInt16(dataOffset + i * 2, Endian.little);
+        final normalized = sample / 32768.0;
+        sumSquares += normalized * normalized;
+      }
+      final count = endSample - startSample;
+      rms.add(sqrt(sumSquares / count));
+    }
+    var peak = 0.0;
+    for (final value in rms) {
+      if (value > peak) {
+        peak = value;
+      }
+    }
+    if (peak <= 0) {
+      return List<double>.filled(bucketCount, 0.0, growable: false);
+    }
+    final result = <double>[];
+    for (final value in rms) {
+      final normalized = (value / peak).clamp(0.0, 1.0);
+      result.add(double.parse(normalized.toStringAsFixed(4)));
+    }
+    return result;
+  }
+
+  /// Извлекает волну из локального аудиофайла (WAV/PCM16); для остальных
+  /// форматов возвращает пустой список.
+  static Future<List<double>> extractWaveformFromMediaFile(
+    String localPath, {
+    int maxSamples = maxWaveformSamples,
+  }) async {
+    try {
+      final file = File(localPath);
+      if (!await file.exists()) {
+        return const <double>[];
+      }
+      final length = await file.length();
+      if (length < 44 || length > 64 * 1024 * 1024) {
+        return const <double>[];
+      }
+      final bytes = await file.readAsBytes();
+      return parseWavWaveform(bytes, maxSamples: maxSamples);
+    } catch (_) {
+      return const <double>[];
+    }
+  }
+
+  /// Проверяет корневое сообщение ветки для отправки.
+  Future<String> _validateThreadRootId(
+    String raw, {
+    required String groupId,
+  }) async {
+    final rootId = raw.trim();
+    if (rootId.isEmpty) {
+      return '';
+    }
+    if (rootId.length > 512) {
+      throw const ChatException('Некорректный корень ветки');
+    }
+    final root = await _db.getChatMessage(rootId);
+    if (root == null) {
+      throw const ChatException('Корневое сообщение ветки не найдено');
+    }
+    if (root.groupId != groupId) {
+      throw const ChatException('Корневое сообщение ветки из другой беседы');
+    }
+    if (root.threadRootId.isNotEmpty) {
+      throw const ChatException('Вложенные ветки не поддерживаются');
+    }
+    return rootId;
+  }
+
+  Future<void> _validateIncomingThreadRoot({
+    required String messageId,
+    required String threadRootId,
+    required String groupId,
+  }) async {
+    if (threadRootId.isEmpty) {
+      return;
+    }
+    if (threadRootId == messageId) {
+      throw const ChatException('Сообщение не может быть корнем самого себя');
+    }
+    final root = await _db.getChatMessage(threadRootId);
+    if (root == null) {
+      throw const ChatException('Корневое сообщение ветки не найдено');
+    }
+    if (root.groupId != groupId) {
+      throw const ChatException('Корневое сообщение ветки из другой беседы');
+    }
+    if (root.threadRootId.isNotEmpty) {
+      throw const ChatException('Вложенные ветки не поддерживаются');
+    }
+  }
+
   /// Отправляет текстовое сообщение. Если соединения нет или отправка не
   /// удалась, сообщение сохраняется в очереди (`status == 'pending'`) и будет
   /// отправлено автоматически при следующем подключении к партнёру.
@@ -1242,21 +1727,28 @@ class LanChatService {
     String replyToId = '',
     String replyPreview = '',
     String groupId = '',
+    String threadRootId = '',
   }) async {
     final body = text.trim();
     if (body.isEmpty) {
       throw const ChatException('Введите текст сообщения');
     }
+    final normalizedGroupId = groupId.trim();
+    final rootId = await _validateThreadRootId(
+      threadRootId,
+      groupId: normalizedGroupId,
+    );
     final id = _newId();
     final now = _clock().toUtc();
-    if (groupId.isNotEmpty) {
+    if (normalizedGroupId.isNotEmpty) {
       return _sendGroupText(
         id: id,
-        groupId: groupId,
+        groupId: normalizedGroupId,
         body: body,
         sentAt: now,
         replyToId: replyToId,
         replyPreview: replyPreview,
+        threadRootId: rootId,
       );
     }
     final connection = await _connectionOrNull();
@@ -1270,6 +1762,7 @@ class LanChatService {
             sentAt: now,
             replyToId: replyToId,
             replyPreview: replyPreview,
+            threadRootId: rootId,
           ),
           timeout: const Duration(seconds: 12),
         );
@@ -1281,6 +1774,7 @@ class LanChatService {
           status: 'sent',
           replyToId: replyToId,
           replyPreview: replyPreview,
+          threadRootId: rootId,
         );
         await _persist(message);
         _emitMessage(message);
@@ -1304,6 +1798,7 @@ class LanChatService {
       status: 'pending',
       replyToId: replyToId,
       replyPreview: replyPreview,
+      threadRootId: rootId,
     );
     await _persist(pending);
     _emitMessage(pending);
@@ -1323,6 +1818,7 @@ class LanChatService {
     required DateTime sentAt,
     String replyToId = '',
     String replyPreview = '',
+    String threadRootId = '',
   }) async {
     final group = await _groupById(groupId);
     final connections = group == null
@@ -1339,6 +1835,7 @@ class LanChatService {
             sentAt: sentAt,
             replyToId: replyToId,
             replyPreview: replyPreview,
+            threadRootId: threadRootId,
             groupId: groupId,
             groupName: group?.name ?? '',
             groupMemberIds: group?.memberIds ?? const <String>[],
@@ -1360,6 +1857,7 @@ class LanChatService {
       replyToId: replyToId,
       replyPreview: replyPreview,
       groupId: groupId,
+      threadRootId: threadRootId,
     );
     await _persist(message);
     _emitMessage(message);
@@ -1381,25 +1879,45 @@ class LanChatService {
     String groupId = '',
     String kind = 'file',
     int voiceDurationMs = 0,
+    String threadRootId = '',
+    String mediaMime = '',
+    String waveformJson = '[]',
   }) async {
+    if (voiceDurationMs < 0 || voiceDurationMs > maxMediaDurationMs) {
+      throw const ChatException('Некорректная длительность медиасообщения');
+    }
+    final normalizedWaveform = waveformJson.trim().isEmpty
+        ? '[]'
+        : encodeWaveform(decodeWaveformJson(waveformJson));
     final file = File(localPath);
     if (!await file.exists()) {
       throw ChatException('Файл не найден: $localPath');
     }
     final size = await file.length();
-    if (size > 200 * 1024 * 1024) {
+    if (size > maxAttachmentBytes) {
       throw const ChatException(
         'Вложение больше 200 МБ — используйте удалённый проводник',
       );
     }
     final fileName = p.basename(localPath);
+    final normalizedKind = kind.trim().isEmpty ? 'file' : kind.trim();
+    final resolvedMime = resolveMediaMime(
+      mediaMime,
+      fileName: fileName,
+      kind: normalizedKind,
+    );
+    final normalizedGroupId = groupId.trim();
+    final rootId = await _validateThreadRootId(
+      threadRootId,
+      groupId: normalizedGroupId,
+    );
     final body = caption.trim();
     final id = _newId();
     final now = _clock().toUtc();
-    if (groupId.isNotEmpty) {
+    if (normalizedGroupId.isNotEmpty) {
       return _sendGroupAttachment(
         id: id,
-        groupId: groupId,
+        groupId: normalizedGroupId,
         localPath: localPath,
         fileName: fileName,
         size: size,
@@ -1407,8 +1925,11 @@ class LanChatService {
         sentAt: now,
         replyToId: replyToId,
         replyPreview: replyPreview,
-        kind: kind,
+        kind: normalizedKind,
         voiceDurationMs: voiceDurationMs,
+        threadRootId: rootId,
+        mediaMime: resolvedMime,
+        waveformJson: normalizedWaveform,
       );
     }
     final connection = await _connectionOrNull();
@@ -1424,8 +1945,11 @@ class LanChatService {
         attachmentSize: size,
         replyToId: replyToId,
         replyPreview: replyPreview,
-        kind: kind,
+        kind: normalizedKind,
         voiceDurationMs: voiceDurationMs,
+        threadRootId: rootId,
+        waveformJson: normalizedWaveform,
+        mediaMime: resolvedMime,
       );
       await _persist(pending);
       _emitMessage(pending);
@@ -1443,8 +1967,11 @@ class LanChatService {
           attachmentSize: size,
           replyToId: replyToId,
           replyPreview: replyPreview,
-          kind: kind,
+          kind: normalizedKind,
           voiceDurationMs: voiceDurationMs,
+          threadRootId: rootId,
+          waveformJson: normalizedWaveform,
+          mediaMime: resolvedMime,
         ),
         timeout: const Duration(seconds: 12),
       );
@@ -1465,16 +1992,21 @@ class LanChatService {
         attachmentSize: size,
         replyToId: replyToId,
         replyPreview: replyPreview,
-        kind: kind,
+        kind: normalizedKind,
         voiceDurationMs: voiceDurationMs,
+        threadRootId: rootId,
+        waveformJson: normalizedWaveform,
+        mediaMime: resolvedMime,
       );
       await _persist(message);
       _emitMessage(message);
       await _log(
         fileName: fileName,
         direction: 'chat',
-        message: kind == 'voice'
+        message: normalizedKind == 'voice'
             ? 'Голосовое сообщение отправлено в LAN-чат ($size байт).'
+            : normalizedKind == 'video'
+            ? 'Видеосообщение отправлено в LAN-чат ($size байт).'
             : 'Вложение отправлено в LAN-чат ($size байт).',
       );
       return message;
@@ -1494,8 +2026,11 @@ class LanChatService {
         attachmentSize: size,
         replyToId: replyToId,
         replyPreview: replyPreview,
-        kind: kind,
+        kind: normalizedKind,
         voiceDurationMs: voiceDurationMs,
+        threadRootId: rootId,
+        waveformJson: normalizedWaveform,
+        mediaMime: resolvedMime,
       );
       await _persist(message);
       _emitMessage(message);
@@ -1510,14 +2045,34 @@ class LanChatService {
     }
   }
 
-  /// Отправляет голосовое сообщение (аудиофайл + длительность).
+  /// Отправляет голосовое сообщение (аудиофайл + длительность + волна).
+  ///
+  /// [waveform] — готовые нормализованные амплитуды 0..1; [waveformJson] —
+  /// JSON-массив; если не переданы, волна вычисляется из WAV/PCM16-файла.
   Future<ChatMessageRow> sendVoice(
     String localPath, {
     required int durationMs,
     String groupId = '',
     String replyToId = '',
     String replyPreview = '',
-  }) {
+    String threadRootId = '',
+    String? mimeType,
+    List<double>? waveform,
+    String? waveformJson,
+  }) async {
+    List<double> values;
+    if (waveformJson != null && waveformJson.trim().isNotEmpty) {
+      values = normalizeWaveform(decodeWaveformJson(waveformJson));
+    } else if (waveform != null) {
+      values = normalizeWaveform(waveform);
+    } else {
+      values = await extractWaveformFromMediaFile(localPath);
+    }
+    final resolvedMime = resolveMediaMime(
+      mimeType ?? '',
+      fileName: p.basename(localPath),
+      kind: 'voice',
+    );
     return sendAttachment(
       localPath,
       groupId: groupId,
@@ -1525,6 +2080,45 @@ class LanChatService {
       voiceDurationMs: durationMs,
       replyToId: replyToId,
       replyPreview: replyPreview,
+      threadRootId: threadRootId,
+      mediaMime: resolvedMime,
+      waveformJson: encodeWaveform(values),
+    );
+  }
+
+  /// Отправляет видеосообщение (E2EE-загрузка через загрузчик вложений).
+  Future<ChatMessageRow> sendVideoMessage(
+    String localPath, {
+    int durationMs = 0,
+    String mimeType = '',
+    String caption = '',
+    String groupId = '',
+    String replyToId = '',
+    String replyPreview = '',
+    String threadRootId = '',
+  }) async {
+    if (durationMs < 0 || durationMs > maxMediaDurationMs) {
+      throw const ChatException('Некорректная длительность видео');
+    }
+    final fileName = p.basename(localPath);
+    final resolvedMime = resolveMediaMime(
+      mimeType,
+      fileName: fileName,
+      kind: 'video',
+    );
+    if (resolvedMime.isNotEmpty && !resolvedMime.startsWith('video/')) {
+      throw const ChatException('Некорректный MIME-тип видеосообщения');
+    }
+    return sendAttachment(
+      localPath,
+      caption: caption,
+      groupId: groupId,
+      kind: 'video',
+      voiceDurationMs: durationMs,
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      threadRootId: threadRootId,
+      mediaMime: resolvedMime,
     );
   }
 
@@ -1584,7 +2178,7 @@ class LanChatService {
     }
     String two(int value) => value.toString().padLeft(2, '0');
     for (final message in sorted) {
-      if (message.kind == 'system') {
+      if (message.kind == 'system' && message.deletedAt == null) {
         buffer.writeln('— ${message.body} —');
         continue;
       }
@@ -1596,6 +2190,11 @@ class LanChatService {
           ? message.senderName.trim()
           : (message.outgoing ? 'Вы' : 'Собеседник');
       final line = StringBuffer('[$stamp] $sender:');
+      if (message.deletedAt != null) {
+        line.write(' $deletedMessagePlaceholder');
+        buffer.writeln(line.toString());
+        continue;
+      }
       final body = message.body.trim();
       if (body.isNotEmpty) {
         line.write(' $body');
@@ -1603,6 +2202,11 @@ class LanChatService {
       if (message.kind == 'voice') {
         final seconds = (message.voiceDurationMs / 1000).round();
         line.write(' [голосовое, $seconds с]');
+      } else if (message.kind == 'video' && message.attachmentName.isNotEmpty) {
+        line.write(
+          ' [видео: ${message.attachmentName}, '
+          '${_formatTranscriptSize(message.attachmentSize)}]',
+        );
       } else if (message.attachmentName.isNotEmpty) {
         line.write(
           ' [вложение: ${message.attachmentName}, '
@@ -1641,6 +2245,9 @@ class LanChatService {
     String replyPreview = '',
     String kind = 'file',
     int voiceDurationMs = 0,
+    String threadRootId = '',
+    String mediaMime = '',
+    String waveformJson = '[]',
   }) async {
     final group = await _groupById(groupId);
     final connections = group == null
@@ -1662,6 +2269,9 @@ class LanChatService {
             replyPreview: replyPreview,
             kind: kind,
             voiceDurationMs: voiceDurationMs,
+            threadRootId: threadRootId,
+            waveformJson: waveformJson,
+            mediaMime: mediaMime,
             groupId: groupId,
             groupName: group?.name ?? '',
             groupMemberIds: group?.memberIds ?? const <String>[],
@@ -1691,6 +2301,9 @@ class LanChatService {
       kind: kind,
       voiceDurationMs: voiceDurationMs,
       groupId: groupId,
+      threadRootId: threadRootId,
+      waveformJson: waveformJson,
+      mediaMime: mediaMime,
     );
     await _persist(message);
     _emitMessage(message);
@@ -1751,6 +2364,9 @@ class LanChatService {
                 replyPreview: message.replyPreview,
                 kind: message.kind,
                 voiceDurationMs: message.voiceDurationMs,
+                threadRootId: message.threadRootId,
+                waveformJson: message.waveformJson,
+                mediaMime: message.mediaMime,
               ),
               timeout: const Duration(seconds: 12),
             );
@@ -1778,6 +2394,7 @@ class LanChatService {
                 sentAt: message.sentAt,
                 replyToId: message.replyToId,
                 replyPreview: message.replyPreview,
+                threadRootId: message.threadRootId,
               ),
               timeout: const Duration(seconds: 12),
             );
@@ -1821,6 +2438,25 @@ class LanChatService {
     if (connections.isEmpty) {
       return;
     }
+    var wireBody = message.body;
+    if (message.kind == 'group_encrypted') {
+      final keys = _groupKeys;
+      if (keys == null) {
+        await _db.setChatMessageStatus(message.id, 'failed');
+        return;
+      }
+      try {
+        final content = await keys.encryptTextForGroup(
+          message.groupId,
+          message.body,
+          messageId: message.id,
+        );
+        wireBody = content.encode();
+      } on GroupKeyException {
+        await _db.setChatMessageStatus(message.id, 'failed');
+        return;
+      }
+    }
     var delivered = 0;
     for (final connection in connections) {
       try {
@@ -1828,7 +2464,7 @@ class LanChatService {
           'chat_push',
           params: _pushParams(
             id: message.id,
-            body: message.body,
+            body: wireBody,
             sentAt: message.sentAt,
             attachmentName: message.attachmentName,
             attachmentSize: message.attachmentSize,
@@ -1836,6 +2472,9 @@ class LanChatService {
             replyPreview: message.replyPreview,
             kind: message.kind,
             voiceDurationMs: message.voiceDurationMs,
+            threadRootId: message.threadRootId,
+            waveformJson: message.waveformJson,
+            mediaMime: message.mediaMime,
             groupId: message.groupId,
             groupName: group.name,
             groupMemberIds: group.memberIds,
@@ -1876,12 +2515,9 @@ class LanChatService {
     SecureConnection connection,
     Map<String, dynamic> params,
   ) async {
-    final body = '${params['body'] ?? ''}'.trim();
+    var body = '${params['body'] ?? ''}'.trim();
     final attachmentName = '${params['attachmentName'] ?? ''}'.trim();
     final attachmentSize = (params['attachmentSize'] as num?)?.toInt() ?? 0;
-    if (body.isEmpty && attachmentName.isEmpty) {
-      throw const ChatException('Пустое сообщение LAN-чата');
-    }
     final rawId = '${params['id'] ?? ''}'.trim();
     final id = rawId.isEmpty ? _newId() : rawId;
     final sender = '${params['senderName'] ?? ''}'.trim();
@@ -1894,10 +2530,57 @@ class LanChatService {
         : _clock().toUtc();
     final groupId = '${params['groupId'] ?? ''}'.trim();
     final kindRaw = '${params['kind'] ?? ''}'.trim();
+    if (kindRaw.length > 32) {
+      throw const ChatException('Некорректный тип сообщения LAN-чата');
+    }
     final kind = kindRaw.isEmpty ? 'text' : kindRaw;
     final replyToId = '${params['replyToId'] ?? ''}'.trim();
     final replyPreview = '${params['replyPreview'] ?? ''}'.trim();
     final voiceDurationMs = (params['voiceDurationMs'] as num?)?.toInt() ?? 0;
+    final threadRootId = '${params['threadRootId'] ?? ''}'.trim();
+    final mediaMime = '${params['mediaMime'] ?? ''}'.trim();
+    final waveformJson = _parseIncomingWaveform(params);
+    _validateIncomingMedia(
+      kind: kind,
+      attachmentName: attachmentName,
+      attachmentSize: attachmentSize,
+      voiceDurationMs: voiceDurationMs,
+      mediaMime: mediaMime,
+    );
+    if (kind == 'group_encrypted') {
+      if (groupId.isEmpty) {
+        throw const ChatException(
+          'Зашифрованное групповое сообщение без группы',
+        );
+      }
+      final keys = _groupKeys;
+      if (keys == null) {
+        throw const ChatException('Сервис групповых ключей недоступен');
+      }
+      final content = GroupEncryptedContent.decode(body);
+      try {
+        final clear = await keys.decryptFromGroup(
+          groupId,
+          content,
+          messageId: id,
+        );
+        body = utf8.decode(clear).trim();
+      } on GroupKeyException catch (error) {
+        throw ChatException(
+          'Не удалось расшифровать сообщение группы: ${error.message}',
+        );
+      } catch (_) {
+        throw const ChatException('Не удалось расшифровать сообщение группы');
+      }
+    }
+    if (body.isEmpty && attachmentName.isEmpty) {
+      throw const ChatException('Пустое сообщение LAN-чата');
+    }
+    await _validateIncomingThreadRoot(
+      messageId: id,
+      threadRootId: threadRootId,
+      groupId: groupId,
+    );
     if (groupId.isNotEmpty) {
       await _rememberIncomingGroup(
         groupId: groupId,
@@ -1931,6 +2614,15 @@ class LanChatService {
             existing.attachmentPath.isNotEmpty
         ? existing.attachmentPath
         : '';
+    final resolvedThreadRoot = threadRootId.isNotEmpty
+        ? threadRootId
+        : (existing?.threadRootId ?? '');
+    final resolvedWaveform = waveformJson != '[]'
+        ? waveformJson
+        : (existing?.waveformJson ?? '[]');
+    final resolvedMime = mediaMime.isNotEmpty
+        ? mediaMime
+        : (existing?.mediaMime ?? '');
     final message = ChatMessageRow(
       id: id,
       peerId: connection.remoteDeviceId ?? '',
@@ -1951,6 +2643,11 @@ class LanChatService {
       // Локальное закрепление не перезаписывается входящей синхронизацией.
       isPinned: existing?.isPinned ?? false,
       pinnedAt: existing?.pinnedAt,
+      threadRootId: resolvedThreadRoot,
+      deletedAt: existing?.deletedAt,
+      deletedBy: existing?.deletedBy ?? '',
+      waveformJson: resolvedWaveform,
+      mediaMime: resolvedMime,
     );
     await _db.upsertChatMessage(_toCompanion(message));
     _emitMessage(message);
@@ -2059,6 +2756,9 @@ class LanChatService {
     if (message == null) {
       throw const ChatException('Сообщение не найдено');
     }
+    if (message.deletedAt != null) {
+      throw const ChatException('Сообщение удалено');
+    }
     if (!message.outgoing) {
       throw const ChatException(
         'Редактировать можно только исходящие сообщения',
@@ -2073,22 +2773,19 @@ class LanChatService {
       return message;
     }
     final now = _clock().toUtc();
+    await _recordMessageHistory(
+      messageId: id,
+      action: 'edit',
+      previousBody: message.body,
+      newBody: body,
+      timestamp: now,
+      actorName: _localName,
+    );
     await _db.setChatMessageEdited(id, body, now);
     final updated = await _db.getChatMessage(id);
     final result = updated ?? message;
     _emitMessage(result);
-    final connections = <SecureConnection>[];
-    if (message.groupId.isNotEmpty) {
-      final group = await _groupById(message.groupId);
-      if (group != null) {
-        connections.addAll(await _groupConnections(group));
-      }
-    } else {
-      final connection = await _connectionOrNull();
-      if (connection != null) {
-        connections.add(connection);
-      }
-    }
+    final connections = await _messageConnections(message);
     for (final connection in connections) {
       try {
         await connection.request(
@@ -2097,11 +2794,95 @@ class LanChatService {
             'id': id,
             'body': body,
             'editedAt': now.millisecondsSinceEpoch,
+            'threadRootId': message.threadRootId,
+            'actorName': _localName,
           },
           timeout: const Duration(seconds: 8),
         );
       } catch (_) {
         // Партнёр недоступен — локальная правка уже сохранена.
+      }
+    }
+    return result;
+  }
+
+  /// Восстанавливает предыдущую версию редактированного сообщения.
+  Future<ChatMessageRow> revertMessageEdit(
+    String messageId, {
+    int? historyId,
+  }) async {
+    final message = await _db.getChatMessage(messageId);
+    if (message == null) {
+      throw const ChatException('Сообщение не найдено');
+    }
+    if (message.deletedAt != null) {
+      throw const ChatException('Сообщение удалено');
+    }
+    if (!message.outgoing) {
+      throw const ChatException(
+        'Восстанавливать можно только исходящие сообщения',
+      );
+    }
+    if (message.kind != 'text' || message.attachmentName.isNotEmpty) {
+      throw const ChatException(
+        'Восстанавливать можно только текстовые сообщения',
+      );
+    }
+    final history = await _db.getChatMessageHistory(messageId);
+    ChatMessageHistoryRow? target;
+    for (final entry in history.reversed) {
+      if (entry.action != 'edit') {
+        continue;
+      }
+      if (historyId != null && entry.id != historyId) {
+        continue;
+      }
+      if (entry.previousBody.trim().isEmpty) {
+        continue;
+      }
+      target = entry;
+      break;
+    }
+    if (target == null) {
+      throw const ChatException('Нет предыдущей версии сообщения');
+    }
+    final restored = target.previousBody.trim();
+    if (restored.isEmpty || restored.length > maxEditLength) {
+      throw const ChatException('Некорректная предыдущая версия сообщения');
+    }
+    if (restored == message.body) {
+      return message;
+    }
+    final now = _clock().toUtc();
+    await _recordMessageHistory(
+      messageId: messageId,
+      action: 'revert',
+      previousBody: message.body,
+      newBody: restored,
+      timestamp: now,
+      actorName: _localName,
+    );
+    await _db.setChatMessageEdited(messageId, restored, now);
+    final updated = await _db.getChatMessage(messageId);
+    final result = updated ?? message;
+    _emitMessage(result);
+    final connections = await _messageConnections(message);
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_edit',
+          params: <String, dynamic>{
+            'id': messageId,
+            'body': restored,
+            'editedAt': now.millisecondsSinceEpoch,
+            'threadRootId': message.threadRootId,
+            'actorName': _localName,
+            'action': 'revert',
+          },
+          timeout: const Duration(seconds: 8),
+        );
+      } catch (_) {
+        // Локальное восстановление уже сохранено.
       }
     }
     return result;
@@ -2118,7 +2899,7 @@ class LanChatService {
       return;
     }
     final existing = await _db.getChatMessage(id);
-    if (existing == null || existing.outgoing) {
+    if (existing == null || existing.outgoing || existing.deletedAt != null) {
       return;
     }
     if (!await _isRemoteAllowedForMessage(
@@ -2130,12 +2911,34 @@ class LanChatService {
     if (existing.kind != 'text' || existing.attachmentName.isNotEmpty) {
       return;
     }
+    final threadRootId = '${params['threadRootId'] ?? ''}'.trim();
+    if (threadRootId.isNotEmpty && threadRootId != existing.threadRootId) {
+      return;
+    }
     final rawEditedAt = params['editedAt'];
     var editedAt = rawEditedAt is num && rawEditedAt.toInt() > 0
         ? DateTime.fromMillisecondsSinceEpoch(rawEditedAt.toInt(), isUtc: true)
         : _clock().toUtc();
     if (editedAt.isBefore(existing.sentAt)) {
       editedAt = existing.sentAt;
+    }
+    if (existing.body != body) {
+      final actorRaw = '${params['actorName'] ?? ''}'.trim();
+      final actorName = actorRaw.isNotEmpty
+          ? actorRaw
+          : (existing.senderName.trim().isNotEmpty
+                ? existing.senderName.trim()
+                : (connection.peer?.name ?? 'Собеседник'));
+      await _recordMessageHistory(
+        messageId: id,
+        action: '${params['action'] ?? ''}'.trim() == 'revert'
+            ? 'revert'
+            : 'edit',
+        previousBody: existing.body,
+        newBody: body,
+        timestamp: editedAt,
+        actorName: actorName,
+      );
     }
     await _db.setChatMessageEdited(id, body, editedAt);
     final updated = await _db.getChatMessage(id);
@@ -2201,9 +3004,9 @@ class LanChatService {
     }
   }
 
-  /// Удаляет сообщение локально и (если есть соединение) на сопряжённом устройстве.
-  Future<void> deleteMessage(String id) async {
-    final message = await _db.getChatMessage(id);
+  Future<List<SecureConnection>> _messageConnections(
+    ChatMessageRow? message,
+  ) async {
     final connections = <SecureConnection>[];
     if (message != null && message.groupId.isNotEmpty) {
       final group = await _groupById(message.groupId);
@@ -2216,11 +3019,41 @@ class LanChatService {
         connections.add(connection);
       }
     }
+    return connections;
+  }
+
+  Future<void> _recordMessageHistory({
+    required String messageId,
+    required String action,
+    required String previousBody,
+    required String newBody,
+    required DateTime timestamp,
+    required String actorName,
+  }) async {
+    await _db.addChatMessageHistory(
+      ChatMessageHistoriesCompanion.insert(
+        messageId: messageId,
+        action: action,
+        previousBody: Value(previousBody),
+        newBody: Value(newBody),
+        timestamp: timestamp.toUtc(),
+        actorName: Value(actorName),
+      ),
+    );
+  }
+
+  /// Удаляет сообщение локально и (если есть соединение) на сопряжённом устройстве.
+  Future<void> deleteMessage(String id) async {
+    final message = await _db.getChatMessage(id);
+    final connections = await _messageConnections(message);
     for (final connection in connections) {
       try {
         await connection.request(
           'chat_delete',
-          params: <String, dynamic>{'id': id},
+          params: <String, dynamic>{
+            'id': id,
+            'threadRootId': message?.threadRootId ?? '',
+          },
           timeout: const Duration(seconds: 8),
         );
       } catch (_) {
@@ -2230,7 +3063,57 @@ class LanChatService {
     await _db.deleteChatMessage(id);
   }
 
-  /// Обрабатывает RPC `chat_delete` от партнёра.
+  /// Мягко удаляет сообщение (Chat 3.0): сохраняет запись с `deletedAt`/
+  /// `deletedBy`, пишет историю `delete` и синхронизирует мягкое удаление.
+  /// Удалённый текст скрывается из поиска и экспорта.
+  Future<void> deleteMessageWithHistory(String id, {String? actorName}) async {
+    final message = await _db.getChatMessage(id);
+    if (message == null || message.deletedAt != null) {
+      return;
+    }
+    final now = _clock().toUtc();
+    final actor = (actorName?.trim().isNotEmpty ?? false)
+        ? actorName!.trim()
+        : _localName;
+    await _db.softDeleteChatMessage(id, deletedAt: now, deletedBy: actor);
+    if (message.isPinned) {
+      await _db.setChatMessagePinned(id, false);
+    }
+    await _recordMessageHistory(
+      messageId: id,
+      action: 'delete',
+      previousBody: message.body,
+      newBody: '',
+      timestamp: now,
+      actorName: actor,
+    );
+    final updated = await _db.getChatMessage(id);
+    if (updated != null) {
+      _emitMessage(updated);
+    }
+    final connections = await _messageConnections(message);
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_delete',
+          params: <String, dynamic>{
+            'id': id,
+            'soft': true,
+            'deletedAt': now.millisecondsSinceEpoch,
+            'deletedBy': actor,
+            'threadRootId': message.threadRootId,
+          },
+          timeout: const Duration(seconds: 8),
+        );
+      } catch (_) {
+        // Локальное мягкое удаление уже сохранено.
+      }
+    }
+  }
+
+  /// Обрабатывает RPC `chat_delete` от партнёра. При `soft: true` выполняет
+  /// мягкое удаление с историей (Chat 3.0); без флага — прежнее физическое
+  /// удаление для совместимости.
   Future<void> handleIncomingDelete(
     SecureConnection connection,
     Map<String, dynamic> params,
@@ -2249,7 +3132,163 @@ class LanChatService {
     )) {
       return;
     }
-    await _db.deleteChatMessage(id);
+    final threadRootId = '${params['threadRootId'] ?? ''}'.trim();
+    if (threadRootId.isNotEmpty && threadRootId != existing.threadRootId) {
+      return;
+    }
+    final rawSoft = params['soft'];
+    final soft = rawSoft == true || '$rawSoft' == 'true';
+    if (!soft) {
+      await _db.deleteChatMessage(id);
+      return;
+    }
+    if (existing.deletedAt != null) {
+      return;
+    }
+    final deletedRaw = params['deletedAt'];
+    final deletedAt = deletedRaw is num && deletedRaw.toInt() > 0
+        ? DateTime.fromMillisecondsSinceEpoch(deletedRaw.toInt(), isUtc: true)
+        : _clock().toUtc();
+    final actorRaw = '${params['deletedBy'] ?? ''}'.trim();
+    final actor = actorRaw.isNotEmpty
+        ? actorRaw
+        : (existing.senderName.trim().isNotEmpty
+              ? existing.senderName.trim()
+              : (connection.peer?.name ?? 'Собеседник'));
+    await _db.softDeleteChatMessage(id, deletedAt: deletedAt, deletedBy: actor);
+    if (existing.isPinned) {
+      await _db.setChatMessagePinned(id, false);
+    }
+    await _recordMessageHistory(
+      messageId: id,
+      action: 'delete',
+      previousBody: existing.body,
+      newBody: '',
+      timestamp: deletedAt,
+      actorName: actor,
+    );
+    final updated = await _db.getChatMessage(id);
+    if (updated != null) {
+      _emitMessage(updated);
+    }
+  }
+
+  /// История редактирования/удаления сообщения (по возрастанию времени).
+  Future<List<ChatMessageHistoryRow>> loadMessageHistory(String messageId) {
+    final id = messageId.trim();
+    if (id.isEmpty) {
+      return Future<List<ChatMessageHistoryRow>>.value(
+        const <ChatMessageHistoryRow>[],
+      );
+    }
+    return _db.getChatMessageHistory(id);
+  }
+
+  Map<String, dynamic> _historyRowToJson(ChatMessageHistoryRow row) {
+    return <String, dynamic>{
+      'id': row.id,
+      'messageId': row.messageId,
+      'action': row.action,
+      'previousBody': row.previousBody,
+      'newBody': row.newBody,
+      'timestamp': row.timestamp.toUtc().millisecondsSinceEpoch,
+      'actorName': row.actorName,
+    };
+  }
+
+  /// Обрабатывает RPC `chat_history_request`: возвращает историю сообщения
+  /// (только для сообщения своей беседы/группы) в ответе `entries`.
+  Future<Map<String, dynamic>> handleIncomingHistoryRequest(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) async {
+    final id = '${params['id'] ?? params['messageId'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      return <String, dynamic>{'id': '', 'entries': const <Object>[]};
+    }
+    final existing = await _db.getChatMessage(id);
+    if (existing == null ||
+        !await _isRemoteAllowedForMessage(
+          existing,
+          connection.remoteDeviceId ?? '',
+        )) {
+      return <String, dynamic>{'id': id, 'entries': const <Object>[]};
+    }
+    final rows = await _db.getChatMessageHistory(id);
+    return <String, dynamic>{
+      'id': id,
+      'entries': rows.map(_historyRowToJson).toList(growable: false),
+    };
+  }
+
+  /// Запрашивает историю сообщения у сопряжённых устройств/участников группы
+  /// по RPC `chat_history_request` и возвращает полученные записи.
+  Future<List<ChatMessageHistoryRow>> requestMessageHistory(
+    String messageId, {
+    String? groupId,
+  }) async {
+    final id = messageId.trim();
+    if (id.isEmpty) {
+      return const <ChatMessageHistoryRow>[];
+    }
+    final connections = <SecureConnection>[];
+    final normalizedGroup = groupId?.trim() ?? '';
+    if (normalizedGroup.isNotEmpty) {
+      final group = await _groupById(normalizedGroup);
+      if (group != null) {
+        connections.addAll(await _groupConnections(group));
+      }
+    } else {
+      final direct = await _connectionOrNull();
+      if (direct != null) {
+        connections.add(direct);
+      }
+    }
+    final collected = <ChatMessageHistoryRow>[];
+    for (final connection in connections) {
+      try {
+        final response = await connection.request(
+          'chat_history_request',
+          params: <String, dynamic>{'id': id},
+          timeout: const Duration(seconds: 8),
+        );
+        final entries = response['entries'];
+        if (entries is! List) {
+          continue;
+        }
+        for (final item in entries) {
+          if (item is! Map) {
+            continue;
+          }
+          final map = Map<String, dynamic>.from(item);
+          final timestampRaw = map['timestamp'];
+          final timestamp = timestampRaw is num
+              ? DateTime.fromMillisecondsSinceEpoch(
+                  timestampRaw.toInt(),
+                  isUtc: true,
+                )
+              : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+          final entryId = (map['id'] as num?)?.toInt() ?? 0;
+          collected.add(
+            ChatMessageHistoryRow(
+              id: entryId,
+              messageId: '${map['messageId'] ?? id}',
+              action: '${map['action'] ?? ''}',
+              previousBody: '${map['previousBody'] ?? ''}',
+              newBody: '${map['newBody'] ?? ''}',
+              timestamp: timestamp,
+              actorName: '${map['actorName'] ?? ''}',
+            ),
+          );
+        }
+        if (collected.isNotEmpty) {
+          break;
+        }
+      } catch (_) {
+        // Устройство недоступно или не поддерживает RPC истории.
+      }
+    }
+    return collected;
   }
 
   /// Помечает входящие сообщения прочитанными и отправляет квитанцию `chat_read`.
@@ -2345,7 +3384,65 @@ class LanChatService {
     );
   }
 
+  static const List<String> _chatImageExtensions = <String>[
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.heic',
+    '.heif',
+    '.tif',
+    '.tiff',
+  ];
+
+  static const List<String> _chatVideoExtensions = <String>[
+    '.mp4',
+    '.mov',
+    '.mkv',
+    '.avi',
+    '.webm',
+    '.m4v',
+    '.3gp',
+    '.wmv',
+    '.flv',
+    '.mpg',
+    '.mpeg',
+  ];
+
+  static String _extensionSql(String column, List<String> extensions) {
+    return extensions
+        .map((extension) => "lower($column) LIKE '%$extension'")
+        .join(' OR ');
+  }
+
+  static String _chatLowerSql(String column) {
+    var expression = 'lower($column)';
+    const upper = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯІЇЄҐ';
+    const lower = 'абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґ';
+    for (var i = 0; i < upper.length; i++) {
+      expression = "replace($expression, '${upper[i]}', '${lower[i]}')";
+    }
+    return expression;
+  }
+
+  static final RegExp _cyrillicPattern = RegExp('[\u0400-\u04FF]');
+
+  Future<bool> _hasSoftDeletedMessages() async {
+    final rows = await _db
+        .customSelect(
+          'SELECT 1 AS present FROM chat_messages '
+          'WHERE deleted_at IS NOT NULL LIMIT 1',
+        )
+        .get();
+    return rows.isNotEmpty;
+  }
+
   /// Поиск по всей истории беседы (SQL `LIKE` с экранированием `% _ \`).
+  ///
+  /// Мягко удалённые сообщения (Chat 3.0) в выдачу не попадают; их текст
+  /// также не участвует в результатах поиска.
   Future<ChatMessageListResult> searchMessages(
     String query, {
     String? groupId,
@@ -2360,8 +3457,8 @@ class LanChatService {
     bool withAttachmentsOnly = false,
     int limit = 50,
     ChatMessageCursor? before,
-  }) {
-    return _db.searchChatMessages(
+  }) async {
+    final first = await _db.searchChatMessages(
       query: query,
       groupId: groupId,
       peerId: peerId,
@@ -2376,26 +3473,570 @@ class LanChatService {
       limit: limit,
       before: before,
     );
+    final hasDeletedInResult = first.messages.any(
+      (message) => message.deletedAt != null,
+    );
+    if (!hasDeletedInResult && !await _hasSoftDeletedMessages()) {
+      return first;
+    }
+    // Есть мягко удалённые сообщения: собираем полную выборку без них,
+    // чтобы корректно посчитать totalCount и пагинацию.
+    final all = <ChatMessageRow>[];
+    ChatMessageCursor? cursor;
+    var guard = 0;
+    while (true) {
+      guard++;
+      if (guard > 10000) {
+        break;
+      }
+      final batch = await _db.searchChatMessages(
+        query: query,
+        groupId: groupId,
+        peerId: peerId,
+        personalOnly: personalOnly,
+        kind: kind,
+        senderName: senderName,
+        outgoing: outgoing,
+        from: from,
+        to: to,
+        pinnedOnly: pinnedOnly,
+        withAttachmentsOnly: withAttachmentsOnly,
+        limit: 500,
+        before: cursor,
+      );
+      for (final message in batch.messages) {
+        if (message.deletedAt == null) {
+          all.add(message);
+        }
+      }
+      if (!batch.hasMore || batch.nextCursor == null) {
+        break;
+      }
+      cursor = batch.nextCursor;
+    }
+    final filtered = before == null
+        ? all
+        : all
+              .where(
+                (message) =>
+                    message.sentAt.isBefore(before.sentAt) ||
+                    (message.sentAt == before.sentAt &&
+                        message.id.compareTo(before.id) < 0),
+              )
+              .toList(growable: false);
+    final pageLimit = limit.clamp(1, 500);
+    final hasMore = filtered.length > pageLimit;
+    final page = hasMore
+        ? filtered.sublist(0, pageLimit)
+        : filtered.toList(growable: false);
+    return ChatMessageListResult(
+      messages: page,
+      hasMore: hasMore,
+      totalCount: all.length,
+      nextCursor: hasMore && page.isNotEmpty
+          ? ChatMessageCursor(sentAt: page.last.sentAt, id: page.last.id)
+          : null,
+    );
   }
 
   /// Вложения беседы (новые сверху), фильтр [kind]: `all`/`image`/`video`/
-  /// `file`/`voice`.
+  /// `file`/`voice`, [mediaMime] — точный MIME или префикс `video/*`.
   Future<ChatMessageListResult> loadAttachments({
     String? groupId,
     String? peerId,
     bool personalOnly = false,
     String? kind,
+    String? mediaMime,
+    String query = '',
     int limit = 50,
     ChatMessageCursor? before,
   }) {
-    return _db.getChatAttachments(
+    return _queryAttachments(
+      query: query,
       groupId: groupId,
       peerId: peerId,
       personalOnly: personalOnly,
       kind: kind,
+      mediaMime: mediaMime,
       limit: limit,
       before: before,
     );
+  }
+
+  /// Поиск по вложениям: имя файла, подпись (body) и MIME-тип.
+  Future<ChatMessageListResult> searchAttachments(
+    String query, {
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+    String? kind,
+    String? mediaMime,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) {
+    return _queryAttachments(
+      query: query,
+      groupId: groupId,
+      peerId: peerId,
+      personalOnly: personalOnly,
+      kind: kind,
+      mediaMime: mediaMime,
+      limit: limit,
+      before: before,
+    );
+  }
+
+  Future<ChatMessageListResult> _queryAttachments({
+    String query = '',
+    String? groupId,
+    String? peerId,
+    bool personalOnly = false,
+    String? kind,
+    String? mediaMime,
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) async {
+    final pageLimit = limit.clamp(1, 500);
+    final where = <String>["attachment_name <> ''", 'deleted_at IS NULL'];
+    final vars = <Variable<Object>>[];
+    final group = groupId?.trim() ?? '';
+    if (group.isNotEmpty) {
+      where.add('group_id = ?');
+      vars.add(Variable<String>(group));
+    } else if (personalOnly) {
+      where.add("group_id = ''");
+    }
+    final peer = peerId?.trim() ?? '';
+    if (peer.isNotEmpty) {
+      where.add('peer_id = ?');
+      vars.add(Variable<String>(peer));
+    }
+    final imageSql = _extensionSql('attachment_name', _chatImageExtensions);
+    final videoSql = _extensionSql('attachment_name', _chatVideoExtensions);
+    final filterKind = kind?.trim().toLowerCase() ?? '';
+    switch (filterKind) {
+      case '':
+      case 'all':
+        break;
+      case 'image':
+        where.add("(lower(media_mime) LIKE 'image/%' OR ($imageSql))");
+      case 'video':
+        where.add(
+          "(kind = 'video' OR lower(media_mime) LIKE 'video/%' "
+          "OR (kind <> 'voice' AND ($videoSql)))",
+        );
+      case 'file':
+        where.add(
+          "kind <> 'voice' AND kind <> 'video' "
+          "AND NOT ($imageSql) AND NOT ($videoSql) "
+          "AND (media_mime = '' OR (lower(media_mime) NOT LIKE 'image/%' "
+          "AND lower(media_mime) NOT LIKE 'video/%' "
+          "AND lower(media_mime) NOT LIKE 'audio/%'))",
+        );
+      case 'voice':
+        where.add("kind = 'voice'");
+      default:
+        where.add('kind = ?');
+        vars.add(Variable<String>(filterKind));
+    }
+    final mime = mediaMime?.trim().toLowerCase() ?? '';
+    if (mime.isNotEmpty) {
+      if (mime.endsWith('/*')) {
+        final prefix = mime.substring(0, mime.length - 1);
+        where.add("lower(media_mime) LIKE ? ESCAPE '\\'");
+        vars.add(Variable<String>('${AppDatabase.escapeChatLike(prefix)}%'));
+      } else {
+        where.add('lower(media_mime) = ?');
+        vars.add(Variable<String>(mime));
+      }
+    }
+    final trimmedQuery = query.trim();
+    if (trimmedQuery.isNotEmpty) {
+      final lowerQuery = trimmedQuery.toLowerCase();
+      final pattern = '%${AppDatabase.escapeChatLike(lowerQuery)}%';
+      final hasCyrillic = _cyrillicPattern.hasMatch(trimmedQuery);
+      final nameExpr = hasCyrillic
+          ? _chatLowerSql('attachment_name')
+          : 'lower(attachment_name)';
+      final bodyExpr = hasCyrillic ? _chatLowerSql('body') : 'lower(body)';
+      final mimeExpr = hasCyrillic
+          ? _chatLowerSql('media_mime')
+          : 'lower(media_mime)';
+      where.add(
+        "($nameExpr LIKE ? ESCAPE '\\' OR $bodyExpr LIKE ? ESCAPE '\\' "
+        "OR $mimeExpr LIKE ? ESCAPE '\\')",
+      );
+      vars
+        ..add(Variable<String>(pattern))
+        ..add(Variable<String>(pattern))
+        ..add(Variable<String>(pattern));
+    }
+    final whereSql = where.join(' AND ');
+    final countRows = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS c FROM chat_messages WHERE $whereSql',
+          variables: vars,
+        )
+        .get();
+    final totalCount = (countRows.single.data['c'] as num?)?.toInt() ?? 0;
+    final pageWhere = List<String>.of(where);
+    final pageVars = List<Variable<Object>>.of(vars);
+    if (before != null) {
+      pageWhere.add('(sent_at < ? OR (sent_at = ? AND id < ?))');
+      pageVars
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<String>(before.id));
+    }
+    pageVars.add(Variable<int>(pageLimit + 1));
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM chat_messages WHERE ${pageWhere.join(' AND ')} '
+          'ORDER BY sent_at DESC, id DESC LIMIT ?',
+          variables: pageVars,
+        )
+        .get();
+    final fetched = rows
+        .map((row) => _db.chatMessages.map(row.data))
+        .toList(growable: false);
+    final hasMore = fetched.length > pageLimit;
+    final page = hasMore ? fetched.sublist(0, pageLimit) : fetched;
+    return ChatMessageListResult(
+      messages: page,
+      hasMore: hasMore,
+      totalCount: totalCount,
+      nextCursor: hasMore && page.isNotEmpty
+          ? ChatMessageCursor(sentAt: page.last.sentAt, id: page.last.id)
+          : null,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chat 3.0: ветки (треды), счётчики ответов и групповые ключи
+  // ---------------------------------------------------------------------------
+
+  /// Возвращает id корня ветки для сообщения (пусто — обычное сообщение).
+  Future<String> getThreadRootId(String messageId) async {
+    final message = await _db.getChatMessage(messageId.trim());
+    return message?.threadRootId ?? '';
+  }
+
+  /// Загружает сообщения ветки [rootId] (ответы, без самого корня) по
+  /// возрастанию времени с keyset-пагинацией и лимитом.
+  Future<ChatMessagePage> loadThreadMessages(
+    String rootId, {
+    int limit = 50,
+    ChatMessageCursor? before,
+  }) async {
+    final root = rootId.trim();
+    if (root.isEmpty) {
+      return const ChatMessagePage(
+        messages: <ChatMessageRow>[],
+        hasMore: false,
+        totalCount: 0,
+      );
+    }
+    final pageLimit = limit.clamp(1, 500);
+    final countRows = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS c FROM chat_messages WHERE thread_root_id = ?',
+          variables: <Variable<Object>>[Variable<String>(root)],
+        )
+        .get();
+    final totalCount = (countRows.single.data['c'] as num?)?.toInt() ?? 0;
+    final where = <String>['thread_root_id = ?'];
+    final vars = <Variable<Object>>[Variable<String>(root)];
+    if (before != null) {
+      where.add('(sent_at < ? OR (sent_at = ? AND id < ?))');
+      vars
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<DateTime>(before.sentAt))
+        ..add(Variable<String>(before.id));
+    }
+    vars.add(Variable<int>(pageLimit + 1));
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM chat_messages WHERE ${where.join(' AND ')} '
+          'ORDER BY sent_at DESC, id DESC LIMIT ?',
+          variables: vars,
+        )
+        .get();
+    final fetched = rows
+        .map((row) => _db.chatMessages.map(row.data))
+        .toList(growable: false);
+    final hasMore = fetched.length > pageLimit;
+    final pageDesc = hasMore ? fetched.sublist(0, pageLimit) : fetched;
+    final ascending = pageDesc.reversed.toList(growable: false);
+    return ChatMessagePage(
+      messages: ascending,
+      hasMore: hasMore,
+      totalCount: totalCount,
+      nextCursor: hasMore && ascending.isNotEmpty
+          ? ChatMessageCursor(
+              sentAt: ascending.first.sentAt,
+              id: ascending.first.id,
+            )
+          : null,
+    );
+  }
+
+  /// Количество не удалённых ответов в ветке [rootId].
+  Future<int> getThreadReplyCount(String rootId) async {
+    final root = rootId.trim();
+    if (root.isEmpty) {
+      return 0;
+    }
+    final rows = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS c FROM chat_messages '
+          'WHERE thread_root_id = ? AND deleted_at IS NULL',
+          variables: <Variable<Object>>[Variable<String>(root)],
+        )
+        .get();
+    return (rows.single.data['c'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Счётчики ответов для набора корневых сообщений (нулевые включаются).
+  Future<Map<String, int>> loadThreadReplyCounts(
+    Iterable<String> rootIds,
+  ) async {
+    final roots = <String>[];
+    for (final raw in rootIds) {
+      final id = raw.trim();
+      if (id.isNotEmpty && !roots.contains(id)) {
+        roots.add(id);
+      }
+    }
+    if (roots.isEmpty) {
+      return <String, int>{};
+    }
+    final result = <String, int>{for (final id in roots) id: 0};
+    final chunkSize = 400;
+    for (var offset = 0; offset < roots.length; offset += chunkSize) {
+      final chunk = roots.sublist(
+        offset,
+        min(offset + chunkSize, roots.length),
+      );
+      final placeholders = List<String>.filled(chunk.length, '?').join(', ');
+      final rows = await _db
+          .customSelect(
+            'SELECT thread_root_id, COUNT(*) AS c FROM chat_messages '
+            'WHERE deleted_at IS NULL AND thread_root_id IN ($placeholders) '
+            'GROUP BY thread_root_id',
+            variables: chunk.map(Variable<String>.new).toList(growable: false),
+          )
+          .get();
+      for (final row in rows) {
+        final id = '${row.data['thread_root_id'] ?? ''}';
+        final count = (row.data['c'] as num?)?.toInt() ?? 0;
+        if (result.containsKey(id)) {
+          result[id] = count;
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Дополнительный метод-обёртка: id корня + счётчик ответов для сообщения.
+  Future<({String threadRootId, int replyCount})> getThreadInfo(
+    String messageId,
+  ) async {
+    final rootId = await getThreadRootId(messageId);
+    final count = await getThreadReplyCount(
+      rootId.isEmpty ? messageId : rootId,
+    );
+    return (threadRootId: rootId, replyCount: count);
+  }
+
+  /// Публичный метод для подключения RPC обмена групповыми ключами.
+  Future<Map<String, dynamic>> buildKeyEnvelopesForRpc(
+    String groupId, {
+    int? epoch,
+  }) {
+    final keys = _groupKeys;
+    if (keys == null) {
+      throw const ChatException('Сервис групповых ключей недоступен');
+    }
+    return keys.buildKeyEnvelopesForRpc(groupId, epoch: epoch);
+  }
+
+  /// Рассылает конверты группового ключа участникам [groupId] по RPC
+  /// `chat_group_key_envelope`. Возвращает число участников, которым пакет
+  /// доставлен; недоступные пиры пропускаются без исключения.
+  Future<int> distributeGroupKeyEnvelopes(
+    String groupId, {
+    int? epoch,
+    ChatGroup? group,
+  }) async {
+    final id = groupId.trim();
+    if (id.isEmpty) {
+      return 0;
+    }
+    final target = group ?? await _groupById(id);
+    if (target == null) {
+      return 0;
+    }
+    final payload = await buildKeyEnvelopesForRpc(id, epoch: epoch);
+    final connections = await _groupConnections(target);
+    var delivered = 0;
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_group_key_envelope',
+          params: <String, dynamic>{'groupId': id, ...payload},
+          timeout: const Duration(seconds: 10),
+        );
+        delivered++;
+      } catch (_) {
+        // Конверты можно повторно отправить при следующем обмене/ротации.
+      }
+    }
+    return delivered;
+  }
+
+  /// Обрабатывает входящий пакет конвертов группового ключа.
+  Future<GroupKeyInfo> handleIncomingGroupKeyEnvelope(
+    SecureConnection connection,
+    Map<String, dynamic> params,
+  ) {
+    final keys = _groupKeys;
+    if (keys == null) {
+      throw const ChatException('Сервис групповых ключей недоступен');
+    }
+    final groupId = '${params['groupId'] ?? ''}'.trim();
+    return keys.handleIncomingGroupKeyEnvelope(
+      params,
+      expectedGroupId: groupId.isEmpty ? null : groupId,
+    );
+  }
+
+  /// Создаёт (или возвращает существующий) ключ группы.
+  Future<GroupKeyInfo> ensureGroupKey(
+    String groupId,
+    Iterable<String> memberIds,
+  ) {
+    final keys = _groupKeys;
+    if (keys == null) {
+      throw const ChatException('Сервис групповых ключей недоступен');
+    }
+    return keys.ensureGroupKey(groupId, memberIds);
+  }
+
+  /// Ротирует ключ группы (новая эпоха).
+  Future<GroupKeyInfo> rotateGroupKey(
+    String groupId,
+    Iterable<String> memberIds,
+  ) {
+    final keys = _groupKeys;
+    if (keys == null) {
+      throw const ChatException('Сервис групповых ключей недоступен');
+    }
+    return keys.rotateGroupKey(groupId, memberIds);
+  }
+
+  /// Разворачивает локальный ключ последней эпохи группы.
+  Future<Uint8List?> unwrapGroupKey(String groupId) {
+    final keys = _groupKeys;
+    if (keys == null) {
+      throw const ChatException('Сервис групповых ключей недоступен');
+    }
+    return keys.unwrapLocalKey(groupId);
+  }
+
+  /// Отправляет групповое сообщение, зашифрованное ключом эпохи
+  /// (`kind == 'group_encrypted'` на wire; в БД хранится расшифрованный текст
+  /// с тем же kind, чтобы UI мог отображать сообщение без изменений).
+  Future<ChatMessageRow> sendEncryptedGroupMessage(
+    String text, {
+    required String groupId,
+    String replyToId = '',
+    String replyPreview = '',
+    String threadRootId = '',
+  }) async {
+    final keys = _groupKeys;
+    if (keys == null) {
+      throw const ChatException('Сервис групповых ключей недоступен');
+    }
+    final body = text.trim();
+    if (body.isEmpty) {
+      throw const ChatException('Введите текст сообщения');
+    }
+    final normalizedGroupId = groupId.trim();
+    final group = await _groupById(normalizedGroupId);
+    if (group == null) {
+      throw const ChatException('Группа не найдена');
+    }
+    final rootId = await _validateThreadRootId(
+      threadRootId,
+      groupId: normalizedGroupId,
+    );
+    final id = _newId();
+    final now = _clock().toUtc();
+    final info = await keys.ensureGroupKey(normalizedGroupId, group.memberIds);
+    if (info.epoch <= 0) {
+      throw const ChatException('Ключ группы не создан');
+    }
+    // Рассылаем конверты текущей эпохи участникам, чтобы они могли
+    // расшифровать сообщение; ошибки недоступных пиров не блокируют отправку.
+    await distributeGroupKeyEnvelopes(
+      normalizedGroupId,
+      epoch: info.epoch,
+      group: group,
+    );
+    final content = await keys.encryptTextForGroup(
+      normalizedGroupId,
+      body,
+      messageId: id,
+    );
+    final wireBody = content.encode();
+    final connections = await _groupConnections(group);
+    var delivered = 0;
+    for (final connection in connections) {
+      try {
+        await connection.request(
+          'chat_push',
+          params: _pushParams(
+            id: id,
+            body: wireBody,
+            sentAt: now,
+            replyToId: replyToId,
+            replyPreview: replyPreview,
+            kind: 'group_encrypted',
+            threadRootId: rootId,
+            groupId: normalizedGroupId,
+            groupName: group.name,
+            groupMemberIds: group.memberIds,
+            groupMemberNames: group.memberNames,
+          ),
+          timeout: const Duration(seconds: 12),
+        );
+        delivered++;
+      } catch (_) {
+        // Недоступному участнику сообщение уйдёт из очереди.
+      }
+    }
+    final message = _buildMessage(
+      id: id,
+      connection: delivered > 0 ? connections.first : null,
+      body: body,
+      sentAt: now,
+      status: delivered > 0 ? 'sent' : 'pending',
+      replyToId: replyToId,
+      replyPreview: replyPreview,
+      kind: 'group_encrypted',
+      groupId: normalizedGroupId,
+      threadRootId: rootId,
+    );
+    await _persist(message);
+    _emitMessage(message);
+    await _log(
+      fileName: group.name,
+      direction: 'chat',
+      message:
+          'Зашифрованное сообщение отправлено участникам группы '
+          '($delivered из ${group.memberIds.length}, эпоха ${content.epoch}).',
+    );
+    return message;
   }
 
   /// Закреплённые сообщения беседы (сначала недавно закреплённые).

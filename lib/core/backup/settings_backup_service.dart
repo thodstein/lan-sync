@@ -75,6 +75,17 @@ class SettingsBackupService {
     KvKeys.photoBackupConfig,
     KvKeys.vaultGeneratorProfiles,
     KvKeys.webAccessTlsEnabled,
+    KvKeys.cloudEnabled,
+    KvKeys.cloudConsentAccepted,
+    KvKeys.cloudMobileDataAllowed,
+    KvKeys.cloudRoamingAllowed,
+    KvKeys.cloudWifiOnly,
+    KvKeys.cloudMonthlyLimitMb,
+    KvKeys.cloudKillSwitch,
+    KvKeys.appIconVariant,
+    KvKeys.appMotionEnabled,
+    KvKeys.automationRuleRevisions,
+    KvKeys.vaultAutofillOriginPolicy,
   ];
 
   /// Ключи, привязанные к конкретному устройству: при импорте настроек их не

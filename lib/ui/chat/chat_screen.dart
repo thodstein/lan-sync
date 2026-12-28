@@ -19,9 +19,12 @@ import '../../core/database/app_database.dart';
 import '../../network/transport/peer_lookup.dart';
 import '../../sync/chat/chat_export_service.dart';
 import '../../sync/chat/lan_chat_service.dart';
+import '../../sync/chat/video_call_service.dart';
 import '../../sync/chat/voice_call_service.dart';
 import '../l10n_ui.dart';
 import 'call_screen.dart';
+import 'chat_threads_dialog.dart';
+import 'video_call_screen.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
 
@@ -216,6 +219,106 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       context: context,
       builder: (_) =>
           CallHistoryDialog(service: ref.read(appServicesProvider).voiceCall),
+    );
+  }
+
+  Future<void> _startVideoCall() async {
+    final services = ref.read(appServicesProvider);
+    final video = services.videoCall;
+    if (video == null) {
+      _snack('Видеозвонки недоступны');
+      return;
+    }
+    final connection = services.engine.activeConnection;
+    final peerId = connection?.remoteDeviceId ?? '';
+    if (peerId.isEmpty) {
+      _snack('Нет активного соединения с устройством для звонка');
+      return;
+    }
+    if (services.voiceCall.hasActiveCall || video.hasActiveCall) {
+      _snack('Уже идёт звонок');
+      return;
+    }
+    try {
+      await video.startCall(
+        peerId: peerId,
+        peerName: connection?.peer?.name ?? 'Собеседник',
+      );
+    } on VideoCallException catch (error) {
+      _snack(error.message);
+    } catch (error) {
+      _snack('Не удалось начать видеозвонок: $error');
+    }
+  }
+
+  void _showVideoCallHistory() {
+    final video = ref.read(appServicesProvider).videoCall;
+    if (video == null) {
+      _snack('Видеозвонки недоступны');
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (_) => VideoCallHistoryDialog(service: video),
+    );
+  }
+
+  void _openThread(ChatMessageRow message) {
+    final chat = ref.read(appServicesProvider).chat;
+    final rootId = message.threadRootId.isEmpty
+        ? message.id
+        : message.threadRootId;
+    showDialog<void>(
+      context: context,
+      builder: (_) => ChatThreadDialog(
+        chat: chat,
+        rootId: rootId,
+        rootPreview: _previewOf(message),
+      ),
+    );
+  }
+
+  void _openMessageHistory(ChatMessageRow message) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => ChatMessageHistoryDialog(
+        chat: ref.read(appServicesProvider).chat,
+        messageId: message.id,
+        messagePreview: _previewOf(message),
+      ),
+    );
+  }
+
+  Future<void> _openGroupKeys() async {
+    final services = ref.read(appServicesProvider);
+    final groups = _groups;
+    ChatGroup? selected;
+    for (final group in groups) {
+      if (group.id == _selectedGroupId) {
+        selected = group;
+        break;
+      }
+    }
+    if (selected == null) {
+      return;
+    }
+    final keys = services.chat.groupKeys;
+    if (keys == null) {
+      _snack('Сервис групповых ключей недоступен');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => ChatGroupKeysDialog(
+        service: keys,
+        groupId: selected!.id,
+        memberIds: selected.memberIds,
+        groupName: selected.name,
+        memberNames: selected.memberNames,
+        onKeyChanged: () async {
+          await services.chat.distributeGroupKeyEnvelopes(selected!.id);
+        },
+      ),
     );
   }
 
@@ -655,7 +758,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       return;
     }
     try {
-      await ref.read(appServicesProvider).chat.deleteMessage(message.id);
+      await ref
+          .read(appServicesProvider)
+          .chat
+          .deleteMessageWithHistory(message.id);
     } catch (error) {
       _snack('Не удалось удалить сообщение: $error');
     }
@@ -2033,13 +2139,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       final reply = _replyTo;
       setState(() => _sending = true);
       final services = ref.read(appServicesProvider);
-      final message = await services.chat.sendAttachment(
-        path,
-        caption: caption,
-        replyToId: reply?.id ?? '',
-        replyPreview: reply == null ? '' : _previewOf(reply),
-        groupId: _selectedGroupId,
-      );
+      final lowerPath = path.toLowerCase();
+      final isVideo =
+          lowerPath.endsWith('.mp4') ||
+          lowerPath.endsWith('.mov') ||
+          lowerPath.endsWith('.webm') ||
+          lowerPath.endsWith('.mkv') ||
+          lowerPath.endsWith('.m4v') ||
+          lowerPath.endsWith('.3gp');
+      final ChatMessageRow message;
+      if (isVideo) {
+        message = await services.chat.sendVideoMessage(
+          path,
+          caption: caption,
+          replyToId: reply?.id ?? '',
+          replyPreview: reply == null ? '' : _previewOf(reply),
+          groupId: _selectedGroupId,
+        );
+      } else {
+        message = await services.chat.sendAttachment(
+          path,
+          caption: caption,
+          replyToId: reply?.id ?? '',
+          replyPreview: reply == null ? '' : _previewOf(reply),
+          groupId: _selectedGroupId,
+        );
+      }
       if (!mounted) {
         return;
       }
@@ -2941,14 +3066,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       ],
     );
 
+    final hasVideoCall = ref.read(appServicesProvider).videoCall != null;
     final headerActions = <Widget>[
       if (selectedGroup == null)
         headerAction(Icons.call_rounded, 'Позвонить', _startVoiceCall),
+      if (selectedGroup == null && hasVideoCall)
+        headerAction(Icons.videocam_rounded, 'Видеозвонок', _startVideoCall),
+      if (selectedGroup != null)
+        headerAction(Icons.key_rounded, 'Групповые ключи', _openGroupKeys),
       headerAction(
         Icons.phone_in_talk_outlined,
         'Журнал звонков',
         _showCallHistory,
       ),
+      if (hasVideoCall)
+        headerAction(
+          Icons.video_call_outlined,
+          'История видеозвонков',
+          _showVideoCallHistory,
+        ),
       headerAction(
         Icons.notifications_active_outlined,
         'История уведомлений',
@@ -3292,11 +3428,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           : null,
                       onEdit:
                           message.outgoing &&
+                              message.deletedAt == null &&
                               message.kind == 'text' &&
                               message.attachmentName.isEmpty &&
                               message.body.isNotEmpty
                           ? () => unawaited(_editMessage(message))
                           : null,
+                      onThread: message.deletedAt == null
+                          ? () => _openThread(message)
+                          : null,
+                      onHistory: () => _openMessageHistory(message),
                     );
                   },
                 ),
@@ -3498,6 +3639,8 @@ class _ChatBubble extends StatefulWidget {
     this.onOpenAttachment,
     this.onEdit,
     this.onTogglePin,
+    this.onThread,
+    this.onHistory,
     this.isPinned = false,
     this.highlighted = false,
     this.showSenderName = false,
@@ -3513,6 +3656,8 @@ class _ChatBubble extends StatefulWidget {
   final VoidCallback? onOpenAttachment;
   final VoidCallback? onEdit;
   final VoidCallback? onTogglePin;
+  final VoidCallback? onThread;
+  final VoidCallback? onHistory;
   final bool isPinned;
   final bool highlighted;
   final bool showSenderName;
@@ -3671,6 +3816,17 @@ class _ChatBubbleState extends State<_ChatBubble> {
         !isVoice &&
         localAttachmentFile != null &&
         _localImageExists;
+    var voiceWaveform = const <double>[];
+    if (isVoice &&
+        message.waveformJson.trim().isNotEmpty &&
+        message.waveformJson.trim() != '[]') {
+      try {
+        voiceWaveform = LanChatService.decodeWaveformJson(message.waveformJson);
+      } catch (_) {
+        voiceWaveform = const <double>[];
+      }
+    }
+    final isVideoMessage = message.kind == 'video';
     return Align(
       alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -3712,7 +3868,8 @@ class _ChatBubbleState extends State<_ChatBubble> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                if (message.replyPreview.isNotEmpty)
+                if (message.deletedAt == null &&
+                    message.replyPreview.isNotEmpty)
                   Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.symmetric(
@@ -3746,7 +3903,8 @@ class _ChatBubbleState extends State<_ChatBubble> {
                       ],
                     ),
                   ),
-                if (message.attachmentName.isNotEmpty) ...<Widget>[
+                if (message.deletedAt == null &&
+                    message.attachmentName.isNotEmpty) ...<Widget>[
                   Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.symmetric(
@@ -3802,6 +3960,17 @@ class _ChatBubbleState extends State<_ChatBubble> {
                                             ),
                                           ),
                                     ),
+                                    if (voiceWaveform.isNotEmpty) ...<Widget>[
+                                      const SizedBox(height: 4),
+                                      SizedBox(
+                                        width: 160,
+                                        height: 22,
+                                        child: _VoiceWaveformBars(
+                                          values: voiceWaveform,
+                                          color: textColor,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -3831,7 +4000,9 @@ class _ChatBubbleState extends State<_ChatBubble> {
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Icon(
-                                hasLocalImage
+                                isVideoMessage
+                                    ? Icons.videocam_rounded
+                                    : hasLocalImage
                                     ? Icons.image_outlined
                                     : Icons.attach_file_rounded,
                                 size: 18,
@@ -3874,7 +4045,15 @@ class _ChatBubbleState extends State<_ChatBubble> {
                     ),
                   ),
                 ],
-                if (message.body.isNotEmpty)
+                if (message.deletedAt != null)
+                  Text(
+                    'Сообщение удалено',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: textColor.withValues(alpha: 0.7),
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else if (message.body.isNotEmpty)
                   SelectableText(
                     message.body,
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -4109,6 +4288,36 @@ class _ChatBubbleState extends State<_ChatBubble> {
                         ),
                         onPressed: widget.onEdit,
                       ),
+                    if (widget.onThread != null)
+                      IconButton(
+                        tooltip: context.tr('Ветка'),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          Icons.account_tree_outlined,
+                          size: 18,
+                          color: textColor.withValues(alpha: 0.6),
+                        ),
+                        onPressed: widget.onThread,
+                      ),
+                    if (widget.onHistory != null)
+                      IconButton(
+                        tooltip: context.tr('История сообщения'),
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        icon: Icon(
+                          Icons.history_rounded,
+                          size: 18,
+                          color: textColor.withValues(alpha: 0.6),
+                        ),
+                        onPressed: widget.onHistory,
+                      ),
                     if (widget.onDelete != null)
                       IconButton(
                         tooltip: context.tr('Удалить'),
@@ -4131,6 +4340,48 @@ class _ChatBubbleState extends State<_ChatBubble> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Мини-визуализация волны голосового сообщения (Chat 3.0).
+class _VoiceWaveformBars extends StatelessWidget {
+  const _VoiceWaveformBars({required this.values, required this.color});
+
+  final List<double> values;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final samples = values.length > 28
+        ? values.sublist(values.length - 28)
+        : values;
+    final bars = <Widget>[];
+    final step = samples.length <= 1 ? 1 : (samples.length / 28).ceil();
+    for (var i = 0; i < samples.length; i += step) {
+      final value = samples[i].clamp(0.08, 1.0).toDouble();
+      bars.add(
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 0.5),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: FractionallySizedBox(
+                heightFactor: value,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return ExcludeSemantics(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: bars),
     );
   }
 }

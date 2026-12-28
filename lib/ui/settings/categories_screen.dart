@@ -4,6 +4,7 @@ library;
 import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../l10n_ui.dart';
 
 import '../../core/auth/auth_service.dart';
@@ -46,7 +47,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final mode = await services.scanner.loadScanMode();
     final root = await services.scanner.resolveRootFolderPath();
     final layout =
-        (await services.db.getKv(KvKeys.layoutByDate, defaultValue: 'true')) != 'false';
+        (await services.db.getKv(KvKeys.layoutByDate, defaultValue: 'true')) !=
+        'false';
     if (mounted) {
       setState(() {
         _mode = mode;
@@ -194,7 +196,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final rules = ref.watch(rulesProvider).asData?.value ?? const <SyncRule>[];
     final settings = ref.watch(settingsProvider).asData?.value;
     final patterns =
-        ref.watch(ignorePatternsProvider).asData?.value ?? const <IgnorePatternRow>[];
+        ref.watch(ignorePatternsProvider).asData?.value ??
+        const <IgnorePatternRow>[];
     final authState =
         ref.watch(authStateProvider).asData?.value ?? services.auth.state;
     final customRules = rules
@@ -240,7 +243,8 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                       ),
                     ],
                     selected: <ScanMode>{_mode},
-                    onSelectionChanged: (selection) => _setMode(selection.first),
+                    onSelectionChanged: (selection) =>
+                        _setMode(selection.first),
                   ),
                 ),
                 if (!_prefsLoaded) ...<Widget>[
@@ -251,7 +255,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   const SizedBox(height: 18),
                   Text(
                     'Корневая папка ПК',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -272,7 +278,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Раскладывать файлы по датам [ГГГГ]/[ММ]'),
+                    title: const Text(
+                      'Раскладывать файлы по датам [ГГГГ]/[ММ]',
+                    ),
                     subtitle: const Text(
                       'Шаблон по умолчанию: [КорневаяПапка]/[Категория]/[ГГГГ]/[ММ]/имя_файла',
                     ),
@@ -331,7 +339,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                       builder: (dialogContext) => const TrashDialog(),
                     ),
                     icon: const Icon(Icons.restore_from_trash_rounded),
-                    label: const Text('Открыть корзину версий (.lansync_trash)'),
+                    label: const Text(
+                      'Открыть корзину версий (.lansync_trash)',
+                    ),
                   ),
                 ] else ...<Widget>[
                   Padding(
@@ -373,7 +383,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         controller: _patternController,
                         onSubmitted: (_) => _addPattern(),
                         decoration: InputDecoration(
-                          labelText: context.tr('Новый шаблон, например *.bak или **/cache/**'),
+                          labelText: context.tr(
+                            'Новый шаблон, например *.bak или **/cache/**',
+                          ),
                         ),
                       ),
                     ),
@@ -401,7 +413,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         ),
                         if (pattern.isDefault)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: scheme.secondaryContainer,
                               borderRadius: BorderRadius.circular(8),
@@ -420,13 +435,14 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                       children: <Widget>[
                         Switch(
                           value: pattern.enabled,
-                          onChanged: (value) =>
-                              services.db.setIgnorePatternEnabled(pattern.id, value),
+                          onChanged: (value) => services.db
+                              .setIgnorePatternEnabled(pattern.id, value),
                         ),
                         IconButton(
                           tooltip: context.tr('Удалить шаблон'),
                           icon: const Icon(Icons.delete_outline_rounded),
-                          onPressed: () => services.db.deleteIgnorePattern(pattern.id),
+                          onPressed: () =>
+                              services.db.deleteIgnorePattern(pattern.id),
                         ),
                       ],
                     ),
@@ -447,12 +463,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
             ),
           )
         else
-          _buildLimitsCard(
-            context,
-            services,
-            settings,
-            authState,
-          ),
+          _buildLimitsCard(context, services, settings, authState),
         const SizedBox(height: 24),
       ],
     );
@@ -466,23 +477,18 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   ) {
     final theme = Theme.of(context);
     final rule = findRuleForCategory(rules, category);
-    final direction = SyncDirectionX.parse(rule?.direction ?? SyncDirection.bidirectional.name);
+    final direction = SyncDirectionX.parse(
+      rule?.direction ?? SyncDirection.bidirectional.name,
+    );
     final enabled = rule?.enabled ?? false;
     final descriptions = <FileCategory, String>{
-      FileCategory.photos:
-          'Изображения .jpg, .jpeg, .png, .heic, .webp, .dng, .raw из галереи, строго исключая папки скриншотов. EXIF и дата создания сохраняются.',
-      FileCategory.screenshots:
-          'Папки Screenshots (Pictures/Screenshots, DCIM/Screenshots) и файлы Screenshot_* всегда классифицируются как скриншоты, а не фото.',
-      FileCategory.videos:
-          'Видео .mp4, .mov, .mkv, .avi, .webm, .3gp. Потоковая чанковая передача по 2 МБ без загрузки всего файла в ОЗУ.',
-      FileCategory.documents:
-          'Документы .pdf, .doc, .docx, .xls, .xlsx, .pptx, .txt, .md, .csv, .rtf, .odt из Downloads, Documents и пользовательских директорий.',
-      FileCategory.contacts:
-          'Адресная книга Android ↔ локальная БД и .vcf-резервные копии Windows. Слияние по ID/телефону без дубликатов, побеждает свежий updatedAt.',
-      FileCategory.passwords:
-          'Встроенный Vault (AES-256-GCM): слияние записей по id и updatedAt, экспорт CSV (Chrome/Edge) и зашифрованный .lsyncvault.',
-      FileCategory.custom:
-          'Любые файлы из добавленных вручную папок (см. раздел «Добавленные папки» ниже).',
+      FileCategory.photos: 'Изображения .jpg, .jpeg, .png, .heic, .webp, .dng, .raw из галереи, строго исключая папки скриншотов. EXIF и дата создания сохраняются.',
+      FileCategory.screenshots: 'Папки Screenshots (Pictures/Screenshots, DCIM/Screenshots) и файлы Screenshot_* всегда классифицируются как скриншоты, а не фото.',
+      FileCategory.videos: 'Видео .mp4, .mov, .mkv, .avi, .webm, .3gp. Потоковая чанковая передача по 2 МБ без загрузки всего файла в ОЗУ.',
+      FileCategory.documents: 'Документы .pdf, .doc, .docx, .xls, .xlsx, .pptx, .txt, .md, .csv, .rtf, .odt из Downloads, Documents и пользовательских директорий.',
+      FileCategory.contacts: 'Адресная книга Android ↔ локальная БД и .vcf-резервные копии Windows. Слияние по ID/телефону без дубликатов, побеждает свежий updatedAt.',
+      FileCategory.passwords: 'Встроенный Vault (AES-256-GCM): слияние записей по id и updatedAt, экспорт CSV (Chrome/Edge) и зашифрованный .lsyncvault.',
+      FileCategory.custom: 'Любые файлы из добавленных вручную папок (см. раздел «Добавленные папки» ниже).',
     };
     return Card(
       child: Padding(
@@ -494,11 +500,14 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               contentPadding: EdgeInsets.zero,
               title: Text(
                 category.label,
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               subtitle: Text(descriptions[category] ?? ''),
               value: enabled,
-              onChanged: (value) => services.db.setCategoryRule(category, enabled: value),
+              onChanged: (value) =>
+                  services.db.setCategoryRule(category, enabled: value),
             ),
             const SizedBox(height: 4),
             Text('Направление синхронизации', style: theme.textTheme.bodySmall),
@@ -552,19 +561,25 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
           children: <Widget>[
             Text(
               'Добавленные папки (выборочный режим и произвольные папки)',
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               'LAN Sync отслеживает указанные папки на этом устройстве и принимает в них файлы согласно направлению категории. '
               'На Windows корневая папка и раскладка по датам применяются к файлам, принимаемым от смартфона.',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 10),
             if (customRules.isEmpty)
               Text(
                 'Пока не добавлено ни одной папки.',
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             for (final rule in customRules)
               Container(
@@ -624,7 +639,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            Text('Направление:', style: theme.textTheme.bodySmall),
+                            Text(
+                              'Направление:',
+                              style: theme.textTheme.bodySmall,
+                            ),
                             const SizedBox(width: 8),
                             DropdownButton<SyncDirection>(
                               value: SyncDirectionX.parse(rule.direction),
@@ -640,7 +658,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                                 if (value != null) {
                                   services.db.updateRule(
                                     rule.id,
-                                    SyncRulesCompanion(direction: Value(value.name)),
+                                    SyncRulesCompanion(
+                                      direction: Value(value.name),
+                                    ),
                                   );
                                 }
                               },
@@ -707,7 +727,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   labelBuilder: (value) => '$value%',
                   onChanged: (value) {
                     if (value != null) {
-                      _updateSettings(AppSettingsCompanion(batteryThreshold: Value(value)));
+                      _updateSettings(
+                        AppSettingsCompanion(batteryThreshold: Value(value)),
+                      );
                     }
                   },
                 ),
@@ -715,10 +737,15 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   label: 'Порог свободного места на диске',
                   value: settings.diskSpaceThresholdMb,
                   items: const <int>[512, 1024, 2048, 4096, 8192],
-                  labelBuilder: (value) => '${(value / 1024).toStringAsFixed(value % 1024 == 0 ? 0 : 1)} ГБ ($value МБ)',
+                  labelBuilder: (value) =>
+                      '${(value / 1024).toStringAsFixed(value % 1024 == 0 ? 0 : 1)} ГБ ($value МБ)',
                   onChanged: (value) {
                     if (value != null) {
-                      _updateSettings(AppSettingsCompanion(diskSpaceThresholdMb: Value(value)));
+                      _updateSettings(
+                        AppSettingsCompanion(
+                          diskSpaceThresholdMb: Value(value),
+                        ),
+                      );
                     }
                   },
                 ),
@@ -726,10 +753,15 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   label: 'Лимит скорости передачи',
                   value: settings.bandwidthLimitMbPerSec,
                   items: const <int>[0, 10, 20, 30],
-                  labelBuilder: (value) => value == 0 ? 'Без лимита' : '$value МБ/с',
+                  labelBuilder: (value) =>
+                      value == 0 ? 'Без лимита' : '$value МБ/с',
                   onChanged: (value) {
                     if (value != null) {
-                      _updateSettings(AppSettingsCompanion(bandwidthLimitMbPerSec: Value(value)));
+                      _updateSettings(
+                        AppSettingsCompanion(
+                          bandwidthLimitMbPerSec: Value(value),
+                        ),
+                      );
                     }
                   },
                 ),
@@ -740,7 +772,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   labelBuilder: (value) => '$value дней',
                   onChanged: (value) {
                     if (value != null) {
-                      _updateSettings(AppSettingsCompanion(trashRetentionDays: Value(value)));
+                      _updateSettings(
+                        AppSettingsCompanion(trashRetentionDays: Value(value)),
+                      );
                     }
                   },
                 ),
@@ -751,7 +785,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   labelBuilder: (value) => '$value секунд',
                   onChanged: (value) {
                     if (value != null) {
-                      _updateSettings(AppSettingsCompanion(clipboardAutoClearSeconds: Value(value)));
+                      _updateSettings(
+                        AppSettingsCompanion(
+                          clipboardAutoClearSeconds: Value(value),
+                        ),
+                      );
                     }
                   },
                 ),
@@ -787,7 +825,9 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               value: settings.syncVideoOnlyWhileCharging,
               onChanged: (value) {
                 _updateSettings(
-                  AppSettingsCompanion(syncVideoOnlyWhileCharging: Value(value)),
+                  AppSettingsCompanion(
+                    syncVideoOnlyWhileCharging: Value(value),
+                  ),
                 );
               },
             ),
@@ -822,7 +862,9 @@ class _SectionHeader extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -857,7 +899,9 @@ class _DropdownSetting<T> extends StatelessWidget {
         children: <Widget>[
           Text(
             label,
-            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 4),
           DropdownButton<T>(
@@ -867,7 +911,10 @@ class _DropdownSetting<T> extends StatelessWidget {
               for (final item in items)
                 DropdownMenuItem<T>(
                   value: item,
-                  child: Text(labelBuilder(item), overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    labelBuilder(item),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
             onChanged: onChanged,

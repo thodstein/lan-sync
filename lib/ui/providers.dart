@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/auth/auth_service.dart';
 import '../core/backup/backup_service.dart';
 import '../core/backup/backup_scheduler_service.dart';
+import '../core/backup/incremental_backup_service.dart';
 import '../core/crypto/crypto_service.dart';
 import '../core/crypto/secret_store.dart';
 import '../core/database/app_database.dart';
@@ -29,23 +30,29 @@ import '../network/discovery/discovery_service.dart';
 import '../network/discovery/wifi_direct_service.dart';
 import '../network/pairing/pairing_service.dart';
 import '../network/quickshare/quick_share_service.dart';
+import '../network/relay/cloud_mode_service.dart';
 import '../network/relay/relay_tunnel_service.dart';
 import '../network/transport/transport_client.dart';
 import '../network/web/web_access_service.dart';
 import '../network/transport/transport_server.dart';
 import '../sync/background/android_background_service.dart';
 import '../sync/background/auto_sync_coordinator.dart';
+import '../sync/background/background_resume_service.dart';
 import '../sync/background/windows_tray_service.dart';
 import '../sync/backup/photo_backup_service.dart';
 import '../sync/chat/lan_chat_service.dart';
+import '../sync/chat/video_call_service.dart';
 import '../sync/chat/voice_call_service.dart';
 import '../sync/cleaner/duplicate_finder_service.dart';
 import '../sync/cleaner/storage_cleaner_service.dart';
 import '../sync/clipboard/clipboard_snippet_store.dart';
 import '../sync/clipboard/lan_clipboard_service.dart';
 import '../sync/device/device_control_service.dart';
+import '../sync/device/device_registry_service.dart';
 import '../sync/device/paired_devices_service.dart';
+import '../sync/device/transfer_router_service.dart';
 import '../sync/engine/sync_engine.dart';
+import '../sync/media/media_gallery_service.dart';
 import '../sync/notifications/notification_mirror_service.dart';
 import '../sync/scanner/file_scanner.dart';
 import '../vault/contacts/contacts_sync_service.dart';
@@ -100,6 +107,13 @@ class AppServices {
     required this.isAndroid,
     required this.isWindows,
     required this.onShutdown,
+    this.deviceRegistry,
+    this.cloudMode,
+    this.transferRouter,
+    this.incrementalBackup,
+    this.mediaGallery,
+    this.videoCall,
+    this.backgroundResume,
   });
 
   final AppDatabase db;
@@ -147,6 +161,27 @@ class AppServices {
   final bool isAndroid;
   final bool isWindows;
   final Future<void> Function() onShutdown;
+
+  /// Реестр устройств мультиустройства (v3.10.0+).
+  final DeviceRegistryService? deviceRegistry;
+
+  /// Облачный режим «в одно нажатие» (v3.10.0+).
+  final CloudModeService? cloudMode;
+
+  /// Маршрутизатор адресных передач (v3.10.0+).
+  final TransferRouterService? transferRouter;
+
+  /// Инкрементальные резервные копии (v3.10.0+).
+  final IncrementalBackupService? incrementalBackup;
+
+  /// Медиа-галерея (v3.10.0+).
+  final MediaGalleryService? mediaGallery;
+
+  /// Видеозвонки 1:1 (v3.11.0+).
+  final VideoCallService? videoCall;
+
+  /// Возобновление прерванных передач после перезапуска.
+  final BackgroundResumeService? backgroundResume;
 
   Future<void> shutdown() => onShutdown();
 }

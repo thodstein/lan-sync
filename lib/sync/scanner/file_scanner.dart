@@ -18,16 +18,36 @@ class CategoryClassifier {
   CategoryClassifier._();
 
   static const Set<String> photoExtensions = <String>{
-    '.jpg', '.jpeg', '.png', '.heic', '.webp', '.dng', '.raw',
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.heic',
+    '.webp',
+    '.dng',
+    '.raw',
   };
 
   static const Set<String> videoExtensions = <String>{
-    '.mp4', '.mov', '.mkv', '.avi', '.webm', '.3gp',
+    '.mp4',
+    '.mov',
+    '.mkv',
+    '.avi',
+    '.webm',
+    '.3gp',
   };
 
   static const Set<String> documentExtensions = <String>{
-    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.pptx', '.txt', '.md',
-    '.csv', '.rtf', '.odt',
+    '.pdf',
+    '.doc',
+    '.docx',
+    '.xls',
+    '.xlsx',
+    '.pptx',
+    '.txt',
+    '.md',
+    '.csv',
+    '.rtf',
+    '.odt',
   };
 
   static final RegExp _screenshotName = RegExp(
@@ -71,10 +91,12 @@ class CategoryClassifier {
           segment == 'screencaptures',
     );
     final looksLikeScreenshotName =
-        _screenshotName.hasMatch(fileName) || fileName.startsWith('screenshot_');
+        _screenshotName.hasMatch(fileName) ||
+        fileName.startsWith('screenshot_');
     final isImage = photoExtensions.contains(extension);
     final isVideo = videoExtensions.contains(extension);
-    if ((inScreenshotFolder || looksLikeScreenshotName) && (isImage || isVideo)) {
+    if ((inScreenshotFolder || looksLikeScreenshotName) &&
+        (isImage || isVideo)) {
       return FileCategory.screenshots;
     }
     if (isImage) {
@@ -101,11 +123,11 @@ class _IgnoreRule {
 /// Фильтр Ignore-списка (glob-шаблоны: `*`, `?`, `**/`).
 class IgnoreMatcher {
   IgnoreMatcher(Iterable<String> patterns)
-      : _rules = patterns
-            .map((pattern) => pattern.trim())
-            .where((pattern) => pattern.isNotEmpty)
-            .map(_compile)
-            .toList(growable: false);
+    : _rules = patterns
+          .map((pattern) => pattern.trim())
+          .where((pattern) => pattern.isNotEmpty)
+          .map(_compile)
+          .toList(growable: false);
 
   final List<_IgnoreRule> _rules;
 
@@ -224,13 +246,13 @@ class FileScanner {
     Future<Directory> Function()? documentsDirProvider,
     Future<Directory> Function()? externalStorageDirProvider,
     DateTime Function()? clock,
-  })  : _db = db,
-        _crypto = crypto,
-        _isAndroidOverride = isAndroidOverride,
-        _isWindowsOverride = isWindowsOverride,
-        _documentsDirProvider = documentsDirProvider,
-        _externalStorageDirProvider = externalStorageDirProvider,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _crypto = crypto,
+       _isAndroidOverride = isAndroidOverride,
+       _isWindowsOverride = isWindowsOverride,
+       _documentsDirProvider = documentsDirProvider,
+       _externalStorageDirProvider = externalStorageDirProvider,
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final CryptoService _crypto;
@@ -258,11 +280,12 @@ class FileScanner {
     }
     if (!isAndroidPlatform) {
       try {
-        final dir = await (_documentsDirProvider ?? getApplicationDocumentsDirectory)();
+        final dir =
+            await (_documentsDirProvider ?? getApplicationDocumentsDirectory)();
         return dir.path;
       } catch (_) {
-        final profile = Platform.environment['USERPROFILE'] ??
-            Platform.environment['HOME'];
+        final profile =
+            Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
         if (profile != null && profile.isNotEmpty) {
           return p.join(profile, 'Documents');
         }
@@ -341,7 +364,8 @@ class FileScanner {
     final seen = <String>{};
 
     void addRoot(ScanRoot root, {bool checkExists = true}) {
-      final key = '${p.normalize(root.path)}|${root.categoryOverride?.name ?? '*'}';
+      final key =
+          '${p.normalize(root.path)}|${root.categoryOverride?.name ?? '*'}';
       if (!seen.add(key)) {
         return;
       }
@@ -391,12 +415,14 @@ class FileScanner {
       if (!await dir.exists()) {
         continue;
       }
-      addRoot(ScanRoot(
-        path: rawPath,
-        relativeBase: rawPath,
-        categoryOverride: category,
-        explicitRule: true,
-      ));
+      addRoot(
+        ScanRoot(
+          path: rawPath,
+          relativeBase: rawPath,
+          categoryOverride: category,
+          explicitRule: true,
+        ),
+      );
     }
     return roots;
   }
@@ -447,10 +473,11 @@ class FileScanner {
         errors: errors,
         onFile: (file, relativePath) async {
           scannedFiles++;
-          final category = root.categoryOverride ??
+          final category =
+              root.categoryOverride ??
               CategoryClassifier.classify(relativePath);
-          final categoryAllowed = root.explicitRule ||
-              enabledCategories.contains(category);
+          final categoryAllowed =
+              root.explicitRule || enabledCategories.contains(category);
           if (!categoryAllowed) {
             return;
           }
@@ -545,7 +572,9 @@ class FileScanner {
     try {
       entries = await directory.list(followLinks: false).toList();
     } on FileSystemException catch (error) {
-      errors.add('Не удалось прочитать папку ${directory.path}: ${error.message}');
+      errors.add(
+        'Не удалось прочитать папку ${directory.path}: ${error.message}',
+      );
       return;
     }
     for (final entity in entries) {
@@ -587,12 +616,13 @@ class FileScanner {
         if (relativePath.isEmpty) {
           continue;
         }
-        final sanitized = PathSanitizer.sanitizeRelativePath(relativePath).sanitizedPath;
+        final sanitized = PathSanitizer.sanitizeRelativePath(relativePath)
+            .sanitizedPath;
         if (matcher.isIgnored(relativePath)) {
           continue;
         }
-        final category = root.categoryOverride ??
-            CategoryClassifier.classify(relativePath);
+        final category =
+            root.categoryOverride ?? CategoryClassifier.classify(relativePath);
         if (!root.explicitRule && !enabledCategories.contains(category)) {
           continue;
         }
@@ -654,10 +684,11 @@ class FileScanner {
       );
       return _IndexOutcome.added;
     }
-    final contentUnchanged = existing.sha256 == sha256 &&
-        existing.absolutePath == absolutePath;
+    final contentUnchanged =
+        existing.sha256 == sha256 && existing.absolutePath == absolutePath;
     final wasDeleted = existing.syncState == SyncFileState.deleted.name;
-    final keepSynced = contentUnchanged &&
+    final keepSynced =
+        contentUnchanged &&
         existing.syncState == SyncFileState.synced.name &&
         !wasDeleted;
     await _db.upsertIndexEntry(
@@ -699,7 +730,9 @@ class FileScanner {
   }
 
   /// Мониторинг изменений через Directory.watch(recursive: true) с дебаунсом.
-  Stream<ScanResult> watch({Duration debounce = const Duration(milliseconds: 800)}) {
+  Stream<ScanResult> watch({
+    Duration debounce = const Duration(milliseconds: 800),
+  }) {
     late StreamController<ScanResult> controller;
     final subscriptions = <StreamSubscription<FileSystemEvent>>[];
     Timer? timer;
@@ -740,17 +773,19 @@ class FileScanner {
             if (!await dir.exists()) {
               continue;
             }
-            final subscription = dir.watch(recursive: true).listen(
-              (_) {
-                timer?.cancel();
-                timer = Timer(debounce, () {
-                  unawaited(runScan());
-                });
-              },
-              onError: (Object _) {
-                // Ошибки наблюдателя не прерывают поток; следующий проход подхватит изменения.
-              },
-            );
+            final subscription = dir
+                .watch(recursive: true)
+                .listen(
+                  (_) {
+                    timer?.cancel();
+                    timer = Timer(debounce, () {
+                      unawaited(runScan());
+                    });
+                  },
+                  onError: (Object _) {
+                    // Ошибки наблюдателя не прерывают поток; следующий проход подхватит изменения.
+                  },
+                );
             subscriptions.add(subscription);
           } catch (_) {
             // Некоторые файловые системы не поддерживают наблюдение — игнорируем.

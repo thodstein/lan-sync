@@ -96,10 +96,13 @@ class WifiDirectService {
       );
       return _parsePeers(raw);
     } on MissingPluginException {
-      throw const WifiDirectException('Wi-Fi Direct недоступен на этом устройстве');
+      throw const WifiDirectException(
+        'Wi-Fi Direct недоступен на этом устройстве',
+      );
     } on PlatformException catch (error) {
       throw WifiDirectException(
-        error.message ?? 'Не удалось запустить поиск Wi-Fi Direct (${error.code})',
+        error.message ??
+            'Не удалось запустить поиск Wi-Fi Direct (${error.code})',
       );
     }
   }
@@ -199,11 +202,13 @@ class WifiDirectService {
         if (address.isEmpty) {
           continue;
         }
-        result.add(WifiDirectPeer(
-          name: name.isEmpty ? address : name,
-          address: address,
-          status: (item['status'] as num?)?.toInt() ?? 3,
-        ));
+        result.add(
+          WifiDirectPeer(
+            name: name.isEmpty ? address : name,
+            address: address,
+            status: (item['status'] as num?)?.toInt() ?? 3,
+          ),
+        );
       }
     }
     return result;

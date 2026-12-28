@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -15,6 +16,7 @@ import 'core/auth/auth_service.dart';
 import 'core/backup/backup_service.dart';
 import 'core/backup/backup_scheduler_service.dart';
 import 'core/backup/backup_target_service.dart';
+import 'core/backup/incremental_backup_service.dart';
 import 'core/crypto/crypto_service.dart';
 import 'core/crypto/secret_store.dart';
 import 'core/database/app_database.dart';
@@ -22,12 +24,13 @@ import 'core/diagnostics/crash_reporting_service.dart';
 import 'core/health/health_check_service.dart';
 import 'core/health/self_healing_service.dart';
 import 'core/models/enums.dart';
-import 'core/models/file_models.dart';
+import 'core/models/file_models.dart' hide TransferProgress;
 import 'core/rules/rule_automation_service.dart';
 import 'core/rules/rule_webhook_client.dart';
 import 'core/rules/rules_engine.dart';
 import 'core/security/security_audit_service.dart';
 import 'core/updates/update_service.dart';
+import 'core/utils/device_conditions.dart';
 import 'core/utils/native_bridge.dart';
 import 'core/utils/windows_integration.dart';
 import 'network/diagnostics/network_diagnostics_service.dart';
@@ -35,6 +38,7 @@ import 'network/discovery/discovery_service.dart';
 import 'network/discovery/wifi_direct_service.dart';
 import 'network/pairing/pairing_service.dart';
 import 'network/quickshare/quick_share_service.dart';
+import 'network/relay/cloud_mode_service.dart';
 import 'network/relay/relay_tunnel_service.dart';
 import 'network/transport/peer_lookup.dart';
 import 'network/transport/protocol.dart';
@@ -44,14 +48,20 @@ import 'network/transport/transport_server.dart';
 import 'network/web/web_access_service.dart';
 import 'sync/background/android_background_service.dart';
 import 'sync/background/auto_sync_coordinator.dart';
+import 'sync/background/background_resume_service.dart';
 import 'sync/background/windows_tray_service.dart';
 import 'sync/backup/photo_backup_service.dart';
 import 'sync/chat/lan_chat_service.dart';
+import 'sync/chat/video_call_service.dart';
 import 'sync/chat/voice_call_service.dart';
+import 'sync/chat/webrtc_gateway.dart';
 import 'sync/cleaner/duplicate_finder_service.dart';
 import 'sync/cleaner/storage_cleaner_service.dart';
 import 'sync/clipboard/lan_clipboard_service.dart';
 import 'sync/device/device_control_service.dart';
+import 'sync/device/device_registry_service.dart';
+import 'sync/device/transfer_router_service.dart';
+import 'sync/media/media_gallery_service.dart';
 import 'sync/notifications/notification_mirror_service.dart';
 import 'sync/scanner/file_scanner.dart';
 import 'ui/providers.dart';
@@ -186,6 +196,8 @@ Future<AppServices> _bootstrapLanSync({
   );
 
   final rules = RulesEngine(db: db);
+  rules.attachCryptoRevisionSigner(crypto);
+  final deviceRegistry = DeviceRegistryService(db: db);
   final relay = RelayTunnelService(
     db: db,
     crypto: crypto,
@@ -194,6 +206,51 @@ Future<AppServices> _bootstrapLanSync({
     localPlatform: localPlatform,
     localDeviceId: identity.deviceId,
     onConnection: engine.attachRelayConnection,
+    allowedPeerFilter: (peerId) async =>
+        !await deviceRegistry.isRevoked(peerId),
+  );
+  Future<CloudNetworkInfo> cloudNetworkInfo() async {
+    if (!isAndroid) {
+      // На Windows считаем сеть неметрированной (Ethernet/Wi-Fi).
+      return const CloudNetworkInfo.wifi();
+    }
+    try {
+      final info = await NativeBridge.getNetworkTransport();
+      if (info == null) {
+        return const CloudNetworkInfo.unknown();
+      }
+      final online = info['online'] == true;
+      final wifi = info['wifi'] == true;
+      final cellular = info['cellular'] == true;
+      if (!online) {
+        return const CloudNetworkInfo.offline();
+      }
+      if (cellular && !wifi) {
+        return const CloudNetworkInfo.mobile();
+      }
+      return const CloudNetworkInfo.wifi();
+    } catch (_) {
+      return const CloudNetworkInfo.unknown();
+    }
+  }
+
+  final cloudMode = CloudModeService(
+    db: db,
+    crypto: crypto,
+    tunnel: relay,
+    registry: deviceRegistry,
+    localDeviceId: identity.deviceId,
+    networkInfoProvider: cloudNetworkInfo,
+    lanAvailableProvider: () async {
+      final relayPeers = relay.connectedPeerIds.toSet();
+      for (final connection in engine.activeConnections) {
+        final id = connection.remoteDeviceId ?? '';
+        if (id.isNotEmpty && !relayPeers.contains(id)) {
+          return true;
+        }
+      }
+      return discovery.mdnsPeers.any((peer) => peer.paired);
+    },
   );
 
   final auth = AuthService(db: db, crypto: crypto, secretStore: secretStore);
@@ -217,7 +274,7 @@ Future<AppServices> _bootstrapLanSync({
   );
   final contacts = ContactsSyncService(db: db, scanner: scanner);
   final clipboard = LanClipboardService(db: db);
-  final chat = LanChatService(db: db, localName: deviceName);
+  final chat = LanChatService(db: db, localName: deviceName, crypto: crypto);
   final deviceControl = DeviceControlService(
     db: db,
     deviceName: deviceName,
@@ -248,6 +305,19 @@ Future<AppServices> _bootstrapLanSync({
     backup: backup,
   );
   backup.attachTargetUploader(backupTargets);
+  final incrementalBackup = IncrementalBackupService(
+    db: db,
+    crypto: crypto,
+    backupService: backup,
+    deviceName: deviceName,
+    appVersion: AppVersion.version,
+    secretStore: secretStore,
+  );
+  final mediaRoot = (await scanner.resolveRootFolderPath()).trim();
+  final mediaGallery = MediaGalleryService(
+    db: db,
+    rootDirectory: mediaRoot.isEmpty ? null : mediaRoot,
+  );
   final selfHealing = SelfHealingService(db: db);
   final backupScheduler = BackupSchedulerService(
     db: db,
@@ -305,6 +375,36 @@ Future<AppServices> _bootstrapLanSync({
     },
     activeConnectionProvider: () async => engine.activeConnection,
   );
+  final turnUrl = Platform.environment['LAN_SYNC_TURN_URL']?.trim() ?? '';
+  final turnUser = Platform.environment['LAN_SYNC_TURN_USERNAME']?.trim() ?? '';
+  final turnCredential =
+      Platform.environment['LAN_SYNC_TURN_CREDENTIAL']?.trim() ?? '';
+  final videoIceServers = <WebRtcIceServer>[
+    ...defaultVideoIceServers,
+    if (turnUrl.isNotEmpty)
+      WebRtcIceServer(
+        urls: turnUrl
+            .split(',')
+            .map((item) => item.trim())
+            .where((item) => item.isNotEmpty)
+            .toList(growable: false),
+        username: turnUser.isEmpty ? null : turnUser,
+        credential: turnCredential.isEmpty ? null : turnCredential,
+      ),
+  ];
+  final videoCall = VideoCallService(
+    db: db,
+    localName: deviceName,
+    iceServers: videoIceServers,
+    connectionResolver: (peerId) async {
+      try {
+        return await engine.ensureConnection(peerId: peerId);
+      } catch (_) {
+        return null;
+      }
+    },
+    activeConnectionProvider: () async => engine.activeConnection,
+  );
   final photoBackup = PhotoBackupService(
     db: db,
     engine: engine,
@@ -316,6 +416,31 @@ Future<AppServices> _bootstrapLanSync({
   );
   final ruleAutomation = RuleAutomationService(
     db: db,
+    engine: rules,
+    powerInfoProvider: BatteryPowerInfoProvider(),
+    networkStateProvider: () async {
+      var ssid = '';
+      var trusted = false;
+      try {
+        final status = await discovery.getTrustedNetworkStatus();
+        ssid = status.ssid ?? '';
+        trusted = status.allowed;
+      } catch (_) {}
+      final type = cloudMode.status.networkType;
+      if (type == CloudNetworkType.offline) {
+        return const NetworkState.offline();
+      }
+      if (type == CloudNetworkType.roaming) {
+        return NetworkState.mobile(ssid: ssid, roaming: true, trusted: trusted);
+      }
+      if (type == CloudNetworkType.mobile) {
+        return NetworkState.mobile(ssid: ssid, trusted: trusted);
+      }
+      if (type == CloudNetworkType.wifi || trusted || ssid.isNotEmpty) {
+        return NetworkState.wifi(ssid: ssid, trusted: trusted);
+      }
+      return const NetworkState(metered: true);
+    },
     webhookClient: RuleWebhookClient(engine: rules),
     notify: ({required String title, required String body, int id = 48721}) =>
         NativeBridge.showSystemNotification(title: title, body: body, id: id),
@@ -383,6 +508,177 @@ Future<AppServices> _bootstrapLanSync({
     engineStates: engine.stateStream,
   );
 
+  Future<TransferSendResult> sendRoutedPayload(
+    String peerId,
+    RoutedTransferPayload payload,
+    TransferProgressCallback onProgress,
+  ) async {
+    if (await deviceRegistry.isRevoked(peerId)) {
+      throw DeviceRevokedException(peerId);
+    }
+    switch (payload.type) {
+      case TransferPayloadType.files:
+      case TransferPayloadType.folders:
+      case TransferPayloadType.photoBackup:
+        final rawPath = payload.data['path'] ?? payload.data['localPath'] ?? '';
+        final localPath = '$rawPath'.trim();
+        if (localPath.isEmpty) {
+          throw const TransferRouterException('Не указан путь к файлу');
+        }
+        final file = File(localPath);
+        if (!await file.exists()) {
+          throw TransferRouterException('Файл не найден: $localPath');
+        }
+        final size = await file.length();
+        final folderRaw = payload.data['targetFolder'];
+        final folder = folderRaw is String ? folderRaw.trim() : null;
+        final relative = await engine.uploadFileToRemote(
+          localPath: localPath,
+          peerId: peerId,
+          targetFolder: folder == null || folder.isEmpty ? null : folder,
+          onProgress: (sent, total, _) {
+            onProgress(TransferProgress(bytesSent: sent, totalBytes: total));
+          },
+        );
+        await onProgress(TransferProgress(bytesSent: size, totalBytes: size));
+        return TransferSendResult(
+          bytesSent: size,
+          totalBytes: size,
+          messageId: relative,
+        );
+      case TransferPayloadType.clipboard:
+      case TransferPayloadType.text:
+      case TransferPayloadType.link:
+        final text = '${payload.data['text'] ?? payload.data['url'] ?? ''}'
+            .trim();
+        if (text.isEmpty) {
+          throw const TransferRouterException('Пустой текст для отправки');
+        }
+        final connection = await engine.ensureConnection(peerId: peerId);
+        final autoClear =
+            int.tryParse('${payload.data['autoClearSeconds'] ?? ''}') ?? 30;
+        await connection.request(
+          'clipboard_push',
+          params: <String, dynamic>{
+            'text': text,
+            'autoClearSeconds': autoClear,
+            'sentAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+          },
+          timeout: const Duration(seconds: 10),
+        );
+        final bytes = utf8.encode(text).length;
+        await onProgress(TransferProgress(bytesSent: bytes, totalBytes: bytes));
+        return TransferSendResult(bytesSent: bytes, totalBytes: bytes);
+      case TransferPayloadType.chat:
+        final text = '${payload.data['text'] ?? payload.data['body'] ?? ''}'
+            .trim();
+        if (text.isEmpty) {
+          throw const TransferRouterException('Пустой текст сообщения');
+        }
+        final connection = await engine.ensureConnection(peerId: peerId);
+        final messageId =
+            'route-${DateTime.now().toUtc().microsecondsSinceEpoch}-${crypto.randomHex(4)}';
+        await connection.request(
+          'chat_push',
+          params: <String, dynamic>{
+            'id': messageId,
+            'senderName': deviceName,
+            'body': text,
+            'sentAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+            if (payload.data['replyToId'] is String &&
+                '${payload.data['replyToId']}'.isNotEmpty)
+              'replyToId': '${payload.data['replyToId']}',
+            if (payload.data['replyPreview'] is String &&
+                '${payload.data['replyPreview']}'.isNotEmpty)
+              'replyPreview': '${payload.data['replyPreview']}',
+          },
+          timeout: const Duration(seconds: 12),
+        );
+        final bytes = utf8.encode(text).length;
+        await onProgress(TransferProgress(bytesSent: bytes, totalBytes: bytes));
+        return TransferSendResult(
+          bytesSent: bytes,
+          totalBytes: bytes,
+          messageId: messageId,
+        );
+      case TransferPayloadType.contact:
+      case TransferPayloadType.vaultItem:
+        await engine.syncNow(peerId: peerId);
+        return const TransferSendResult();
+    }
+  }
+
+  Future<bool> lanReachable(String peerId) async {
+    final relayPeers = relay.connectedPeerIds.toSet();
+    for (final connection in engine.activeConnections) {
+      if (connection.remoteDeviceId == peerId && !relayPeers.contains(peerId)) {
+        return true;
+      }
+    }
+    return discovery.peers.any(
+          (peer) =>
+              peer.paired && peer.deviceId == peerId && peer.ip.isNotEmpty,
+        ) ||
+        discovery.mdnsPeers.any(
+          (peer) => peer.paired && peer.deviceId == peerId,
+        );
+  }
+
+  Future<bool> ensureCloudPeer(String peerId) async {
+    if (!cloudMode.status.enabled) {
+      return false;
+    }
+    if (relay.isPeerConnected(peerId)) {
+      return true;
+    }
+    try {
+      await relay.refreshNow();
+    } catch (_) {}
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (DateTime.now().isBefore(deadline)) {
+      if (relay.isPeerConnected(peerId)) {
+        return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    return relay.isPeerConnected(peerId);
+  }
+
+  TransferNetworkType mapTransferNetwork(CloudNetworkType type) {
+    switch (type) {
+      case CloudNetworkType.wifi:
+        return TransferNetworkType.wifi;
+      case CloudNetworkType.mobile:
+        return TransferNetworkType.mobile;
+      case CloudNetworkType.roaming:
+        return TransferNetworkType.roaming;
+      case CloudNetworkType.offline:
+        return TransferNetworkType.offline;
+      case CloudNetworkType.unknown:
+        return TransferNetworkType.unknown;
+    }
+  }
+
+  final transferRouter = TransferRouterService(
+    db: db,
+    registry: deviceRegistry,
+    sendViaLan: sendRoutedPayload,
+    sendViaCloud: sendRoutedPayload,
+    isLanAvailable: lanReachable,
+    isCloudConnected: (peerId) async =>
+        cloudMode.status.enabled && relay.isPeerConnected(peerId),
+    ensureCloudConnection: ensureCloudPeer,
+    currentNetworkInfo: () async =>
+        TransferNetworkInfo(mapTransferNetwork(cloudMode.status.networkType)),
+    mobileDataConsentProvider: () async {
+      final settings = cloudMode.status.settings;
+      return settings.consentAccepted && settings.mobileDataAllowed;
+    },
+    roamingAllowedProvider: () async =>
+        cloudMode.status.settings.roamingAllowed,
+    killSwitchActiveProvider: () async => cloudMode.status.settings.killSwitch,
+  );
+
   engine.attachServices(
     passwordVault: vault,
     contactsSync: contacts,
@@ -391,6 +687,7 @@ Future<AppServices> _bootstrapLanSync({
     notificationMirror: notificationMirror,
     deviceControl: deviceControl,
     voiceCallService: voiceCall,
+    videoCallService: videoCall,
   );
   // Автозаполнение Android: кэш расшифрованных записей живёт только пока
   // приложение разблокировано; при блокировке немедленно очищается.
@@ -460,6 +757,29 @@ Future<AppServices> _bootstrapLanSync({
       );
     },
   );
+  videoCall.attachForegroundPort(
+    AndroidBackgroundCallForegroundPort(backgroundService),
+  );
+  final backgroundResume = BackgroundResumeService(
+    db: db,
+    hasConnection: (peerId) async {
+      for (final connection in engine.activeConnections) {
+        if (connection.remoteDeviceId == peerId) {
+          return true;
+        }
+      }
+      return false;
+    },
+    retryTransfer: engine.retryTransfer,
+    networkAllowed: () async {
+      try {
+        final status = await discovery.getTrustedNetworkStatus();
+        return status.allowed;
+      } catch (_) {
+        return false;
+      }
+    },
+  );
   final shareListener = ShareIntentListener(
     onPayloads: (List<SharedPayload> payloads) =>
         _handleSharedPayloads(db, engine, payloads),
@@ -506,6 +826,21 @@ Future<AppServices> _bootstrapLanSync({
       } catch (_) {
         // Очистка временных ссылок не должна ломать обслуживание.
       }
+      try {
+        await backgroundResume.resumeInterrupted();
+      } catch (_) {
+        // Возобновление прерванных передач повторится при следующем проходе.
+      }
+      try {
+        await cloudMode.keepAlive();
+      } catch (_) {
+        // Облачный режим сам повторит подключение по таймеру.
+      }
+      try {
+        await mediaGallery.cache.evict();
+      } catch (_) {
+        // LRU-очистка кэша галереи не критична.
+      }
       if (await vault.isBreachMonitorEnabled()) {
         final lastCheck = await vault.lastBreachCheckAt();
         if (lastCheck == null ||
@@ -527,6 +862,9 @@ Future<AppServices> _bootstrapLanSync({
     await backupTargets.dispose();
     await ruleAutomation.dispose();
     await voiceCall.dispose();
+    await videoCall.dispose();
+    await transferRouter.dispose();
+    await cloudMode.dispose();
     await photoBackup.dispose();
     await quickShare.dispose();
     maintenanceTimer?.cancel();
@@ -544,6 +882,7 @@ Future<AppServices> _bootstrapLanSync({
       await backgroundService.stop();
     }
     await relay.dispose();
+    await deviceRegistry.dispose();
     await vaultBridge.dispose();
     await webAccess.dispose();
     deviceControl.dispose();
@@ -600,6 +939,16 @@ Future<AppServices> _bootstrapLanSync({
     await relay.initialize();
   } catch (_) {
     // Relay-туннель не критичен при старте (настройки можно изменить позже).
+  }
+  try {
+    await cloudMode.initialize();
+  } catch (_) {
+    // Облачный режим можно включить позже из настроек/дашборда.
+  }
+  try {
+    await transferRouter.initialize();
+  } catch (_) {
+    // Офлайн-очередь маршрутизатора загрузится при первой отправке.
   }
   maintenanceTimer = Timer.periodic(const Duration(hours: 1), (_) {
     unawaited(runMaintenance());
@@ -776,6 +1125,13 @@ Future<AppServices> _bootstrapLanSync({
     isAndroid: isAndroid,
     isWindows: isWindows,
     onShutdown: shutdown,
+    deviceRegistry: deviceRegistry,
+    cloudMode: cloudMode,
+    transferRouter: transferRouter,
+    incrementalBackup: incrementalBackup,
+    mediaGallery: mediaGallery,
+    videoCall: videoCall,
+    backgroundResume: backgroundResume,
   );
 }
 

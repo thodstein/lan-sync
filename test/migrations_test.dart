@@ -95,7 +95,7 @@ Future<int> _userVersion(AppDatabase db) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('миграция v1 → v10: все таблицы, колонки и индексы создаются, сиды на месте', () async {
+  test('РјРёРіСЂР°С†РёСЏ v1 в†’ v10: РІСЃРµ С‚Р°Р±Р»РёС†С‹, РєРѕР»РѕРЅРєРё Рё РёРЅРґРµРєСЃС‹ СЃРѕР·РґР°СЋС‚СЃСЏ, СЃРёРґС‹ РЅР° РјРµСЃС‚Рµ', () async {
     final db = _openLegacy(<String>[
       '''
 CREATE TABLE app_settings (
@@ -140,7 +140,7 @@ CREATE TABLE contact_records (
     try {
       final settings = await db.getSettings();
       expect(settings.batteryThreshold, 20);
-      expect(await _userVersion(db), 10);
+      expect(await _userVersion(db), 11);
 
       final tables =
           (await db
@@ -184,7 +184,30 @@ CREATE TABLE contact_records (
         contains('parallel_transfers'),
       );
       expect(await _columns(db, 'chat_messages'), contains('edited_at'));
-      expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
+      expect(
+        await _columns(db, 'chat_messages'),
+        containsAll(<String>[
+          'thread_root_id',
+          'deleted_at',
+          'deleted_by',
+          'waveform_json',
+          'media_mime',
+        ]),
+      );
+      expect(
+        await _columns(db, 'paired_devices'),
+        containsAll(<String>[
+          'last_sync_at',
+          'x25519_public_key',
+          'role',
+          'group_label',
+          'key_id',
+          'network_policy',
+          'revoked_at',
+          'last_seen_at',
+          'last_route',
+        ]),
+      );
       expect(
         await _columns(db, 'transfer_history'),
         containsAll(<String>[
@@ -193,15 +216,23 @@ CREATE TABLE contact_records (
           'status',
           'updated_at',
           'remote_relative_path',
+          'route',
+        ]),
+      );
+      expect(
+        tables,
+        containsAll(<String>[
+          'chat_message_histories',
+          'chat_group_key_envelopes',
         ]),
       );
 
-      // Сиды: 6 категорий правил и ignore-паттерны по умолчанию.
+      // РЎРёРґС‹: 6 РєР°С‚РµРіРѕСЂРёР№ РїСЂР°РІРёР» Рё ignore-РїР°С‚С‚РµСЂРЅС‹ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ.
       final rules = await db.getRules();
       expect(rules.length, 6);
       expect(await db.getIgnorePatterns(), isNotEmpty);
 
-      // Новые операции работают после миграции.
+      // РќРѕРІС‹Рµ РѕРїРµСЂР°С†РёРё СЂР°Р±РѕС‚Р°СЋС‚ РїРѕСЃР»Рµ РјРёРіСЂР°С†РёРё.
       await db.upsertPairedDevice(
         name: 'OldPhone',
         platform: 'android',
@@ -238,7 +269,7 @@ CREATE TABLE contact_records (
   });
 
   test(
-    'миграция v5 → v10: edited_at, last_sync_at и transfer_history',
+    'РјРёРіСЂР°С†РёСЏ v5 в†’ v10: edited_at, last_sync_at Рё transfer_history',
     () async {
       final db = _openLegacy(<String>[
         ..._baseLegacyTables,
@@ -266,7 +297,7 @@ CREATE TABLE chat_messages (
         'PRAGMA user_version = 5;',
       ]);
       try {
-        expect(await _userVersion(db), 10);
+        expect(await _userVersion(db), 11);
         expect(await _columns(db, 'chat_messages'), contains('edited_at'));
         expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
         final tables =
@@ -295,58 +326,55 @@ CREATE TABLE chat_messages (
     },
   );
 
-  test(
-    'миграция v6 → v10 сохраняет данные и добавляет историю передач',
-    () async {
-      final db = _openLegacy(<String>[
-        ..._baseLegacyTables,
-        _legacyPairedDevices,
-        "INSERT INTO paired_devices (name, platform, public_key, last_ip, port, paired_at) VALUES ('Phone', 'android', 'pk', '192.168.1.5', 48720, 1700000000)",
-        'PRAGMA user_version = 6;',
-      ]);
-      try {
-        expect(await _userVersion(db), 10);
-        expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
-        final tables =
-            (await db
-                    .customSelect(
-                      "SELECT name FROM sqlite_master WHERE type='table'",
-                    )
-                    .get())
-                .map((row) => '${row.data['name']}')
-                .toSet();
-        expect(tables, contains('transfer_history'));
+  test('РјРёРіСЂР°С†РёСЏ v6 в†’ v10 СЃРѕС…СЂР°РЅСЏРµС‚ РґР°РЅРЅС‹Рµ Рё РґРѕР±Р°РІР»СЏРµС‚ РёСЃС‚РѕСЂРёСЋ РїРµСЂРµРґР°С‡', () async {
+    final db = _openLegacy(<String>[
+      ..._baseLegacyTables,
+      _legacyPairedDevices,
+      "INSERT INTO paired_devices (name, platform, public_key, last_ip, port, paired_at) VALUES ('Phone', 'android', 'pk', '192.168.1.5', 48720, 1700000000)",
+      'PRAGMA user_version = 6;',
+    ]);
+    try {
+      expect(await _userVersion(db), 11);
+      expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
+      final tables =
+          (await db
+                  .customSelect(
+                    "SELECT name FROM sqlite_master WHERE type='table'",
+                  )
+                  .get())
+              .map((row) => '${row.data['name']}')
+              .toSet();
+      expect(tables, contains('transfer_history'));
 
-        final paired = (await db.getPairedDevices()).single;
-        expect(paired.name, 'Phone');
-        expect(paired.lastIp, '192.168.1.5');
-        expect(paired.lastSyncAt, isNull);
+      final paired = (await db.getPairedDevices()).single;
+      expect(paired.name, 'Phone');
+      expect(paired.lastIp, '192.168.1.5');
+      expect(paired.lastSyncAt, isNull);
 
-        final lastSync = DateTime.utc(2026, 12, 23, 5, 6, 7);
-        await db.setPairedDeviceLastSync(paired.id, lastSync);
-        expect((await db.getPairedDevices()).single.lastSyncAt, isNotNull);
+      final lastSync = DateTime.utc(2026, 12, 23, 5, 6, 7);
+      await db.setPairedDeviceLastSync(paired.id, lastSync);
+      expect((await db.getPairedDevices()).single.lastSyncAt, isNotNull);
 
-        // Новые операции истории передач доступны сразу после миграции.
-        await db.upsertTransferHistory(
-          TransferHistoryCompanion.insert(
-            id: 't1',
-            peerName: const Value('Phone'),
-            fileName: const Value('a.txt'),
-            status: const Value('failed'),
-            startedAt: DateTime.utc(2026, 12, 23),
-            updatedAt: DateTime.utc(2026, 12, 23),
-          ),
-        );
-        expect((await db.getTransferHistory()).single.status, 'failed');
-        expect(await db.clearFinishedTransferHistory(), 1);
-        expect(await db.getTransferHistory(), isEmpty);
-      } finally {
-        await db.close();
-      }
-    },
-  );
+      // РќРѕРІС‹Рµ РѕРїРµСЂР°С†РёРё РёСЃС‚РѕСЂРёРё РїРµСЂРµРґР°С‡ РґРѕСЃС‚СѓРїРЅС‹ СЃСЂР°Р·Сѓ РїРѕСЃР»Рµ РјРёРіСЂР°С†РёРё.
+      await db.upsertTransferHistory(
+        TransferHistoryCompanion.insert(
+          id: 't1',
+          peerName: const Value('Phone'),
+          fileName: const Value('a.txt'),
+          status: const Value('failed'),
+          startedAt: DateTime.utc(2026, 12, 23),
+          updatedAt: DateTime.utc(2026, 12, 23),
+        ),
+      );
+      expect((await db.getTransferHistory()).single.status, 'failed');
+      expect(await db.clearFinishedTransferHistory(), 1);
+      expect(await db.getTransferHistory(), isEmpty);
+    } finally {
+      await db.close();
+    }
+  });
 
-  test('миграция v7 → v10 добавляет remote_relative_path, индексы и сохраняет историю', () async {
+  test('РјРёРіСЂР°С†РёСЏ v7 в†’ v10 РґРѕР±Р°РІР»СЏРµС‚ remote_relative_path, РёРЅРґРµРєСЃС‹ Рё СЃРѕС…СЂР°РЅСЏРµС‚ РёСЃС‚РѕСЂРёСЋ', () async {
     final db = _openLegacy(<String>[
       ..._baseLegacyTables,
       _legacyPairedDevices,
@@ -355,7 +383,7 @@ CREATE TABLE chat_messages (
       'PRAGMA user_version = 7;',
     ]);
     try {
-      expect(await _userVersion(db), 10);
+      expect(await _userVersion(db), 11);
       expect(
         await _columns(db, 'transfer_history'),
         contains('remote_relative_path'),
@@ -385,7 +413,7 @@ CREATE TABLE chat_messages (
       expect(history.single.id, 'legacy-v7');
       expect(history.single.remoteRelativePath, '');
 
-      // Точечный путь сохраняется и читается после миграции.
+      // РўРѕС‡РµС‡РЅС‹Р№ РїСѓС‚СЊ СЃРѕС…СЂР°РЅСЏРµС‚СЃСЏ Рё С‡РёС‚Р°РµС‚СЃСЏ РїРѕСЃР»Рµ РјРёРіСЂР°С†РёРё.
       await db.upsertTransferHistory(
         TransferHistoryCompanion.insert(
           id: 'retry-v8',
@@ -405,4 +433,133 @@ CREATE TABLE chat_messages (
       await db.close();
     }
   });
+
+  test(
+    'миграция v10 → v11: мультиустройство, Chat 3.0 и групповые ключи',
+    () async {
+      const legacyPairedV10 = '''
+CREATE TABLE paired_devices (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  public_key TEXT NOT NULL,
+  last_ip TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 48720,
+  paired_at INTEGER NOT NULL,
+  last_sync_at INTEGER
+)''';
+      const legacyChatV10 = '''
+CREATE TABLE chat_messages (
+  id TEXT NOT NULL PRIMARY KEY,
+  peer_id TEXT NOT NULL DEFAULT '',
+  sender_name TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  outgoing INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'sent',
+  attachment_name TEXT NOT NULL DEFAULT '',
+  attachment_path TEXT NOT NULL DEFAULT '',
+  attachment_size INTEGER NOT NULL DEFAULT 0,
+  sent_at INTEGER NOT NULL,
+  reply_to_id TEXT NOT NULL DEFAULT '',
+  reply_preview TEXT NOT NULL DEFAULT '',
+  reaction TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'text',
+  voice_duration_ms INTEGER NOT NULL DEFAULT 0,
+  group_id TEXT NOT NULL DEFAULT '',
+  edited_at INTEGER,
+  is_pinned INTEGER NOT NULL DEFAULT 0,
+  pinned_at INTEGER
+)''';
+      const legacyTransferV10 = '''
+CREATE TABLE transfer_history (
+  id TEXT NOT NULL PRIMARY KEY,
+  peer_id TEXT NOT NULL DEFAULT '',
+  peer_name TEXT NOT NULL DEFAULT '',
+  file_name TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'documents',
+  received_bytes INTEGER NOT NULL DEFAULT 0,
+  total_bytes INTEGER NOT NULL DEFAULT 0,
+  incoming INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'failed',
+  error TEXT,
+  sha256 TEXT NOT NULL DEFAULT '',
+  local_path TEXT NOT NULL DEFAULT '',
+  remote_relative_path TEXT NOT NULL DEFAULT '',
+  started_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)''';
+      final db = _openLegacy(<String>[
+        ..._baseLegacyTables,
+        legacyPairedV10,
+        legacyChatV10,
+        legacyTransferV10,
+        "INSERT INTO paired_devices (name, platform, public_key, last_ip, port, paired_at) VALUES ('Phone', 'android', 'cGtwa2twa2twa2twa2twa2twa2twa2twa2twa2twa2s=', '192.168.1.5', 48720, 1700000000)",
+        "INSERT INTO chat_messages (id, body, sent_at) VALUES ('legacy-chat', 'hello v10', 1700000000)",
+        "INSERT INTO transfer_history (id, peer_name, file_name, status, started_at, updated_at) VALUES ('legacy-tr', 'Phone', 'a.bin', 'completed', 1700000000, 1700000000)",
+        'PRAGMA user_version = 10;',
+      ]);
+      try {
+        expect(await _userVersion(db), 11);
+        expect(
+          await _columns(db, 'paired_devices'),
+          containsAll(<String>[
+            'x25519_public_key',
+            'role',
+            'group_label',
+            'key_id',
+            'network_policy',
+            'revoked_at',
+            'last_seen_at',
+            'last_route',
+          ]),
+        );
+        expect(
+          await _columns(db, 'chat_messages'),
+          containsAll(<String>[
+            'thread_root_id',
+            'deleted_at',
+            'deleted_by',
+            'waveform_json',
+            'media_mime',
+          ]),
+        );
+        expect(await _columns(db, 'transfer_history'), contains('route'));
+        final tables =
+            (await db
+                    .customSelect(
+                      "SELECT name FROM sqlite_master WHERE type='table'",
+                    )
+                    .get())
+                .map((row) => '${row.data['name']}')
+                .toSet();
+        expect(
+          tables,
+          containsAll(<String>[
+            'chat_message_histories',
+            'chat_group_key_envelopes',
+          ]),
+        );
+        final paired = (await db.getPairedDevices()).single;
+        expect(paired.name, 'Phone');
+        expect(paired.role, 'trusted');
+        expect(paired.networkPolicy, 'auto');
+        expect((await db.getChatMessage('legacy-chat'))!.body, 'hello v10');
+        expect((await db.getTransferHistory()).single.id, 'legacy-tr');
+
+        await db.setPairedDeviceRevoked(paired.id, DateTime.utc(2026, 12, 29));
+        expect((await db.getPairedDevices()).single.revokedAt, isNotNull);
+        await db.addChatMessageHistory(
+          ChatMessageHistoriesCompanion.insert(
+            messageId: 'legacy-chat',
+            action: 'edit',
+            timestamp: DateTime.utc(2026, 12, 29),
+          ),
+        );
+        expect(await db.getChatMessageHistory('legacy-chat'), hasLength(1));
+        expect(await db.nextChatGroupKeyEpoch('g1'), 1);
+      } finally {
+        await db.close();
+      }
+    },
+  );
 }

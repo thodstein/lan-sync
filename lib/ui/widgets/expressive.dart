@@ -7,6 +7,8 @@ library;
 import 'dart:math' as math;
 
 import '../l10n_ui.dart';
+import '../theme.dart';
+import 'brand.dart';
 
 /// Фирменный знак LAN Sync: градиентный контейнер с замком-синхронизацией.
 class LanSyncBrandMark extends StatelessWidget {
@@ -21,41 +23,106 @@ class LanSyncBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final variant = LanSyncAppearanceScope.iconVariantOf(context);
     final radius = size * 0.3;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            scheme.primaryContainer,
-            Color.lerp(
+
+    // Фирменный стиль (по умолчанию): градиент primary/tertiary + sync_lock.
+    if (variant == LanSyncIconVariants.brand) {
+      return Semantics(
+        image: true,
+        label: context.tr('Логотип LAN Sync'),
+        child: ExcludeSemantics(
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
                   scheme.primaryContainer,
+                  Color.lerp(
+                        scheme.primaryContainer,
+                        scheme.tertiaryContainer,
+                        0.8,
+                      ) ??
+                      scheme.tertiaryContainer,
                   scheme.tertiaryContainer,
-                  0.8,
-                ) ??
-                scheme.tertiaryContainer,
-            scheme.tertiaryContainer,
-          ],
-          stops: const <double>[0.0, 0.55, 1.0],
-        ),
-        border: Border.all(
-          color: scheme.primary.withValues(alpha: 0.18),
-          width: 1,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: scheme.primary.withValues(alpha: 0.18),
-            blurRadius: size * 0.28,
-            offset: Offset(0, size * 0.1),
+                ],
+                stops: const <double>[0.0, 0.55, 1.0],
+              ),
+              border: Border.all(
+                color: scheme.primary.withValues(alpha: 0.18),
+                width: 1,
+              ),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: scheme.primary.withValues(alpha: 0.18),
+                  blurRadius: size * 0.28,
+                  offset: Offset(0, size * 0.1),
+                ),
+              ],
+            ),
+            child: Icon(
+              icon,
+              size: size * 0.52,
+              color: scheme.onPrimaryContainer,
+            ),
           ),
-        ],
+        ),
+      );
+    }
+
+    // Монохромный стиль: спокойная поверхность без градиента и тени.
+    if (variant == LanSyncIconVariants.mono) {
+      return Semantics(
+        image: true,
+        label: context.tr('Логотип LAN Sync'),
+        child: ExcludeSemantics(
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(size * 0.22),
+              border: Border.all(color: scheme.outlineVariant, width: 1),
+            ),
+            child: Icon(
+              Icons.lock_outline_rounded,
+              size: size * 0.5,
+              color: scheme.onSurface,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Классический стиль: плотная заливка primary и синхронизация.
+    return Semantics(
+      image: true,
+      label: context.tr('Логотип LAN Sync'),
+      child: ExcludeSemantics(
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: scheme.primary,
+            borderRadius: BorderRadius.circular(size * 0.18),
+            border: Border.all(
+              color: scheme.primary.withValues(alpha: 0.5),
+              width: 1,
+            ),
+          ),
+          child: Icon(
+            Icons.sync_rounded,
+            size: size * 0.54,
+            color: scheme.onPrimary,
+          ),
+        ),
       ),
-      child: Icon(icon, size: size * 0.52, color: scheme.onPrimaryContainer),
     );
   }
 }

@@ -34,6 +34,7 @@ import '../theme.dart';
 import '../ui_formatters.dart';
 import '../widgets/expressive.dart';
 import '../widgets/reauth_dialog.dart';
+import '../widgets/theme_studio_dialog.dart';
 import 'update_section.dart';
 
 part 'devices_security_dialogs.dart';

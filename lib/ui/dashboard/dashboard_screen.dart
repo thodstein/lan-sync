@@ -22,6 +22,8 @@ import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../../sync/device/paired_devices_service.dart';
 import '../providers.dart';
 import '../search/command_palette.dart';
+import '../media/media_gallery_dialog.dart';
+import '../settings/backup_chain_dialog.dart';
 import '../settings/diagnostics_dialog.dart';
 import '../settings/settings_search_dialog.dart';
 import '../settings/trash_dialog.dart';
@@ -30,11 +32,13 @@ import '../ui_formatters.dart';
 import '../widgets/expressive.dart';
 import '../widgets/hotkeys_help_dialog.dart';
 import 'cleanup_candidates_dialog.dart';
+import 'cloud_mode_dialog.dart';
 import 'device_control_dialog.dart';
 import 'duplicates_dialog.dart';
 import 'photo_backup_dialog.dart';
 import 'quick_share_dialog.dart';
 import 'remote_browser_dialog.dart';
+import 'send_to_device_dialog.dart';
 import 'share_links_dialog.dart';
 import 'transfer_center_dialog.dart';
 import '../devices/devices_hub_dialog.dart';
@@ -1098,6 +1102,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                   ),
                   QuickActionTile(
+                    icon: Icons.cloud_outlined,
+                    label: 'Облако',
+                    subtitle: 'Один тумблер: LAN и мобильная сеть',
+                    accentIndex: 1,
+                    onTap: () => unawaited(toggleCloudMode(context, ref)),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.send_to_mobile_rounded,
+                    label: 'Отправить на устройство',
+                    subtitle: 'Кому, что и по какой сети',
+                    accentIndex: 2,
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const SendToDeviceDialog(),
+                    ),
+                  ),
+                  QuickActionTile(
                     icon: Icons.photo_library_outlined,
                     label: 'Фото-бэкап',
                     subtitle: 'Фото и видео на ПК',
@@ -1107,6 +1128,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       builder: (_) =>
                           PhotoBackupDialog(service: services.photoBackup),
                     ),
+                  ),
+                  QuickActionTile(
+                    icon: Icons.collections_outlined,
+                    label: 'Медиа-галерея',
+                    subtitle: 'Фото, видео и голосовые',
+                    onTap: () {
+                      final gallery = services.mediaGallery;
+                      if (gallery == null) {
+                        return;
+                      }
+                      showDialog<void>(
+                        context: context,
+                        builder: (_) => MediaGalleryDialog(service: gallery),
+                      );
+                    },
                   ),
                   QuickActionTile(
                     icon: Icons.folder_shared_outlined,
@@ -1251,6 +1287,57 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     builder: (_) => const ShareLinksDialog(),
                   ),
                 ),
+              ),
+              tile(
+                icon: Icons.cloud_outlined,
+                title: 'Настройки облака',
+                subtitle: 'Согласие, лимиты, квитанции и kill switch',
+                onTap: () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const CloudModeDialog(),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.send_to_mobile_rounded,
+                title: 'Отправить на устройство',
+                subtitle: 'Адресная передача: кому, что и по какой сети',
+                onTap: () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const SendToDeviceDialog(),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.account_tree_outlined,
+                title: 'Инкрементальные бэкапы',
+                subtitle:
+                    'Цепочка полный + инкременты и восстановление на точку',
+                onTap: () => unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => const BackupChainDialog(),
+                  ),
+                ),
+              ),
+              tile(
+                icon: Icons.collections_outlined,
+                title: 'Медиа-галерея',
+                subtitle: 'Фото, видео и голосовые с безопасным предпросмотром',
+                onTap: () {
+                  final gallery = ref.read(appServicesProvider).mediaGallery;
+                  if (gallery == null) {
+                    return;
+                  }
+                  unawaited(
+                    showDialog<void>(
+                      context: context,
+                      builder: (_) => MediaGalleryDialog(service: gallery),
+                    ),
+                  );
+                },
               ),
               tile(
                 icon: Icons.health_and_safety_outlined,

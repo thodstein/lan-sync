@@ -36,7 +36,10 @@ extension TotpAlgorithmX on TotpAlgorithm {
 
   String get label => wireName;
 
-  static TotpAlgorithm parse(String? raw, {TotpAlgorithm fallback = TotpAlgorithm.sha1}) {
+  static TotpAlgorithm parse(
+    String? raw, {
+    TotpAlgorithm fallback = TotpAlgorithm.sha1,
+  }) {
     final normalized = (raw ?? '').trim().toUpperCase().replaceAll('-', '');
     switch (normalized) {
       case 'SHA1':
@@ -134,7 +137,9 @@ class TotpGenerator {
     for (final unit in cleaned.codeUnits) {
       final value = _alphabet.indexOf(String.fromCharCode(unit));
       if (value < 0) {
-        throw TotpException('Недопустимый символ Base32: ${String.fromCharCode(unit)}');
+        throw TotpException(
+          'Недопустимый символ Base32: ${String.fromCharCode(unit)}',
+        );
       }
       buffer = (buffer << 5) | value;
       bits += 5;
@@ -195,7 +200,8 @@ class TotpGenerator {
   }) {
     _validateParameters(digits, period);
     final key = decodeBase32(secretBase32);
-    final seconds = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000;
+    final seconds =
+        (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000;
     final counter = seconds ~/ period;
     final counterBytes = Uint8List(8);
     var value = counter;
@@ -205,7 +211,8 @@ class TotpGenerator {
     }
     final hmac = crypto.Hmac(algorithm._hash, key).convert(counterBytes).bytes;
     final offset = hmac[hmac.length - 1] & 0x0F;
-    final binary = ((hmac[offset] & 0x7F) << 24) |
+    final binary =
+        ((hmac[offset] & 0x7F) << 24) |
         ((hmac[offset + 1] & 0xFF) << 16) |
         ((hmac[offset + 2] & 0xFF) << 8) |
         (hmac[offset + 3] & 0xFF);
@@ -242,10 +249,14 @@ class TotpGenerator {
   static TotpImportInfo parseOtpAuthUri(String raw) {
     final uri = Uri.tryParse(raw.trim());
     if (uri == null || uri.scheme != 'otpauth') {
-      throw const TotpException('Ожидается ссылка вида otpauth://totp/...?secret=...');
+      throw const TotpException(
+        'Ожидается ссылка вида otpauth://totp/...?secret=...',
+      );
     }
     if (uri.host.toLowerCase() != 'totp') {
-      throw const TotpException('Поддерживаются только TOTP-ссылки otpauth://totp/...');
+      throw const TotpException(
+        'Поддерживаются только TOTP-ссылки otpauth://totp/...',
+      );
     }
     final secretRaw = uri.queryParameters['secret'];
     if (secretRaw == null || secretRaw.isEmpty) {
@@ -271,7 +282,9 @@ class TotpGenerator {
       if (colon > 0) {
         account = label.substring(colon + 1).trim();
         return TotpImportInfo(
-          issuer: issuerParam.isNotEmpty ? issuerParam : label.substring(0, colon).trim(),
+          issuer: issuerParam.isNotEmpty
+              ? issuerParam
+              : label.substring(0, colon).trim(),
           account: account,
           secret: secret,
           algorithm: algorithm,

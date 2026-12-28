@@ -13,7 +13,8 @@ abstract class PowerInfoProvider {
 
 /// Реализация через battery_plus (Android / Windows).
 class BatteryPowerInfoProvider implements PowerInfoProvider {
-  BatteryPowerInfoProvider({Battery? battery}) : _battery = battery ?? Battery();
+  BatteryPowerInfoProvider({Battery? battery})
+    : _battery = battery ?? Battery();
 
   final Battery _battery;
 
@@ -46,7 +47,7 @@ typedef FreeSpaceProvider = Future<int?> Function({String? path});
 /// Сервис проверки свободного места через нативный MethodChannel (StatFs / WinAPI).
 class DiskSpaceService {
   DiskSpaceService({FreeSpaceProvider? freeSpaceProvider})
-      : _provider = freeSpaceProvider ?? _nativeFreeSpace;
+    : _provider = freeSpaceProvider ?? _nativeFreeSpace;
 
   final FreeSpaceProvider _provider;
 

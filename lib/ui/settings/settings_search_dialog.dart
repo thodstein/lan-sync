@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/app_database.dart';
+import '../../core/search/settings_catalog.dart';
 import '../chat/call_screen.dart';
 import '../dashboard/device_control_dialog.dart';
 import '../dashboard/photo_backup_dialog.dart';
@@ -18,7 +19,9 @@ import '../devices/devices_hub_dialog.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../widgets/hotkeys_help_dialog.dart';
+import '../widgets/onboarding_dialog.dart';
 import '../widgets/reauth_dialog.dart';
+import '../widgets/theme_studio_dialog.dart';
 import 'diagnostics_dialog.dart';
 import 'trash_dialog.dart';
 
@@ -73,132 +76,66 @@ class SettingsDirectoryItem {
   final bool wifiDirectOnly;
 }
 
-/// Каталог реальных настроек приложения (не только разделов и действий).
-const List<SettingsDirectoryItem>
-settingsDirectoryItems = <SettingsDirectoryItem>[
-  SettingsDirectoryItem(
-    section: 'appearance',
-    icon: Icons.palette_outlined,
-    title: 'Оформление, язык и тема',
-    subtitle: 'Язык интерфейса, светлая/тёмная тема и акцентный цвет',
-    keywords: 'appearance language theme язык тема оформление акцент de es en ru dark light',
-  ),
-  SettingsDirectoryItem(
-    section: 'pairing',
-    icon: Icons.qr_code_2_rounded,
-    title: 'Сопряжение устройств',
-    subtitle: 'QR-код, 6-значный код и список сопряжённых устройств',
-    keywords: 'pairing qr сопряжение код устройства paired',
-  ),
-  SettingsDirectoryItem(
-    section: 'trustedNetworks',
-    icon: Icons.wifi_lock_rounded,
-    title: 'Доверенные Wi-Fi сети',
-    subtitle: 'SSID/BSSID и автосинхронизация только в доверенных Wi-Fi сетях',
-    keywords: 'wifi networks trusted ssid bssid доверенные сети wi-fi',
-  ),
-  SettingsDirectoryItem(
-    section: 'securityLock',
-    icon: Icons.fingerprint_rounded,
-    title: 'Биометрия, PIN и автоблокировка',
-    subtitle: 'Вход по биометрии, смена PIN-кода и таймаут автоблокировки',
-    keywords: 'biometrics pin lock пароль блокировка биометрия pin',
-  ),
-  SettingsDirectoryItem(
-    section: 'recoveryKey',
-    icon: Icons.key_rounded,
-    title: 'Recovery Key Vault',
-    subtitle: 'Ключ восстановления Vault: создать, перегенерировать, восстановить доступ',
-    keywords: 'recovery key vault восстановление ключ фраза 25 слов',
-  ),
-  SettingsDirectoryItem(
-    section: 'notifications',
-    icon: Icons.notifications_active_outlined,
-    title: 'Зеркалирование уведомлений',
-    subtitle: 'Уведомления Android на ПК, только важные и игнор-список',
-    keywords: 'notifications уведомления зеркалирование android important',
-  ),
-  SettingsDirectoryItem(
-    section: 'autofill',
-    icon: Icons.password_rounded,
-    title: 'Автозаполнение Android (Autofill)',
-    subtitle: 'Пароли и TOTP в приложениях и браузере на Android',
-    keywords: 'autofill автозаполнение пароли totp android',
-    androidOnly: true,
-  ),
-  SettingsDirectoryItem(
-    section: 'conflict',
-    icon: Icons.merge_type_rounded,
-    title: 'Конфликты файлов',
-    subtitle: 'Политика при конфликте версий файлов',
-    keywords: 'conflict конфликты файлов политика версии',
-  ),
-  SettingsDirectoryItem(
-    section: 'quietHours',
-    icon: Icons.nightlight_round,
-    title: 'Тихие часы и расписание',
-    subtitle: 'Тихие часы, дни синхронизации и лимит размера файла',
-    keywords: 'quiet hours тихие часы расписание дни лимит',
-  ),
-  SettingsDirectoryItem(
-    section: 'automation',
-    icon: Icons.auto_awesome_rounded,
-    title: 'Правила автоматизации (Rules Engine 3.0)',
-    subtitle: 'Триггеры, действия, cron, скрипты и история срабатываний',
-    keywords: 'rules automation правила автоматизация cron скрипты',
-  ),
-  SettingsDirectoryItem(
-    section: 'wifiDirect',
-    icon: Icons.wifi_tethering_rounded,
-    title: 'Wi-Fi Direct (без роутера)',
-    subtitle: 'Прямое подключение к Android-устройству без Wi-Fi роутера',
-    keywords: 'wifi direct p2p wi-fi direct без роутера android',
-    wifiDirectOnly: true,
-  ),
-  SettingsDirectoryItem(
-    section: 'diagnostics',
-    icon: Icons.health_and_safety_outlined,
-    title: 'Диагностика, разрешения и автозапуск',
-    subtitle: 'Сеть, мастер разрешений Android, автозапуск и брандмауэр',
-    keywords:
-        'diagnostics permissions autostart диагностика разрешения автозапуск',
-  ),
-  SettingsDirectoryItem(
-    section: 'webAccess',
-    icon: Icons.language_rounded,
-    title: 'Веб-доступ, PWA и HTTPS (TLS)',
-    subtitle: 'Веб-кабинет, гостевой приём файлов, QR-вход и TLS',
-    keywords: 'web access pwa tls https веб-кабинет гостевой qr',
-  ),
-  SettingsDirectoryItem(
-    section: 'relay',
-    icon: Icons.public_rounded,
-    title: 'Удалённый доступ через relay',
-    subtitle: 'Relay-туннель NAT traversal и статус подключения',
-    keywords: 'relay remote доступ туннель nat traversal',
-  ),
-  SettingsDirectoryItem(
-    section: 'reliability',
-    icon: Icons.backup_outlined,
-    title: 'Резервные копии 3-2-1, аудит и самовосстановление',
-    subtitle: 'Шифрованные бэкапы, аудит безопасности и восстановление',
-    keywords: 'backup audit reliability резервные копии аудит самовосстановление 3-2-1',
-  ),
-  SettingsDirectoryItem(
-    section: 'settingsBackup',
-    icon: Icons.settings_backup_restore_rounded,
-    title: 'Резервная копия настроек',
-    subtitle: 'Экспорт и импорт переносимых настроек без секретов',
-    keywords: 'settings backup export import настройки экспорт импорт',
-  ),
-  SettingsDirectoryItem(
-    section: 'updates',
-    icon: Icons.system_update_alt_rounded,
-    title: 'Обновления приложения',
-    subtitle: 'Канал stable/beta, автопроверка, установка и откат',
-    keywords: 'updates stable beta обновления откат канал',
-  ),
-];
+/// Иконка раздела каталога настроек.
+IconData _settingsSectionIcon(String section) {
+  switch (section) {
+    case 'appearance':
+      return Icons.palette_outlined;
+    case 'themeStudio':
+      return Icons.auto_awesome_outlined;
+    case 'pairing':
+      return Icons.qr_code_2_rounded;
+    case 'trustedNetworks':
+      return Icons.wifi_lock_rounded;
+    case 'securityLock':
+      return Icons.fingerprint_rounded;
+    case 'recoveryKey':
+      return Icons.key_rounded;
+    case 'notifications':
+      return Icons.notifications_active_outlined;
+    case 'autofill':
+      return Icons.password_rounded;
+    case 'conflict':
+      return Icons.merge_type_rounded;
+    case 'quietHours':
+      return Icons.nightlight_round;
+    case 'automation':
+      return Icons.auto_awesome_rounded;
+    case 'wifiDirect':
+      return Icons.wifi_tethering_rounded;
+    case 'diagnostics':
+      return Icons.health_and_safety_outlined;
+    case 'webAccess':
+      return Icons.language_rounded;
+    case 'relay':
+      return Icons.public_rounded;
+    case 'reliability':
+      return Icons.backup_outlined;
+    case 'settingsBackup':
+      return Icons.settings_backup_restore_rounded;
+    case 'updates':
+      return Icons.system_update_alt_rounded;
+    case 'onboarding':
+      return Icons.auto_stories_outlined;
+    default:
+      return Icons.tune_rounded;
+  }
+}
+
+/// Каталог реальных настроек приложения (единый с глобальным поиском).
+final List<SettingsDirectoryItem> settingsDirectoryItems =
+    <SettingsDirectoryItem>[
+      for (final item in lanSyncSettingsCatalog)
+        SettingsDirectoryItem(
+          section: item.section,
+          icon: _settingsSectionIcon(item.section),
+          title: item.title,
+          subtitle: item.subtitle,
+          keywords: item.keywords,
+          androidOnly: item.androidOnly,
+          wifiDirectOnly: item.wifiDirectOnly,
+        ),
+    ];
 
 /// Диалог «Поиск по настройкам»: фильтрует разделы и действия по словам.
 class SettingsSearchDialog extends ConsumerStatefulWidget {
@@ -305,6 +242,21 @@ class _SettingsSearchDialogState extends ConsumerState<SettingsSearchDialog> {
   }
 
   Future<void> _openSettingsSection(String section) async {
+    if (!widget.hostContext.mounted) {
+      return;
+    }
+    if (section == 'themeStudio') {
+      await showThemeStudioDialog(widget.hostContext);
+      return;
+    }
+    if (section == 'onboarding') {
+      await showDialog<void>(
+        context: widget.hostContext,
+        barrierDismissible: false,
+        builder: (_) => const OnboardingDialog(),
+      );
+      return;
+    }
     final tabs = ref.read(selectedTabProvider.notifier);
     final focus = ref.read(settingsFocusProvider.notifier);
     tabs.select(4);

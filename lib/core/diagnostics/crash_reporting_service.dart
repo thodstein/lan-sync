@@ -36,10 +36,10 @@ class CrashReportingService {
     String appVersion = '2.0.0',
     Future<Directory> Function()? reportsDirProvider,
     DateTime Function()? clock,
-  })  : _db = db,
-        _appVersion = appVersion,
-        _reportsDirProvider = reportsDirProvider,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _appVersion = appVersion,
+       _reportsDirProvider = reportsDirProvider,
+       _clock = clock ?? DateTime.now;
 
   static const int maxReports = 20;
 
@@ -52,7 +52,8 @@ class CrashReportingService {
   ErrorCallback? _previousPlatformOnError;
 
   Future<bool> isEnabled() async =>
-      (await _db.getKv(KvKeys.crashReportingEnabled, defaultValue: 'false')) == 'true';
+      (await _db.getKv(KvKeys.crashReportingEnabled, defaultValue: 'false')) ==
+      'true';
 
   Future<void> setEnabled(bool enabled) async {
     await _db.setKv(KvKeys.crashReportingEnabled, enabled ? 'true' : 'false');
@@ -159,16 +160,23 @@ class CrashReportingService {
         try {
           final raw = await entity.readAsString();
           final decoded = jsonDecode(raw);
-          final map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+          final map = decoded is Map
+              ? Map<String, dynamic>.from(decoded)
+              : <String, dynamic>{};
           final stamp = (map['timestamp'] as num?)?.toInt() ?? 0;
           final size = await entity.length();
-          reports.add(CrashReportFile(
-            path: entity.path,
-            fileName: p.basename(entity.path),
-            timestamp: DateTime.fromMillisecondsSinceEpoch(stamp, isUtc: true),
-            message: '${map['error'] ?? ''}'.split('\n').first,
-            sizeBytes: size,
-          ));
+          reports.add(
+            CrashReportFile(
+              path: entity.path,
+              fileName: p.basename(entity.path),
+              timestamp: DateTime.fromMillisecondsSinceEpoch(
+                stamp,
+                isUtc: true,
+              ),
+              message: '${map['error'] ?? ''}'.split('\n').first,
+              sizeBytes: size,
+            ),
+          );
         } catch (_) {}
       }
     } catch (_) {}
@@ -182,7 +190,9 @@ class CrashReportingService {
     Map<String, dynamic> map;
     try {
       final decoded = jsonDecode(raw);
-      map = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+      map = decoded is Map
+          ? Map<String, dynamic>.from(decoded)
+          : <String, dynamic>{};
     } catch (_) {
       return raw;
     }

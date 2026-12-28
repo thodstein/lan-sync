@@ -15,7 +15,9 @@ import 'package:lan_sync/vault/passwords/password_vault_service.dart';
 void main() {
   group('PathSanitizer', () {
     test('заменяет запрещённые в Windows символы и чистит хвосты', () {
-      final sanitized = PathSanitizer.sanitizeFileName('a<b>c:d"e/f\\g|h?i*j.txt');
+      final sanitized = PathSanitizer.sanitizeFileName(
+        'a<b>c:d"e/f\\g|h?i*j.txt',
+      );
       expect(sanitized, isNot(contains(RegExp(r'[<>:"/\\|?*]'))));
       expect(sanitized.endsWith('.txt'), isTrue);
 
@@ -37,7 +39,10 @@ void main() {
     test('укорачивает длинный путь, сохраняя расширение и связь по хешу', () {
       final longName = '${'очень_длинное_имя_' * 20}.pdf';
       final original = 'documents/${'папка/' * 30}$longName';
-      final result = PathSanitizer.sanitizeRelativePath(original, maxLength: 120);
+      final result = PathSanitizer.sanitizeRelativePath(
+        original,
+        maxLength: 120,
+      );
       expect(result.shortened, isTrue);
       expect(result.sanitizedPath.length, lessThanOrEqualTo(120));
       expect(result.sanitizedPath.endsWith('.pdf'), isTrue);
@@ -57,7 +62,10 @@ void main() {
 
   group('Категории и Ignore-список', () {
     test('разделяет фото, скриншоты, видео и документы', () {
-      expect(CategoryClassifier.classify('DCIM/Camera/IMG_1.jpg'), FileCategory.photos);
+      expect(
+        CategoryClassifier.classify('DCIM/Camera/IMG_1.jpg'),
+        FileCategory.photos,
+      );
       expect(
         CategoryClassifier.classify('Pictures/Screenshots/Screenshot_1.png'),
         FileCategory.screenshots,
@@ -70,9 +78,18 @@ void main() {
         CategoryClassifier.classify('DCIM/Camera/Screenshot_2026.png'),
         FileCategory.screenshots,
       );
-      expect(CategoryClassifier.classify('Movies/clip.mp4'), FileCategory.videos);
-      expect(CategoryClassifier.classify('Download/report.pdf'), FileCategory.documents);
-      expect(CategoryClassifier.classify('Download/archive.bin'), FileCategory.custom);
+      expect(
+        CategoryClassifier.classify('Movies/clip.mp4'),
+        FileCategory.videos,
+      );
+      expect(
+        CategoryClassifier.classify('Download/report.pdf'),
+        FileCategory.documents,
+      );
+      expect(
+        CategoryClassifier.classify('Download/archive.bin'),
+        FileCategory.custom,
+      );
       // Раскладка ПК: первый сегмент — категория.
       expect(
         CategoryClassifier.classify('photos/2026/12/Screenshot_1.png'),
@@ -83,7 +100,10 @@ void main() {
         FileCategory.custom,
       );
       expect(
-        CategoryClassifier.classify('anything.bin', override: FileCategory.videos),
+        CategoryClassifier.classify(
+          'anything.bin',
+          override: FileCategory.videos,
+        ),
         FileCategory.videos,
       );
     });
@@ -147,8 +167,14 @@ void main() {
         phones: const <String>['8 (900) 111-22-33', '+7 900 555-66-77'],
         updatedAt: DateTime.utc(2026, 12, 21),
       );
-      final mergedFirst = mergeContactRecords(<ContactRecord>[older], <ContactRecord>[newer]);
-      final mergedSecond = mergeContactRecords(<ContactRecord>[newer], <ContactRecord>[older]);
+      final mergedFirst = mergeContactRecords(
+        <ContactRecord>[older],
+        <ContactRecord>[newer],
+      );
+      final mergedSecond = mergeContactRecords(
+        <ContactRecord>[newer],
+        <ContactRecord>[older],
+      );
 
       List<ContactRecord> active(List<ContactRecord> records) =>
           records.where((r) => !r.isDeleted).toList();
@@ -177,7 +203,10 @@ void main() {
         isDeleted: true,
         updatedAt: DateTime.utc(2026, 12, 21),
       );
-      final merged = mergeContactRecords(<ContactRecord>[activeRecord], <ContactRecord>[tombstone]);
+      final merged = mergeContactRecords(
+        <ContactRecord>[activeRecord],
+        <ContactRecord>[tombstone],
+      );
       expect(merged.where((r) => !r.isDeleted), isEmpty);
       expect(merged.where((r) => r.id == 'x').single.isDeleted, isTrue);
     });
@@ -209,9 +238,15 @@ void main() {
     test('оценивает стойкость и не оставляет пустой набор символов', () {
       final generator = PasswordGenerator();
       expect(evaluatePasswordStrength('').strength, PasswordStrength.veryWeak);
-      expect(evaluatePasswordStrength('123456').strength, PasswordStrength.veryWeak);
+      expect(
+        evaluatePasswordStrength('123456').strength,
+        PasswordStrength.veryWeak,
+      );
       final strong = generator.generate(const PasswordGeneratorOptions());
-      expect(evaluatePasswordStrength(strong).strength, PasswordStrength.strong);
+      expect(
+        evaluatePasswordStrength(strong).strength,
+        PasswordStrength.strong,
+      );
       const onlyLower = PasswordGeneratorOptions(
         length: 16,
         includeUppercase: false,
@@ -226,7 +261,8 @@ void main() {
 
   group('CSV паролей (Chrome/Edge)', () {
     test('разбирает кавычки, запятые и переводы строк', () {
-      const csv = 'name,url,username,password,note\r\n'
+      const csv =
+          'name,url,username,password,note\r\n'
           'example.com,https://example.com,user,"p,a""ss","строка1\nстрока2"\r\n'
           'simple,https://simple.org,admin,secret,note\r\n';
       final rows = parseCsv(csv);
@@ -264,83 +300,112 @@ void main() {
       expect(codeAt(59, digits: 6), '287082');
     });
 
-    test('совпадает с контрольными векторами RFC 6238 (HMAC-SHA256/SHA512)', () {
-      String asciiSecret(int length) {
-        final base = '1234567890';
-        final buffer = StringBuffer();
-        while (buffer.length < length) {
-          buffer.write(base);
+    test(
+      'совпадает с контрольными векторами RFC 6238 (HMAC-SHA256/SHA512)',
+      () {
+        String asciiSecret(int length) {
+          final base = '1234567890';
+          final buffer = StringBuffer();
+          while (buffer.length < length) {
+            buffer.write(base);
+          }
+          return buffer.toString().substring(0, length);
         }
-        return buffer.toString().substring(0, length);
-      }
 
-      final sha256Secret = TotpGenerator.encodeBase32(utf8.encode(asciiSecret(32)));
-      final sha512Secret = TotpGenerator.encodeBase32(utf8.encode(asciiSecret(64)));
-      expect(sha256Secret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA');
-      expect(
-        TotpGenerator.generateCode(
+        final sha256Secret = TotpGenerator.encodeBase32(
+          utf8.encode(asciiSecret(32)),
+        );
+        final sha512Secret = TotpGenerator.encodeBase32(
+          utf8.encode(asciiSecret(64)),
+        );
+        expect(
           sha256Secret,
-          now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
+          'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA',
+        );
+        expect(
+          TotpGenerator.generateCode(
+            sha256Secret,
+            now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
+            algorithm: TotpAlgorithm.sha256,
+            digits: 8,
+          ),
+          '46119246',
+        );
+        expect(
+          TotpGenerator.generateCode(
+            sha256Secret,
+            now: DateTime.fromMillisecondsSinceEpoch(
+              1111111109 * 1000,
+              isUtc: true,
+            ),
+            algorithm: TotpAlgorithm.sha256,
+            digits: 8,
+          ),
+          '68084774',
+        );
+        expect(
+          TotpGenerator.generateCode(
+            sha512Secret,
+            now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
+            algorithm: TotpAlgorithm.sha512,
+            digits: 8,
+          ),
+          '90693936',
+        );
+        expect(
+          TotpGenerator.generateCode(
+            sha512Secret,
+            now: DateTime.fromMillisecondsSinceEpoch(
+              1234567890 * 1000,
+              isUtc: true,
+            ),
+            algorithm: TotpAlgorithm.sha512,
+            digits: 8,
+          ),
+          '93441116',
+        );
+      },
+    );
+
+    test(
+      'buildOtpAuthUri сохраняет алгоритм/цифры/период и парсится обратно',
+      () {
+        final uri = TotpGenerator.buildOtpAuthUri(
+          issuer: 'GitHub',
+          account: 'user@example.com',
+          secret: 'jbsw y3dp ehpk3pxp',
           algorithm: TotpAlgorithm.sha256,
           digits: 8,
-        ),
-        '46119246',
-      );
-      expect(
-        TotpGenerator.generateCode(
-          sha256Secret,
-          now: DateTime.fromMillisecondsSinceEpoch(1111111109 * 1000, isUtc: true),
-          algorithm: TotpAlgorithm.sha256,
-          digits: 8,
-        ),
-        '68084774',
-      );
-      expect(
-        TotpGenerator.generateCode(
-          sha512Secret,
-          now: DateTime.fromMillisecondsSinceEpoch(59 * 1000, isUtc: true),
-          algorithm: TotpAlgorithm.sha512,
-          digits: 8,
-        ),
-        '90693936',
-      );
-      expect(
-        TotpGenerator.generateCode(
-          sha512Secret,
-          now: DateTime.fromMillisecondsSinceEpoch(1234567890 * 1000, isUtc: true),
-          algorithm: TotpAlgorithm.sha512,
-          digits: 8,
-        ),
-        '93441116',
-      );
-    });
-
-    test('buildOtpAuthUri сохраняет алгоритм/цифры/период и парсится обратно', () {
-      final uri = TotpGenerator.buildOtpAuthUri(
-        issuer: 'GitHub',
-        account: 'user@example.com',
-        secret: 'jbsw y3dp ehpk3pxp',
-        algorithm: TotpAlgorithm.sha256,
-        digits: 8,
-        period: 60,
-      );
-      expect(uri, startsWith('otpauth://totp/'));
-      final parsed = TotpGenerator.parseOtpAuthUri(uri);
-      expect(parsed.issuer, 'GitHub');
-      expect(parsed.account, 'user@example.com');
-      expect(parsed.secret, 'JBSWY3DPEHPK3PXP');
-      expect(parsed.algorithm, TotpAlgorithm.sha256);
-      expect(parsed.digits, 8);
-      expect(parsed.period, 60);
-    });
+          period: 60,
+        );
+        expect(uri, startsWith('otpauth://totp/'));
+        final parsed = TotpGenerator.parseOtpAuthUri(uri);
+        expect(parsed.issuer, 'GitHub');
+        expect(parsed.account, 'user@example.com');
+        expect(parsed.secret, 'JBSWY3DPEHPK3PXP');
+        expect(parsed.algorithm, TotpAlgorithm.sha256);
+        expect(parsed.digits, 8);
+        expect(parsed.period, 60);
+      },
+    );
 
     test('HIBP: разбор ответа range API и подсчёт суффикса', () {
-      const response = '0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n'
+      const response =
+          '0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n'
           '00D4F6E8FA9A21B1DD35A7C0CC5A6D8B7C5:0\r\n'
           'AABBCCDDEEFF00112233445566778899AABB:42\r\n';
-      expect(hibpCountForSuffix('aabbccddeeff00112233445566778899aabb', response), 42);
-      expect(hibpCountForSuffix('0018A45C4D1DEF81644B54AB7F969B88D65', response), 1);
-      expect(hibpCountForSuffix('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF', response), 0);
+      expect(
+        hibpCountForSuffix('aabbccddeeff00112233445566778899aabb', response),
+        42,
+      );
+      expect(
+        hibpCountForSuffix('0018A45C4D1DEF81644B54AB7F969B88D65', response),
+        1,
+      );
+      expect(
+        hibpCountForSuffix('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF', response),
+        0,
+      );
     });
 
     test('current возвращает код, остаток периода и прогресс', () {
@@ -355,7 +420,10 @@ void main() {
     });
 
     test('нормализация Base32 и декодирование', () {
-      expect(TotpGenerator.normalizeBase32('jbsw y3dp-ehpk3pxp'), 'JBSWY3DPEHPK3PXP');
+      expect(
+        TotpGenerator.normalizeBase32('jbsw y3dp-ehpk3pxp'),
+        'JBSWY3DPEHPK3PXP',
+      );
       expect(TotpGenerator.normalizeBase32('not base32 !!!'), 'NOTBASE32');
       expect(TotpGenerator.decodeBase32('JBSWY3DPEHPK3PXP'), hasLength(10));
       expect(
@@ -380,7 +448,9 @@ void main() {
         throwsA(isA<TotpException>()),
       );
       expect(
-        () => TotpGenerator.parseOtpAuthUri('otpauth://hotp/test?secret=JBSWY3DPEHPK3PXP'),
+        () => TotpGenerator.parseOtpAuthUri(
+          'otpauth://hotp/test?secret=JBSWY3DPEHPK3PXP',
+        ),
         throwsA(isA<TotpException>()),
       );
     });
@@ -417,7 +487,10 @@ void main() {
       expect(restored.birthday, '1990-05-15');
       expect(restored.website, 'https://example.com');
       expect(restored.groups, <String>['Семья', 'Работа']);
-      expect(restored.photoBase64, base64Encode(<int>[137, 80, 78, 71, 1, 2, 3]));
+      expect(
+        restored.photoBase64,
+        base64Encode(<int>[137, 80, 78, 71, 1, 2, 3]),
+      );
     });
   });
 
@@ -427,10 +500,12 @@ void main() {
       const alphabet = 'abcABC0123<>:"/\\|?*\x00../ конец_';
       for (var i = 0; i < 300; i++) {
         final length = random.nextInt(60);
-        final input = String.fromCharCodes(List<int>.generate(
-          length,
-          (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
-        ));
+        final input = String.fromCharCodes(
+          List<int>.generate(
+            length,
+            (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
+          ),
+        );
         final fileName = PathSanitizer.sanitizeFileName(input);
         expect(fileName, isNot(contains(RegExp(r'[<>:"/\\|?*\x00-\x1F]'))));
         expect(fileName, isNotEmpty);
@@ -440,7 +515,10 @@ void main() {
               .any((segment) => segment == '..' || segment == '.'),
           isFalse,
         );
-        expect(PathSanitizer.isSafeRelativePath(relative.sanitizedPath), isTrue);
+        expect(
+          PathSanitizer.isSafeRelativePath(relative.sanitizedPath),
+          isTrue,
+        );
       }
     });
 
@@ -451,10 +529,12 @@ void main() {
         final rows = List<List<String>>.generate(3, (_) {
           return List<String>.generate(5, (_) {
             final length = random.nextInt(20);
-            return String.fromCharCodes(List<int>.generate(
-              length,
-              (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
-            ));
+            return String.fromCharCodes(
+              List<int>.generate(
+                length,
+                (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length)),
+              ),
+            );
           });
         });
         final parsed = parseCsv(encodeCsv(rows));
@@ -466,8 +546,14 @@ void main() {
   group('Локализация RU/EN', () {
     test('переводит статические строки и сохраняет fallback', () {
       expect(translateRu('Дашборд', languageCode: 'en'), 'Dashboard');
-      expect(translateRu('TOTP-аутентификатор', languageCode: 'en'), 'TOTP authenticator');
-      expect(translateRu('Неизвестная строка', languageCode: 'en'), 'Неизвестная строка');
+      expect(
+        translateRu('TOTP-аутентификатор', languageCode: 'en'),
+        'TOTP authenticator',
+      );
+      expect(
+        translateRu('Неизвестная строка', languageCode: 'en'),
+        'Неизвестная строка',
+      );
       expect(translateRu('Дашборд', languageCode: 'ru'), 'Дашборд');
       expect(AppLanguage.values, containsAll(<String>['system', 'ru', 'en']));
     });

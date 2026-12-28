@@ -52,7 +52,8 @@ class Text extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final languageCode = m.Localizations.maybeLocaleOf(context)?.languageCode ?? 'ru';
+    final languageCode =
+        m.Localizations.maybeLocaleOf(context)?.languageCode ?? 'ru';
     final translated = translateRu(data, languageCode: languageCode);
     final translatedSemantics = semanticsLabel == null
         ? null
@@ -81,7 +82,8 @@ class Text extends StatelessWidget {
 /// tooltip, вкладки, пункты навигации).
 extension L10nContextX on BuildContext {
   String tr(String source) {
-    final languageCode = m.Localizations.maybeLocaleOf(this)?.languageCode ?? 'ru';
+    final languageCode =
+        m.Localizations.maybeLocaleOf(this)?.languageCode ?? 'ru';
     return translateRu(source, languageCode: languageCode);
   }
 }

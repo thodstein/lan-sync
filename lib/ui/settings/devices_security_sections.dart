@@ -112,6 +112,29 @@ extension _DevicesSecuritySections on _DevicesSecurityScreenState {
                 ),
                 const SizedBox(height: 14),
                 Text(
+                  'Студия темы',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => unawaited(showThemeStudioDialog(context)),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    label: const Text('Открыть студию темы и значков'),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Режим темы, акцент, стиль значков в приложении, плавность анимаций и живой предпросмотр компонентов.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
                   'Предпросмотр оформления',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,

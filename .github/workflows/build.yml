@@ -46,6 +46,9 @@ jobs:
       - name: OSV vulnerability scan (pub.dev lockfile, SCA)
         run: dart tool/osv_audit.dart
 
+      - name: Secret scan (source and config)
+        run: dart tool/secret_scan.dart
+
       - name: Localization scan (Text/context.tr)
         run: dart tool/l10n_scan.dart
 
@@ -58,8 +61,8 @@ jobs:
       - name: Coverage summary
         run: dart tool/coverage_summary.dart coverage/lcov.info
 
-      - name: Coverage gate (source without *.g.dart >= 70% and business logic >= 80%)
-        run: dart tool/coverage_gate.dart coverage/lcov.info --min 80 --min-overall 70
+      - name: Coverage gate (source without *.g.dart >= 75% and business logic >= 85%)
+        run: dart tool/coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75
 
       - name: Upload coverage and SBOM
         uses: actions/upload-artifact@v7

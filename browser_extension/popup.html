@@ -3,26 +3,57 @@
 <head>
   <meta charset="utf-8">
   <style>
-    body { font: 13px system-ui, sans-serif; width: 320px; margin: 0; padding: 14px; color: #102a26; }
-    h1 { font-size: 15px; margin: 0 0 10px; color: #00695c; }
+    body { font: 13px system-ui, sans-serif; width: 340px; margin: 0; padding: 14px; color: #102a26; background: #f7fbfa; }
+    h1 { font-size: 15px; margin: 0 0 8px; color: #00695c; }
+    h2 { font-size: 13px; margin: 12px 0 6px; color: #064e3b; }
     label { display: block; margin: 8px 0 3px; font-size: 12px; color: #456; }
-    input { width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid #b7d5cf; border-radius: 8px; }
-    button { margin-top: 10px; padding: 8px 12px; border: 0; border-radius: 8px; background: #00695c; color: #fff; cursor: pointer; }
-    button.secondary { background: #e0f2ef; color: #064e3b; margin-left: 6px; }
-    #status { margin-top: 10px; font-size: 12px; white-space: pre-wrap; }
-    .hint { margin-top: 10px; font-size: 11px; color: #567; line-height: 1.4; }
+    input { width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid #b7d5cf; border-radius: 8px; background: #fff; }
+    button { padding: 7px 10px; border: 0; border-radius: 8px; background: #00695c; color: #fff; cursor: pointer; font: inherit; }
+    button:hover { background: #00584d; }
+    button.secondary { background: #e0f2ef; color: #064e3b; }
+    button.small { padding: 5px 8px; font-size: 12px; }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    #status { margin-top: 8px; font-size: 12px; white-space: pre-wrap; color: #17433c; min-height: 16px; }
+    details { margin-top: 8px; background: #e0f2ef; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #17433c; }
+    summary { cursor: pointer; font-weight: 600; }
+    ol { margin: 6px 0 0 18px; padding: 0; line-height: 1.45; }
+    .hint { margin-top: 8px; font-size: 11px; color: #567; line-height: 1.4; }
+    .card { border: 1px solid #cfe3df; border-radius: 10px; padding: 8px; margin-bottom: 8px; background: #fff; }
+    .title { font-weight: 600; overflow-wrap: anywhere; }
+    .meta { font-size: 11px; color: #567; margin-top: 2px; overflow-wrap: anywhere; }
+    .passkey-hint { font-size: 11px; color: #567; margin-top: 4px; line-height: 1.35; }
+    #entries { max-height: 300px; overflow-y: auto; margin-top: 4px; }
+    #site-domain { font-weight: 600; color: #00695c; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
   <h1>LAN Sync Vault Autofill</h1>
+  <details id="onboarding" open>
+    <summary>Подключение за 3 шага</summary>
+    <ol>
+      <li>В LAN Sync откройте «Vault → Автозаполнение в браузере», включите мост и скопируйте токен.</li>
+      <li>Вставьте адрес моста (обычно <code>http://127.0.0.1:48731</code>) и токен ниже.</li>
+      <li>Нажмите «Сохранить» и «Проверить связь». Для входа по passkey создайте ключ в приложении LAN Sync.</li>
+    </ol>
+  </details>
   <label for="url">Адрес моста Vault</label>
-  <input id="url" placeholder="http://127.0.0.1:48731">
+  <input id="url" placeholder="http://127.0.0.1:48731" autocomplete="off" spellcheck="false">
   <label for="token">Токен (Настройки → Vault → Автозаполнение в браузере)</label>
-  <input id="token" placeholder="токен из приложения">
-  <button id="save">Сохранить</button>
-  <button id="ping" class="secondary">Проверить связь</button>
-  <div id="status"></div>
-  <div class="hint">После сохранения откройте страницу входа любого сайта и кликните в поле логина или пароля — появится список записей LAN Sync Vault.</div>
+  <input id="token" placeholder="токен из приложения" autocomplete="off" spellcheck="false">
+  <div class="row">
+    <button id="save" type="button">Сохранить</button>
+    <button id="ping" type="button" class="secondary">Проверить связь</button>
+  </div>
+  <div id="status" role="status"></div>
+  <h2>Текущий сайт</h2>
+  <div class="meta">Домен: <span id="site-domain">—</span></div>
+  <div class="row">
+    <button id="refresh" type="button" class="secondary small">Обновить записи</button>
+  </div>
+  <div id="entries"></div>
+  <div class="hint">Мост слушает только 127.0.0.1 и защищён токеном; секреты передаются только для текущего домена. Расширение не отправляет данные на сторонние сайты и не выполняет автоматический вход. CVV карты не автозаполняется.</div>
+  <script src="lib.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

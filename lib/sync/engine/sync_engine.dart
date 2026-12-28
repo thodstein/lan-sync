@@ -34,6 +34,7 @@ import '../../network/transport/transport_server.dart';
 import '../../vault/contacts/contacts_sync_service.dart';
 import '../../vault/passwords/password_vault_service.dart';
 import '../chat/lan_chat_service.dart';
+import '../chat/video_call_service.dart';
 import '../chat/voice_call_service.dart';
 import '../clipboard/lan_clipboard_service.dart';
 import '../device/device_control_service.dart';
@@ -290,6 +291,7 @@ class SyncEngine {
   NotificationMirrorService? _notificationMirror;
   DeviceControlService? _deviceControl;
   VoiceCallService? _voiceCallService;
+  VideoCallService? _videoCallService;
 
   final StreamController<SyncEngineSnapshot> _stateController =
       StreamController<SyncEngineSnapshot>.broadcast();
@@ -1305,6 +1307,7 @@ class SyncEngine {
     NotificationMirrorService? notificationMirror,
     DeviceControlService? deviceControl,
     VoiceCallService? voiceCallService,
+    VideoCallService? videoCallService,
   }) {
     _passwordVault = passwordVault ?? _passwordVault;
     _contactsSync = contactsSync ?? _contactsSync;
@@ -1313,6 +1316,7 @@ class SyncEngine {
     _notificationMirror = notificationMirror ?? _notificationMirror;
     _deviceControl = deviceControl ?? _deviceControl;
     _voiceCallService = voiceCallService ?? _voiceCallService;
+    _videoCallService = videoCallService ?? _videoCallService;
     _chatService?.attachConnectionProvider(_ensureServiceConnection);
     _chatService?.attachPeerConnectionProvider((peerId) async {
       try {
@@ -1618,6 +1622,29 @@ class SyncEngine {
       }
       return <String, dynamic>{'ok': true};
     });
+    connection.registerMethodHandler('chat_history_request', (params) async {
+      final chat = _chatService;
+      if (chat == null) {
+        return <String, dynamic>{'id': '', 'entries': const <Object>[]};
+      }
+      return chat.handleIncomingHistoryRequest(connection, params);
+    });
+    connection.registerMethodHandler('chat_group_key_envelope', (params) async {
+      final chat = _chatService;
+      if (chat == null) {
+        return <String, dynamic>{'ok': false, 'error': 'unavailable'};
+      }
+      final info = await chat.handleIncomingGroupKeyEnvelope(
+        connection,
+        params,
+      );
+      return <String, dynamic>{
+        'ok': true,
+        'groupId': info.groupId,
+        'epoch': info.epoch,
+        'keyId': info.keyId,
+      };
+    });
     connection.registerMethodHandler('chat_call_invite', (params) async {
       final voice = _voiceCallService;
       if (voice == null) {
@@ -1646,6 +1673,7 @@ class SyncEngine {
       }
       return voice.handleIncomingEnd(connection, params);
     });
+    _videoCallService?.registerHandlers(connection);
     connection.registerMethodHandler('device_status', (params) async {
       final service = _deviceControl;
       if (service == null) {

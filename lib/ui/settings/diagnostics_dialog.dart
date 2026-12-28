@@ -9,10 +9,13 @@ import 'dart:async';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/diagnostics/log_export_service.dart';
 import '../../core/health/health_check_service.dart';
+import '../../core/updates/update_service.dart';
 import '../l10n_ui.dart';
 import '../providers.dart';
 import '../ui_formatters.dart';
+import 'battery_diagnostics_dialog.dart';
 
 void _showSnack(BuildContext context, String message) {
   if (!context.mounted) {
@@ -121,6 +124,47 @@ class _DiagnosticsDialogState extends ConsumerState<DiagnosticsDialog> {
     }
   }
 
+  Future<void> _copyRedactedLogs() async {
+    try {
+      final services = ref.read(appServicesProvider);
+      final exporter = LogExportService(
+        db: services.db,
+        appVersion: AppVersion.version,
+        deviceName: services.deviceName,
+      );
+      final export = await exporter.buildExport(
+        extra: <String, dynamic>{
+          'platform': services.isAndroid
+              ? 'android'
+              : services.isWindows
+              ? 'windows'
+              : 'unknown',
+          'healthOk': _report?.okCount ?? 0,
+          'healthWarnings': _report?.warningCount ?? 0,
+          'healthErrors': _report?.errorCount ?? 0,
+        },
+      );
+      await Clipboard.setData(ClipboardData(text: export.toPrettyJson()));
+      if (mounted) {
+        _showSnack(
+          context,
+          'Журнал без секретов скопирован в буфер обмена (${export.entries.length} записей).',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _showSnack(context, 'Не удалось экспортировать журнал: $error');
+      }
+    }
+  }
+
+  Future<void> _openBatteryDiagnostics() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const BatteryDiagnosticsDialog(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -178,6 +222,20 @@ class _DiagnosticsDialogState extends ConsumerState<DiagnosticsDialog> {
                       : () => unawaited(_copyReport()),
                   icon: const Icon(Icons.copy_rounded),
                   label: const Text('Копировать отчёт'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _loading || _healing
+                      ? null
+                      : () => unawaited(_copyRedactedLogs()),
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('Экспорт журнала'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _loading || _healing
+                      ? null
+                      : () => unawaited(_openBatteryDiagnostics()),
+                  icon: const Icon(Icons.battery_saver_rounded),
+                  label: const Text('Фон и батарея'),
                 ),
               ],
             ),

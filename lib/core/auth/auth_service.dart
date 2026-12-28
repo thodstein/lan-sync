@@ -77,11 +77,11 @@ class AuthService {
     LocalAuthentication? localAuth,
     DateTime Function()? clock,
     Future<void> Function(AppLifecycleState state)? lifecycleForwarder,
-  })  : _db = db,
-        _crypto = crypto,
-        _store = secretStore,
-        _localAuth = localAuth ?? LocalAuthentication(),
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _crypto = crypto,
+       _store = secretStore,
+       _localAuth = localAuth ?? LocalAuthentication(),
+       _clock = clock ?? DateTime.now;
 
   static const String _pinHashKey = 'auth.pin.hash.v1';
   static const String _biometricsEnabledKey = 'auth.biometrics.enabled.v1';
@@ -139,14 +139,16 @@ class AuthService {
     } catch (_) {
       timeout = _defaultLockTimeoutMinutes;
     }
-    _emit(_state.copyWith(
-      status: AuthStatus.locked,
-      initializing: false,
-      pinSet: _pinRecord != null,
-      biometricAvailable: biometricAvailable,
-      biometricEnabled: biometricEnabled,
-      lockTimeoutMinutes: timeout,
-    ));
+    _emit(
+      _state.copyWith(
+        status: AuthStatus.locked,
+        initializing: false,
+        pinSet: _pinRecord != null,
+        biometricAvailable: biometricAvailable,
+        biometricEnabled: biometricEnabled,
+        lockTimeoutMinutes: timeout,
+      ),
+    );
     // Экран блокировки всегда защищён от скриншотов.
     addSecureReason('lock');
   }
@@ -194,11 +196,13 @@ class AuthService {
     _pinRecord = record;
     await _store.write(_pinHashKey, record.encode());
     await _crypto.resetPinAttempts();
-    _emit(_state.copyWith(
-      pinSet: true,
-      message: null,
-      lockoutRemaining: Duration.zero,
-    ));
+    _emit(
+      _state.copyWith(
+        pinSet: true,
+        message: null,
+        lockoutRemaining: Duration.zero,
+      ),
+    );
   }
 
   /// Меняет PIN после проверки текущего (с учётом блокировки перебора).
@@ -232,10 +236,12 @@ class AuthService {
     if (result.success) {
       unlock();
     } else {
-      _emit(_state.copyWith(
-        message: result.message ?? 'Неверный PIN-код',
-        lockoutRemaining: result.lockoutRemaining,
-      ));
+      _emit(
+        _state.copyWith(
+          message: result.message ?? 'Неверный PIN-код',
+          lockoutRemaining: result.lockoutRemaining,
+        ),
+      );
       if (result.locked) {
         _scheduleLockoutRefresh();
       }
@@ -264,10 +270,7 @@ class AuthService {
       final nextMessage = remaining > Duration.zero
           ? 'Слишком много неверных попыток. Повторите через ${remaining.inSeconds + 1} с.'
           : 'Можно повторить ввод PIN-кода.';
-      _emit(_state.copyWith(
-        lockoutRemaining: remaining,
-        message: nextMessage,
-      ));
+      _emit(_state.copyWith(lockoutRemaining: remaining, message: nextMessage));
       if (remaining > Duration.zero) {
         _scheduleLockoutRefresh();
       }
@@ -297,19 +300,25 @@ class AuthService {
         unlock();
         return true;
       }
-      _emit(_state.copyWith(
-        message: 'Биометрия не подтверждена. Используйте PIN-код.',
-      ));
+      _emit(
+        _state.copyWith(
+          message: 'Биометрия не подтверждена. Используйте PIN-код.',
+        ),
+      );
       return false;
     } on LocalAuthException catch (_) {
-      _emit(_state.copyWith(
-        message: 'Биометрия недоступна или отменена. Введите PIN-код.',
-      ));
+      _emit(
+        _state.copyWith(
+          message: 'Биометрия недоступна или отменена. Введите PIN-код.',
+        ),
+      );
       return false;
     } catch (_) {
-      _emit(_state.copyWith(
-        message: 'Не удалось запустить биометрию. Введите PIN-код.',
-      ));
+      _emit(
+        _state.copyWith(
+          message: 'Не удалось запустить биометрию. Введите PIN-код.',
+        ),
+      );
       return false;
     } finally {
       _emit(_state.copyWith(authenticating: false));
@@ -318,7 +327,8 @@ class AuthService {
 
   /// Повторная биометрическая проверка перед «Паролями» и экспортом данных.
   Future<bool> reauthenticateWithBiometrics({
-    String reason = 'Подтвердите личность для доступа к паролям и экспорту данных',
+    String reason =
+        'Подтвердите личность для доступа к паролям и экспорту данных',
   }) {
     return authenticateWithBiometrics(reason: reason);
   }
@@ -337,28 +347,36 @@ class AuthService {
   void unlock() {
     _backgroundedAt = null;
     removeSecureReason('lock');
-    _emit(_state.copyWith(
-      status: AuthStatus.unlocked,
-      message: null,
-      lockoutRemaining: Duration.zero,
-    ));
+    _emit(
+      _state.copyWith(
+        status: AuthStatus.unlocked,
+        message: null,
+        lockoutRemaining: Duration.zero,
+      ),
+    );
   }
 
   /// Блокирует приложение и включает FLAG_SECURE на Android.
   void lock() {
     _backgroundedAt = null;
     addSecureReason('lock');
-    _emit(_state.copyWith(
-      status: AuthStatus.locked,
-      message: null,
-      authenticating: false,
-    ));
+    _emit(
+      _state.copyWith(
+        status: AuthStatus.locked,
+        message: null,
+        authenticating: false,
+      ),
+    );
   }
 
   /// Устанавливает таймаут автоблокировки: 0 / 1 / 5 минут.
   Future<void> setLockTimeoutMinutes(int minutes) async {
     if (!const <int>{0, 1, 5}.contains(minutes)) {
-      throw ArgumentError.value(minutes, 'minutes', 'Допустимо 0, 1 или 5 минут');
+      throw ArgumentError.value(
+        minutes,
+        'minutes',
+        'Допустимо 0, 1 или 5 минут',
+      );
     }
     await _db.setKv(KvKeys.lockTimeoutMinutes, '$minutes');
     _emit(_state.copyWith(lockTimeoutMinutes: minutes));

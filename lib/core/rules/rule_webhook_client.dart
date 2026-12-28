@@ -704,6 +704,9 @@ class RuleWebhookClient {
       'syncCompleted' => 'Синхронизация завершена',
       'cron' => 'Сработало cron-расписание',
       'chatEvent' => 'Событие LAN-чата',
+      'charging' => 'Изменилось состояние зарядки',
+      'geofence' => 'Событие геозоны',
+      'timeReached' => 'Наступило заданное время',
       _ => 'Правило автоматизации сработало',
     };
     return _truncateRunes(defaultMessage, 1000);

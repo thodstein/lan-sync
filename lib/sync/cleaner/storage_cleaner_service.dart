@@ -22,10 +22,10 @@ class StorageCleanerService {
     required CryptoService crypto,
     required SyncEngine engine,
     DateTime Function()? clock,
-  })  : _db = db,
-        _crypto = crypto,
-        _engine = engine,
-        _clock = clock ?? DateTime.now;
+  }) : _db = db,
+       _crypto = crypto,
+       _engine = engine,
+       _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final CryptoService _crypto;
@@ -95,20 +95,21 @@ class StorageCleanerService {
           skipped++;
           continue;
         }
-        candidates.add(CleanupCandidate(
-          indexId: row.id,
-          relativePath: row.relativePath,
-          absolutePath: row.absolutePath,
-          category: fileCategoryFromWire(row.category),
-          size: await file.length(),
-          modifiedAt: row.modifiedAt,
-          sha256: actualSha,
-          verifiedOnPc: true,
-        ));
+        candidates.add(
+          CleanupCandidate(
+            indexId: row.id,
+            relativePath: row.relativePath,
+            absolutePath: row.absolutePath,
+            category: fileCategoryFromWire(row.category),
+            size: await file.length(),
+            modifiedAt: row.modifiedAt,
+            sha256: actualSha,
+            verifiedOnPc: true,
+          ),
+        );
       }
       if (candidates.isEmpty && skipped > 0) {
-        note =
-            'Ни один файл не подтверждён на ПК по SHA-256. Сначала выполните синхронизацию и убедитесь, что копии дошли до ПК.';
+        note = 'Ни один файл не подтверждён на ПК по SHA-256. Сначала выполните синхронизацию и убедитесь, что копии дошли до ПК.';
       }
     } catch (error) {
       note =
@@ -154,8 +155,7 @@ class StorageCleanerService {
             category: candidate.category.name,
             fileName: PathSanitizer.fileNameOf(candidate.relativePath),
             status: SyncLogStatus.error.name,
-            message:
-                'Файл изменился после сверки SHA-256 — удаление отменено ради безопасности.',
+            message: 'Файл изменился после сверки SHA-256 — удаление отменено ради безопасности.',
           );
           continue;
         }

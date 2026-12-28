@@ -85,9 +85,15 @@ Get-AuthenticodeSignature .\lan-sync-windows-x64.msix | Format-List Status,Statu
 
 ## Ограничение текущего репозитория
 
-На 26.12.2026 секреты `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` в
+На 29.12.2026 секреты `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` в
 репозитории не заданы (есть только Android keystore и ключ подписи манифеста
 обновлений). Поэтому релизные Windows-артефакты собираются неподписанными:
 инфраструктура подписи и проверки готова и включится автоматически после
 добавления сертификата, но снять предупреждение SmartScreen без него
-невозможно.
+невозможно. Защита обновлений без сертификата обеспечивается HTTPS +
+SHA-256 + Ed25519-подписью манифеста (неподписанный файл Windows без
+подписи манифеста отклоняется, см. `docs/UPDATES.md` и
+`docs/THREAT_MODEL.md`). После добавления секретов достаточно перезапустить
+релизный workflow — шаги `Sign Windows executable`, `Build MSIX package`,
+`Sign Windows installer` и `Verify Windows signatures` включатся без правок
+кода.

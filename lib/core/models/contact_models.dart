@@ -55,7 +55,9 @@ class ContactRecord {
       if (digits.isEmpty) {
         continue;
       }
-      final normalized = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+      final normalized = digits.length > 10
+          ? digits.substring(digits.length - 10)
+          : digits;
       if (normalized.length >= 7) {
         result.add(normalized);
       }
@@ -89,14 +91,20 @@ class ContactRecord {
     return ContactRecord(
       id: id ?? this.id,
       displayName: displayName ?? this.displayName,
-      firstName: identical(firstName, _unset) ? this.firstName : firstName as String?,
-      lastName: identical(lastName, _unset) ? this.lastName : lastName as String?,
+      firstName: identical(firstName, _unset)
+          ? this.firstName
+          : firstName as String?,
+      lastName: identical(lastName, _unset)
+          ? this.lastName
+          : lastName as String?,
       phones: phones ?? this.phones,
       emails: emails ?? this.emails,
       company: identical(company, _unset) ? this.company : company as String?,
       notes: identical(notes, _unset) ? this.notes : notes as String?,
       address: identical(address, _unset) ? this.address : address as String?,
-      birthday: identical(birthday, _unset) ? this.birthday : birthday as String?,
+      birthday: identical(birthday, _unset)
+          ? this.birthday
+          : birthday as String?,
       website: identical(website, _unset) ? this.website : website as String?,
       groups: groups ?? this.groups,
       photoBase64: identical(photoBase64, _unset)
@@ -104,28 +112,30 @@ class ContactRecord {
           : photoBase64 as String?,
       updatedAt: updatedAt ?? this.updatedAt,
       isDeleted: isDeleted ?? this.isDeleted,
-      systemId: identical(systemId, _unset) ? this.systemId : systemId as String?,
+      systemId: identical(systemId, _unset)
+          ? this.systemId
+          : systemId as String?,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'displayName': displayName,
-        'firstName': firstName,
-        'lastName': lastName,
-        'phones': phones,
-        'emails': emails,
-        'company': company,
-        'notes': notes,
-        'address': address,
-        'birthday': birthday,
-        'website': website,
-        'groups': groups,
-        'photoBase64': photoBase64,
-        'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
-        'isDeleted': isDeleted,
-        'systemId': systemId,
-      };
+    'id': id,
+    'displayName': displayName,
+    'firstName': firstName,
+    'lastName': lastName,
+    'phones': phones,
+    'emails': emails,
+    'company': company,
+    'notes': notes,
+    'address': address,
+    'birthday': birthday,
+    'website': website,
+    'groups': groups,
+    'photoBase64': photoBase64,
+    'updatedAt': updatedAt.toUtc().millisecondsSinceEpoch,
+    'isDeleted': isDeleted,
+    'systemId': systemId,
+  };
 
   factory ContactRecord.fromJson(Map<String, dynamic> json) {
     final updatedRaw = json['updatedAt'];
@@ -153,7 +163,10 @@ class ContactRecord {
 
   static List<String> _stringList(dynamic raw) {
     if (raw is List) {
-      return raw.map((item) => '$item').where((item) => item.isNotEmpty).toList(growable: false);
+      return raw
+          .map((item) => '$item')
+          .where((item) => item.isNotEmpty)
+          .toList(growable: false);
     }
     return const <String>[];
   }
@@ -164,14 +177,20 @@ class ContactRecord {
       displayName: row.displayName,
       firstName: row.firstName,
       lastName: row.lastName,
-      phones: _stringList(jsonDecode(row.phonesJson.isEmpty ? '[]' : row.phonesJson)),
-      emails: _stringList(jsonDecode(row.emailsJson.isEmpty ? '[]' : row.emailsJson)),
+      phones: _stringList(
+        jsonDecode(row.phonesJson.isEmpty ? '[]' : row.phonesJson),
+      ),
+      emails: _stringList(
+        jsonDecode(row.emailsJson.isEmpty ? '[]' : row.emailsJson),
+      ),
       company: row.company,
       notes: row.notes,
       address: row.address,
       birthday: row.birthday,
       website: row.website,
-      groups: _stringList(jsonDecode(row.groupsJson.isEmpty ? '[]' : row.groupsJson)),
+      groups: _stringList(
+        jsonDecode(row.groupsJson.isEmpty ? '[]' : row.groupsJson),
+      ),
       photoBase64: row.photoBase64,
       updatedAt: row.updatedAt,
       isDeleted: row.isDeleted,
@@ -218,7 +237,9 @@ List<ContactRecord> mergeContactRecords(
       return;
     }
     final existing = byId[record.id];
-    byId[record.id] = existing == null ? record : pickNewerContact(existing, record);
+    byId[record.id] = existing == null
+        ? record
+        : pickNewerContact(existing, record);
   }
 
   for (final record in first) {
@@ -246,8 +267,14 @@ List<ContactRecord> mergeContactRecords(
       continue;
     }
     final winner = canonical[matchIndex];
-    final combinedPhones = <String>{...winner.phones, ...record.phones}.toList();
-    final combinedEmails = <String>{...winner.emails, ...record.emails}.toList();
+    final combinedPhones = <String>{
+      ...winner.phones,
+      ...record.phones,
+    }.toList();
+    final combinedEmails = <String>{
+      ...winner.emails,
+      ...record.emails,
+    }.toList();
     canonical[matchIndex] = winner.copyWith(
       phones: combinedPhones,
       emails: combinedEmails,
@@ -274,7 +301,8 @@ List<ContactRecord> mergeContactRecords(
   }
   final result = resultById.values.toList()
     ..sort(
-      (a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+      (a, b) =>
+          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
     );
   return result;
 }
@@ -301,9 +329,11 @@ ContactRecord pickNewerContact(ContactRecord a, ContactRecord b) {
     return a.isDeleted ? a : b;
   }
   // Детерминированный выбор при равном updatedAt (не зависит от порядка слияния).
-  final aKey = '${a.displayName}|${a.firstName ?? ''}|${a.lastName ?? ''}|'
+  final aKey =
+      '${a.displayName}|${a.firstName ?? ''}|${a.lastName ?? ''}|'
       '${a.phones.join(',')}|${a.emails.join(',')}|${a.company ?? ''}|${a.notes ?? ''}';
-  final bKey = '${b.displayName}|${b.firstName ?? ''}|${b.lastName ?? ''}|'
+  final bKey =
+      '${b.displayName}|${b.firstName ?? ''}|${b.lastName ?? ''}|'
       '${b.phones.join(',')}|${b.emails.join(',')}|${b.company ?? ''}|${b.notes ?? ''}';
   final contentCompare = aKey.compareTo(bKey);
   if (contentCompare != 0) {
@@ -322,17 +352,24 @@ ContactRecord pickNewerContact(ContactRecord a, ContactRecord b) {
 bool _contactsMatch(ContactRecord a, ContactRecord b) {
   final aPhones = a.normalizedPhones.toSet();
   final bPhones = b.normalizedPhones.toSet();
-  if (aPhones.isNotEmpty && bPhones.isNotEmpty && aPhones.intersection(bPhones).isNotEmpty) {
+  if (aPhones.isNotEmpty &&
+      bPhones.isNotEmpty &&
+      aPhones.intersection(bPhones).isNotEmpty) {
     return true;
   }
   final aEmails = a.normalizedEmails.toSet();
   final bEmails = b.normalizedEmails.toSet();
-  if (aEmails.isNotEmpty && bEmails.isNotEmpty && aEmails.intersection(bEmails).isNotEmpty) {
+  if (aEmails.isNotEmpty &&
+      bEmails.isNotEmpty &&
+      aEmails.intersection(bEmails).isNotEmpty) {
     return true;
   }
   final aName = a.displayName.trim().toLowerCase();
   final bName = b.displayName.trim().toLowerCase();
-  if (aName.isNotEmpty && aName == bName && aPhones.isNotEmpty && bPhones.isNotEmpty) {
+  if (aName.isNotEmpty &&
+      aName == bName &&
+      aPhones.isNotEmpty &&
+      bPhones.isNotEmpty) {
     return true;
   }
   return false;

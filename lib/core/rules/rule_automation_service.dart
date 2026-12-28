@@ -14,8 +14,20 @@ import 'package:path/path.dart' as p;
 
 import '../database/app_database.dart';
 import '../models/file_models.dart';
+import '../utils/device_conditions.dart';
 import 'rule_webhook_client.dart';
 import 'rules_engine.dart';
+
+/// Провайдер текущего состояния сети для условий/триггеров Rules Engine 4.0.
+typedef NetworkStateProvider = Future<NetworkState?> Function();
+
+/// Провайдер локальной проверки геозоны.
+///
+/// Наружу и в хранилище передаётся только идентификатор безопасной зоны;
+/// координаты не покидают устройство и не сохраняются в правилах/истории.
+abstract class GeofenceProvider {
+  Future<bool> isInsideZone(String zoneId);
+}
 
 /// Аргументы вызова внешнего скрипта (без shell-интерполяции).
 class RuleScriptInvocation {
@@ -114,6 +126,14 @@ class _TriggerEvent {
     this.chatBody = '',
     this.chatKind = '',
     this.groupId = '',
+    this.chatKinds,
+    this.charging,
+    this.batteryLevel,
+    this.network,
+    this.geofenceZoneId = '',
+    this.geofenceLabel = '',
+    this.geofenceInside,
+    this.nowLocal,
   });
 
   final String peerId;
@@ -124,6 +144,14 @@ class _TriggerEvent {
   final String chatBody;
   final String chatKind;
   final String groupId;
+  final Set<String>? chatKinds;
+  final bool? charging;
+  final int? batteryLevel;
+  final NetworkState? network;
+  final String geofenceZoneId;
+  final String geofenceLabel;
+  final bool? geofenceInside;
+  final DateTime? nowLocal;
 }
 
 /// Результат dry-run проверки правила: действие не выполняется, история и
@@ -136,6 +164,7 @@ class RuleDryRunResult {
     this.errors = const <String>[],
     this.warnings = const <String>[],
     this.steps = const <String>[],
+    this.conditionSteps = const <RuleConditionStep>[],
   });
 
   final bool valid;
@@ -147,6 +176,9 @@ class RuleDryRunResult {
   final List<String> errors;
   final List<String> warnings;
   final List<String> steps;
+
+  /// Пошаговая трассировка предусловия `conditionGroup` (если задано).
+  final List<RuleConditionStep> conditionSteps;
 
   String get statusLabel {
     if (!valid) {
@@ -173,6 +205,7 @@ class RuleAutomationService {
   RuleAutomationService({
     required AppDatabase db,
     DateTime Function()? clock,
+    RulesEngine? engine,
     this.notify,
     this.findDevice,
     this.syncNow,
@@ -184,15 +217,23 @@ class RuleAutomationService {
     this.webhookClient,
     this.connectionIdsProvider,
     this.ssidProvider,
+    this.powerInfoProvider,
+    this.networkStateProvider,
+    this.geofenceProvider,
     this.chatEvents,
     this.engineStates,
     this.cronTickInterval = const Duration(seconds: 30),
     this.connectionPollInterval = const Duration(seconds: 10),
     this.networkPollInterval = const Duration(seconds: 15),
+    this.chargingPollInterval = const Duration(seconds: 20),
+    this.geofencePollInterval = const Duration(seconds: 20),
+    this.networkStatePollInterval = const Duration(seconds: 15),
+    this.webhookMaxPerMinute = 10,
+    this.webhookMaxPerHour = 60,
   }) : _db = db,
        _clock = clock ?? DateTime.now,
        _isWindowsProvider = isWindowsProvider ?? _defaultIsWindows {
-    _engine = RulesEngine(db: _db, clock: _clock);
+    _engine = engine ?? RulesEngine(db: _db, clock: _clock);
   }
 
   static bool _defaultIsWindows() => Platform.isWindows;
@@ -237,12 +278,24 @@ class RuleAutomationService {
   // Источники событий/опросов.
   final Future<Set<String>> Function()? connectionIdsProvider;
   final Future<String?> Function()? ssidProvider;
+  final PowerInfoProvider? powerInfoProvider;
+  final NetworkStateProvider? networkStateProvider;
+  final GeofenceProvider? geofenceProvider;
   final Stream<ChatMessageRow>? chatEvents;
   final Stream<SyncEngineSnapshot>? engineStates;
 
   final Duration cronTickInterval;
   final Duration connectionPollInterval;
   final Duration networkPollInterval;
+  final Duration chargingPollInterval;
+  final Duration geofencePollInterval;
+  final Duration networkStatePollInterval;
+
+  /// Глобальный лимит webhook-запросов в минуту (0 или меньше — без лимита).
+  final int webhookMaxPerMinute;
+
+  /// Глобальный лимит webhook-запросов в час (0 или меньше — без лимита).
+  final int webhookMaxPerHour;
 
   // Таймеры и подписки.
   bool _started = false;
@@ -250,15 +303,24 @@ class RuleAutomationService {
   Timer? _cronTimer;
   Timer? _connectionTimer;
   Timer? _networkTimer;
+  Timer? _chargingTimer;
+  Timer? _geofenceTimer;
+  Timer? _networkStateTimer;
   StreamSubscription<ChatMessageRow>? _chatSubscription;
   StreamSubscription<SyncEngineSnapshot>? _engineSubscription;
 
   // Состояние триггеров.
   Set<String>? _connectedIds;
   String? _lastSsid;
+  bool? _lastCharging;
+  final Map<String, ({String zoneId, bool inside})> _lastGeofence =
+      <String, ({String zoneId, bool inside})>{};
+  String? _lastNetworkSignature;
   bool _engineWasBusy = false;
   final Map<String, String> _lastCronMinute = <String, String>{};
+  final Map<String, String> _lastTimeReachedDay = <String, String>{};
   final Map<String, int> _lastFiredAtMs = <String, int>{};
+  final List<int> _webhookAttemptsMs = <int>[];
   int _historySequence = 0;
 
   // Последовательная очередь обработки событий (история без гонок).
@@ -285,7 +347,9 @@ class RuleAutomationService {
       _engineSubscription = states.listen(_onEngineSnapshot);
     }
     _cronTimer = Timer.periodic(cronTickInterval, (_) {
-      unawaited(evaluateCron(_clock().toLocal()));
+      final now = _clock().toLocal();
+      unawaited(evaluateCron(now));
+      unawaited(evaluateTimeReached(now));
     });
     if (connectionIdsProvider != null) {
       _connectionTimer = Timer.periodic(connectionPollInterval, (_) {
@@ -295,6 +359,21 @@ class RuleAutomationService {
     if (ssidProvider != null) {
       _networkTimer = Timer.periodic(networkPollInterval, (_) {
         unawaited(pollNetwork());
+      });
+    }
+    if (powerInfoProvider != null) {
+      _chargingTimer = Timer.periodic(chargingPollInterval, (_) {
+        unawaited(pollCharging());
+      });
+    }
+    if (geofenceProvider != null) {
+      _geofenceTimer = Timer.periodic(geofencePollInterval, (_) {
+        unawaited(pollGeofence());
+      });
+    }
+    if (networkStateProvider != null) {
+      _networkStateTimer = Timer.periodic(networkStatePollInterval, (_) {
+        unawaited(pollNetworkState());
       });
     }
   }
@@ -308,6 +387,12 @@ class RuleAutomationService {
     _connectionTimer = null;
     _networkTimer?.cancel();
     _networkTimer = null;
+    _chargingTimer?.cancel();
+    _chargingTimer = null;
+    _geofenceTimer?.cancel();
+    _geofenceTimer = null;
+    _networkStateTimer?.cancel();
+    _networkStateTimer = null;
     final chatSub = _chatSubscription;
     _chatSubscription = null;
     if (chatSub != null) {
@@ -435,12 +520,19 @@ class RuleAutomationService {
     String? currentSsid,
     Set<String>? connectedPeerIds,
     List<String>? webhookAllowlist,
+    NetworkState? networkState,
+    int? batteryLevel,
+    bool? charging,
+    String? geofenceZoneId,
+    bool? geofenceInside,
   }) async {
     final errors = <String>[];
     final warnings = <String>[];
     final steps = <String>[];
     bool? wouldTriggerNow;
     String? webhookPlan;
+    String? actionPlan;
+    List<RuleConditionStep> conditionSteps = const <RuleConditionStep>[];
 
     if (rule.name.trim().isEmpty) {
       errors.add('Не задано название правила');
@@ -474,10 +566,22 @@ class RuleAutomationService {
           );
         }
       case AutomationRuleType.network:
-        if (!rule.requireTrusted && rule.ssidPattern.trim().isEmpty) {
+        if (!rule.requireTrusted &&
+            rule.networkType.trim().isEmpty &&
+            rule.ssidPattern.trim().isEmpty) {
           errors.add(
             'Укажите маску SSID или включите «Только доверенные сети»',
           );
+        }
+        if (rule.networkType.trim().isNotEmpty &&
+            !const <String>{
+              'any',
+              'wifi',
+              'mobile',
+              'roaming',
+              'offline',
+            }.contains(rule.networkType.trim().toLowerCase())) {
+          errors.add('Неизвестный тип сети: «${rule.networkType}»');
         }
       case AutomationRuleType.device:
         if (rule.devicePattern.trim().isEmpty && rule.platform.trim().isEmpty) {
@@ -511,10 +615,43 @@ class RuleAutomationService {
         }.contains(kind)) {
           errors.add('Неизвестный тип события чата: «$kind»');
         }
-      case AutomationRuleType.deviceConnected:
+      case AutomationRuleType.geofence:
+        final zone = rule.geofence;
+        if (zone == null) {
+          errors.add('Для правила геозоны не задана зона');
+        } else {
+          final zoneError = zone.validate();
+          if (zoneError != null) {
+            errors.add(zoneError);
+          }
+        }
+      case AutomationRuleType.timeReached:
+        if (rule.atMinute < 0 || rule.atMinute > 1439) {
+          errors.add('Время срабатывания должно быть в диапазоне 00:00–23:59');
+        }
+        if ((rule.daysMask & 127) == 0) {
+          errors.add('Не выбран ни один день недели');
+        }
       case AutomationRuleType.networkChanged:
+        if (rule.networkType.trim().isNotEmpty &&
+            !const <String>{
+              'any',
+              'wifi',
+              'mobile',
+              'roaming',
+              'offline',
+            }.contains(rule.networkType.trim().toLowerCase())) {
+          errors.add('Неизвестный тип сети: «${rule.networkType}»');
+        }
+      case AutomationRuleType.deviceConnected:
       case AutomationRuleType.syncCompleted:
+      case AutomationRuleType.charging:
         break;
+    }
+
+    final conditionError = RuleCondition.validate(rule.conditionGroup);
+    if (conditionError != null) {
+      errors.add('Некорректное условие правила: $conditionError');
     }
 
     if (rule.cooldownSeconds < 0 || rule.cooldownSeconds > 3600) {
@@ -527,14 +664,22 @@ class RuleAutomationService {
         if (notify == null) {
           warnings.add('Обработчик уведомлений не настроен в этой среде');
         }
+        actionPlan = rule.message.trim().isEmpty
+            ? 'Будет показано системное уведомление со стандартным текстом события.'
+            : 'Будет показано системное уведомление с текстом правила.';
       case AutomationRuleAction.findDevice:
         if (findDevice == null) {
           warnings.add('Обработчик поиска устройства не настроен в этой среде');
         }
+        final target = rule.devicePattern.trim();
+        actionPlan = target.isEmpty
+            ? 'Будет выполнен поиск активного/первого устройства.'
+            : 'Будет выполнен поиск устройства по маске «$target».';
       case AutomationRuleAction.syncNow:
         if (syncNow == null) {
           warnings.add('Обработчик синхронизации не настроен в этой среде');
         }
+        actionPlan = 'Будет запущена синхронизация со всеми устройствами.';
       case AutomationRuleAction.sendChat:
         if (rule.message.trim().isEmpty &&
             rule.type != AutomationRuleType.chatEvent) {
@@ -543,6 +688,9 @@ class RuleAutomationService {
         if (sendChat == null) {
           warnings.add('Обработчик отправки в чат не настроен в этой среде');
         }
+        actionPlan = rule.message.trim().isEmpty
+            ? 'Будет отправлен ответ текстом входящего сообщения.'
+            : 'Будет отправлено сообщение в LAN-чат.';
       case AutomationRuleAction.sendClipboard:
         if (rule.message.trim().isEmpty) {
           errors.add('Укажите текст для буфера обмена');
@@ -552,10 +700,13 @@ class RuleAutomationService {
             'Обработчик отправки в буфер обмена не настроен в этой среде',
           );
         }
+        actionPlan = 'Текст будет отправлен в LAN-буфер обмена.';
       case AutomationRuleAction.cleanup:
         if (cleanup == null) {
           warnings.add('Обработчик очистки не настроен в этой среде');
         }
+        actionPlan =
+            'Будет выполнена очистка завершённых передач и временных файлов.';
       case AutomationRuleAction.runScript:
         final path = rule.scriptPath.trim();
         if (path.isEmpty) {
@@ -574,6 +725,10 @@ class RuleAutomationService {
               'Скрипт не разрешён: $path (разрешите его в редакторе правила)',
             );
           }
+          final argsCount = parseScriptArgs(rule.scriptArgs).length;
+          actionPlan =
+              'Будет запущен скрипт ${p.basename(path)} '
+              '(аргументов: $argsCount); при dry-run не выполняется.';
         }
       case AutomationRuleAction.webhook:
         final methodError = validateWebhookMethod(rule.webhookMethod);
@@ -602,18 +757,27 @@ class RuleAutomationService {
           errors.add(urlCheck.error ?? 'Некорректный URL webhook');
         } else {
           webhookPlan = '$method ${urlCheck.normalizedUrl}';
+          actionPlan =
+              'Будет отправлен HTTP-запрос без выполнения при dry-run.';
         }
         if (webhookClient == null) {
           warnings.add('HTTP-клиент webhook не настроен в этой среде');
         }
       case AutomationRuleAction.pause:
+        actionPlan =
+            'Правило отложит автосинхронизацию или применение действия.';
       case AutomationRuleAction.allow:
+        actionPlan =
+            'Правило разрешит действие и перекроет более ранние запреты.';
       case AutomationRuleAction.skip:
-        break;
+        actionPlan = 'Правило пропустит подходящие файлы или устройства.';
     }
 
     steps.add('Триггер: ${rule.type.label} · ${rule.conditionLabel}');
     steps.add('Действие: ${rule.action.label}');
+    if (actionPlan != null) {
+      steps.add('План действия: $actionPlan');
+    }
     if (webhookPlan != null) {
       steps.add('HTTP-запрос: $webhookPlan');
       steps.add('Сетевые и DNS-запросы при dry-run не выполняются.');
@@ -624,6 +788,79 @@ class RuleAutomationService {
     }
     if (rule.cooldownSeconds > 0) {
       steps.add('Cooldown между срабатываниями: ${rule.cooldownSeconds} с');
+    }
+
+    // Контекст для условий и новых триггеров (провайдеры опрашиваются без
+    // побочных эффектов; ошибки провайдеров трактуются как «нет данных»).
+    final now = nowLocal ?? _clock().toLocal();
+    NetworkState? effectiveNetwork = networkState;
+    if (effectiveNetwork == null && networkStateProvider != null) {
+      effectiveNetwork = await _readNetworkState();
+    }
+    int? effectiveBattery = batteryLevel;
+    bool? effectiveCharging = charging;
+    if (effectiveBattery == null || effectiveCharging == null) {
+      final power = await _readPower();
+      effectiveBattery ??= power.batteryLevel;
+      effectiveCharging ??= power.charging;
+    }
+    String? resolvedSsid = currentSsid;
+    if (resolvedSsid == null && ssidProvider != null) {
+      try {
+        resolvedSsid = await ssidProvider!();
+      } catch (_) {
+        resolvedSsid = null;
+      }
+    }
+    resolvedSsid ??= effectiveNetwork?.ssid;
+    Set<String>? resolvedPeerIds = connectedPeerIds;
+    if (resolvedPeerIds == null && connectionIdsProvider != null) {
+      try {
+        resolvedPeerIds = await connectionIdsProvider!();
+      } catch (_) {
+        resolvedPeerIds = null;
+      }
+    }
+
+    // Геозона: только ID/метка, без координат.
+    String? targetGeofenceZone = rule.geofence?.zoneId.trim();
+    if (targetGeofenceZone == null || targetGeofenceZone.isEmpty) {
+      final zones = rule.conditionGroup?.referencedGeofenceZones();
+      if (zones != null && zones.isNotEmpty) {
+        targetGeofenceZone = zones.first;
+      }
+    }
+    bool? resolvedGeofenceInside = geofenceInside;
+    if (geofenceZoneId != null &&
+        geofenceZoneId.trim().isNotEmpty &&
+        targetGeofenceZone != null &&
+        geofenceZoneId.trim() != targetGeofenceZone) {
+      resolvedGeofenceInside = null;
+    }
+    if (resolvedGeofenceInside == null &&
+        targetGeofenceZone != null &&
+        geofenceProvider != null) {
+      try {
+        resolvedGeofenceInside = await geofenceProvider!.isInsideZone(
+          targetGeofenceZone,
+        );
+      } catch (_) {
+        resolvedGeofenceInside = null;
+      }
+    }
+
+    RuleEvaluationContext buildConditionContext() {
+      return RuleEvaluationContext(
+        nowLocal: now,
+        batteryLevel: effectiveBattery,
+        charging: effectiveCharging,
+        network: effectiveNetwork,
+        ssid: resolvedSsid,
+        trustedNetwork: effectiveNetwork?.trusted,
+        connectedPeerIds: resolvedPeerIds,
+        geofenceZoneId: targetGeofenceZone,
+        geofenceInside: resolvedGeofenceInside,
+      );
     }
 
     if (errors.isEmpty) {
@@ -642,14 +879,7 @@ class RuleAutomationService {
               'dry-run подтвердил корректность его условий.',
             );
           case AutomationRuleType.deviceConnected:
-            Set<String>? ids = connectedPeerIds;
-            if (ids == null && connectionIdsProvider != null) {
-              try {
-                ids = await connectionIdsProvider!();
-              } catch (_) {
-                ids = null;
-              }
-            }
+            final ids = resolvedPeerIds;
             if (ids == null) {
               warnings.add(
                 'Нет источника списка подключённых устройств — срабатывание сейчас не оценить',
@@ -680,29 +910,52 @@ class RuleAutomationService {
               }
             }
           case AutomationRuleType.networkChanged:
-            String? ssid = currentSsid;
-            if (ssid == null && ssidProvider != null) {
-              try {
-                ssid = await ssidProvider!();
-              } catch (_) {
-                ssid = null;
-              }
-            }
-            final normalized = (ssid ?? '').trim();
-            if (normalized.isEmpty) {
+            final normalized = (resolvedSsid ?? '').trim();
+            final network = effectiveNetwork;
+            if (normalized.isEmpty && network == null) {
               warnings.add(
                 'Нет данных о текущей сети — срабатывание сейчас не оценить',
               );
+              wouldTriggerNow = null;
             } else {
               final pattern = rule.ssidPattern.trim();
-              final matches =
-                  pattern.isEmpty || ruleGlobMatch(pattern, normalized);
-              wouldTriggerNow = matches;
-              steps.add(
-                matches
-                    ? 'Текущая сеть «$normalized» совпадает с условием.'
-                    : 'Текущая сеть «$normalized» не совпадает с маской «$pattern».',
-              );
+              var matches = true;
+              var unknown = false;
+              if (pattern.isNotEmpty &&
+                  (normalized.isEmpty || !ruleGlobMatch(pattern, normalized))) {
+                matches = false;
+              }
+              final wantedType = rule.networkType.trim().toLowerCase();
+              if (matches && wantedType.isNotEmpty && wantedType != 'any') {
+                if (network == null) {
+                  unknown = true;
+                } else if (!network.matchesType(wantedType)) {
+                  matches = false;
+                }
+              }
+              if (matches && rule.requireTrusted) {
+                if (network == null) {
+                  unknown = true;
+                } else if (!network.trusted) {
+                  matches = false;
+                }
+              }
+              if (unknown) {
+                wouldTriggerNow = null;
+                warnings.add(
+                  'Нет данных о типе/доверенности сети — срабатывание сейчас не оценить',
+                );
+                steps.add(
+                  'Текущая сеть «$normalized» известна, но состояние сети не передано.',
+                );
+              } else {
+                wouldTriggerNow = matches;
+                steps.add(
+                  matches
+                      ? 'Текущая сеть «$normalized» совпадает с условием.'
+                      : 'Текущая сеть «$normalized» не совпадает с маской «$pattern» или типом сети.',
+                );
+              }
             }
           case AutomationRuleType.syncCompleted:
             wouldTriggerNow = null;
@@ -710,7 +963,6 @@ class RuleAutomationService {
               'Сработает при следующем завершении синхронизации (событие).',
             );
           case AutomationRuleType.cron:
-            final now = (nowLocal ?? _clock().toLocal());
             final cron = CronExpression.parse(rule.cronExpression);
             final matches = cron.matches(now);
             wouldTriggerNow = matches;
@@ -742,7 +994,94 @@ class RuleAutomationService {
                   ? 'Ожидает: $kindText.'
                   : 'Ожидает: $kindText от отправителя «$sender».',
             );
+          case AutomationRuleType.charging:
+            if (effectiveCharging == null) {
+              warnings.add(
+                'Нет данных о состоянии зарядки — срабатывание сейчас не оценить',
+              );
+              wouldTriggerNow = null;
+            } else {
+              final matches = effectiveCharging == rule.chargingConnected;
+              wouldTriggerNow = matches;
+              steps.add(
+                effectiveCharging
+                    ? 'Зарядка сейчас подключена.'
+                    : 'Зарядка сейчас отключена.',
+              );
+              steps.add(
+                matches
+                    ? 'Состояние зарядки совпадает с условием правила.'
+                    : 'Состояние зарядки не совпадает с условием правила.',
+              );
+            }
+          case AutomationRuleType.geofence:
+            final zone = rule.geofence;
+            final label = zone?.displayLabel ?? '';
+            if (resolvedGeofenceInside == null) {
+              warnings.add(
+                'Нет данных о геозоне «$label» — срабатывание сейчас не оценить',
+              );
+              wouldTriggerNow = null;
+            } else {
+              final matches = resolvedGeofenceInside == rule.geofenceInside;
+              wouldTriggerNow = matches;
+              steps.add(
+                resolvedGeofenceInside
+                    ? 'Сейчас устройство внутри зоны «$label».'
+                    : 'Сейчас устройство вне зоны «$label».',
+              );
+              steps.add(
+                matches
+                    ? 'Положение в геозоне совпадает с условием правила.'
+                    : 'Положение в геозоне не совпадает с условием правила.',
+              );
+            }
+          case AutomationRuleType.timeReached:
+            final weekday = now.weekday.clamp(1, 7);
+            final minuteOfDay = now.hour * 60 + now.minute;
+            if ((rule.daysMask & (1 << (weekday - 1))) == 0) {
+              wouldTriggerNow = false;
+              steps.add('Текущий день недели не выбран в расписании правила.');
+            } else if (minuteOfDay < rule.atMinute) {
+              wouldTriggerNow = false;
+              steps.add(
+                'Время ${formatMinuteOfDay(rule.atMinute)} ещё не наступило '
+                '(сейчас ${formatMinuteOfDay(minuteOfDay)}).',
+              );
+            } else {
+              wouldTriggerNow = true;
+              steps.add(
+                'Время ${formatMinuteOfDay(rule.atMinute)} уже достигнуто '
+                'сегодня (сейчас ${formatMinuteOfDay(minuteOfDay)}).',
+              );
+            }
         }
+      }
+    }
+
+    final condition = rule.conditionGroup;
+    if (condition != null && errors.isEmpty) {
+      final context = buildConditionContext();
+      conditionSteps = condition.trace(context);
+      for (final step in conditionSteps) {
+        final statusText = step.satisfied == true
+            ? 'выполнено'
+            : step.satisfied == false
+            ? 'не выполнено'
+            : 'неизвестно';
+        steps.add('Условие ${step.path}: ${step.label} — $statusText');
+      }
+      final conditionResult = condition.evaluate(context);
+      if (conditionResult == false) {
+        wouldTriggerNow = false;
+        steps.add('Предусловие правила не выполнено — действие не сработает.');
+      } else if (conditionResult == null) {
+        warnings.add('Недостаточно данных для проверки предусловия правила');
+        if (wouldTriggerNow == true) {
+          wouldTriggerNow = null;
+        }
+      } else {
+        steps.add('Предусловие правила выполнено.');
       }
     }
 
@@ -764,6 +1103,7 @@ class RuleAutomationService {
       errors: List<String>.unmodifiable(errors),
       warnings: List<String>.unmodifiable(warnings),
       steps: List<String>.unmodifiable(steps),
+      conditionSteps: conditionSteps,
     );
   }
 
@@ -810,6 +1150,61 @@ class RuleAutomationService {
     return _runEnqueued(() => _evaluateCronRules(nowLocal));
   }
 
+  /// Проверка правил `timeReached`: срабатывание при достижении времени
+  /// [nowLocal] не более одного раза в календарный день для правила.
+  Future<void> evaluateTimeReached(DateTime nowLocal) {
+    return _runEnqueued(() => _evaluateTimeReachedRules(nowLocal));
+  }
+
+  /// Явное событие изменения состояния зарядки.
+  Future<void> handleChargingChanged(bool charging, {int? batteryLevel}) {
+    return _runEnqueued(() async {
+      _lastCharging = charging;
+      await _evaluateChargingRules(charging, batteryLevel: batteryLevel);
+    });
+  }
+
+  /// Явное событие геозоны (без координат — только ID/метка и факт входа).
+  Future<void> handleGeofenceChanged({
+    required String zoneId,
+    required bool inside,
+    String zoneLabel = '',
+  }) async {
+    final id = zoneId.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    await _runEnqueued(() async {
+      final rules = await _loadRulesSafe();
+      for (final rule in rules) {
+        if (!rule.enabled || rule.type != AutomationRuleType.geofence) {
+          continue;
+        }
+        final zone = rule.geofence;
+        if (zone == null || zone.zoneId.trim() != id) {
+          continue;
+        }
+        _lastGeofence[rule.id] = (zoneId: id, inside: inside);
+        if (inside != rule.geofenceInside) {
+          continue;
+        }
+        final label = zoneLabel.trim().isEmpty
+            ? zone.displayLabel
+            : zoneLabel.trim();
+        await _fireRule(
+          rule,
+          trigger: AutomationRuleType.geofence.name,
+          event: _TriggerEvent(
+            geofenceZoneId: id,
+            geofenceLabel: label,
+            geofenceInside: inside,
+            nowLocal: _clock().toLocal(),
+          ),
+        );
+      }
+    });
+  }
+
   /// Опрашивает [connectionIdsProvider]: первый снимок — базовый, новые ID
   /// (по сравнению с предыдущим снимком) дают событие подключения.
   Future<void> pollConnections() {
@@ -829,6 +1224,36 @@ class RuleAutomationService {
       return Future<void>.value();
     }
     return _runEnqueued(() => _pollNetworkOnce(provider));
+  }
+
+  /// Опрашивает [networkStateProvider]: первый снимок — базовый; изменение
+  /// типа сети/SSID/роуминга/доверенности даёт событие `networkChanged`.
+  Future<void> pollNetworkState() {
+    final provider = networkStateProvider;
+    if (provider == null) {
+      return Future<void>.value();
+    }
+    return _runEnqueued(() => _pollNetworkStateOnce(provider));
+  }
+
+  /// Опрашивает [powerInfoProvider]: первый снимок — базовый; переход
+  /// «зарядка подключена/отключена» даёт событие `charging`.
+  Future<void> pollCharging() {
+    final provider = powerInfoProvider;
+    if (provider == null) {
+      return Future<void>.value();
+    }
+    return _runEnqueued(() => _pollChargingOnce(provider));
+  }
+
+  /// Опрашивает [geofenceProvider] для правил геозон: первый снимок по
+  /// правилу — базовый; вход/выход даёт событие `geofence` без координат.
+  Future<void> pollGeofence() {
+    final provider = geofenceProvider;
+    if (provider == null) {
+      return Future<void>.value();
+    }
+    return _runEnqueued(() => _pollGeofenceOnce(provider));
   }
 
   // ---------------------------------------------------------------------------
@@ -891,7 +1316,10 @@ class RuleAutomationService {
       return;
     }
     _lastSsid = ssid;
-    await _evaluateNetworkChangedRules(ssid);
+    await _evaluateNetworkChangedRules(
+      ssid,
+      networkState: await _readNetworkState(),
+    );
   }
 
   Future<void> _processExplicitNetworkChanged(String? rawSsid) async {
@@ -900,7 +1328,144 @@ class RuleAutomationService {
       return;
     }
     _lastSsid = ssid;
-    await _evaluateNetworkChangedRules(ssid);
+    final state = await _readNetworkState();
+    if (state != null) {
+      _lastNetworkSignature = state.signature;
+    }
+    await _evaluateNetworkChangedRules(ssid, networkState: state);
+  }
+
+  Future<NetworkState?> _readNetworkState() async {
+    final provider = networkStateProvider;
+    if (provider == null) {
+      return null;
+    }
+    try {
+      return await provider();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({int? batteryLevel, bool? charging})> _readPower() async {
+    final provider = powerInfoProvider;
+    if (provider == null) {
+      return (batteryLevel: null, charging: null);
+    }
+    int? level;
+    bool? charging;
+    try {
+      level = await provider.batteryLevel();
+    } catch (_) {
+      level = null;
+    }
+    try {
+      charging = await provider.isCharging();
+    } catch (_) {
+      charging = null;
+    }
+    return (batteryLevel: level, charging: charging);
+  }
+
+  Future<void> _pollChargingOnce(PowerInfoProvider provider) async {
+    int? level;
+    try {
+      level = await provider.batteryLevel();
+    } catch (_) {
+      level = null;
+    }
+    final bool charging;
+    try {
+      charging = await provider.isCharging();
+    } catch (_) {
+      return;
+    }
+    final previous = _lastCharging;
+    _lastCharging = charging;
+    if (previous == null || previous == charging) {
+      return;
+    }
+    await _evaluateChargingRules(charging, batteryLevel: level);
+  }
+
+  Future<void> _pollGeofenceOnce(GeofenceProvider provider) async {
+    final rules = await _loadRulesSafe();
+    final cache = <String, bool?>{};
+    for (final rule in rules) {
+      if (!rule.enabled || rule.type != AutomationRuleType.geofence) {
+        continue;
+      }
+      final zone = rule.geofence;
+      if (zone == null) {
+        continue;
+      }
+      final zoneId = zone.zoneId.trim();
+      if (zoneId.isEmpty) {
+        continue;
+      }
+      if (!cache.containsKey(zoneId)) {
+        try {
+          cache[zoneId] = await provider.isInsideZone(zoneId);
+        } catch (_) {
+          cache[zoneId] = null;
+        }
+      }
+      final inside = cache[zoneId];
+      if (inside == null) {
+        continue;
+      }
+      final previous = _lastGeofence[rule.id];
+      _lastGeofence[rule.id] = (zoneId: zoneId, inside: inside);
+      if (previous == null || previous.zoneId != zoneId) {
+        continue;
+      }
+      if (previous.inside == inside) {
+        continue;
+      }
+      if (inside != rule.geofenceInside) {
+        continue;
+      }
+      await _fireRule(
+        rule,
+        trigger: AutomationRuleType.geofence.name,
+        event: _TriggerEvent(
+          geofenceZoneId: zoneId,
+          geofenceLabel: zone.displayLabel,
+          geofenceInside: inside,
+          nowLocal: _clock().toLocal(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _pollNetworkStateOnce(NetworkStateProvider provider) async {
+    NetworkState? state;
+    try {
+      state = await provider();
+    } catch (_) {
+      return;
+    }
+    if (state == null) {
+      return;
+    }
+    final signature = state.signature;
+    final previous = _lastNetworkSignature;
+    _lastNetworkSignature = signature;
+    if (previous == null) {
+      final ssid = state.ssid.trim();
+      if (ssid.isNotEmpty) {
+        _lastSsid = ssid;
+      }
+      return;
+    }
+    if (previous == signature) {
+      return;
+    }
+    final ssid = state.ssid.trim();
+    if (ssid.isNotEmpty) {
+      _lastSsid = ssid;
+    }
+    await _evaluateNetworkChangedRules(ssid, networkState: state);
   }
 
   bool _matchesDeviceCondition(
@@ -978,20 +1543,71 @@ class RuleAutomationService {
     }
   }
 
-  Future<void> _evaluateNetworkChangedRules(String ssid) async {
+  bool _matchesNetworkChangedRule(
+    AutomationRule rule,
+    String ssid,
+    NetworkState? network,
+  ) {
+    final pattern = rule.ssidPattern.trim();
+    if (pattern.isNotEmpty) {
+      if (ssid.isEmpty || !ruleGlobMatch(pattern, ssid)) {
+        return false;
+      }
+    }
+    final wantedType = rule.networkType.trim().toLowerCase();
+    if (wantedType.isNotEmpty && wantedType != 'any') {
+      if (network == null || !network.matchesType(wantedType)) {
+        return false;
+      }
+    }
+    if (rule.requireTrusted) {
+      if (network == null || !network.trusted) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _evaluateNetworkChangedRules(
+    String ssid, {
+    NetworkState? networkState,
+  }) async {
     final rules = await _loadRulesSafe();
     for (final rule in rules) {
       if (!rule.enabled || rule.type != AutomationRuleType.networkChanged) {
         continue;
       }
-      final pattern = rule.ssidPattern.trim();
-      if (pattern.isNotEmpty && !ruleGlobMatch(pattern, ssid)) {
+      if (!_matchesNetworkChangedRule(rule, ssid, networkState)) {
         continue;
       }
       await _fireRule(
         rule,
         trigger: AutomationRuleType.networkChanged.name,
-        event: _TriggerEvent(ssid: ssid),
+        event: _TriggerEvent(ssid: ssid, network: networkState),
+      );
+    }
+  }
+
+  Future<void> _evaluateChargingRules(
+    bool charging, {
+    int? batteryLevel,
+  }) async {
+    final rules = await _loadRulesSafe();
+    for (final rule in rules) {
+      if (!rule.enabled || rule.type != AutomationRuleType.charging) {
+        continue;
+      }
+      if (rule.chargingConnected != charging) {
+        continue;
+      }
+      await _fireRule(
+        rule,
+        trigger: AutomationRuleType.charging.name,
+        event: _TriggerEvent(
+          charging: charging,
+          batteryLevel: batteryLevel,
+          nowLocal: _clock().toLocal(),
+        ),
       );
     }
   }
@@ -1002,7 +1618,11 @@ class RuleAutomationService {
       if (!rule.enabled || rule.type != AutomationRuleType.syncCompleted) {
         continue;
       }
-      await _fireRule(rule, trigger: AutomationRuleType.syncCompleted.name);
+      await _fireRule(
+        rule,
+        trigger: AutomationRuleType.syncCompleted.name,
+        event: _TriggerEvent(nowLocal: _clock().toLocal()),
+      );
     }
   }
 
@@ -1029,8 +1649,67 @@ class RuleAutomationService {
         continue;
       }
       _lastCronMinute[rule.id] = minuteKey;
-      await _fireRule(rule, trigger: AutomationRuleType.cron.name);
+      await _fireRule(
+        rule,
+        trigger: AutomationRuleType.cron.name,
+        event: _TriggerEvent(nowLocal: nowLocal),
+      );
     }
+  }
+
+  Future<void> _evaluateTimeReachedRules(DateTime nowLocal) async {
+    final rules = await _loadRulesSafe();
+    final dayKey = '${nowLocal.year}-${nowLocal.month}-${nowLocal.day}';
+    final minuteOfDay = nowLocal.hour * 60 + nowLocal.minute;
+    final weekday = nowLocal.weekday.clamp(1, 7);
+    for (final rule in rules) {
+      if (!rule.enabled || rule.type != AutomationRuleType.timeReached) {
+        continue;
+      }
+      final at = rule.atMinute;
+      if (at < 0 || at > 1439) {
+        continue;
+      }
+      if ((rule.daysMask & (1 << (weekday - 1))) == 0) {
+        continue;
+      }
+      if (minuteOfDay < at) {
+        continue;
+      }
+      if (_lastTimeReachedDay[rule.id] == dayKey) {
+        continue;
+      }
+      final fired = await _fireRule(
+        rule,
+        trigger: AutomationRuleType.timeReached.name,
+        event: _TriggerEvent(nowLocal: nowLocal),
+      );
+      if (fired) {
+        _lastTimeReachedDay[rule.id] = dayKey;
+      }
+    }
+  }
+
+  Set<String> _chatKindsFor(ChatMessageRow message) {
+    final kinds = <String>{};
+    final kind = message.kind.trim().toLowerCase();
+    final hasAttachment =
+        message.attachmentName.trim().isNotEmpty ||
+        kind == 'file' ||
+        kind == 'attachment';
+    if (hasAttachment) {
+      kinds.add('attachment');
+    }
+    if (kind == 'voice') {
+      kinds.add('voice');
+    }
+    if (message.groupId.trim().isNotEmpty) {
+      kinds.add('group');
+    }
+    if (kind == 'text' || kind.isEmpty) {
+      kinds.add('text');
+    }
+    return kinds;
   }
 
   Future<void> _evaluateChatEvent(ChatMessageRow message) async {
@@ -1046,6 +1725,7 @@ class RuleAutomationService {
       chatBody: message.body,
       chatKind: kind,
       groupId: message.groupId.trim(),
+      chatKinds: _chatKindsFor(message),
     );
     for (final rule in rules) {
       if (!rule.enabled || rule.type != AutomationRuleType.chatEvent) {
@@ -1072,6 +1752,90 @@ class RuleAutomationService {
     }
   }
 
+  Future<RuleEvaluationContext> _buildRuleContext(
+    AutomationRule rule,
+    _TriggerEvent event,
+  ) async {
+    final nowLocal = event.nowLocal ?? _clock().toLocal();
+    final power = await _readPower();
+    final charging = event.charging ?? power.charging;
+    final batteryLevel = event.batteryLevel ?? power.batteryLevel;
+    NetworkState? network = event.network;
+    if (network == null && networkStateProvider != null) {
+      network = await _readNetworkState();
+    }
+    String? ssid;
+    final eventSsid = event.ssid.trim();
+    if (eventSsid.isNotEmpty) {
+      ssid = eventSsid;
+    } else if (network != null) {
+      ssid = network.ssid;
+    } else {
+      final lastSsid = _lastSsid?.trim();
+      if (lastSsid != null && lastSsid.isNotEmpty) {
+        ssid = lastSsid;
+      }
+    }
+    Set<String>? connectedPeerIds;
+    final provider = connectionIdsProvider;
+    if (provider != null) {
+      try {
+        connectedPeerIds = await provider();
+      } catch (_) {
+        connectedPeerIds = null;
+      }
+    } else if (_connectedIds != null) {
+      connectedPeerIds = Set<String>.of(_connectedIds!);
+    }
+    final peerId = event.peerId.trim();
+    bool? deviceOnline;
+    if (peerId.isNotEmpty) {
+      deviceOnline = true;
+    }
+    String? geofenceZoneId;
+    bool? geofenceInside;
+    if (event.geofenceZoneId.trim().isNotEmpty) {
+      geofenceZoneId = event.geofenceZoneId.trim();
+      geofenceInside = event.geofenceInside;
+    } else {
+      String? targetZone;
+      final ruleZone = rule.geofence?.zoneId.trim() ?? '';
+      if (ruleZone.isNotEmpty) {
+        targetZone = ruleZone;
+      } else {
+        final zones = rule.conditionGroup?.referencedGeofenceZones();
+        if (zones != null && zones.isNotEmpty) {
+          targetZone = zones.first;
+        }
+      }
+      if (targetZone != null) {
+        geofenceZoneId = targetZone;
+        final geoProvider = geofenceProvider;
+        if (geoProvider != null) {
+          try {
+            geofenceInside = await geoProvider.isInsideZone(targetZone);
+          } catch (_) {
+            geofenceInside = null;
+          }
+        }
+      }
+    }
+    return RuleEvaluationContext(
+      nowLocal: nowLocal,
+      batteryLevel: batteryLevel,
+      charging: charging,
+      network: network,
+      ssid: ssid,
+      trustedNetwork: network?.trusted,
+      deviceOnline: deviceOnline,
+      peerId: peerId.isEmpty ? null : peerId,
+      connectedPeerIds: connectedPeerIds,
+      chatKinds: event.chatKinds,
+      geofenceZoneId: geofenceZoneId,
+      geofenceInside: geofenceInside,
+    );
+  }
+
   void _onEngineSnapshot(SyncEngineSnapshot snapshot) {
     if (snapshot.isBusy) {
       _engineWasBusy = true;
@@ -1089,19 +1853,19 @@ class RuleAutomationService {
 
   int _nowMs() => _clock().toUtc().millisecondsSinceEpoch;
 
-  Future<void> _fireRule(
+  Future<bool> _fireRule(
     AutomationRule rule, {
     required String trigger,
     _TriggerEvent event = const _TriggerEvent(),
   }) async {
     if (!rule.enabled) {
-      return;
+      return false;
     }
     // Старые действия (pause/allow/skip) в событийных триггерах не выполняются.
     if (rule.action == AutomationRuleAction.pause ||
         rule.action == AutomationRuleAction.allow ||
         rule.action == AutomationRuleAction.skip) {
-      return;
+      return false;
     }
     final nowMs = _nowMs();
     final cooldown = rule.cooldownSeconds;
@@ -1109,12 +1873,22 @@ class RuleAutomationService {
       final last = _lastFiredAtMs[rule.id];
       if (last != null && nowMs - last < cooldown * 1000) {
         // Пропуск по cooldown не пишется в историю (чтобы не спамить).
-        return;
+        return false;
+      }
+    }
+    final condition = rule.conditionGroup;
+    if (condition != null) {
+      final context = await _buildRuleContext(rule, event);
+      final passed = condition.evaluate(context);
+      if (passed != true) {
+        // Предусловие не выполнено или недостаточно данных — fail-closed.
+        return false;
       }
     }
     _lastFiredAtMs[rule.id] = nowMs;
     try {
       await _runAction(rule, trigger, event);
+      return true;
     } catch (_) {
       // Не пишем сырой текст исключения в историю: он может содержать URL
       // с query-секретами, пути или иные чувствительные данные.
@@ -1122,6 +1896,7 @@ class RuleAutomationService {
           ? 'Ошибка выполнения HTTP-запроса'
           : 'Ошибка выполнения действия';
       await _recordHistory(rule, trigger, 'error', message);
+      return true;
     }
   }
 
@@ -1212,6 +1987,26 @@ class RuleAutomationService {
         return sender.isEmpty
             ? 'Новое сообщение в LAN-чате'
             : 'Новое сообщение от $sender';
+      case AutomationRuleType.charging:
+        return (event.charging ?? rule.chargingConnected)
+            ? 'Зарядка подключена'
+            : 'Зарядка отключена';
+      case AutomationRuleType.geofence:
+        final label = event.geofenceLabel.trim().isNotEmpty
+            ? event.geofenceLabel.trim()
+            : (rule.geofence?.displayLabel ?? '');
+        final inside = event.geofenceInside ?? rule.geofenceInside;
+        if (label.isEmpty) {
+          return inside ? 'Вход в геозону' : 'Выход из геозоны';
+        }
+        return inside ? 'Вход в зону «$label»' : 'Выход из зоны «$label»';
+      case AutomationRuleType.timeReached:
+        final minute = event.nowLocal != null
+            ? event.nowLocal!.hour * 60 + event.nowLocal!.minute
+            : rule.atMinute;
+        return minute >= 0
+            ? 'Наступило время ${formatMinuteOfDay(minute)}'
+            : 'Сработало правило времени';
       default:
         return 'Правило «${rule.name}» сработало';
     }
@@ -1429,6 +2224,24 @@ class RuleAutomationService {
     }
   }
 
+  bool _allowWebhookAttempt(int nowMs) {
+    const minuteMs = 60000;
+    const hourMs = 3600000;
+    _webhookAttemptsMs.removeWhere((at) => nowMs - at >= hourMs);
+    final minuteCount = _webhookAttemptsMs
+        .where((at) => nowMs - at < minuteMs)
+        .length;
+    if (webhookMaxPerMinute > 0 && minuteCount >= webhookMaxPerMinute) {
+      return false;
+    }
+    if (webhookMaxPerHour > 0 &&
+        _webhookAttemptsMs.length >= webhookMaxPerHour) {
+      return false;
+    }
+    _webhookAttemptsMs.add(nowMs);
+    return true;
+  }
+
   Future<void> _actionWebhook(AutomationRule rule, String trigger) async {
     final client = webhookClient;
     if (client == null) {
@@ -1437,6 +2250,15 @@ class RuleAutomationService {
         trigger,
         'error',
         'HTTP-действие не настроено',
+      );
+      return;
+    }
+    if (!_allowWebhookAttempt(_nowMs())) {
+      await _recordHistory(
+        rule,
+        trigger,
+        'error',
+        'Превышен лимит частоты webhook',
       );
       return;
     }

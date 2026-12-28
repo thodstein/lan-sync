@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LAN Sync Vault Autofill",
-  "version": "1.0.0",
-  "description": "Автозаполнение логинов и паролей из локального Vault LAN Sync (127.0.0.1:48731).",
+  "version": "2.0.0",
+  "description": "Локальное автозаполнение LAN Sync Vault: логины, TOTP, карты, адреса и passkeys (127.0.0.1:48731).",
   "permissions": ["storage", "activeTab"],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -17,11 +17,21 @@
     "default_popup": "popup.html",
     "default_title": "LAN Sync Vault"
   },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
-      "run_at": "document_idle",
+      "js": ["page_hook.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["lib.js", "content.js"],
+      "run_at": "document_start",
       "all_frames": true
     }
   ]

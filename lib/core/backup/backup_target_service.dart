@@ -1195,5 +1195,157 @@ class BackupTargetService implements BackupTargetUploader {
 
   /// Освобождает ресурсы сервиса (адаптеры создаются на операцию и
   /// закрываются в finally; долгоживущих соединений нет).
+  // -------------------------------------------------------------------------
+  // Экспорт/импорт настроек целей без секретов (v3.10.0)
+  // -------------------------------------------------------------------------
+
+  static const String configExportFormat = 'lansync-backup-targets';
+  static const int configExportVersion = 1;
+  static const int maxImportedTargets = 50;
+  static const int maxConfigExportBytes = 256 * 1024;
+
+  /// Экспортирует конфигурации целей в JSON без секретов. Пароли, ключи,
+  /// парольные фразы и токены остаются только в SecretStore.
+  Future<String> exportConfigJson() async {
+    final targets = await loadTargets();
+    return const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+      'format': configExportFormat,
+      'version': configExportVersion,
+      'exportedAt': _nowUtc().toIso8601String(),
+      'targets': targets
+          .map((target) => target.toJson())
+          .toList(growable: false),
+    });
+  }
+
+  /// Импортирует конфигурации целей без секретов. Существующие секреты
+  /// целей с совпадающими id сохраняются в SecretStore; для новых целей
+  /// секреты нужно ввести отдельно (hasRequiredSecrets вернёт false).
+  Future<BackupTargetImportResult> importConfigJson(
+    String raw, {
+    bool replace = false,
+  }) async {
+    if (raw.length > maxConfigExportBytes) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'Файл настроек внешних хранилищ слишком большой',
+      );
+    }
+    final Map<String, dynamic> map;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const FormatException('Ожидался JSON-объект');
+      }
+      map = Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'Файл настроек внешних хранилищ повреждён',
+      );
+    }
+    if (map['format'] != configExportFormat) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'Это не файл настроек внешних хранилищ LAN Sync',
+      );
+    }
+    final version = (map['version'] as num?)?.toInt() ?? 0;
+    if (version != configExportVersion) {
+      throw BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'Неподдерживаемая версия файла настроек целей: $version',
+      );
+    }
+    final rawTargets = map['targets'];
+    if (rawTargets is! List) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'В файле отсутствует список внешних хранилищ',
+      );
+    }
+    if (rawTargets.length > maxImportedTargets) {
+      throw const BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: 'Слишком много внешних хранилищ для импорта',
+      );
+    }
+    final parsed = <BackupTargetConfig>[];
+    final seenIds = <String>{};
+    for (final item in rawTargets) {
+      if (item is! Map) {
+        throw const BackupTargetException(
+          BackupTargetErrorKind.validation,
+          message: 'Некорректная запись внешнего хранилища',
+        );
+      }
+      BackupTargetConfig config;
+      try {
+        config = normalizeBackupTargetConfig(
+          BackupTargetConfig.fromJson(Map<String, dynamic>.from(item)),
+        );
+      } catch (error) {
+        throw BackupTargetException(
+          BackupTargetErrorKind.validation,
+          message: 'Некорректная конфигурация цели: $error',
+        );
+      }
+      final errors = validateBackupTargetConfig(config);
+      if (errors.isNotEmpty) {
+        throw BackupTargetException(
+          BackupTargetErrorKind.validation,
+          message: errors.first,
+        );
+      }
+      if (!seenIds.add(config.id)) {
+        throw BackupTargetException(
+          BackupTargetErrorKind.validation,
+          message: 'Повторяющийся идентификатор цели: ${config.id}',
+        );
+      }
+      parsed.add(config);
+    }
+    final existing = replace
+        ? const <BackupTargetConfig>[]
+        : await loadTargets();
+    final merged = List<BackupTargetConfig>.from(existing);
+    var imported = 0;
+    var updated = 0;
+    for (final config in parsed) {
+      final index = merged.indexWhere((item) => item.id == config.id);
+      if (index >= 0) {
+        merged[index] = config;
+        updated++;
+      } else {
+        merged.add(config);
+        imported++;
+      }
+    }
+    await _db.setKv(backupTargetsKvKey, encodeBackupTargets(merged));
+    await _log(
+      'success',
+      'Импортированы настройки внешних хранилищ без секретов: '
+          'новых $imported, обновлено $updated.',
+    );
+    return BackupTargetImportResult(
+      imported: imported,
+      updated: updated,
+      total: merged.length,
+    );
+  }
+
   Future<void> dispose() => Future<void>.value();
+}
+
+/// Итог импорта настроек внешних хранилищ без секретов.
+class BackupTargetImportResult {
+  const BackupTargetImportResult({
+    required this.imported,
+    required this.updated,
+    required this.total,
+  });
+
+  final int imported;
+  final int updated;
+  final int total;
 }

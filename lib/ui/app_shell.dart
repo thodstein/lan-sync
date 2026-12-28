@@ -16,6 +16,7 @@ import '../core/utils/native_bridge.dart';
 import 'auth/lock_screen.dart';
 import 'chat/call_screen.dart';
 import 'chat/chat_screen.dart';
+import 'chat/video_call_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/photo_backup_dialog.dart';
 import 'dashboard/quick_share_dialog.dart';
@@ -180,14 +181,24 @@ class LanSyncRoot extends ConsumerWidget {
               }
             }());
           },
-          child: CallOverlay(
-            service: ref.read(appServicesProvider).voiceCall,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: state.isLocked
-                  ? const LockScreen(key: ValueKey<String>('lock-screen'))
-                  : const AppShell(key: ValueKey<String>('app-shell')),
-            ),
+          child: Builder(
+            builder: (context) {
+              final services = ref.read(appServicesProvider);
+              final base = CallOverlay(
+                service: services.voiceCall,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  child: state.isLocked
+                      ? const LockScreen(key: ValueKey<String>('lock-screen'))
+                      : const AppShell(key: ValueKey<String>('app-shell')),
+                ),
+              );
+              final video = services.videoCall;
+              if (video == null) {
+                return base;
+              }
+              return VideoCallOverlay(service: video, child: base);
+            },
           ),
         ),
       ),
@@ -334,6 +345,10 @@ class _AppShellState extends ConsumerState<AppShell>
       KvKeys.onboardingSeen,
       defaultValue: 'false',
     );
+    // Совместимость: если пользователь уже проходил старый онбординг
+    // (onboardingSeen=true, даже без onboardingVersion), мастер 2.0 не
+    // показываем автоматически — его можно запустить из палитры/настроек.
+    // Новой установке (seen != true) показываем мастер версии 2.
     if (seen == 'true' || !mounted) {
       return;
     }

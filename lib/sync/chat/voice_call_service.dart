@@ -113,6 +113,12 @@ class CallSession {
       'outcome: ${outcome?.name}, muted: $muted, speakerOn: $speakerOn)';
 }
 
+/// Тип звонка в журнале (`call_history`): голосовой или видеозвонок.
+///
+/// Старые записи без поля `kind` читаются как [CallKind.audio], поэтому
+/// голосовая история и её формат остаются совместимыми.
+enum CallKind { audio, video }
+
 /// Запись журнала звонков (хранится в KV `call_history` как JSON-список).
 class CallHistoryEntry {
   const CallHistoryEntry({
@@ -127,6 +133,7 @@ class CallHistoryEntry {
     required this.endedAt,
     required this.durationMs,
     this.error,
+    this.kind = CallKind.audio,
   });
 
   final String id;
@@ -140,6 +147,10 @@ class CallHistoryEntry {
   final DateTime endedAt;
   final int durationMs;
   final String? error;
+  final CallKind kind;
+
+  /// Является ли запись видеозвонком.
+  bool get isVideo => kind == CallKind.video;
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
@@ -149,6 +160,7 @@ class CallHistoryEntry {
       'peerName': peerName,
       'incoming': incoming,
       'outcome': outcome.name,
+      if (kind == CallKind.video) 'kind': kind.name,
       'startedAt': startedAt.toUtc().millisecondsSinceEpoch,
       if (connectedAt != null)
         'connectedAt': connectedAt!.toUtc().millisecondsSinceEpoch,
@@ -181,6 +193,10 @@ class CallHistoryEntry {
     final rawDuration = json['durationMs'];
     final durationMs = rawDuration is num ? rawDuration.toInt() : 0;
     final rawError = json['error'];
+    final kindName = '${json['kind'] ?? ''}';
+    final kind = kindName == CallKind.video.name
+        ? CallKind.video
+        : CallKind.audio;
     return CallHistoryEntry(
       id: '${json['id'] ?? ''}',
       callId: '${json['callId'] ?? ''}',
@@ -193,13 +209,14 @@ class CallHistoryEntry {
       endedAt: endedAt,
       durationMs: durationMs < 0 ? 0 : durationMs,
       error: rawError is String && rawError.trim().isNotEmpty ? rawError : null,
+      kind: kind,
     );
   }
 
   @override
   String toString() =>
       'CallHistoryEntry(callId: $callId, peer: $peerName, '
-      'outcome: ${outcome.name}, durationMs: $durationMs)';
+      'kind: ${kind.name}, outcome: ${outcome.name}, durationMs: $durationMs)';
 }
 
 /// Абстракция аудио-бэкенда звонка (для тестируемости без реального железа).

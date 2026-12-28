@@ -99,12 +99,17 @@ class WindowsTrayService
       return;
     }
     try {
-      final menu = tray_legacy.Menu(items: <tray_legacy.MenuItem>[
-        tray_legacy.MenuItem(key: 'open', label: 'Открыть'),
-        tray_legacy.MenuItem(key: 'sync', label: 'Синхронизировать сейчас'),
-        tray_legacy.MenuItem(key: 'pause', label: _paused ? 'Возобновить' : 'Пауза'),
-        tray_legacy.MenuItem(key: 'exit', label: 'Выход'),
-      ]);
+      final menu = tray_legacy.Menu(
+        items: <tray_legacy.MenuItem>[
+          tray_legacy.MenuItem(key: 'open', label: 'Открыть'),
+          tray_legacy.MenuItem(key: 'sync', label: 'Синхронизировать сейчас'),
+          tray_legacy.MenuItem(
+            key: 'pause',
+            label: _paused ? 'Возобновить' : 'Пауза',
+          ),
+          tray_legacy.MenuItem(key: 'exit', label: 'Выход'),
+        ],
+      );
       await tray_legacy.trayManager.setContextMenu(menu);
     } catch (_) {
       // Трей может быть недоступен в среде без графической оболочки.

@@ -32,8 +32,18 @@ flutter test --no-pub --coverage                           # + coverage/lcov.inf
 dart tool/coverage_summary.dart coverage/lcov.info
 dart tool/dependency_audit.dart
 dart tool/osv_audit.dart                                  # OSV API (SCA в CI)
+dart tool/secret_scan.dart                                # сканер утечек секретов (CI)
 dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 ```
+
+CI-гейт покрытия v4.0.0: `dart tool/coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75`
+(бизнес-логика ≥85%, исходный код без `*.g.dart` ≥75%). Для видеозвонков
+можно задать TURN через окружение: `LAN_SYNC_TURN_URL` (несколько URL через
+запятую), `LAN_SYNC_TURN_USERNAME`, `LAN_SYNC_TURN_CREDENTIAL`; без них
+используется публичный STUN и LAN/ICE host. `flutter_webrtc 1.8.0`
+подключает нативные библиотеки WebRTC для Android/Windows (сборка — в CI).
+Браузерное расширение Vault 2.0 проверяется JS-тестами:
+`node --test browser_extension/test/*.test.mjs`.
 
 Единый локальный quality gate: `powershell -ExecutionPolicy Bypass -File tool\dev_check.ps1`.
 
@@ -106,3 +116,7 @@ SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspe
 - `docs/WINDOWS_SIGNING.md` — Authenticode/MSIX, сертификат и SmartScreen.
 - `docs/E2E_CHECKLIST.md` — ручной E2E-чек-лист Windows+Android.
 - `docs/THREAT_MODEL.md` — модель угроз.
+- `docs/ADR-001-multidevice-cloud-call.md` — архитектурные решения v3.10–v4.0.
+- `docs/PRIVACY_CLOUD.md` — приватность, метаданные relay и стоимость мобильного трафика.
+- `docs/BACKUP.md` — 3-2-1, потоковый SFTP и инкрементальная цепочка.
+- `docs/RELAY.md` — relay, токены Ed25519, TURN/облачный режим.

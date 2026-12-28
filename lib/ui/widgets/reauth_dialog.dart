@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../l10n_ui.dart';
 
 import '../../core/auth/auth_service.dart';
@@ -53,7 +54,9 @@ class _ReauthDialogState extends State<_ReauthDialog> {
       _message = null;
     });
     try {
-      final ok = await widget.auth.authenticateWithBiometrics(reason: widget.reason);
+      final ok = await widget.auth.authenticateWithBiometrics(
+        reason: widget.reason,
+      );
       if (!mounted) {
         return;
       }
@@ -136,7 +139,10 @@ class _ReauthDialogState extends State<_ReauthDialog> {
                   const Expanded(child: Divider()),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Text('или PIN-код', style: theme.textTheme.bodySmall),
+                    child: Text(
+                      'или PIN-код',
+                      style: theme.textTheme.bodySmall,
+                    ),
                   ),
                   const Expanded(child: Divider()),
                 ],
@@ -161,10 +167,7 @@ class _ReauthDialogState extends State<_ReauthDialog> {
             ),
             if (_message != null) ...<Widget>[
               const SizedBox(height: 8),
-              Text(
-                _message!,
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
+              Text(_message!, style: TextStyle(color: theme.colorScheme.error)),
             ],
           ],
         ),
