@@ -126,6 +126,447 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
   (меняется внутриприложенческий стиль значков); CVV не автозаполняется
   расширением.
 
+## LAN Sync v2.0: личное облако («мини-Immich»), автономное питание ПК, Offline-First кэш, E2EE Telegram-мост и гибридный AI (ТЗ от 29.12.2026)
+
+Статус: **⬜ запланировано** (ТЗ получено 29.12.2026). Базовая точка — `v4.0.0+33`
+(релизы v3.10.0–v4.0.0 и покрытие 76.8%/87.0% уже выполнены и опубликованы).
+Целевые платформы v2.0: Windows 10/11 x64 (GPU 6 ГБ VRAM, 32 ГБ RAM, NVMe SSD) +
+Android ARM64 API 28–35. Стек: Flutter/Dart 3.x + Rust 2021
+(`flutter_rust_bridge` v2 + cargokit), SQLite/SQLCipher + `sqlite-vec`,
+Win32 API / Kotlin (Android NDK).
+
+Обозначения: ✅ выполнено, ⬜ запланировано, ⛔ внешний блокер/нужна физическая
+приёмка. Пункты v2.0 добавляются в план без изменения старых выполненных
+разделов и без дублирования уже существующих сервисов LAN Sync.
+
+### 0. Жёсткие ограничения и архитектурные решения v2.0
+
+- ⬜ **Запрет внешних сред исполнения:** никакого Python (включая PyInstaller/
+  embedded), Node.js/Electron, Docker Desktop и WSL2 в продукте, сборке моделей
+  и фоновых службах; только нативные Rust/C/C++/Kotlin/Flutter-бинарники и FFI.
+- ⬜ **Zero-Knowledge E2EE:** локальные медиа-индексы, метаданные и векторы
+  шифруются (SQLCipher + ChaCha20-Poly1305/AES-256-GCM); ключи — через
+  `crypto_namespace: "lansync"`/HKDF из мастер-ключа, в standalone —
+  из мастер-пароля/24 слов BIP-39; секреты не логируются и не попадают в KV.
+- ⬜ **Privacy Gate для AI:** каждый исходящий промпт/изображение проходит
+  детерминированный шлюз `STRICT_LOCAL` / `SANITIZED_CLOUD` / `FULL_CLOUD`
+  (белый список директорий, EXIF/GPS/XMP, масштаб 1024px, PII-маскирование,
+  аппаратная блокировка облака/ботов для `STRICT_LOCAL`).
+- ⬜ **Без дополнительного оборудования:** питание ПК — только Win32
+  (`Session 0 Service`, `PowrProf.dll`, `ITaskService`, ACPI S0/S4, WoWLAN),
+  без реле, умных розеток и аппаратных KVM.
+- ⬜ **Аддитивность:** переиспользовать существующие mDNS-discovery,
+  чанковую докачку/backpressure, E2EE (`SecureConnection`), биометрию/Vault,
+  relay/TURN, бэкапы 3-2-1, медиа-галерею/EXIF, правила, чат/звонки, CI/релизы;
+  новые Rust-компоненты подключать через адаптеры, не ломая текущие протоколы.
+- ⬜ **Интеграция с OmniCore (Module SDK):** контракт `packages/omnicore_sdk`,
+  `ModuleManifest` с `module_id: "lansync"`:
+  `crypto_namespace: "lansync"`, `telegram_topics: [#inbox_media, #index_sync,
+#on_demand, #control, #ai_chat]`, `privacy_default: STRICT_LOCAL` для
+  «Документы/Личное/Семья» и `SANITIZED_CLOUD` для обычных фото,
+  `ai_slot_request` P2_BACKGROUND с уступкой VRAM при KVM/голосовом агенте.
+  В режиме хоста модуль не запускает вторую службу Session 0 и не захватывает
+  эксклюзивно VRAM/микрофон/экран; в **Standalone** встраивает автономные
+  реализации слоёв 3–6.6 (питание, AI-роутер, Telegram, голосовой агент,
+  экосистема ПРО) по этому же ТЗ.
+- ⬜ **Единая схема идентичности/ключей:** master DEK OmniCore или локальный
+  мастер-секрет standalone; миграция существующего Vault/БД LAN Sync без потери
+  данных; версия схемы и миграции Drift/нативной SQLCipher-БД.
+
+### 1. Наследие v4.0.0 — остатки, которые нужно закрыть до/параллельно v2.0
+
+#### 1.1 P0 — внешние блокеры и приёмка
+
+- ⛔ **Windows Authenticode/MSIX-подпись:** реальные `WINDOWS_CERT_PFX_BASE64`/
+  `WINDOWS_CERT_PASSWORD` (и Publisher-сертификат для MSIX), подпись EXE/
+  установщика/MSIX, проверка SmartScreen/обновления/отката на чистом профиле;
+  обновить `docs/WINDOWS_SIGNING.md`.
+- ⛔ **Физический E2E Windows↔Android:** 3+ устройства (роли/метки, адресная
+  отправка, отзыв, офлайн-очередь); облако Wi-Fi↔LTE, докачка, лимиты/квитанции,
+  kill switch, relay без валидного токена; видеозвонок 1:1 с реальными камерой/
+  микрофоном/динамиком, PiP, ICE restart, TURN, foreground Android 14–16;
+  Chat 3.0 и групповые ключи (3+ участника, ротация/исключение); медиа-галерея
+  без EXIF; расширение 2.0.0 в Chrome/Edge и passkey assertion; OEM-профили
+  Xiaomi/Huawei/Samsung; SFTP 512 МиБ/инкременты на реальном NAS; in-app
+  обновления Windows/Android. Заполнить `docs/E2E_CHECKLIST.md`.
+- ⛔ **Production TURN/relay:** домен/TLS, деплой Docker/systemd, `/health` и
+  метрики, хранение/ротация `--auth-public-key`, проверка NAT/CGNAT и Wi-Fi↔LTE,
+  отсутствие открытого текста/токенов в логах; обновить `docs/RELAY.md`.
+- ⛔ **Браузерное расширение:** упаковка/публикация Chrome Web Store/Edge
+  Add-ons, проверка CSP/разрешений, passkey assertion на реальных RP.
+
+#### 1.2 P1 — функциональные остатки v4.0.0
+
+- ⬜ **`GeofenceProvider` production:** Android Geofencing/WorkManager, Windows
+  (по возможности), хранение только zoneId/метки без координат, consent,
+  тесты входа/выхода и ручная проверка.
+- ⬜ **Android foreground-служба видеозвонка:** запуск/остановка FGS типов
+  `camera|microphone` с уведомлением Android 14–16, сворачивание/блокировка/
+  убийство процесса; instrumented/ручной тест.
+- ⬜ **Динамическая launcher-иконка Android** (если требуется продукту):
+  `activity-alias`/смена иконки по стилю; сейчас только внутриприложенческий
+  стиль значков.
+- ⬜ **SFTP ProxyJump/jump host:** цепочка SSH/bastion с проверкой host key на
+  каждом прыжке, CI-тест с двумя SSH-серверами, `docs/BACKUP.md`.
+- ⬜ **In-app обновления на устройствах:** Android permission/FileProvider/
+  установка APK поверх; Windows атомарная замена/перезапуск/откат; E2E и
+  `docs/UPDATES.md`.
+- ⬜ **OEM-фон:** WorkManager/периодические задачи и автозапуск на Xiaomi/
+  Huawei/Samsung, экран/подсказки battery exemption.
+
+#### 1.3 P2 — баги, техдолг, CI и тесты
+
+- ⬜ Исправить возможное зависание `_MediaPreviewDialog._initVideo` при
+  синхронном исключении `VideoPlayerController.initialize()` (dispose не должен
+  блокировать обработку ошибки), добавить тест экрана ошибки видео.
+- ⬜ Защитить `_RouterTokenBucket.consume` от зацикливания при «замороженных»
+  часах/`sleep`, не сдвигающем время (лимит итераций/дедлайн + тест).
+- ⬜ Убрать двойной запрос `Permission.camera.status` в
+  `DeviceCallPermissionGate.hasPermissions`; добавить платформенные тесты
+  Android/iOS-веток разрешений.
+- ⬜ Сделать запуск PowerShell/процессов в `NativeBridge` инъектируемым
+  (`ProcessRunner`), убрать зависимость тестов от реального PowerShell.
+- ⬜ Добавить в CI JS-тесты расширения `node --test browser_extension/test/*.test.mjs`
+  (сейчас только вручную); включить в `tool/dev_check.ps1` `secret_scan`,
+  `dependency_audit`, `osv_audit`, JS-тесты и coverage gate при наличии MSVC.
+- ⬜ Актуализировать `docs/DEV_SETUP.md`: заменить устаревшие `--min 80
+--min-overall 70` и цифры v3.9.0 на актуальные `--min 85 --min-overall 75`,
+  76.8%/87.0% и 1098 passed/4 skipped в CI; обновить E2E-итоги v4.0.0.
+- ⬜ Поднять покрытие до цели v2.0: **≥80% исходного кода и ≥90% бизнес-логики**;
+  закрыть слабые места (`sync_engine` ~72%, `sftp_target` ~71%, `android_background_service`
+  ~6%, `windows_tray_service` ~6%, `db_encryption` ~8% требует SQLCipher/MSVC,
+  `wifi_direct_service` ~5%, `auto_sync_coordinator` ~2%, `notification_mirror`
+  ~33%) и UI (`app_shell` ~6%, `call_screen` ~18%, `vault_totp_tab` ~25%,
+  `vault_passwords_tab` ~30%, `vault_edit_dialogs` ~29%, `devices_security_screen`
+  ~38%, `automation_rules_section` ~50%, `dashboard_screen` ~63%,
+  `remote_browser_dialog` ~62%); Android instrumented-тесты permission/FGS/
+  notification/autostart и Windows smoke на чистом профиле.
+- ⬜ Установить MSVC Build Tools локально и закрепить запуск `flutter test`
+  с SQLCipher-hooks без временного отключения `hooks:`.
+
+### 2. Этапы реализации v2.0 и Stop-Gates
+
+#### Этап 0. Каркас Rust/Flutter, OmniCore SDK и миграционная стратегия
+
+- ⬜ Монорепозиторий/пакеты: Rust workspace (`lansync_core`, `lansync_storage`,
+  `lansync_net`, `lansync_power`, `lansync_tg`, `lansync_vision`, `lansync_ai`,
+  `lansync_agent`, `lansync_pro`), Flutter-плагины через
+  `flutter_rust_bridge` v2 + cargokit; сборка Windows x64/Android ARM64 без
+  Python/Node/Docker/WSL2.
+- ⬜ Контракт `packages/omnicore_sdk`: `ModuleManifest` (`module_id: lansync`,
+  crypto namespace, topics, privacy defaults, `ai_slot_request` P2), интерфейсы
+  `CoreHost`/`PowerHost`/`VramOrchestrator`/`AiRouter`/`TelegramTransport`/
+  `VoiceHost` с двумя реализациями: адаптер к OmniCore и standalone-встройка.
+- ⬜ Выбор схемы данных: расширение существующей SQLCipher/Drift-БД (новая
+  версия схемы + миграция) или отдельная шифрованная медиа-БД с общим ключом;
+  статическая сборка `sqlite-vec` с SQLCipher через build hooks; решение по
+  int8-векторам (см. раздел 3) и бэкапу/экспорту ключей.
+- ⬜ Rust-модули хеширования/чанкования: BLAKE3 SIMD (AVX2/AVX-512), FastCDC
+  (min 512 КиБ/avg 2 МиБ/max 8 МиБ), zstd (уровень 3/адаптивно 1 при CPU >80%),
+  бенчмарки и ffе-безопасность; обёртки для Dart/Flutter.
+- ⬜ ADR v2.0: границы модуля, миграция с v4.0.0, угрозы, лицензии моделей,
+  формат данных, совместимость со старыми клиентами.
+- **Stop-Gate 0:** собираются Windows x64 и Android ARM64; `flutter analyze`/
+  `cargo test`/`clippy` зелёные; SDK-контракт и standalone-заглушки проходят
+  контрактные тесты; миграция существующей БД v11+ не теряет данные.
+
+#### Этап 1. Offline-First кэш Android (24/7 при выключенном ПК)
+
+- ⬜ SQLCipher-БД Android (AES-256, ключ в Android Keystore), виртуальные
+  таблицы `sqlite-vec`, int8-эмбеддинги 128/192 байта (512/768-dim), оценка
+  объёма ~660 МБ на 30 000 ассетов (метаданные ~45 МБ, лица/векторы ~75 МБ,
+  превью WebP/AVIF 360px q75/q60 ~540 МБ).
+- ⬜ `TieredStorageManager`: Tier 0 pinned (оригиналы постоянно, `is_pinned=1`),
+  Tier 1 hot LRU (квоты 2/5/10/20 ГБ, порог 90%, вытеснение только при
+  `synced_verified=1` по BLAKE3), Tier 2 cold (превью+вектор, запрос оригинала
+  по QUIC/mDNS → iroh → ветка Telegram `#on_demand`).
+- ⬜ Генератор WebP/AVIF-превью (360px), SIMD-масштабирование/libvips/image,
+  видео-превью/4-секундные animated previews, кэш метаданных и таймлайн.
+- ⬜ Android Background Collector: WorkManager (≥15 мин, backoff, зарядка/
+  unmetered Wi-Fi), ContentObserver MediaStore.Images/Video, обработка
+  `READ_MEDIA_IMAGES/VIDEO` и `READ_MEDIA_VISUAL_USER_SELECTED` (без падения,
+  Intent на запрос прав при следующем открытии), сегрегация Screenshots/
+  документов по MIME/EXIF для SnapVault/DocRadar.
+- ⬜ Защита сети: проверка SHA-256 fingerprint TLS-сертификата хоста при mDNS
+  handshake против captive-portal spoofing; офлайн-режим без ПК.
+- ⬜ UI Flutter: виртуализированный таймлайн/галерея на 30 000 элементов
+  (60 FPS при быстром скролле), состояние pinned/hot/cold, offline-баннеры,
+  ручной pin/unpin и лимиты квот.
+- **Stop-Gate 1:** сборка Windows x64 + Android ARM64; таймлайн 60 FPS на
+  30 000 превью Android; кэш укладывается в ~660 МБ; файл SQLCipher без ключа
+  даёт `file is not a database`; тесты вытеснения LRU и pinned-защиты.
+
+#### Этап 2. Кнопочный медиа-сервер и сетевой транспорт (ПК)
+
+- ⬜ Rust-сервер по требованию: в выключенном состоянии 0% CPU/0 байт RAM
+  (процесс не запущен/выгружен, порты закрыты), подъём <100 мс из трея/GUI/
+  внешнего триггера/окна питания; IPC с session-0 службой.
+- ⬜ Транспорт: HTTP/3 QUIC (`axum` + `quinn`, мультиплексирование без HOL),
+  резерв HTTP/2 TLS 1.3 с динамическим pinning ключа Android-клиентом,
+  mDNS `_lansync._tcp.local` (`mdns-sd`), P2P `iroh` (STUN/DERP hole punching
+  без VPS/UPnP).
+- ⬜ Конвейер приёма/передачи: BLAKE3, FastCDC, zstd, временный каталог
+  `.sync-tmp/` → проверка полного BLAKE3 → атомарный `rename` в
+  `/YYYY/MM/DD/hash.ext`; `.conflict-copy` при коллизиях/изменении метаданных;
+  докачка и транзакционный откат при обрыве.
+- ⬜ Интеграция с Android-клиентом: discovery, pinning, докачка, очередь
+  `#on_demand`/Telegram, статус передачи в существующем UI/центре передач.
+- **Stop-Gate 2:** холодный старт сервера <100 мс; потоковая передача 10 ГБ по
+  LAN без утечек памяти и с совпадением BLAKE3; Android 14–16 background worker
+  работает при частичных правах `READ_MEDIA_VISUAL_USER_SELECTED` и корректно
+  деградирует без прав.
+
+#### Этап 3. Автономное управление питанием ПК (Windows Session 0)
+
+- ⬜ `LanSyncPowerService` на Rust (`windows-service`, LocalSystem, Session 0,
+  без интерактивного логина, footprint <10 МБ ОЗУ); в OmniCore-режиме —
+  адаптер к `OmniCoreHostService`, в standalone — полноценная служба.
+- ⬜ `OneClickPowerSetup`: установка/запуск службы, `PowrProf.dll`
+  (`SUB_SLEEP → RTCWAKE=1` для `GUID_TYPICAL_POWER_SAVINGS`), `powercfg /hibernate
+on` (full), `ITaskService` с `WakeToRun=TRUE`, диагностика `PowerPlatformRole`,
+  ACPI S0 Low Power Idle/S4, WoWLAN Magic Packet.
+- ⬜ Триггеры: Cron/Calendar/интервал/разовое окно, WoWLAN Magic Packet,
+  лимит `active_duration_minutes` 5 мин–16 ч.
+- ⬜ Политики: `SMART_SYNC_WITH_CAP` (очередь пуста grace 3 мин → досрочный
+  выход; активный трафик продлевает до потолка), `FIXED_WINDOW`, `STAY_AWAKE`;
+  целевые состояния Hibernate S4 (по умолчанию), Sleep S0/S3, Shutdown S5.
+- ⬜ Тихий wake без дисплея: `SetThreadExecutionState(ES_CONTINUOUS |
+ES_SYSTEM_REQUIRED)`, без `ES_DISPLAY_REQUIRED`.
+- ⬜ `UserActivityGuard`: `WTSGetActiveConsoleSessionId`/`GetLastInputInfo`,
+  ввод за последние 10 минут отменяет автовыключение; за 60 сек toast/диалог
+  «Отменить / Продлить на 30 мин», сброс таймера при вводе.
+- ⬜ `BatteryGuard`: `GetSystemPowerStatus`, при АКБ <20% — заморозка задач и
+  принудительный S4; энергопрофили «Дома/Работа/Поездка» (в OmniCore — из хоста,
+  standalone — локальные).
+- **Stop-Gate 3:** footprint <10 МБ; сквозной цикл S4 → wake по RTC → сессия
+  синхронизации → Hibernate по `SMART_SYNC_WITH_CAP`; `UserActivityGuard`
+  отменяет сон при движении мыши за 60 сек до конца окна; логи без секретов.
+
+#### Этап 4. E2EE Telegram-мост (Rust MTProto, grammers)
+
+- ⬜ Нативный MTProto 2.0 клиент на `grammers` + rustls (без Python/Bot API),
+  пользовательский аккаунт, загрузка/скачивание чанков до 2–4 ГБ; хранение
+  сессии в защищённом хранилище, FLOOD_WAIT/сетевые ретраи.
+- ⬜ Закрытая супергруппа с форумами: `#inbox_media`, `#index_sync`,
+  `#on_demand`, `#control`, `#ai_chat`; топология, права, ротация/восстановление.
+- ⬜ Криптография: BIP-39/мастер-пароль → HKDF-SHA256 →
+  `k_media`, `k_index`, `k_control`, `k_ai_vault`; ChaCha20-Poly1305
+  (ring/chacha20poly1305), чанки 16–32 МБ, случайный padding кратно
+  фиксированному блоку (скрытие типа/размера), шифрование имён/метаданных.
+- ⬜ Anti-replay: `seq_no`, nonce, UTC ±300 сек; устаревшие/просроченные
+  команды игнорируются; токен-бакет против `FLOOD_WAIT`, суточный лимит 30 ГБ
+  (настраиваемый), очередь `sync_queue_tg` (PENDING/UPLOADING/COMPLETED/FAILED,
+  retry/ошибки).
+- ⬜ Интеграция с Android/ПК: фоновая загрузка `#inbox_media`, `#index_sync`
+  снапшоты БД/векторов, `#on_demand` заказы оригиналов, `#control` heartbeat/
+  battery/статусы, `#ai_chat` входящие/исходящие сообщения; UI статуса/очереди.
+- **Stop-Gate 4:** зашифрованный файл 2 ГБ передаётся через MTProto в закрытый
+  топик, расшифровывается на смартфоне с совпадением BLAKE3; обрыв связи
+  возобновляет передачу с чанка без перезагрузки файла; повтор старого
+  `seq_no`/просроченной команды отклоняется; лимит/бэкофф работают.
+
+#### Этап 5. Локальный компьютерный интеллект (ort DirectML/CUDA)
+
+- ⬜ `ort` с провайдерами DirectML/CUDA/CPU (FP16/INT8, rayon fallback),
+  модели: SigLIP/Multilingual-CLIP, SCRFD 640×640 NMS IoU 0.4, ArcFace
+  (512 float, L2-нормализация), инкрементальный DBSCAN (cosine 0.62).
+- ⬜ Генерация медиа-производных: WebP/AVIF пакетно (rayon/SIMD/libvips/image),
+  видеопревью/4-секундные клипы через FFmpeg с NVDEC/DXVA2; контроль качества
+  (Laplacian Variance/резкость/открытые глаза), дедупликация серий.
+- ⬜ Интеграция в `sqlite-vec`: запись int8-векторов и лиц, поиск по 30k
+  ассетов, инкрементальная синхронизация векторов с Android, переиндексация
+  при смене модели/повреждении.
+- ⬜ `ai_asset_annotations` (caption_ru, OCR, detected_category, structured_json,
+  quality_score, provider_id) и пайплайн инкрементальной обработки очередей.
+- **Stop-Gate 5:** инференс одного изображения на GPU DirectML/CUDA ≤35 мс;
+  векторный поиск по 30 000 элементов `sqlite-vec` <50 мс; качество
+  кластеризации лиц подтверждено на контрольной выборке; OOM/деградация на
+  CPU обрабатываются без потери очереди.
+
+#### Этап 6. Гибридный AI-оркестратор `AiRouterEngine`, Privacy Gate и AI-UI
+
+- ⬜ Rust-крейт `lansync_ai`: трейт `AiProvider`, стриминг SSE, `tokio`-очереди,
+  единый формат запроса/ответа (текст/изображение/аудио/видео), счётчики
+  latency/tokens/ошибок, rate-limit и health-статусы.
+- ⬜ Облачные провайдеры (по умолчанию Google Gemini Flash/Flash-Lite, Gemma 4):
+  Gemini API Free Tier (REST SSE `streamGenerateContent`, 1M контекста);
+  OpenAI-совместимые Groq Free, Cerebras Free, OpenRouter `:free`,
+  Cloudflare Workers AI, SambaNova/NVIDIA NIM/OVHcloud, Custom OpenAI-Compatible
+  (DeepSeek/xAI/self-hosted vLLM); ключи только в защищённом хранилище.
+- ⬜ Локальные провайдеры: `mistral.rs` (GGUF/UQFF/ISQ, CUDA/DirectML, VLM),
+  `llama.cpp` (GGUF Q4_K_M, гибрид 6 ГБ VRAM + 32 ГБ RAM + NVMe mmap),
+  автообнаружение Ollama `127.0.0.1:11434` и LM Studio `127.0.0.1:1234`;
+  менеджер моделей (Qwen2.5-VL-7B/Qwen3-VL-4B, Qwen3-8B/Qwen2.5-7B,
+  Gemma-3-12B, Android Qwen3-1.7B/Gemma-3-4B), проверка VRAM/RAM и докачка.
+- ⬜ `TgBotAiAdapter` на grammers: отправка запроса боту, ожидание
+  `UpdateNewMessage`/`UpdateEditMessage`, debounce 2.5 сек/стоп-символ,
+  очистка служебных кнопок, таймауты, привязка @username/префиксов/команд;
+  встроенный бот в `#ai_chat`; архитектурный референс `tg-ai-companion`.
+- ⬜ `Privacy Gate`: `STRICT_LOCAL` (аппаратный/кодовый запрет сетевых вызовов
+  для директорий «Документы/Личное/Семья»), `SANITIZED_CLOUD` (полное удаление
+  EXIF/XMP/GPS/устройства, ресайз до 1024px, regex/эвристики PII → `[MASKED]`),
+  `FULL_CLOUD` (только явное действие пользователя); аудит-журнал без секретов.
+- ⬜ Прикладной AI-функционал: «Спроси свою галерею» (SigLIP-поиск + VLM-ответ,
+  карточки ассетов, бейдж провайдера, стриминг); DocRadar/SnapVault (классы
+  квитанция/чек/пароль/документ/рецепт/мем, OCR + JSON, автоудаление временных
+  скриншотов 30 дней); авто-куратор (дубли/серии, лучший кадр, размытые/тёмные);
+  анализ видео (I-frames + саммари).
+- ⬜ UI Flutter: «AI-центр и Провайдеры» (ключ Gemini, проверка квоты/пинга,
+  ReorderableListView Fallback Chain, статусы провайдеров, менеджер моделей,
+  Ollama/LM Studio, Telegram-боты, матрица Privacy Gate); «AI-помощник галереи»
+  (чат со стримингом/карточками, «Умная очистка»: дубли/серии, размытые,
+  скриншоты с таймерами).
+- **Stop-Gate 6:** unit-тест `STRICT_LOCAL` блокирует облако/ботов; тест
+  `SANITIZED_CLOUD` подтверждает отсутствие EXIF/GPS и `[MASKED]` для паспорта/
+  карты/телефона; при 429/сетевой ошибке Gemini запрос бесшовно уходит в
+  Groq/OpenRouter/локальную модель с сохранением сессии; Qwen2.5-VL-7B Q4_K_M
+  на 6 ГБ VRAM работает без OOM; цикл «запрос → ответ» через MTProto-бота
+  проходит без Python.
+
+#### Этап 7. Голосовой AI-помощник и управление экраном ПК
+
+- ⬜ Голосовой контур: Push-to-Talk (`Alt+Space`), кнопка ПК/Android,
+  wake word `openWakeWord` (ONNX/ort); STT — Gemini Free/Groq
+  whisper-large-v3-turbo или офлайн `whisper-rs`/`sherpa-rs` + Silero VAD;
+  TTS — Piper/Sherpa ONNX (русские голоса) или WinRT Speech Synthesis (SAPI/
+  OneCore), низкая задержка.
+- ⬜ Зрение экрана: `xcap` (DXGI Desktop Duplication <15 мс, мультимониторы),
+  `uiautomation-rs` (дерево элементов Win32 UIA), Set-of-Mark сетка + VLM
+  (Gemini Flash/Computer Use, OpenRouter :free VLM, локально UI-TARS-1.5-7B
+  Q4_K_M / Qwen2.5-VL-7B через mistral.rs/llama.cpp).
+- ⬜ Исполнитель действий `enigo` (мышь, клики, скролл, ввод кириллицы,
+  горячие клавиши), запуск программ/окон/системных команд (папки, окна,
+  громкость, таймеры сна/гибернации).
+- ⬜ Безопасность: Kill-Switch (Esc×3, Ctrl+Shift+Esc, резкое движение мыши),
+  подтверждение опасных действий (удаление, отправка, пароли, оплата, админ-
+  команды) голосом + окном; Privacy Gate экрана — чёрный список менеджеров
+  паролей/банков/STRICT_LOCAL/DocRadar, облако запрещено, только локальный VLM;
+  удалённое голосовое управление с Android через iroh/`#control` + отчёт/скриншот.
+- **Stop-Gate 7:** офлайн- и облачное распознавание русской речи <1 сек;
+  точный клик по кнопке через UIA + enigo; Kill-Switch мгновенно прерывает
+  сценарий; окна с паролями/банками не уходят в облачный API и обрабатываются
+  только локально.
+
+#### Этап 8. Расширенный нативный пакет «Экосистема ПРО» (7 модулей)
+
+- ⬜ **Local Screen Recall:** `xcap` каждые 3–5 сек только при изменении кадра
+  (`img_hash`), WebP/AVIF, локальный OCR + Tantivy/`sqlite-vec` в SQLCipher,
+  кольцевой буфер 7–14 дней, чёрный список окон, Panic Lock-зачистка.
+- ⬜ **Meeting & Call Scribe:** WASAPI Loopback (`wasapi`/`cpal`) в 2 канала
+  («Я» + «Собеседники»), расшифровка whisper-rs/sherpa-rs или Gemini/Groq,
+  структурированный протокол (тезисы/задачи/сроки), экспорт в DocRadar.
+- ⬜ **Zero-Lag KVM:** xcap DXGI → NVENC/Media Foundation H.264/HEVC → iroh P2P
+  QUIC → Android, сенсорный ввод через enigo, Privacy Curtain (чёрный экран ПК).
+- ⬜ **Continuity Clipboard:** `arboard`/Win32 `AddClipboardFormatListener` +
+  Android ClipboardManager, E2EE mDNS/iroh/Telegram, синхронизация текста/ссылок/
+  таблиц/скриншотов, фильтр паролей/карт/кодов (затирание через 30 сек),
+  шифрованная история последних 200 копирований.
+- ⬜ **Visual RPA:** запись `rdev` + `uiautomation-rs` (ID элементов) в JSON,
+  воспроизведение `enigo` по кнопке/голосу за 2 сек, 0 токенов LLM.
+- ⬜ **Trip Guard / телеметрия / горячие папки:** `sysinfo` (CPU/GPU температуры,
+  SMART NVMe, память, место, батарея, зависшие процессы), `notify` hot folders
+  для индексации/OCR/пересылки в DocRadar/SnapVault, тревога в `#control` при
+  несанкционированном включении/разблокировке, Panic Lock.
+- ⬜ **Self-Updater:** GitHub Releases (`reqwest`), Ed25519 (`ed25519-dalek`),
+  атомарная замена Windows-клиента/службы (`self_replace`) и Android APK по
+  1 кнопке, откат при ошибке.
+- **Stop-Gate 8 (Production Ready):** Screen Recall ротация/blacklist/Panic Lock;
+  Meeting Scribe 2-канальная запись + протокол; KVM задержка <150 мс в LAN +
+  Privacy Curtain; clipboard-фильтр не передаёт пароли/карты и затирает через
+  30 сек; Visual RPA 2 сек/0 токенов; hot folders/Trip Guard срабатывают;
+  Self-Updater проверяет Ed25519 и атомарно заменяет бинарники без блокировки ОС.
+
+### 3. Данные и UI v2.0
+
+- ⬜ Таблицы: `media_assets` (UUID, BLAKE3 unique, метаданные/EXIF, координаты,
+  `tier_level` 0/1/2, `synced_local_pc`, `synced_tg`, `is_trashed`,
+  `privacy_override`), `vec_clip_embeddings` (`vec0`, cosine; **согласовать
+  int8-хранение 128/192 байта с DDL-примером float[512]** — зафиксировать
+  int8-схему или двухслойное хранение), `face_clusters`, `face_detections`
+  (bbox JSON, score, ArcFace blob), `ai_providers` (тип, endpoint/@bot,
+  model_id, encrypted_api_key_ref, vision, privacy_level, priority/rate_limit),
+  `ai_asset_annotations` (caption_ru, extracted_text, category, structured_json,
+  quality, provider), `ai_chat_sessions`/`ai_chat_messages`,
+  `power_schedules` (cron/interval, duration, policy, target_state),
+  `sync_queue_tg` (asset/chunk/topic/status/retry/error).
+- ⬜ Индексы/ограничения/миграции, каскадное удаление, шифрование всех
+  текстовых/векторных полей, тесты миграции и экспорта/импорта без секретов.
+- ⬜ UI (Flutter, Material 3, локализация ru/en/de/es, адаптив 320dp–4K,
+  Semantics/accessibility): экраны AI-центра/провайдеров, «Спроси галерею»,
+  «Умная очистка», настройки питания/OneClickPowerSetup, Offline-First галерея,
+  Telegram-топики/статус моста, менеджер локальных моделей, Privacy Gate,
+  голосовой помощник/Push-to-Talk, Pro-модули (Screen Recall, Scribe, KVM,
+  Clipboard, Visual RPA, Trip Guard, Self-Updater).
+
+### 4. Безопасность, приватность, совместимость
+
+- ⬜ Обновить `docs/THREAT_MODEL.md`: новые активы (медиатека, векторы, лица,
+  ключи Telegram, AI-сессии, screen recall, KVM, буфер), модели угроз
+  (утечка через облако/бота, replay, spoofing, malicious model, prompt
+  injection, Telegram-аккаунт, screen capture sensitive windows).
+- ⬜ Zero-knowledge: ключи только в Keystore/SecretStore/мастер-DEK; логи и
+  экспорт без BIP-39/токенов/паролей/координат; Panic Lock и очистка кэша.
+- ⬜ Privacy Gate и consent: явное согласие на Telegram/облачные API,
+  предупреждение о лимитах и передаче данных, белый список директорий,
+  `STRICT_LOCAL` по умолчанию для sensitive-альбомов; запрет облака без
+  явного разрешения; аудит-лог.
+- ⬜ Совместимость: старые клиенты LAN Sync v4.0 продолжают работать в LAN
+  (новые возможности v2.0 — опциональные capability/модули); миграция
+  существующих Vault/чата/бэкапов/настроек; формат `.sync-tmp`/BLAKE3 не
+  ломает текущий SHA-256-протокол без согласования версии.
+- ⬜ Обновить `docs/RELAY.md`, `docs/BACKUP.md`, `docs/UPDATES.md`,
+  `docs/PRIVACY_CLOUD.md`, `docs/DEV_SETUP.md`, `docs/E2E_CHECKLIST.md`,
+  `README.md`, ADR v2.0.
+
+### 5. Тестирование, CI и приёмка
+
+- ⬜ Rust: unit/integration/clippy/rustfmt, property/fuzz для BLAKE3/FastCDC/
+  zstd, crypto-векторы (HKDF/ChaCha20-Poly1305/BIP-39), SQLCipher+`sqlite-vec`
+  (без ключа — ошибка), anti-replay/rate-limit, миграции.
+- ⬜ Flutter: widget/unit/loopback-тесты новых экранов и мостов, golden/
+  accessibility/локализация, офлайн-сценарии, 30k-виртуализация, Privacy Gate
+  UI, ошибки/пустые/загрузочные состояния.
+- ⬜ Нативные интеграции: Windows Session 0 service (реальный S4/ACPI в
+  hardware-job), WASAPI Loopback, DXGI/xcap, UIA/enigo, NVENC/MF, Android
+  WorkManager/MediaStore/Keystore/NDK, permission/foreground, iroh/QUIC/TLS
+  pinning, MTProto test account/чат.
+- ⬜ Производительность/надёжность: бенчмарки Stop-Gate 1–8, 10 ГБ LAN,
+  2 ГБ Telegram, 30k поиск <50 мс, OCR/лица/видео, memory/VRAM профилирование,
+  длительные soak-тесты питания/сети/моделей.
+- ⬜ CI: Windows x64 + Android ARM64 сборки, Rust/Flutter тесты, JS-тесты
+  расширения, secret_scan/OSV/SBOM/coverage gate, артефакты и подпись;
+  hardware-тесты (GPU/Session 0/камеры/физические устройства) — отдельные
+  nightly/ручные job'ы с фиксацией в E2E_CHECKLIST.
+- ⬜ Definition of Done v2.0: все Stop-Gate 0–8 пройдены и подтверждены
+  артефактами/логами; CI зелёный; `flutter analyze`/`cargo clippy` 0 issues;
+  миграция v4.0.0 проверена; документация/ADR/threat model/E2E обновлены;
+  релизные артефакты подписаны; известные ограничения и блокеры перечислены
+  честно.
+
+### 6. Риски и внешние блокеры v2.0
+
+- ⛔ Нет в среде оборудования 6 ГБ VRAM/32 ГБ RAM/NVMe, физических Android
+  14–16, Windows Session 0 admin-сессии, камер/микрофонов, второго ПК и
+  внешнего TURN/relay — соответствующие Stop-Gate проверяются на целевом
+  оборудовании, автотестами покрывается максимум достижимого.
+- ⛔ Нет родительского репозитория/пакета OmniCore SDK и его служб
+  (`OmniCoreHostService`, VRAM Orchestrator, AiRouterEngine, голосовой агент,
+  ПРО-модули) — сначала контракт/адаптеры + standalone-реализации, интеграция
+  после появления SDK.
+- ⛔ Telegram MTProto требует API ID/hash, пользовательского аккаунта и
+  соблюдения ToS; риск FLOOD_WAIT/блокировки аккаунта, хранение сессии и
+  резервное копирование ключей — обязательные тесты и предупреждения.
+- ⛔ Модели/библиотеки (Qwen/Gemma/UI-TARS/SigLIP/SCRFD/ArcFace, ONNX Runtime
+  DirectML/CUDA, FFmpeg, libvips, sqlite-vec, grammers/iroh) требуют загрузки,
+  лицензионной проверки и нативной сборки под Windows x64/Android ARM64;
+  без Python/Node часть пайплайнов нельзя собирать привычными скриптами.
+- ⛔ Windows-сертификат Authenticode/MSIX, домен/TLS для relay/TURN,
+  публикация расширения и физическая приёмка остаются внешними блокерами
+  из раздела 1.1.
+- ⬜ Риск роста размера БД/кэша/VRAM при 30 000+ ассетов и конкуренции
+  моделей — бюджеты, лимиты, LRU/вытеснение, VRAM-арбитр P2 и мониторинг
+  обязательны на каждом этапе.
+
 ## Доведение v3.9.0 (28.12.2026): backpressure v2, SFTP known_hosts/парольный IT, защита обновлений, OSV/SCA и покрытие
 
 - [x] **Backpressure-окно v2 (п. 1.1)**: опциональная capability `flow: 1` в
