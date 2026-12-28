@@ -482,6 +482,11 @@ void main() {
             await result.db.close();
           }
 
+          // Отдельная папка: при SQLCipher первая БД зашифрована, и fallback
+          // без ключа не сможет открыть тот же файл.
+          PathProviderPlatform.instance = _FakePathProvider(
+            supportPath: p.join(tempDir.path, 'support_broken'),
+          );
           final broken = await AppDatabase.openWithEncryption(
             secretStore: _ThrowingSecretStore(),
           );

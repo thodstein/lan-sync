@@ -896,6 +896,16 @@ void main() {
         );
         expect(h.videoA.currentCall?.outcome, VideoCallOutcome.failed);
         expect(h.videoA.currentCall?.error, contains('соединение'));
+        // Фаза ended эмитится до асинхронной очистки peer/gateway — дожидаемся
+        // закрытия ресурсов, чтобы не ловить гонку на медленном CI.
+        await _waitFor(
+          () =>
+              peerA.closed &&
+              peerB.closed &&
+              h.factoryA.latest!.disposeCount == 1 &&
+              h.factoryB.latest!.disposeCount == 1,
+          timeout: const Duration(seconds: 3),
+        );
         expect(peerA.closed, isTrue);
         expect(peerB.closed, isTrue);
         expect(h.factoryA.latest!.disposeCount, 1);
