@@ -531,12 +531,17 @@ void _mediaGalleryTests() {
       await tester.tap(find.byKey(const Key('media-preview-close')));
       await _settle(tester);
 
-      // Видео: предпросмотр показывает состояние загрузки (плагин в тесте
-      // недоступен), закрытие корректно освобождает диалог.
+      // Видео: плагин video_player в тесте недоступен — предпросмотр
+      // переходит в состояние ошибки (не зависает в «Загрузка…»),
+      // закрытие корректно освобождает диалог.
       await tester.tap(find.byKey(const ValueKey<String>('media-tile-vid')));
       await _settle(tester);
       expect(find.text('Предпросмотр'), findsOneWidget);
-      expect(find.text('Загрузка…'), findsOneWidget);
+      expect(
+        find.byKey(const Key('media-preview-video-error')),
+        findsOneWidget,
+      );
+      expect(find.text('Загрузка…'), findsNothing);
       await tester.tap(find.byKey(const Key('media-preview-close')));
       await _settle(tester);
       expect(find.text('Предпросмотр'), findsNothing);

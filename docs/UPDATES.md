@@ -86,3 +86,22 @@ v3.10.0/v3.11.0/v4.0.0 релизы выпускаются последоват�
 Секреты `WINDOWS_CERT_PFX_BASE64`/`WINDOWS_CERT_PASSWORD` по-прежнему
 опциональны (без них Windows-артефакты неподписанные, см.
 `docs/WINDOWS_SIGNING.md`).
+
+## v2.0: нативный Self-Updater и атомарная замена
+
+- Добавлен модуль «Экосистемы ПРО» `SelfUpdaterService`
+  (`lib/v2/pro/self_updater_service.dart`): GitHub Releases (`reqwest`/HTTP
+  контракт), проверка Ed25519-подписи манифеста тем же встроенным публичным
+  ключом (`verifyUpdateManifestSignature`) и SHA-256 ассета, каналы
+  stable/beta, staged rollout, zip-slip защита распаковки, журнал замены,
+  атомарная подмена файлов Windows (`WindowsAtomicReplacer` через
+  `self_replace`-контракт) с откатом при ошибке и восстановлением после
+  перезапуска, Android-установка APK по одной кнопке через существующий
+  `NativeBridge`/FileProvider-контракт. Управление — в разделе ПРО
+  («V2: AI и медиатека» → Экосистема ПРО → Self-Updater), `Panic Lock`
+  блокирует установку.
+- Существующий `UpdateService` (SHA-256, зеркала, откат, установка
+  APK/Windows-скриптом) продолжает работать без изменений. Реальная подмена
+  запущенного EXE/установка APK на физическом устройстве в среде агента не
+  проверялась — покрыто fake-FS/fake-installer тестами и требует ручного E2E
+  на целевом оборудовании (см. `docs/E2E_CHECKLIST.md`).

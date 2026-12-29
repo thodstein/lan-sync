@@ -1,0 +1,11 @@
+[package]
+name = "lansync_storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync v2.0 storage: int8/packed vector quantization, cosine search and versioned records"
+
+[dependencies]
+blake3.workspace = true
+thiserror.workspace = true

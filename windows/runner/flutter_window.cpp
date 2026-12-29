@@ -2,6 +2,7 @@
 
 #include <flutter/standard_method_codec.h>
 #include <mmsystem.h>
+#include <powrprof.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <windows.h>
@@ -771,6 +772,144 @@ bool ClearClipboard(HWND hwnd) {
   return ok != FALSE;
 }
 
+// ---------------------------------------------------------------------------
+// Power management helpers (MethodChannel "lan_sync/native").
+//
+// Только Win32 API (без дополнительных зависимостей):
+//  - GetSystemPowerStatus / GetLastInputInfo / SetThreadExecutionState;
+//  - PowerDeterminePlatformRoleEx (fallback — PowerDeterminePlatformRole);
+//  - SetSuspendState / InitiateSystemShutdownExW (проверка привилегии
+//    SE_SHUTDOWN_NAME и обязательный confirmed=true);
+//  - таймер пробуждения на CreateWaitableTimerExW/SetWaitableTimer
+//    (fResume=TRUE; RTCWAKE в схеме питания не изменяется — статус честный).
+// ---------------------------------------------------------------------------
+
+constexpr DWORD kShutdownReasonPlanned = 0x80000000u;
+constexpr int64_t kMaxWakeDelaySeconds = 7LL * 24LL * 60LL * 60LL;
+
+std::mutex g_wake_timer_mutex;
+HANDLE g_wake_timer = nullptr;
+
+bool EnableShutdownPrivilege() {
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(),
+                        TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
+    return false;
+  }
+  LUID luid{};
+  if (!LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &luid)) {
+    CloseHandle(token);
+    return false;
+  }
+  TOKEN_PRIVILEGES privileges{};
+  privileges.PrivilegeCount = 1;
+  privileges.Privileges[0].Luid = luid;
+  privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+  SetLastError(ERROR_SUCCESS);
+  const BOOL adjusted = AdjustTokenPrivileges(
+      token, FALSE, &privileges, sizeof(privileges), nullptr, nullptr);
+  const DWORD error = GetLastError();
+  CloseHandle(token);
+  return adjusted != FALSE && error == ERROR_SUCCESS;
+}
+
+bool CloseWakeTimer() {
+  std::lock_guard<std::mutex> lock(g_wake_timer_mutex);
+  if (g_wake_timer == nullptr) {
+    return false;
+  }
+  CancelWaitableTimer(g_wake_timer);
+  CloseHandle(g_wake_timer);
+  g_wake_timer = nullptr;
+  return true;
+}
+
+void CleanupPowerState() {
+  CloseWakeTimer();
+  (void)SetThreadExecutionState(ES_CONTINUOUS);
+}
+
+const char *PlatformRoleName(POWER_PLATFORM_ROLE role) {
+  switch (role) {
+  case PlatformRoleDesktop:
+    return "desktop";
+  case PlatformRoleMobile:
+    return "mobile";
+  case PlatformRoleWorkstation:
+    return "workstation";
+  case PlatformRoleEnterpriseServer:
+    return "enterprise_server";
+  case PlatformRoleSOHOServer:
+    return "soho_server";
+  case PlatformRoleAppliancePC:
+    return "appliance_pc";
+  case PlatformRolePerformanceServer:
+    return "performance_server";
+  case PlatformRoleSlate:
+    return "slate";
+  case PlatformRoleUnspecified:
+  default:
+    return "unspecified";
+  }
+}
+
+const flutter::EncodableMap *
+GetArgsMap(const flutter::MethodCall<flutter::EncodableValue> &call) {
+  if (call.arguments() == nullptr) {
+    return nullptr;
+  }
+  return std::get_if<flutter::EncodableMap>(call.arguments());
+}
+
+bool GetIntArg(const flutter::EncodableMap *args, const char *key,
+               int64_t *out) {
+  if (args == nullptr || out == nullptr) {
+    return false;
+  }
+  auto it = args->find(flutter::EncodableValue(key));
+  if (it == args->end()) {
+    return false;
+  }
+  if (const auto *value32 = std::get_if<int32_t>(&it->second)) {
+    *out = static_cast<int64_t>(*value32);
+    return true;
+  }
+  if (const auto *value64 = std::get_if<int64_t>(&it->second)) {
+    *out = *value64;
+    return true;
+  }
+  return false;
+}
+
+bool GetBoolArg(const flutter::EncodableMap *args, const char *key,
+                bool fallback) {
+  if (args == nullptr) {
+    return fallback;
+  }
+  auto it = args->find(flutter::EncodableValue(key));
+  if (it == args->end()) {
+    return fallback;
+  }
+  if (const auto *value = std::get_if<bool>(&it->second)) {
+    return *value;
+  }
+  return fallback;
+}
+
+std::string GetStringArg(const flutter::EncodableMap *args, const char *key) {
+  if (args == nullptr) {
+    return std::string();
+  }
+  auto it = args->find(flutter::EncodableValue(key));
+  if (it == args->end()) {
+    return std::string();
+  }
+  if (const auto *value = std::get_if<std::string>(&it->second)) {
+    return *value;
+  }
+  return std::string();
+}
+
 } // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject &project)
@@ -947,6 +1086,287 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(false));
           return;
         }
+        const flutter::EncodableMap *args = GetArgsMap(call);
+        if (call.method_name() == "powerGetStatus") {
+          SYSTEM_POWER_STATUS status{};
+          if (!GetSystemPowerStatus(&status)) {
+            result->Error("POWER_STATUS_ERROR",
+                          "GetSystemPowerStatus failed (" +
+                              std::to_string(GetLastError()) + ")");
+            return;
+          }
+          auto life_seconds = [](DWORD value) -> int64_t {
+            return value == 0xFFFFFFFFu ? -1 : static_cast<int64_t>(value);
+          };
+          const bool flag_unknown = status.BatteryFlag == 255;
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("available")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("acLineStatus")] =
+              flutter::EncodableValue(
+                  static_cast<int32_t>(status.ACLineStatus));
+          response[flutter::EncodableValue("acOnline")] =
+              flutter::EncodableValue(status.ACLineStatus == 1);
+          response[flutter::EncodableValue("onBattery")] =
+              flutter::EncodableValue(status.ACLineStatus == 0);
+          response[flutter::EncodableValue("batteryFlag")] =
+              flutter::EncodableValue(static_cast<int32_t>(status.BatteryFlag));
+          response[flutter::EncodableValue("batteryPresent")] =
+              flutter::EncodableValue(!flag_unknown &&
+                                      (status.BatteryFlag & 128) == 0);
+          response[flutter::EncodableValue("charging")] =
+              flutter::EncodableValue(!flag_unknown &&
+                                      (status.BatteryFlag & 8) != 0);
+          response[flutter::EncodableValue("low")] = flutter::EncodableValue(
+              !flag_unknown && (status.BatteryFlag & 2) != 0);
+          response[flutter::EncodableValue("critical")] =
+              flutter::EncodableValue(!flag_unknown &&
+                                      (status.BatteryFlag & 4) != 0);
+          response[flutter::EncodableValue("batteryPercent")] =
+              flutter::EncodableValue(
+                  status.BatteryLifePercent == 255
+                      ? -1
+                      : static_cast<int32_t>(status.BatteryLifePercent));
+          response[flutter::EncodableValue("batteryLifeSeconds")] =
+              flutter::EncodableValue(life_seconds(status.BatteryLifeTime));
+          response[flutter::EncodableValue("batteryFullLifeSeconds")] =
+              flutter::EncodableValue(life_seconds(status.BatteryFullLifeTime));
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
+        if (call.method_name() == "powerGetLastInputMs") {
+          LASTINPUTINFO info{};
+          info.cbSize = sizeof(info);
+          if (!GetLastInputInfo(&info)) {
+            result->Error("LAST_INPUT_ERROR",
+                          "GetLastInputInfo failed (" +
+                              std::to_string(GetLastError()) + ")");
+            return;
+          }
+          // GetLastInputInfo.dwTime использует 32-битный счётчик тиков
+          // (тот же базис, что и младшие 32 бита GetTickCount64).
+          const ULONGLONG now64 = GetTickCount64();
+          const DWORD now = static_cast<DWORD>(now64 & 0xFFFFFFFFULL);
+          const DWORD idle = now - info.dwTime;
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("available")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("idleMs")] =
+              flutter::EncodableValue(static_cast<int64_t>(idle));
+          response[flutter::EncodableValue("tickCountMs")] =
+              flutter::EncodableValue(static_cast<int64_t>(now));
+          response[flutter::EncodableValue("lastInputTick")] =
+              flutter::EncodableValue(static_cast<int64_t>(info.dwTime));
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
+        if (call.method_name() == "powerSetThreadExecutionState") {
+          int64_t raw_flags = static_cast<int64_t>(ES_CONTINUOUS) |
+                              static_cast<int64_t>(ES_SYSTEM_REQUIRED);
+          GetIntArg(args, "flags", &raw_flags);
+          const uint64_t allowed = static_cast<uint64_t>(ES_CONTINUOUS) |
+                                   static_cast<uint64_t>(ES_SYSTEM_REQUIRED) |
+                                   static_cast<uint64_t>(ES_DISPLAY_REQUIRED) |
+                                   static_cast<uint64_t>(ES_AWAYMODE_REQUIRED);
+          if (raw_flags < 0 ||
+              (static_cast<uint64_t>(raw_flags) & ~allowed) != 0) {
+            result->Error("INVALID_ARGUMENT",
+                          "Unsupported execution state flags");
+            return;
+          }
+          DWORD flags = static_cast<DWORD>(static_cast<uint64_t>(raw_flags));
+          if (flags == 0) {
+            flags = ES_CONTINUOUS;
+          }
+          if ((flags & ES_AWAYMODE_REQUIRED) != 0 &&
+              (flags & ES_CONTINUOUS) == 0) {
+            result->Error("INVALID_ARGUMENT",
+                          "ES_AWAYMODE_REQUIRED requires ES_CONTINUOUS");
+            return;
+          }
+          SetLastError(ERROR_SUCCESS);
+          const EXECUTION_STATE previous =
+              SetThreadExecutionState(static_cast<EXECUTION_STATE>(flags));
+          if (previous == 0) {
+            result->Error("EXECUTION_STATE_ERROR",
+                          "SetThreadExecutionState failed (" +
+                              std::to_string(GetLastError()) + ")");
+            return;
+          }
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("applied")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("flags")] =
+              flutter::EncodableValue(static_cast<int64_t>(flags));
+          response[flutter::EncodableValue("previousState")] =
+              flutter::EncodableValue(static_cast<int64_t>(previous));
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
+        if (call.method_name() == "powerGetPlatformRole") {
+          POWER_PLATFORM_ROLE role = PlatformRoleUnspecified;
+          const char *source = "unknown";
+#if defined(NTDDI_VERSION) && defined(NTDDI_WIN8) &&                           \
+    (NTDDI_VERSION >= NTDDI_WIN8)
+          role = PowerDeterminePlatformRoleEx(POWER_PLATFORM_ROLE_V2);
+          source = "ex_v2";
+          if (role == PlatformRoleUnspecified) {
+            role = PowerDeterminePlatformRole();
+            source = "v1_fallback";
+          }
+#else
+          role = PowerDeterminePlatformRole();
+          source = "v1";
+#endif
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("available")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("role")] =
+              flutter::EncodableValue(std::string(PlatformRoleName(role)));
+          response[flutter::EncodableValue("roleCode")] =
+              flutter::EncodableValue(static_cast<int32_t>(role));
+          response[flutter::EncodableValue("source")] =
+              flutter::EncodableValue(std::string(source));
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
+        if (call.method_name() == "powerTransition") {
+          const std::string state = GetStringArg(args, "state");
+          if (state != "hibernate" && state != "sleep" && state != "shutdown") {
+            result->Error("INVALID_ARGUMENT",
+                          "state must be hibernate, sleep or shutdown");
+            return;
+          }
+          if (!GetBoolArg(args, "confirmed", false)) {
+            result->Error("CONFIRMATION_REQUIRED",
+                          "Power transition requires confirmed=true");
+            return;
+          }
+          int64_t timeout_seconds = 0;
+          GetIntArg(args, "timeoutSeconds", &timeout_seconds);
+          if (timeout_seconds < 0 || timeout_seconds > 300) {
+            result->Error("INVALID_ARGUMENT",
+                          "timeoutSeconds must be between 0 and 300");
+            return;
+          }
+          const bool privilege_ok = EnableShutdownPrivilege();
+          if (state == "shutdown") {
+            SetLastError(ERROR_SUCCESS);
+            const BOOL ok = InitiateSystemShutdownExW(
+                nullptr, nullptr, static_cast<DWORD>(timeout_seconds), TRUE,
+                FALSE, kShutdownReasonPlanned);
+            if (!ok) {
+              const DWORD error = GetLastError();
+              result->Error(error == ERROR_PRIVILEGE_NOT_HELD
+                                ? "PRIVILEGE_REQUIRED"
+                                : "TRANSITION_FAILED",
+                            "InitiateSystemShutdownExW failed (" +
+                                std::to_string(error) + ")");
+              return;
+            }
+          } else {
+            const BOOLEAN hibernate = state == "hibernate" ? TRUE : FALSE;
+            SetLastError(ERROR_SUCCESS);
+            const BOOLEAN ok = SetSuspendState(hibernate, FALSE, FALSE);
+            if (ok == FALSE) {
+              const DWORD error = GetLastError();
+              result->Error(
+                  error == ERROR_PRIVILEGE_NOT_HELD ? "PRIVILEGE_REQUIRED"
+                                                    : "TRANSITION_FAILED",
+                  "SetSuspendState failed (" + std::to_string(error) + ")");
+              return;
+            }
+          }
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("initiated")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("state")] =
+              flutter::EncodableValue(state);
+          response[flutter::EncodableValue("privilegeEnabled")] =
+              flutter::EncodableValue(privilege_ok);
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
+        if (call.method_name() == "powerApplyWakeTimer") {
+          if (GetBoolArg(args, "cancel", false)) {
+            const bool had_timer = CloseWakeTimer();
+            flutter::EncodableMap response;
+            response[flutter::EncodableValue("scheduled")] =
+                flutter::EncodableValue(false);
+            response[flutter::EncodableValue("cancelled")] =
+                flutter::EncodableValue(true);
+            response[flutter::EncodableValue("hadActiveTimer")] =
+                flutter::EncodableValue(had_timer);
+            result->Success(flutter::EncodableValue(response));
+            return;
+          }
+          int64_t delay_seconds = 0;
+          if (!GetIntArg(args, "delaySeconds", &delay_seconds) ||
+              delay_seconds < 1 || delay_seconds > kMaxWakeDelaySeconds) {
+            result->Error("INVALID_ARGUMENT",
+                          "delaySeconds must be between 1 and 604800");
+            return;
+          }
+          HANDLE timer =
+              CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+          if (timer == nullptr) {
+            timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+          }
+          if (timer == nullptr) {
+            result->Error("WAKE_TIMER_ERROR",
+                          "CreateWaitableTimer failed (" +
+                              std::to_string(GetLastError()) + ")");
+            return;
+          }
+          // Для fResume=TRUE желательна привилегия SE_SHUTDOWN_NAME; ошибка
+          // включения не фатальна — SetWaitableTimer вернёт точный статус.
+          (void)EnableShutdownPrivilege();
+          LARGE_INTEGER due_time{};
+          due_time.QuadPart =
+              -static_cast<LONGLONG>(delay_seconds) * 10000000LL;
+          if (!SetWaitableTimer(timer, &due_time, 0, nullptr, nullptr, TRUE)) {
+            const DWORD error = GetLastError();
+            CloseHandle(timer);
+            result->Error("WAKE_TIMER_ERROR", "SetWaitableTimer failed (" +
+                                                  std::to_string(error) + ")");
+            return;
+          }
+          {
+            std::lock_guard<std::mutex> lock(g_wake_timer_mutex);
+            if (g_wake_timer != nullptr) {
+              CancelWaitableTimer(g_wake_timer);
+              CloseHandle(g_wake_timer);
+            }
+            g_wake_timer = timer;
+          }
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("scheduled")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("delaySeconds")] =
+              flutter::EncodableValue(delay_seconds);
+          response[flutter::EncodableValue("active")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("method")] =
+              flutter::EncodableValue(std::string("waitable_timer"));
+          response[flutter::EncodableValue("rtcWakeConfigured")] =
+              flutter::EncodableValue(false);
+          response[flutter::EncodableValue("note")] =
+              flutter::EncodableValue(std::string(
+                  "SetWaitableTimer(fResume=TRUE); RTCWAKE в схеме питания не "
+                  "изменяется"));
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
+        if (call.method_name() == "powerCancelWakeTimer") {
+          const bool had_timer = CloseWakeTimer();
+          flutter::EncodableMap response;
+          response[flutter::EncodableValue("cancelled")] =
+              flutter::EncodableValue(true);
+          response[flutter::EncodableValue("hadActiveTimer")] =
+              flutter::EncodableValue(had_timer);
+          result->Success(flutter::EncodableValue(response));
+          return;
+        }
         result->NotImplemented();
       });
 
@@ -1096,6 +1516,11 @@ void FlutterWindow::OnDestroy() {
   if (pcm_player_) {
     pcm_player_->Stop();
     pcm_player_.reset();
+  }
+  CleanupPowerState();
+  if (native_channel_) {
+    native_channel_->SetMethodCallHandler(nullptr);
+    native_channel_.reset();
   }
   if (clipboard_channel_) {
     clipboard_channel_->SetMethodCallHandler(nullptr);

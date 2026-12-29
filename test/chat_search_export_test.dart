@@ -193,8 +193,8 @@ void main() {
       () async {
         final db = AppDatabase(NativeDatabase.memory());
         try {
-          expect(db.schemaVersion, 11);
-          expect(await _userVersion(db), 11);
+          expect(db.schemaVersion, 12);
+          expect(await _userVersion(db), 12);
           expect(
             await _columns(db, 'chat_messages'),
             containsAll(<String>['is_pinned', 'pinned_at']),
@@ -233,7 +233,7 @@ void main() {
     test('миграция v9 → v10 сохраняет сообщения и добавляет пины', () async {
       final db = _openLegacyV9();
       try {
-        expect(await _userVersion(db), 11);
+        expect(await _userVersion(db), 12);
         expect(
           await _columns(db, 'chat_messages'),
           containsAll(<String>['is_pinned', 'pinned_at']),

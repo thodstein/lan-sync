@@ -123,6 +123,85 @@ v3.8.0 добавляет SFTP-цели через `dartssh2 ^4.5.1` (SSH + по
   `test/backup_sftp_test.dart` (включая докачку `.part` и проверку SHA-256 до
   rename) и `test/sftp_known_hosts_test.dart`.
 
+### ProxyJump / jump host (bastion)
+
+SFTP-цель может подключаться к NAS через цепочку промежуточных SSH-серверов
+(`jumpHosts`, до `maxSftpJumpHosts = 5` прыжков; порядок — от клиента к
+целевому серверу). Старые конфиги без `jumpHosts` продолжают работать как
+прямое подключение.
+
+- **Поля jump-сервера:** `host`, `port` (по умолчанию 22), `username`,
+  `authType` (`basic` — пароль SSH, `privateKey` — приватный ключ SSH),
+  обязательный `hostKeyFingerprint` (`SHA256:...`) и ссылки на поля
+  `SecretStore`: `passwordSecretRef`, `privateKeySecretRef`,
+  `passphraseSecretRef`. Пустые ссылки получают значения по умолчанию
+  `jump<index>Password`, `jump<index>PrivateKey`,
+  `jump<index>Passphrase`; в JSON/KV хранятся только имена ссылок, не секреты.
+- **Секреты:** пароли, приватные ключи и парольные фразы jump-серверов, как и
+  секреты целевой цели, лежат только в `SecretStore` под ключами
+  `backup.target.<id>.<ref>.v1`; они вырезаются из сообщений об ошибках и не
+  попадают в JSON, журналы и экспорт настроек. Требуемые/допустимые поля
+  секретов учитываются `BackupTargetConfig.requiredSecrets`/`allowedSecrets`
+  (при смене конфигурации устаревшие секреты jump-хостов удаляются).
+- **Проверка ключа сервера:** отпечаток обязателен и проверяется **на каждом
+  прыжке** и на целевом сервере (сравнение постоянного времени, без TOFU и
+  ослабления known_hosts); при несовпадении подключение прерывается с ошибкой
+  «возможна атака MITM» с указанием jump-сервера/цели.
+- **Реализация:** `DartSshSftpSession` устанавливает `SSHClient` на первом
+  jump-сервере, затем для каждого следующего прыжка открывает канал
+  `SSHClient.forwardLocal(host, port)` (результат — `SSHForwardChannel`,
+  реализующий `SSHSocket`) и поднимает поверх него вложенный `SSHClient` с
+  собственным `onVerifyHostKey`/аутентификацией; SFTP-подсистема открывается
+  на последнем (целевом) соединении. При ошибке/закрытии вся цепочка
+  закрывается в обратном порядке. Транспорт (`SftpSshDialer`) инъектируется
+  для тестов.
+- **Пример конфигурации (JSON без секретов):**
+
+  ```json
+  {
+    "id": "a1b2c3d4e5f60718",
+    "kind": "sftp",
+    "name": "NAS через bastion",
+    "endpoint": "sftp://nas.internal:2222",
+    "remotePath": "lansync/backups",
+    "username": "backup",
+    "authType": "privateKey",
+    "hostKeyFingerprint": "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
+    "jumpHosts": [
+      {
+        "host": "bastion.example.com",
+        "port": 22,
+        "username": "jumpuser",
+        "authType": "basic",
+        "hostKeyFingerprint": "SHA256:...",
+        "passwordSecretRef": "jump0Password"
+      },
+      {
+        "host": "internal-bastion.lan",
+        "port": 2202,
+        "username": "keyuser",
+        "authType": "privateKey",
+        "hostKeyFingerprint": "SHA256:...",
+        "privateKeySecretRef": "jump1PrivateKey",
+        "passphraseSecretRef": "jump1Passphrase"
+      }
+    ]
+  }
+  ```
+
+  Секреты для примера: `SecretStore["backup.target.a1b2c3d4e5f60718.jump0Password"]`,
+  `...jump1PrivateKey`, `...jump1Passphrase` и целевые `...privateKey` /
+  `...privateKeyPassphrase`. Отпечатки jump-хостов берутся из их
+  `known_hosts`/`ssh-keygen -lf` так же, как для целевого SFTP-сервера.
+
+- **Тесты:** `test/v2_sftp_proxyjump_test.dart` проверяет сериализацию и
+  валидацию конфигурации без секретов, отклонение несовпадения host key на
+  jump/целевом сервере, порядок цепочки/туннелирование через `via`, очистку
+  соединений, успешные upload/download через fake-транспорт с jump-настройками
+  и обратную совместимость старого конфига без jump-хостов. Реальная
+  интеграция с двумя OpenSSH-серверами (цепочка bastion → NAS) требует
+  отдельного окружения с sshd и в unit-тестах не запускается.
+
 ## Хранение секретов и очередь
 
 - Конфигурация целей (без секретов, включая несекретный `hostKeyFingerprint`),
@@ -201,9 +280,11 @@ v3.8.0 добавляет SFTP-цели через `dartssh2 ^4.5.1` (SSH + по
   подключения нет осознанно (чтобы исключить MITM): отпечаток ключа сервера
   обязателен, вводится вручную или импортируется из `known_hosts` с явным
   подтверждением ротации. Парольная авторизация SFTP проверяется в
-  CI-интеграционном тесте (`LAN_SYNC_SFTP_IT_PASSWORD`), но ProxyJump/jump host
-  пока не реализован — ручная проверка через bastion выполняется по
-  `docs/E2E_CHECKLIST.md`.
+  CI-интеграционном тесте (`LAN_SYNC_SFTP_IT_PASSWORD`). ProxyJump/jump host
+  реализован (цепочка `jumpHosts` с проверкой host key на каждом прыжке), но
+  реальная цепочка из двух OpenSSH-серверов (bastion → NAS) в unit-тестах не
+  поднимается — ручная проверка выполняется по `docs/E2E_CHECKLIST.md`, а
+  логика покрыта `test/v2_sftp_proxyjump_test.dart`.
 - Метаданные конверта и имя файла видны провайдеру; содержимое защищено
   парольной фразой (выбирайте стойкую фразу).
 - При HTTP-подключении WebDAV/S3 (только с явным предупреждением)
@@ -223,3 +304,11 @@ v3.8.0 добавляет SFTP-цели через `dartssh2 ^4.5.1` (SSH + по
   512 МиБ и реальном NAS/OpenSSH с обрывом сети остаётся ручным
   (`docs/E2E_CHECKLIST.md`); в CI/тестах проверяются 8 МиБ, fake-session и
   реальный OpenSSH-loopback.
+- v2.0: схема БД расширена до v12 (медиатека, AI, питание, Telegram-очередь);
+  миграция v11→v12 идемпотентна и не меняет существующие таблицы/бэкапы
+  `.lsyncbackup`/цепочки. Секреты v2.0 (API-ключи, Telegram-сессия/BIP-39,
+  ключи ПРО-модулей) в `SecretStore` и в экспорт настроек не попадают;
+  `SettingsBackupService.portableKvKeys` переносит только несекретную
+  конфигурацию v2.0. Ключи Time Machine/цепочек и ProxyJump обрабатываются
+  прежними механизмами шифрования; для внешних целей с ProxyJump см. раздел
+  выше (host key проверяется на каждом прыжке).

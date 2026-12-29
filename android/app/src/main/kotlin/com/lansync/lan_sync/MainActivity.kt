@@ -184,6 +184,99 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     result.success(ok)
                 }
+                "startCallForegroundService" -> {
+                    val title = call.argument<String>("title")
+                    val body = call.argument<String>("body")
+                    val camera = call.argument<Boolean>("camera") ?: true
+                    val microphone = call.argument<Boolean>("microphone") ?: true
+                    result.success(
+                        CallForegroundService.start(
+                            applicationContext,
+                            title,
+                            body,
+                            camera,
+                            microphone,
+                        ),
+                    )
+                }
+                "stopCallForegroundService" ->
+                    result.success(CallForegroundService.stop(applicationContext))
+                "isCallForegroundServiceRunning" ->
+                    result.success(CallForegroundService.isRunning(applicationContext))
+                "getLauncherIconStyle" -> {
+                    val style = LauncherIconManager.getStyle(applicationContext)
+                    if (style == null) {
+                        result.error(
+                            "UNSUPPORTED",
+                            "Динамическая иконка запуска недоступна на этом устройстве",
+                            null,
+                        )
+                    } else {
+                        result.success(style)
+                    }
+                }
+                "setLauncherIconStyle" -> {
+                    val style = call.argument<String>("style")
+                    if (!LauncherIconManager.isValidStyle(style)) {
+                        result.error(
+                            "INVALID_ARGUMENT",
+                            "Неизвестный стиль иконки: $style",
+                            null,
+                        )
+                    } else {
+                        val actual = LauncherIconManager.setStyle(applicationContext, style)
+                        if (actual == null) {
+                            result.error(
+                                "LAUNCHER_ICON_ERROR",
+                                "Не удалось переключить иконку запуска",
+                                null,
+                            )
+                        } else {
+                            result.success(actual)
+                        }
+                    }
+                }
+                "scheduleOemBackground" -> {
+                    val interval = call.argument<Int>("intervalMinutes") ?: 0
+                    if (interval < OemBackgroundScheduler.MIN_INTERVAL_MINUTES ||
+                        interval > OemBackgroundScheduler.MAX_INTERVAL_MINUTES
+                    ) {
+                        result.error(
+                            "INVALID_ARGUMENT",
+                            "Интервал должен быть от 15 до 1440 минут",
+                            null,
+                        )
+                    } else {
+                        val requireCharging = call.argument<Boolean>("requireCharging") ?: false
+                        val requireUnmetered = call.argument<Boolean>("requireUnmetered") ?: false
+                        val requireNetwork = call.argument<Boolean>("requireNetwork") ?: false
+                        result.success(
+                            OemBackgroundScheduler.schedule(
+                                applicationContext,
+                                interval,
+                                requireCharging,
+                                requireUnmetered,
+                                requireNetwork,
+                            ),
+                        )
+                    }
+                }
+                "cancelOemBackground" ->
+                    result.success(OemBackgroundScheduler.cancel(applicationContext))
+                "getOemBackgroundStatus" ->
+                    result.success(OemBackgroundScheduler.getStatus(applicationContext))
+                "getOemBackgroundHints" ->
+                    result.success(OemBackgroundScheduler.getHints(applicationContext))
+                "openOemAutostartSettings" ->
+                    result.success(OemBackgroundScheduler.openAutostartSettings(applicationContext))
+                "openBatteryOptimizationSettings" ->
+                    result.success(
+                        OemBackgroundScheduler.openBatteryOptimizationSettings(applicationContext),
+                    )
+                "requestIgnoreBatteryOptimization" ->
+                    result.success(
+                        OemBackgroundScheduler.requestIgnoreBatteryOptimization(applicationContext),
+                    )
                 else -> result.notImplemented()
             }
         }

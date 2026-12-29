@@ -45,29 +45,45 @@ CI-гейт покрытия v4.0.0: `dart tool/coverage_gate.dart coverage/lcov
 Браузерное расширение Vault 2.0 проверяется JS-тестами:
 `node --test browser_extension/test/*.test.mjs`.
 
-Единый локальный quality gate: `powershell -ExecutionPolicy Bypass -File tool\dev_check.ps1`.
+Единый локальный quality gate: `powershell -ExecutionPolicy Bypass -File tool\dev_check.ps1`
+(форматирование, analyze, l10n_scan, secret_scan, dependency_audit, osv_audit,
+JS-тесты расширения, Rust workspace tests/clippy при наличии cargo, coverage gate
+при наличии MSVC).
+
+Для Rust-ядра v2.0 нужен Rust 1.80+ (2021 edition); проверка:
+
+```powershell
+cargo fmt --all --manifest-path rust/Cargo.toml -- --check
+cargo test --workspace --manifest-path rust/Cargo.toml
+cargo clippy --workspace --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+```
+
+Доступ к Context7/сети для `cargo`/`flutter pub get` требуется только на этапе
+разработки; в продукте и фоновых службах Python/Node/Electron/Docker/WSL2 не
+используются (Node применяется только для JS-тестов браузерного расширения в CI).
 
 ## Покрытие тестами
 
 `dart tool/coverage_summary.dart` печатает три показателя по `lcov.info`:
 покрытие исходного кода без сгенерированных `*.g.dart`, сырой lcov (включая
 `app_database.g.dart`) и покрытие бизнес-логики без `lib/ui` и `*.g.dart`.
-CI-гейт `tool/coverage_gate.dart` требует не менее 80% **бизнес-логики** и
-не менее 70% **исходного кода без `*.g.dart`** (`--min 80 --min-overall 70`);
+CI-гейт `tool/coverage_gate.dart` требует не менее 85% **бизнес-логики** и
+не менее 75% **исходного кода без `*.g.dart`** (`--min 85 --min-overall 75`);
 сырой процент включая сгенерированный Drift-код выводится справочно.
-Фактические значения v3.9.0 (локальный полный прогон, SQLCipher-hooks временно
-отключены): 70.5% исходный код (31448/44581), 80.5% бизнес-логика
-(19827/24615), сырой lcov 65.4% (33703/51570), 755 passed / 5 skipped /
-0 failed; v3.8.0 для истории: 67.4% исходный код (29773/44164), 78.1%
-бизнес-логика (19037/24361), сырой lcov 62.6% (32027/51153), 712 passed /
-4 skipped / 0 failed.
+Фактические значения v4.0.0 (CI, SQLCipher-hooks включены): 76.8% исходный код
+(45030/58669), 87.0% бизнес-логика (29464/33860), сырой lcov 71.3%,
+1098 passed / 4 skipped / 0 failed; локально без MSVC (SQLCipher-hooks временно
+отключены): 1095 passed / 5 skipped / 2 ожидаемых падения `ci_v36`/`ci_v39`
+(проверяют наличие `hooks:`/SQLCipher). Для истории: v3.9.0 — 70.5% исходный
+код, 80.5% бизнес-логика, 755 passed / 5 skipped / 0 failed.
 Покрытие повышается виджет-тестами (`test/ui_*_v35_test.dart`,
 `test/ui_coverage_v36_test.dart`, `test/ui_sections_v36_test.dart`,
 `test/ui_chat_v2_test.dart`, `test/ui_clipboard_v2_test.dart`,
 `test/ui_share_links_v2_test.dart`, `test/helpers/test_services.dart`) и
 сервисными/loopback-тестами (`test/vault_import_v2_test.dart`,
 `test/backup_*_test.dart`, `test/remote_browser_v2_test.dart`,
-`test/rule_webhook_test.dart`, `test/backup_sftp_test.dart`).
+`test/rule_webhook_test.dart`, `test/backup_sftp_test.dart`), а также тестами
+v2.0 (`test/v2_*_test.dart`) и Rust-тестами (`rust/crates/*`).
 
 ## SFTP-интеграционный тест с реальным OpenSSH
 
@@ -99,13 +115,15 @@ fake-session тестами `test/backup_sftp_test.dart` и `test/sftp_known_hos
 
 ## Без MSVC
 
-Если MSVC нет, `flutter analyze --no-pub`, `dart format` и `dart run
-build_runner build` работают локально, а `flutter test`/сборки проверяются в
-GitHub Actions (`Analyze & tests`, `Android APK`, `Windows x64`). Для
-отладочного запуска тестов без MSVC можно временно использовать prebuilt
+Если MSVC нет, `flutter analyze --no-pub`, `dart format`, `cargo test`,
+JS-тесты и `dart run build_runner build` работают локально, а `flutter
+test`/сборки проверяются в GitHub Actions (`Analyze & tests`, `Android APK`,
+`Android emulator smoke`, `SFTP integration`, `Windows x64`, `Rust core`).
+Для отладочного запуска тестов без MSVC можно временно использовать prebuilt
 SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspec.yaml`
 и выполнить `flutter pub get`), но **не коммитьте это изменение**: релизные
-сборки и SQLCipher-тесты требуют SQLCipher.
+сборки и SQLCipher-тесты требуют SQLCipher. Установка MSVC Build Tools
+описана в начале файла; без неё Android/Windows артефакты собираются в CI.
 
 ## Полезные документы
 
@@ -117,6 +135,9 @@ SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspe
 - `docs/E2E_CHECKLIST.md` — ручной E2E-чек-лист Windows+Android.
 - `docs/THREAT_MODEL.md` — модель угроз.
 - `docs/ADR-001-multidevice-cloud-call.md` — архитектурные решения v3.10–v4.0.
+- `docs/ADR-002-lansync-v2-native-core.md` — архитектура v2.0: Rust-ядро,
+  OmniCore SDK, int8-векторы, Privacy Gate, миграция schema v12.
+- `docs/DONORS.md` — доноры/аналоги на GitHub и их лицензии.
 - `docs/PRIVACY_CLOUD.md` — приватность, метаданные relay и стоимость мобильного трафика.
 - `docs/BACKUP.md` — 3-2-1, потоковый SFTP и инкрементальная цепочка.
 - `docs/RELAY.md` — relay, токены Ed25519, TURN/облачный режим.

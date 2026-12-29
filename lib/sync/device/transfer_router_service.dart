@@ -460,6 +460,12 @@ class _RouterTokenBucket {
        _tokens = bytesPerSecond.toDouble(),
        _last = clock();
 
+  /// Предохранитель от бесконечного цикла при «замороженных» часах или
+  /// sleep, который не сдвигает время: даже при лимите 1 байт/с и порции
+  /// 1 КиБ требуется ~1000 итераций, запас 10 000 покрывает реалистичные
+  /// передачи и ограничивает патологические случаи.
+  static const int _maxConsumeIterations = 10000;
+
   final int bytesPerSecond;
   final DateTime Function() clock;
   final Future<void> Function(Duration) sleep;
@@ -472,14 +478,23 @@ class _RouterTokenBucket {
       return;
     }
     var remaining = bytes.toDouble();
+    var iterations = 0;
     while (remaining > 0) {
+      if (iterations >= _maxConsumeIterations) {
+        // Часы/ожидание не дают прогресса: не блокируем передачу навсегда,
+        // корректно выходим из ограничителя (лимит считается исчерпанным).
+        _tokens = 0;
+        return;
+      }
+      iterations++;
       final now = clock();
       var elapsedMicros = now.difference(_last).inMicroseconds;
       if (elapsedMicros < 0) {
+        // Часы ушли назад (или виртуальное время уже впереди) — не откатываем
+        // _last, иначе замороженные часы никогда не накопят токены.
         elapsedMicros = 0;
-      }
-      _last = now;
-      if (elapsedMicros > 0) {
+      } else if (elapsedMicros > 0) {
+        _last = now;
         _tokens = math.min(
           _capacity,
           _tokens + elapsedMicros * bytesPerSecond / 1000000.0,
@@ -492,12 +507,24 @@ class _RouterTokenBucket {
         continue;
       }
       final missing = take - _tokens;
-      final waitMicros = (missing * 1000000.0 / bytesPerSecond).ceil();
-      await sleep(Duration(microseconds: math.max(1, waitMicros)));
-      // Если тестовый sleep не сдвинул часы, считаем паузу прошедшей,
-      // чтобы не зависнуть в бесконечном ожидании.
-      if (clock().difference(_last).inMicroseconds <= 0) {
-        _last = _last.add(Duration(microseconds: math.max(1, waitMicros)));
+      final waitMicros = math.max(
+        1,
+        (missing * 1000000.0 / bytesPerSecond).ceil(),
+      );
+      final wait = Duration(microseconds: waitMicros);
+      await sleep(wait);
+      // Если sleep не сдвинул часы (или сдвинул меньше ожидаемого),
+      // засчитываем оставшуюся часть паузы виртуально, чтобы гарантировать
+      // прогресс при замороженных часах.
+      final after = clock();
+      final advanced = after.difference(_last).inMicroseconds;
+      if (advanced < waitMicros) {
+        _last = _last.add(wait);
+        final virtualMicros = waitMicros - math.max(0, advanced);
+        _tokens = math.min(
+          _capacity,
+          _tokens + virtualMicros * bytesPerSecond / 1000000.0,
+        );
       }
     }
   }

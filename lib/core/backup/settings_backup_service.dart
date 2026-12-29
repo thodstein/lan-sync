@@ -86,6 +86,21 @@ class SettingsBackupService {
     KvKeys.appMotionEnabled,
     KvKeys.automationRuleRevisions,
     KvKeys.vaultAutofillOriginPolicy,
+    KvKeys.v2OfflineCacheEnabled,
+    KvKeys.v2OfflineQuotaGb,
+    KvKeys.v2PowerProfiles,
+    KvKeys.v2PowerActiveProfile,
+    KvKeys.v2TelegramConfig,
+    KvKeys.v2AiActiveProviderId,
+    KvKeys.v2AiRoutingMode,
+    KvKeys.v2PrivacyGateConfig,
+    KvKeys.v2VoiceAssistantConfig,
+    KvKeys.v2ScreenPrivacyRules,
+    KvKeys.v2ProModulesConfig,
+    KvKeys.v2SmartCleanupConfig,
+    KvKeys.v2HotFolders,
+    KvKeys.v2OemBackgroundConfig,
+    KvKeys.v2LauncherIconStyle,
   ];
 
   /// Ключи, привязанные к конкретному устройству: при импорте настроек их не

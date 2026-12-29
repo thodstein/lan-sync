@@ -20,17 +20,24 @@ import '../l10n_ui.dart';
 /// Поставщик каталога для сохранения очищенных копий (для тестов).
 typedef MediaExportDirectoryProvider = Future<Directory> Function();
 
+/// Создаёт видеоконтроллер для предпросмотра (инъекция в тестах).
+typedef MediaVideoControllerFactory = VideoPlayerController Function(File file);
+
 /// Диалог медиа-галереи.
 class MediaGalleryDialog extends StatefulWidget {
   const MediaGalleryDialog({
     super.key,
     required this.service,
     this.exportDirectoryProvider,
+    this.videoControllerFactory,
     this.initialFilter = const MediaGalleryFilter(),
   });
 
   final MediaGalleryService service;
   final MediaExportDirectoryProvider? exportDirectoryProvider;
+
+  /// Фабрика видеоконтроллера; по умолчанию [VideoPlayerController.file].
+  final MediaVideoControllerFactory? videoControllerFactory;
   final MediaGalleryFilter initialFilter;
 
   /// Открывает диалог галереи поверх текущего экрана.
@@ -38,12 +45,14 @@ class MediaGalleryDialog extends StatefulWidget {
     BuildContext context, {
     required MediaGalleryService service,
     MediaExportDirectoryProvider? exportDirectoryProvider,
+    MediaVideoControllerFactory? videoControllerFactory,
   }) {
     return showDialog<void>(
       context: context,
       builder: (_) => MediaGalleryDialog(
         service: service,
         exportDirectoryProvider: exportDirectoryProvider,
+        videoControllerFactory: videoControllerFactory,
       ),
     );
   }
@@ -231,6 +240,7 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
       builder: (_) => _MediaPreviewDialog(
         item: item,
         exportDirectoryProvider: widget.exportDirectoryProvider,
+        videoControllerFactory: widget.videoControllerFactory,
       ),
     );
   }
@@ -832,10 +842,12 @@ class _MediaPreviewDialog extends StatefulWidget {
   const _MediaPreviewDialog({
     required this.item,
     required this.exportDirectoryProvider,
+    this.videoControllerFactory,
   });
 
   final MediaItem item;
   final MediaExportDirectoryProvider? exportDirectoryProvider;
+  final MediaVideoControllerFactory? videoControllerFactory;
 
   @override
   State<_MediaPreviewDialog> createState() => _MediaPreviewDialogState();
@@ -845,6 +857,7 @@ class _MediaPreviewDialogState extends State<_MediaPreviewDialog> {
   VideoPlayerController? _videoController;
   bool _videoLoading = false;
   String? _videoError;
+  bool _disposed = false;
 
   AudioPlayer? _audioPlayer;
   StreamSubscription<void>? _audioCompleteSubscription;
@@ -864,13 +877,23 @@ class _MediaPreviewDialogState extends State<_MediaPreviewDialog> {
 
   @override
   void dispose() {
+    _disposed = true;
     final controller = _videoController;
     _videoController = null;
     if (controller != null) {
-      unawaited(controller.dispose());
+      unawaited(_releaseVideoController(controller));
     }
     unawaited(_disposeAudio());
     super.dispose();
+  }
+
+  /// Освобождает контроллер в фоне и никогда не бросает синхронных ошибок.
+  Future<void> _releaseVideoController(VideoPlayerController controller) async {
+    try {
+      await controller.dispose();
+    } catch (_) {
+      // Контроллер мог не успеть инициализироваться или уже быть освобождён.
+    }
   }
 
   Future<void> _disposeAudio() async {
@@ -896,31 +919,53 @@ class _MediaPreviewDialogState extends State<_MediaPreviewDialog> {
     if (!mounted) {
       return;
     }
+    final previous = _videoController;
+    _videoController = null;
+    if (previous != null) {
+      unawaited(_releaseVideoController(previous));
+    }
     setState(() {
       _videoLoading = true;
       _videoError = null;
     });
     VideoPlayerController? controller;
+    var ownedByState = false;
     try {
-      controller = VideoPlayerController.file(File(widget.item.path));
+      final factory =
+          widget.videoControllerFactory ?? VideoPlayerController.file;
+      controller = factory(File(widget.item.path));
       await controller.initialize();
       if (!mounted) {
-        await controller.dispose();
+        unawaited(_releaseVideoController(controller));
         return;
       }
       _videoController = controller;
+      ownedByState = true;
       await controller.play();
       if (!mounted) {
+        if (identical(_videoController, controller)) {
+          _videoController = null;
+          unawaited(_releaseVideoController(controller));
+        }
         return;
       }
       setState(() => _videoLoading = false);
     } catch (error) {
-      try {
-        await controller?.dispose();
-      } catch (_) {
-        // Игнорируем ошибку освобождения контроллера.
+      final failed = controller;
+      if (failed != null) {
+        if (ownedByState) {
+          if (identical(_videoController, failed)) {
+            _videoController = null;
+            unawaited(_releaseVideoController(failed));
+          }
+          // Иначе контроллер уже освобождён в dispose() состояния.
+        } else {
+          // Ошибка до передачи контроллера состоянию — освобождаем локально.
+          unawaited(_releaseVideoController(failed));
+        }
       }
-      if (!mounted) {
+      // Не блокируем обработку ошибки ожиданием dispose().
+      if (!mounted || _disposed) {
         return;
       }
       setState(() {
@@ -1218,12 +1263,38 @@ class _MediaPreviewDialogState extends State<_MediaPreviewDialog> {
       );
     }
     if (_videoError != null) {
+      final theme = Theme.of(context);
+      final message =
+          'Видео-предпросмотр недоступен на этой платформе ($_videoError). Скачайте файл, чтобы открыть его.';
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          child: Text(
-            'Видео-предпросмотр недоступен на этой платформе ($_videoError). Скачайте файл, чтобы открыть его.',
-            textAlign: TextAlign.center,
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            label: message,
+            child: Column(
+              key: const Key('media-preview-video-error'),
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 40,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(height: 8),
+                ExcludeSemantics(
+                  child: Text(message, textAlign: TextAlign.center),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  key: const Key('media-preview-video-retry'),
+                  onPressed: _initVideo,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Повторить'),
+                ),
+              ],
+            ),
           ),
         ),
       );

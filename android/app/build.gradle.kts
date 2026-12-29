@@ -34,6 +34,7 @@ android {
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -70,6 +71,10 @@ kotlin {
 dependencies {
     // FileProvider для встроенного обновления APK (MainActivity.installApk).
     implementation("androidx.core:core:1.20.0")
+    // Instrumented-тесты нативных функций v2.0 (FGS звонка, иконка, OEM-фон).
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 flutter {

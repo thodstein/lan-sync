@@ -1,0 +1,10 @@
+[package]
+name = "lansync_agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync v2.0 voice/screen agent safety: kill-switch, dangerous action classifier, Set-of-Mark, screen privacy gate, PTT"
+
+[dependencies]
+thiserror.workspace = true

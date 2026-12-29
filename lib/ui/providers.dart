@@ -55,6 +55,7 @@ import '../sync/engine/sync_engine.dart';
 import '../sync/media/media_gallery_service.dart';
 import '../sync/notifications/notification_mirror_service.dart';
 import '../sync/scanner/file_scanner.dart';
+import '../v2/v2_services.dart';
 import '../vault/contacts/contacts_sync_service.dart';
 import '../vault/passwords/password_vault_service.dart';
 import '../vault/vault_bridge_service.dart';
@@ -114,6 +115,7 @@ class AppServices {
     this.mediaGallery,
     this.videoCall,
     this.backgroundResume,
+    this.v2,
   });
 
   final AppDatabase db;
@@ -183,6 +185,10 @@ class AppServices {
   /// Возобновление прерванных передач после перезапуска.
   final BackgroundResumeService? backgroundResume;
 
+  /// Сервисы LAN Sync v2.0 (медиатека Offline-First, AI/Privacy Gate,
+  /// питание, Telegram-мост, агент и ПРО-модули).
+  final V2Services? v2;
+
   Future<void> shutdown() => onShutdown();
 }
 
@@ -191,6 +197,11 @@ final appServicesProvider = Provider<AppServices>((ref) {
   throw StateError(
     'appServicesProvider должен быть переопределён в ProviderScope',
   );
+});
+
+/// Сервисы LAN Sync v2.0 (nullable для тестовых контейнеров без v2).
+final v2ServicesProvider = Provider<V2Services?>((ref) {
+  return ref.watch(appServicesProvider).v2;
 });
 
 /// Поток снимков движка синхронизации (начинается с текущего значения).

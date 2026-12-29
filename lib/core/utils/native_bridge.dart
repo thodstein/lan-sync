@@ -11,6 +11,43 @@ import 'package:flutter/services.dart';
 /// Результат проверки подписи обновления (APK / Authenticode Windows).
 enum SignatureState { valid, invalid, notSigned, unavailable }
 
+/// Запуск процесса с ожиданием результата (инъекция в тестах).
+typedef ProcessRunCallback = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// Запуск процесса без ожидания результата (инъекция в тестах).
+typedef ProcessStartCallback = Future<Process> Function(
+  String executable,
+  List<String> arguments, {
+  ProcessStartMode? mode,
+});
+
+Future<ProcessResult> _defaultProcessRun(
+  String executable,
+  List<String> arguments,
+) => Process.run(executable, arguments);
+
+Future<Process> _defaultProcessStart(
+  String executable,
+  List<String> arguments, {
+  ProcessStartMode? mode,
+}) =>
+    Process.start(executable, arguments, mode: mode ?? ProcessStartMode.normal);
+
+/// Абстракция запуска системных процессов (PowerShell на Windows) для
+/// [NativeBridge]; в тестах подменяется без реального запуска процессов.
+class ProcessRunner {
+  const ProcessRunner({
+    this.run = _defaultProcessRun,
+    this.start = _defaultProcessStart,
+  });
+
+  final ProcessRunCallback run;
+  final ProcessStartCallback start;
+}
+
 /// Действие (кнопка) в системном уведомлении Windows.
 class NativeToastAction {
   const NativeToastAction({required this.label, required this.arguments});
@@ -31,8 +68,17 @@ class NativeBridge {
 
   static const MethodChannel channel = MethodChannel('lan_sync/native');
 
+  /// Запуск процессов PowerShell/команд; по умолчанию — [Process.run]/
+  /// [Process.start]. Тесты подменяют раннер и восстанавливают в tearDown.
+  static ProcessRunner processRunner = const ProcessRunner();
+
+  /// Переопределение платформы Windows для тестов Windows-веток на любой ОС.
+  @visibleForTesting
+  static bool? debugIsWindowsOverride;
+
   static bool get isAndroid => !kIsWeb && Platform.isAndroid;
-  static bool get isWindows => !kIsWeb && Platform.isWindows;
+  static bool get isWindows =>
+      debugIsWindowsOverride ?? (!kIsWeb && Platform.isWindows);
 
   /// Отложенное действие запуска (Windows-ссылка lansync:// при старте или
   /// событие, пришедшее до готовности UI).
@@ -294,7 +340,7 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
                 .replaceAll('__BODY__', bodyB64)
                 .replaceAll('__ACTIONS__', actionsB64);
         final encoded = _encodePowerShellCommand(script);
-        await Process.start('powershell.exe', <String>[
+        await processRunner.start('powershell.exe', <String>[
           '-NoProfile',
           '-NonInteractive',
           '-ExecutionPolicy',
@@ -543,7 +589,7 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
                 .replaceAll('__MESSAGE__', messageB64)
                 .replaceAll('__ITERATIONS__', '$iterations');
         final encoded = _encodePowerShellCommand(script);
-        final process = await Process.start('powershell.exe', <String>[
+        final process = await processRunner.start('powershell.exe', <String>[
           '-NoProfile',
           '-NonInteractive',
           '-ExecutionPolicy',
@@ -717,7 +763,10 @@ for ($i = 0; $i -lt __ITERATIONS__; $i++) {
   ///
   /// ZIP-архивы обновлений обычно не подписаны — для них возвращается
   /// [SignatureState.notSigned]; проверка выполняется для PE-файлов.
-  static Future<SignatureState> checkWindowsSignature(String path) async {
+  static Future<SignatureState> checkWindowsSignature(
+    String path, {
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
     if (!isWindows) {
       return SignatureState.unavailable;
     }
@@ -737,16 +786,18 @@ switch ($sig.Status.ToString()) {
 '''
               .replaceAll('__PATH__', pathB64);
       final encoded = _encodePowerShellCommand(script);
-      final result = await Process.run('powershell.exe', <String>[
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-EncodedCommand',
-        encoded,
-      ]).timeout(const Duration(seconds: 20));
+      final result = await processRunner
+          .run('powershell.exe', <String>[
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-WindowStyle',
+            'Hidden',
+            '-EncodedCommand',
+            encoded,
+          ])
+          .timeout(timeout);
       final output = '${result.stdout}'.trim();
       if (output == 'valid') {
         return SignatureState.valid;

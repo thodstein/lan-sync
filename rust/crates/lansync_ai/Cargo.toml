@@ -1,0 +1,14 @@
+[package]
+name = "lansync_ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync v2.0 AI router and Privacy Gate: PII masking, metadata stripping, provider fallback, SSE, local model budget"
+
+[dependencies]
+lansync_vision = { path = "../lansync_vision" }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

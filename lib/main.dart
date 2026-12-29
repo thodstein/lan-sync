@@ -25,6 +25,7 @@ import 'core/health/health_check_service.dart';
 import 'core/health/self_healing_service.dart';
 import 'core/models/enums.dart';
 import 'core/models/file_models.dart' hide TransferProgress;
+import 'core/rules/device_geofence_provider.dart';
 import 'core/rules/rule_automation_service.dart';
 import 'core/rules/rule_webhook_client.dart';
 import 'core/rules/rules_engine.dart';
@@ -65,6 +66,7 @@ import 'sync/media/media_gallery_service.dart';
 import 'sync/notifications/notification_mirror_service.dart';
 import 'sync/scanner/file_scanner.dart';
 import 'ui/providers.dart';
+import 'v2/v2_services.dart';
 import 'vault/contacts/contacts_sync_service.dart';
 import 'vault/passwords/password_vault_service.dart';
 import 'vault/vault_bridge_service.dart';
@@ -442,6 +444,7 @@ Future<AppServices> _bootstrapLanSync({
       return const NetworkState(metered: true);
     },
     webhookClient: RuleWebhookClient(engine: rules),
+    geofenceProvider: DeviceGeofenceProvider(db: db),
     notify: ({required String title, required String body, int id = 48721}) =>
         NativeBridge.showSystemNotification(title: title, body: body, id: id),
     findDevice:
@@ -780,6 +783,13 @@ Future<AppServices> _bootstrapLanSync({
       }
     },
   );
+  final v2 = await V2Services.create(
+    db: db,
+    secretStore: secretStore,
+    deviceId: identity.deviceId,
+    isAndroid: isAndroid,
+    isWindows: isWindows,
+  );
   final shareListener = ShareIntentListener(
     onPayloads: (List<SharedPayload> payloads) =>
         _handleSharedPayloads(db, engine, payloads),
@@ -841,6 +851,11 @@ Future<AppServices> _bootstrapLanSync({
       } catch (_) {
         // LRU-очистка кэша галереи не критична.
       }
+      try {
+        await v2.tieredStorage.enforceQuota();
+      } catch (_) {
+        // Вытеснение Offline-First кэша повторится при следующем проходе.
+      }
       if (await vault.isBreachMonitorEnabled()) {
         final lastCheck = await vault.lastBreachCheckAt();
         if (lastCheck == null ||
@@ -859,6 +874,7 @@ Future<AppServices> _bootstrapLanSync({
 
   Future<void> shutdown() async {
     autoSync.stop();
+    await v2.dispose();
     await backupTargets.dispose();
     await ruleAutomation.dispose();
     await voiceCall.dispose();
@@ -925,6 +941,11 @@ Future<AppServices> _bootstrapLanSync({
   clipboard.startAutoSendWatcher();
   photoBackup.start();
   ruleAutomation.start();
+  try {
+    await v2.start();
+  } catch (_) {
+    // Фоновые сервисы v2.0 не должны блокировать запуск приложения.
+  }
   try {
     await webAccess.initialize();
   } catch (_) {
@@ -1132,6 +1153,7 @@ Future<AppServices> _bootstrapLanSync({
     mediaGallery: mediaGallery,
     videoCall: videoCall,
     backgroundResume: backgroundResume,
+    v2: v2,
   );
 }
 

@@ -644,7 +644,7 @@ CREATE TABLE chat_messages (
       );
       try {
         final versionRows = await db.customSelect('PRAGMA user_version').get();
-        expect((versionRows.single.data.values.first as num).toInt(), 11);
+        expect((versionRows.single.data.values.first as num).toInt(), 12);
 
         Future<Set<String>> columns(String table) async {
           final rows = await db

@@ -128,8 +128,11 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 
 ## LAN Sync v2.0: личное облако («мини-Immich»), автономное питание ПК, Offline-First кэш, E2EE Telegram-мост и гибридный AI (ТЗ от 29.12.2026)
 
-Статус: **⬜ запланировано** (ТЗ получено 29.12.2026). Базовая точка — `v4.0.0+33`
-(релизы v3.10.0–v4.0.0 и покрытие 76.8%/87.0% уже выполнены и опубликованы).
+Статус: **✅ выполнено в достижимом объёме (30.12.2026)**, внешние блокеры и
+неподключённые нативные адаптеры честно перечислены в сводке ниже. Пункты со
+значком ⬜ ниже сохранены как исходный текст плана; фактические статусы — в
+сводке. Базовая точка — `v4.0.0+33` (релизы v3.10.0–v4.0.0 и покрытие
+76.8%/87.0% уже выполнены и опубликованы).
 Целевые платформы v2.0: Windows 10/11 x64 (GPU 6 ГБ VRAM, 32 ГБ RAM, NVMe SSD) +
 Android ARM64 API 28–35. Стек: Flutter/Dart 3.x + Rust 2021
 (`flutter_rust_bridge` v2 + cargokit), SQLite/SQLCipher + `sqlite-vec`,
@@ -138,6 +141,129 @@ Win32 API / Kotlin (Android NDK).
 Обозначения: ✅ выполнено, ⬜ запланировано, ⛔ внешний блокер/нужна физическая
 приёмка. Пункты v2.0 добавляются в план без изменения старых выполненных
 разделов и без дублирования уже существующих сервисов LAN Sync.
+
+### Сводка выполнения v2.0 и остатков v4.0.0 (30.12.2026)
+
+- ✅ **Этап 0:** Rust 2021 workspace `rust/` из 9 крейтов (`lansync_core`,
+  `lansync_storage`, `lansync_net`, `lansync_power`, `lansync_tg`,
+  `lansync_vision`, `lansync_ai`, `lansync_agent`, `lansync_pro`) —
+  BLAKE3/FastCDC/zstd, int8/Packed2, `.sync-tmp`/`.conflict-copy`/resume,
+  питание/guard'ы, BIP-39/HKDF/ChaCha20-Poly1305/anti-replay/очередь, CV/DBSCAN/
+  NMS, Privacy Gate/AI-router/SSE, агент и 7 модулей ПРО; **283 Rust-теста**,
+  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`;
+  `packages/omnicore_sdk` (`ModuleManifest module_id=lansync`,
+  `crypto_namespace=lansync`, 5 topics, privacy defaults, `ai_slot_request
+P2_BACKGROUND`, host-адаптер + standalone), `docs/ADR-002-lansync-v2-native-core.md`,
+  `docs/DONORS.md`. Drift schema **v12** (11 новых таблиц, миграция v11→v12,
+  каскады/индексы, portable KV без секретов, `app_database.g.dart`).
+  ⛔ `flutter_rust_bridge` v2/cargokit и тяжёлые адаптеры (grammers/rustls,
+  axum/quinn/iroh/mdns-sd, ort DirectML/CUDA, xcap/UIA/enigo, WASAPI/whisper/
+  Piper/openWakeWord, NVENC/MF, notify/sysinfo/self_replace, Windows Session 0
+  service) не подключены — реализованы чистые крейты, Dart-сервисы и
+  платформенные контракты; требуют целевого оборудования/следующего слоя.
+- ✅ **Этап 1:** `OfflineMediaRepository` (timeline keyset, поиск, counts,
+  soft-delete, 30k-оценка), `VectorIndexService`/`Int8VectorCodec` (512/768 dim
+  int8 = 512/768 байт; 128/192 байта — Packed2 в Rust), `SqliteVecSupport`
+  (детект `vec_version()`, `vec_clip_index`) с честным точным int8-fallback,
+  `FaceClusteringService` (DBSCAN cosine 0.62, NMS IoU 0.4), `TieredStorageManager`
+  (pinned/hot/cold, квоты 2/5/10/20 ГБ, порог 90%, вытеснение только
+  `synced_verified=1`, ~660 МБ на 30k), `MediaDerivativesService` (WebP 360px
+  q75/q60, quality/hash/dedup; AVIF-энкодера в `image` нет — AVIF идёт через
+  нативный канал ПРО с fallback на WebP), `AndroidMediaCollector` (MediaStore/
+  WorkManager/частичные права, контракт канала), `TlsCertificatePinning` (SHA-256,
+  constant-time, ротация), Offline-галерея в UI. ⛔ нативный MediaStore/
+  WorkManager/Keystore-плагин и 60 FPS на 30k на физическом Android.
+- ✅ **Этап 2:** Rust-конвейер приёма `.sync-tmp` → BLAKE3 → atomic rename
+  `/YYYY/MM/DD/hash.ext`, `.conflict-copy`, resume-план, token bucket, WoL,
+  TLS pinning; Dart-сервисы/тесты. ⛔ кнопочный Rust-сервер по требованию
+  (HTTP/3 QUIC/HTTP/2 TLS 1.3/mDNS/iroh), 10 ГБ soak и Android-клиент.
+- ✅ **Этап 3:** `PowerScheduleEngine`/`PowerServiceController`/
+  `OneClickPowerSetup` (cron/interval/one-time, 5–960 мин, SMART_SYNC_WITH_CAP
+  grace 3 мин/активность до потолка, FIXED_WINDOW, STAY_AWAKE, S4/S0-S3/S5,
+  UserActivityGuard 10 мин/60 с/+30 мин, BatteryGuard <20% → S4, профили
+  Дом/Работа/Поездка, KV-флаги) + Windows-раннер `powerGetStatus`,
+  `powerGetLastInputMs`, `powerSetThreadExecutionState`, `powerGetPlatformRole`,
+  `powerTransition` (confirmed/privilege checks), `powerApplyWakeTimer`/
+  `powerCancelWakeTimer` (waitable timer), `powercfg /hibernate on`/RTCWAKE в
+  адаптере. ⛔ реальная служба Session 0 (`ITaskService WakeToRun`,
+  PowrProf RTCWAKE, footprint <10 МБ) и сквозной S4→wake цикл на железе.
+- ✅ **Этап 4:** `TelegramBridgeService` + `telegram_crypto.dart` (BIP-39 2048,
+  PBKDF2-HMAC-SHA512, HKDF-SHA256 k_media/k_index/k_control/k_ai_vault,
+  ChaCha20-Poly1305, padding, AAD, BLAKE3), `ReplayGuard` (±300 с, seq/nonce),
+  `TelegramRateLimiter` (FLOOD_WAIT, 30 ГБ/сутки, KV), 5 топиков, очередь
+  `sync_queue_tg` с resume/retry, `TelegramSessionStore` (AES-GCM, бэкап
+  PBKDF2 ≥100k), `NativeTelegramTransport` (контракт канала к grammers),
+  Telegram-раздел UI. ⛔ реальный MTProto-клиент grammers/API ID/аккаунт и
+  передача 2 ГБ на устройстве (без согласия сетевые вызовы запрещены).
+- ✅ **Этап 5:** int8-векторы/поиск/инкрементальная синхронизация/переиндексация,
+  лица/DBSCAN/NMS, превью WebP/качество/дедуп/FFmpeg-контракт, аннотации
+  `ai_asset_annotations`. ⛔ реальный `ort` DirectML/CUDA и модели
+  SigLIP/SCRFD/ArcFace (≤35 мс/30k <50 мс на GPU), FFmpeg-бинарь.
+- ✅ **Этап 6:** `PrivacyGate` (STRICT_LOCAL блокирует облако/Telegram,
+  SANITIZED_CLOUD чистит EXIF/GPS/XMP, ресайз 1024, `[MASKED]` для паспорта/
+  карт Luhn/телефона/email/СНИЛС/ИНН, FULL_CLOUD только consent+явное действие,
+  аудит без секретов), `AiRouterEngine` (14 провайдеров, Gemini Flash/Flash-Lite/
+  Gemma 4 по умолчанию, SSE/NDJSON, fallback 429/5xx/сеть с сохранением
+  истории, rate-limit, health/latency/tokens, ключи только в SecretStore,
+  экспорт без ключей, Ollama/LM Studio discovery, каталог/VRAM 6 ГБ/32 ГБ/NVMe,
+  Telegram-бот адаптер с debounce 2.5 с), `AskGalleryService` (SigLIP-поиск +
+  VLM + карточки/стриминг/сессии; добавлен локальный HashingTextEmbedder
+  fallback), `DocRadarService`/`SnapVaultService` (классы/OCR/JSON/30 дней),
+  `AutoCuratorService`, `VideoAnalysisService`, AI-центр/ассистент/очистка UI.
+  ⛔ реальные API-ключи, GPU-модели, MTProto-бот и Qwen2.5-VL-7B без OOM на
+  железе; офлайн SigLIP-эмбеддер заменён лексическим fallback до ONNX-модели.
+- ✅ **Этап 7:** `VoiceScreenAgent` (PTT-машина состояний, wake word/Silero VAD/
+  whisper/sherpa/Piper/WinRT контракты, STT Groq/Gemini + fallback, xcap/UIA/
+  Set-of-Mark/DPI, remote/local VLM, enigo `InputExecutor`, системные команды
+  без shell, Kill-Switch Esc×3/Ctrl+Shift+Esc/резкое движение, DangerClassifier
+  - DualConfirmation голос+окно с таймаутом=отказ, ScreenPrivacyGate чёрный
+    список окон, remote control Ed25519/anti-replay/rate-limit) + UI PTT.
+    ⛔ реальные xcap DXGI/UIA/enigo/микрофон/динамик и <1 с на устройстве.
+- ✅ **Этап 8:** `ScreenRecallService` (дедуп кадров, WebP/JPEG + AVIF-канал с
+  fallback, encryption store/index, retention 7–14 дней, blacklist, Panic Lock),
+  `MeetingScribeService` (2 канала, WASAPI-контракт, STT Process/OpenAI,
+  протокол тезисы/задачи/сроки, DocRadar-экспорт, шифрованное хранилище),
+  `KvmService` (xcap/NVENC-MF/MediaCodec/iroh QUIC контракты, бюджет <150 мс,
+  профили/деградация, Privacy Curtain, сенсорный ввод, сессии), `Continuity-
+ClipboardService` (Win32/Android адаптеры, E2EE mDNS/iroh/Telegram, фильтр
+  паролей/карт/CVV/OTP/ключей, затирание 30 с, история 200 AES-256-GCM),
+  `VisualRpaService` (запись rdev+UIA, JSON v1, воспроизведение ≤2 с/шаг,
+  0 токенов LLM, Kill-Switch), `TripGuardService`/`HotFolderService` (пороги/
+  тревоги #control/Panic Lock/hot folders), `SelfUpdaterService` (GitHub
+  Releases, Ed25519+existing public key, SHA-256, атомарная замена Windows/
+  откат/журнал, Android-контракт, zip-slip защита), `ProModulesController`
+  (KV без секретов, 7 модулей, общий Panic Lock), `SmartCleanupService`,
+  раздел ПРО UI. ⛔ реальные WASAPI/DXGI/NVENC/iroh/WinRT/notify/sysinfo/
+  self_replace и Android-установщик на физическом устройстве.
+- ✅ **Наследие v4.0.0:** `_MediaPreviewDialog._initVideo` (синхронные ошибки/
+  dispose, экран ошибки + «Повторить», инъекция фабрики), `_RouterTokenBucket`
+  (виртуальное время/лимит 10k итераций), `DeviceCallPermissionGate` (один
+  запрос статуса, инъекция платформенных веток), `NativeBridge.ProcessRunner`,
+  SFTP ProxyJump (до 5 прыжков, host key на каждом, секреты только в
+  SecretStore, `docs/BACKUP.md`), `DeviceGeofenceProvider` (consent, кэш/TTL,
+  без координат), Android FGS звонка `camera|microphone`, динамическая
+  launcher-иконка (`activity-alias` classic/teal/dark), OEM JobScheduler/
+  boot-receiver/подсказки/настройки, `GeofenceProvider` в правилах, JS-тесты
+  расширения в CI, обновлённый `tool/dev_check.ps1`, `docs/DEV_SETUP.md`,
+  instrumented-тесты (`V2PermissionsAndServicesTest`, `V2ForegroundIconOemTest`)
+  в исходниках. ⛔ Windows Authenticode/MSIX-сертификат, физический E2E,
+  production TURN/relay, публикация расширения, Android instrumented на
+  устройстве, MSVC Build Tools локально (среда без MSVC; тесты/сборки — CI).
+- ✅ **Безопасность/совместимость:** schema v12 аддитивна, старые клиенты v4.0
+  работают в LAN; обновлены `docs/THREAT_MODEL.md` (новые активы/угрозы),
+  `docs/E2E_CHECKLIST.md` (ручные сценарии v2.0 и блокеры), `docs/DEV_SETUP.md`,
+  `docs/ADR-002-lansync-v2-native-core.md`, `docs/DONORS.md`; секреты не
+  логируются и не пишутся в KV; `secret_scan`/`osv_audit`/`dependency_audit`/
+  `l10n_scan` в CI и `dev_check.ps1`; CI добавлены job `rust-core` и шаг
+  JS-тестов расширения.
+- **Итоги проверок (30.12.2026):** `flutter analyze --no-pub` — 0 issues;
+  `dart format`; `flutter test --no-pub --coverage` — **1484 passed, 4 skipped,
+  0 failed**; покрытие **75.6%** исходный код / **85.1%** бизнес-логика /
+  **69.5%** сырой lcov (гейт `--min 85 --min-overall 75` пройден; цель 80/90
+  не достигнута — зафиксировано честно); Rust — **283 теста**, clippy/fmt
+  зелёные; `l10n_scan`/`secret_scan` — 0; `dependency_audit`/`osv_audit` — OK
+  (0 уязвимостей); локальные Python/Node в продукте не используются (Node
+  только для JS-тестов расширения в CI). Версия релиза — `5.0.0+34`.
 
 ### 0. Жёсткие ограничения и архитектурные решения v2.0
 

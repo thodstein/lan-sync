@@ -1,0 +1,17 @@
+[package]
+name = "lansync_tg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync v2.0 E2EE Telegram bridge primitives: BIP-39, HKDF domains, ChaCha20-Poly1305 envelopes, anti-replay, quotas, queue"
+
+[dependencies]
+bip39.workspace = true
+chacha20poly1305.workspace = true
+hkdf.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

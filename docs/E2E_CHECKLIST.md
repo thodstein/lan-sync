@@ -191,8 +191,47 @@
   7. SFTP 512 МиБ: потоковая загрузка/скачивание без роста памяти, обрыв сети
      и докачка `.part`; инкрементальная цепочка на реальном NAS/внешней цели,
      восстановление на точку и смена парольной фразы.
-- Внешние блокеры v3.10.0–v4.0.0 (честно): физические устройства/камеры,
-  внешний TURN/relay-хостинг и домен/TLS, Windows Code Signing сертификат,
-  магазины расширений/реальные сайты для passkeys, платформенный провайдер
-  геозон. Всё, что достижимо в CI/loopback/эмуляторе, автоматизировано;
-  перечисленные сценарии требуют ручного прогона на оборудовании.
+- v2.0: автоматизация — Rust workspace (`cargo test --workspace`,
+  `cargo clippy --workspace --all-targets -- -D warnings`) для BLAKE3/FastCDC/
+  zstd, int8-векторов, путей `.sync-tmp`/`.conflict-copy`, питания, Telegram
+  crypto/anti-replay/очереди, CV/DBSCAN/NMS, Privacy Gate/AI router, агента и
+  7 модулей ПРО; Flutter-тесты `test/v2_*.dart` для Offline-First кэша,
+  TieredStorage, превью, Android-коллектора, TLS pinning, OmniCore SDK,
+  питания, Telegram-моста, Privacy Gate, AI-роутера, «Спроси галерею»,
+  DocRadar/SnapVault, умной очистки, голосового/экранного агента, Screen
+  Recall, Meeting Scribe, KVM, Continuity Clipboard, Visual RPA, Trip Guard,
+  Self-Updater, UI v2.0 и исправлений v4.0.0 P1/P2; JS-тесты расширения
+  запускаются в CI (`node --test ...`). Результаты и покрытие — в отчёте
+  релиза и README.
+- v2.0: ручные сценарии на целевом оборудовании (недоступны в среде агента):
+  1. Windows 10/11 с GPU 6 ГБ VRAM/32 ГБ RAM/NVMe: локальный VLM
+     Qwen2.5-VL-7B Q4_K_M без OOM, инференс ≤35 мс/поиск 30k <50 мс,
+     DirectML/CUDA и деградация на CPU; 10 ГБ LAN-поток с совпадением BLAKE3.
+  2. Android 14–16 (физический): 30 000 превью/таймлайн 60 FPS, кэш ~660 МБ,
+     частичные права `READ_MEDIA_VISUAL_USER_SELECTED`, WorkManager ≥15 мин,
+     foreground-служба звонка `camera|microphone`, динамическая иконка,
+     OEM-фон (Xiaomi/Huawei/Samsung), Keystore/SQLCipher.
+  3. Windows Session 0: установка LanSyncPowerService, S4 → RTC wake →
+     синхронизация → Hibernate по SMART_SYNC_WITH_CAP, отмена сна при вводе
+     за 60 с, BatteryGuard <20%, footprint <10 МБ.
+  4. Telegram MTProto: реальный аккаунт/API ID, 5 топиков, файл 2 ГБ в
+     закрытый топик, расшифровка на смартфоне с BLAKE3, resume после обрыва,
+     отклонение replay/просрочки, FLOOD_WAIT/лимит 30 ГБ/сутки.
+  5. AI-провайдеры: реальные ключи Gemini/Groq/OpenRouter/локальные
+     Ollama/LM Studio, fallback при 429/сети, Privacy Gate на реальных
+     фото/документах, Telegram-бот цикл запрос→ответ без Python.
+  6. Голосовой/экранный агент: PTT/wake word, STT <1 с, точный клик через
+     UIA+enigo, Kill-Switch, чёрный список окон паролей/банков, удалённое
+     управление Android→ПК через iroh/#control.
+  7. ПРО: Screen Recall 7–14 дней/Panic Lock, Meeting Scribe 2 канала WASAPI
+     Loopback, KVM <150 мс + Privacy Curtain, clipboard-фильтр/затирание 30 с,
+     Visual RPA 2 с/0 токенов, Trip Guard/hot folders, Self-Updater Ed25519 +
+     атомарная замена Windows/APK.
+- Внешние блокеры v3.10.0–v4.0.0 и v2.0 (честно): физические устройства/
+  камеры/микрофоны и Android 14–16, GPU 6 ГБ VRAM/32 ГБ RAM/NVMe, Windows
+  Session 0 admin-сессия, внешний TURN/relay-хостинг и домен/TLS, Windows
+  Code Signing сертификат, магазины расширений/реальные сайты для passkeys,
+  Telegram API ID/аккаунт, реальные ключи AI-провайдеров, платформенный
+  провайдер геозон. Всё, что достижимо в CI/loopback/эмуляторе/тестах,
+  автоматизировано; перечисленные ручные сценарии требуют прогона на
+  целевом оборудовании, честные ограничения отражены в отчёте и README.

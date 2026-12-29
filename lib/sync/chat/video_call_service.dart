@@ -27,12 +27,14 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride, kIsWeb;
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/database/app_database.dart';
 import '../../core/utils/native_bridge.dart';
 import '../../network/transport/secure_connection.dart';
+import '../../v2/platform/android_call_foreground_service.dart';
 import '../background/android_background_service.dart';
 import 'voice_call_service.dart';
 import 'webrtc_gateway.dart';
@@ -203,14 +205,63 @@ abstract class CallPermissionGate {
   String rationale({required bool camera, required bool microphone});
 }
 
+/// Чтение текущего статуса разрешения без запроса пользователю.
+typedef PermissionStatusReader = Future<PermissionStatus> Function(
+  Permission permission,
+);
+
+/// Запрос разрешения у пользователя.
+typedef PermissionRequester = Future<PermissionStatus> Function(
+  Permission permission,
+);
+
+Future<PermissionStatus> _defaultPermissionStatusReader(
+  Permission permission,
+) => permission.status;
+
+Future<PermissionStatus> _defaultPermissionRequester(Permission permission) =>
+    permission.request();
+
+Future<void> _defaultPermissionSettingsOpener() => openAppSettings();
+
+bool _isPermissionAllowed(PermissionStatus status) =>
+    status.isGranted || status.isLimited;
+
 /// Продуктовый шлюз разрешений через `permission_handler` (Android/iOS).
 ///
 /// На Windows/desktop системное согласие на захват камеры/микрофона запрашивает
-/// сам WebRTC/ОС, поэтому плагин не блокирует звонок.
+/// сам WebRTC/ОС, поэтому плагин не блокирует звонок. Чтение/запрос статусов и
+/// определение мобильной платформы инъектируются для тестов.
 class DeviceCallPermissionGate implements CallPermissionGate {
-  const DeviceCallPermissionGate();
+  const DeviceCallPermissionGate({
+    this.statusReader,
+    this.permissionRequester,
+    this.settingsOpener,
+    this.isMobileProvider,
+  });
 
-  bool get _isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  final PermissionStatusReader? statusReader;
+  final PermissionRequester? permissionRequester;
+  final Future<void> Function()? settingsOpener;
+  final bool Function()? isMobileProvider;
+
+  bool get _isMobile {
+    final override = isMobileProvider;
+    if (override != null) {
+      return override();
+    }
+    if (kIsWeb) {
+      return false;
+    }
+    final platformOverride = debugDefaultTargetPlatformOverride;
+    if (platformOverride != null) {
+      return platformOverride == TargetPlatform.android ||
+          platformOverride == TargetPlatform.iOS;
+    }
+    // Не опираемся на defaultTargetPlatform: flutter_test принудительно
+    // подменяет его на android (FLUTTER_TEST), ломая desktop-ветку тестов.
+    return Platform.isAndroid || Platform.isIOS;
+  }
 
   @override
   Future<CallPermissionResult> request({
@@ -223,16 +274,27 @@ class DeviceCallPermissionGate implements CallPermissionGate {
         microphoneGranted: true,
       );
     }
+    final readStatus = statusReader ?? _defaultPermissionStatusReader;
+    final requestStatus = permissionRequester ?? _defaultPermissionRequester;
     var cameraGranted = !camera;
     var microphoneGranted = !microphone;
     var permanentlyDenied = false;
+
+    Future<PermissionStatus> ensureGranted(Permission permission) async {
+      final status = await readStatus(permission);
+      if (_isPermissionAllowed(status)) {
+        return status;
+      }
+      if (status.isPermanentlyDenied || status.isRestricted) {
+        return status;
+      }
+      return requestStatus(permission);
+    }
+
     try {
       if (camera) {
-        var status = await Permission.camera.status;
-        if (!status.isGranted && !status.isLimited) {
-          status = await Permission.camera.request();
-        }
-        cameraGranted = status.isGranted || status.isLimited;
+        final status = await ensureGranted(Permission.camera);
+        cameraGranted = _isPermissionAllowed(status);
         if (status.isPermanentlyDenied || status.isRestricted) {
           permanentlyDenied = true;
         }
@@ -242,11 +304,8 @@ class DeviceCallPermissionGate implements CallPermissionGate {
     }
     try {
       if (microphone) {
-        var status = await Permission.microphone.status;
-        if (!status.isGranted && !status.isLimited) {
-          status = await Permission.microphone.request();
-        }
-        microphoneGranted = status.isGranted || status.isLimited;
+        final status = await ensureGranted(Permission.microphone);
+        microphoneGranted = _isPermissionAllowed(status);
         if (status.isPermanentlyDenied || status.isRestricted) {
           permanentlyDenied = true;
         }
@@ -269,16 +328,21 @@ class DeviceCallPermissionGate implements CallPermissionGate {
     if (!_isMobile) {
       return true;
     }
+    final readStatus = statusReader ?? _defaultPermissionStatusReader;
     try {
-      final cameraOk =
-          !camera ||
-          (await Permission.camera.status).isGranted ||
-          (await Permission.camera.status).isLimited;
-      if (!cameraOk) {
-        return false;
+      if (camera) {
+        final cameraStatus = await readStatus(Permission.camera);
+        if (!_isPermissionAllowed(cameraStatus)) {
+          return false;
+        }
       }
-      final micStatus = await Permission.microphone.status;
-      return !microphone || micStatus.isGranted || micStatus.isLimited;
+      if (microphone) {
+        final microphoneStatus = await readStatus(Permission.microphone);
+        if (!_isPermissionAllowed(microphoneStatus)) {
+          return false;
+        }
+      }
+      return true;
     } catch (_) {
       return false;
     }
@@ -286,8 +350,9 @@ class DeviceCallPermissionGate implements CallPermissionGate {
 
   @override
   Future<void> openSettings() async {
+    final opener = settingsOpener ?? _defaultPermissionSettingsOpener;
     try {
-      await openAppSettings();
+      await opener();
     } catch (_) {
       // Настройки недоступны в тестовой/настольной среде.
     }
@@ -346,6 +411,17 @@ class AndroidBackgroundCallForegroundPort implements CallForegroundPort {
 
   @override
   Future<void> start({required String title, required String body}) async {
+    // Отдельная FGS типов camera|microphone (Android 14–16) для звонка.
+    try {
+      await AndroidCallForegroundService().start(
+        title: title,
+        body: body,
+        camera: true,
+        microphone: true,
+      );
+    } catch (_) {
+      // FGS звонка не критична при отказе системы/разрешений.
+    }
     if (!_backgroundService.isRunning) {
       return;
     }
@@ -358,6 +434,9 @@ class AndroidBackgroundCallForegroundPort implements CallForegroundPort {
 
   @override
   Future<void> stop() async {
+    try {
+      await AndroidCallForegroundService().stop();
+    } catch (_) {}
     if (!_backgroundService.isRunning) {
       return;
     }

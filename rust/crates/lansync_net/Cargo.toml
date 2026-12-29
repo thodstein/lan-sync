@@ -1,0 +1,12 @@
+[package]
+name = "lansync_net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync v2.0 ingest/networking logic: .sync-tmp pipeline, resume, TLS pinning, WoL, token bucket"
+
+[dependencies]
+blake3.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

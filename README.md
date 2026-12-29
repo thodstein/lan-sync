@@ -421,6 +421,117 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## LAN Sync v2.0 (30.12.2026, версия 5.0.0+34): личное облако, Offline-First кэш, питание ПК, E2EE Telegram-мост, гибридный AI и Экосистема ПРО
+
+- **Нативное ядро Rust 2021** (`rust/`, 9 крейтов: `lansync_core`, `lansync_storage`,
+  `lansync_net`, `lansync_power`, `lansync_tg`, `lansync_vision`, `lansync_ai`,
+  `lansync_agent`, `lansync_pro`): BLAKE3/FastCDC 512 КиБ/2 МиБ/8 МиБ/zstd,
+  int8 и Packed2 128/192-байтные векторы, `.sync-tmp` → BLAKE3 → atomic rename
+  `/YYYY/MM/DD/hash.ext`/`.conflict-copy`/resume, TLS pinning, WoL, токен-бакет,
+  расписания и guard'ы питания, BIP-39/HKDF/ChaCha20-Poly1305/anti-replay/квоты,
+  DBSCAN/NMS/качество/дедуп, Privacy Gate/AI-router/SSE, агент и 7 модулей ПРО;
+  **283 Rust-теста**, `cargo clippy -D warnings`, `cargo fmt --check`. Тяжёлые
+  адаптеры (grammers/rustls, axum/quinn/iroh/mdns-sd, ort DirectML/CUDA,
+  xcap/UIA/enigo, WASAPI/whisper/Piper/openWakeWord, NVENC/MF, Session 0
+  service) вынесены в следующий нативный слой — см. `docs/ADR-002-lansync-v2-native-core.md`.
+- **OmniCore Module SDK + Standalone** (`packages/omnicore_sdk`): `ModuleManifest`
+  `module_id=lansync`, `crypto_namespace=lansync`, 5 Telegram-топиков,
+  `privacy_default` (`STRICT_LOCAL` для «Документы/Личное/Семья»,
+  `SANITIZED_CLOUD` для обычных фото), `ai_slot_request P2_BACKGROUND` с
+  уступкой VRAM при KVM/голосовом агенте; `OmniCoreModuleAdapter` (гарды против
+  второй Session 0/эксклюзивного захвата) и `StandaloneModuleHost`.
+- **Данные:** Drift schema **v12** (миграция v11→v12 идемпотентна, старые данные
+  и протоколы v4.0 сохранены): `media_assets`, `vec_clip_embeddings`,
+  `face_clusters`, `face_detections`, `ai_providers`, `ai_asset_annotations`,
+  `ai_chat_sessions`, `ai_chat_messages`, `power_schedules`, `sync_queue_tg`,
+  `privacy_audit_entries`; индексы/каскады; `KvKeys` и переносимые ключи без
+  секретов (`SettingsBackupService`).
+- **Offline-First медиатека:** `OfflineMediaRepository` (timeline/поиск/30k),
+  `TieredStorageManager` (pinned/hot/cold, квоты 2/5/10/20 ГБ, порог 90%,
+  вытеснение только при `synced_verified=true`, оценка ~660 МБ на 30k),
+  `VectorIndexService`/`Int8VectorCodec` (512/768 dim, sqlite-vec детект +
+  точный int8-fallback), `FaceClusteringService`, `MediaDerivativesService`
+  (WebP 360px q75/q60, качество/хеши/дедуп, FFmpeg-контракт), `AndroidMediaCollector`
+  (MediaStore/WorkManager/частичные права `READ_MEDIA_VISUAL_USER_SELECTED`),
+  `TlsCertificatePinning`; Offline-галерея в UI.
+- **Питание ПК:** `PowerScheduleEngine`/`PowerServiceController`/
+  `OneClickPowerSetup` (cron/interval/one-time, 5–960 мин, `SMART_SYNC_WITH_CAP`
+  grace 3 мин/активность до потолка, `FIXED_WINDOW`, `STAY_AWAKE`, S4/S0-S3/S5,
+  `UserActivityGuard` 10 мин/60 с/+30 мин, `BatteryGuard` <20% → S4, профили
+  Дом/Работа/Поездка); Windows-раннер: `powerGetStatus`, `powerGetLastInputMs`,
+  `powerSetThreadExecutionState`, `powerGetPlatformRole`, `powerTransition`,
+  `powerApplyWakeTimer`/`powerCancelWakeTimer`; `powercfg /hibernate on`/RTCWAKE
+  в адаптере. Реальная служба Session 0/`ITaskService WakeToRun` — внешний слой.
+- **E2EE Telegram-мост:** `TelegramBridgeService` + BIP-39 (2048), HKDF-SHA256
+  `k_media/k_index/k_control/k_ai_vault`, ChaCha20-Poly1305 с AAD/padding,
+  BLAKE3-целостность, anti-replay (±300 с, seq/nonce), FLOOD_WAIT/суточный лимит
+  30 ГБ, 5 топиков, очередь `sync_queue_tg` с resume/retry, зашифрованная
+  сессия/бэкап ключей (PBKDF2 ≥100k + AES-GCM), `NativeTelegramTransport`
+  (контракт к Rust/grammers; без согласия сетевые вызовы запрещены).
+- **AI и Privacy Gate:** `PrivacyGate` (`STRICT_LOCAL` блокирует облако/ботов;
+  `SANITIZED_CLOUD` удаляет EXIF/GPS/XMP, ресайз 1024px, `[MASKED]` для
+  паспорта/карт Luhn/телефона/email/СНИЛС/ИНН; `FULL_CLOUD` только consent +
+  явное действие; аудит без секретов); `AiRouterEngine` (14 провайдеров,
+  Gemini Flash/Flash-Lite/Gemma 4 по умолчанию, SSE/NDJSON-стриминг, fallback
+  при 429/5xx/сети с сохранением истории, rate-limit, health/latency/tokens,
+  ключи только в `SecretStore`, Ollama/LM Studio discovery, каталог/VRAM 6 ГБ/
+  RAM 32 ГБ/NVMe, Telegram-бот адаптер с debounce 2.5 с); `AskGalleryService`
+  («Спроси свою галерею», карточки/стриминг/сессии, локальный HashingTextEmbedder
+  fallback), `DocRadarService`/`SnapVaultService`, `AutoCuratorService`,
+  `VideoAnalysisService`.
+- **Голосовой/экранный агент:** PTT-машина состояний, wake word/Silero VAD/
+  whisper/sherpa/Piper/WinRT контракты, STT Groq/Gemini + fallback, xcap/UIA/
+  Set-of-Mark/DPI, remote/local VLM, enigo `InputExecutor`, системные команды
+  без shell, Kill-Switch (Esc×3/Ctrl+Shift+Esc/резкое движение), классификатор
+  опасных действий и подтверждение голосом+окном (таймаут = отказ),
+  `ScreenPrivacyGate` (чёрный список окон паролей/банков/DocRadar → только
+  локальный VLM), удалённое управление Ed25519/anti-replay.
+- **Экосистема ПРО (7 модулей):** `ScreenRecallService`, `MeetingScribeService`,
+  `KvmService`, `ContinuityClipboardService`, `VisualRpaService`,
+  `TripGuardService`/`HotFolderService`, `SelfUpdaterService`, фасад
+  `ProModulesController` (KV без секретов, Panic Lock), `SmartCleanupService`;
+  адаптеры Win32/Android/MethodChannel с честной обработкой отсутствия
+  нативного слоя.
+- **Остатки v4.0.0:** исправлены `_MediaPreviewDialog._initVideo` (синхронные
+  ошибки/dispose + экран ошибки/«Повторить») и `_RouterTokenBucket.consume`
+  (замороженные часы/лимит итераций); `DeviceCallPermissionGate` — один запрос
+  статуса и тестируемые ветки; `NativeBridge.ProcessRunner`; SFTP ProxyJump с
+  host key на каждом прыжке; `DeviceGeofenceProvider` (consent/кэш/без
+  координат); Android FGS звонка `camera|microphone`, динамическая
+  launcher-иконка (`activity-alias`), OEM JobScheduler/boot/подсказки,
+  instrumented-тесты; JS-тесты расширения и Rust-job в CI, обновлённый
+  `tool/dev_check.ps1`.
+- **UI:** адаптивный «V2: AI и медиатека» (`lib/ui/v2/`): AI-центр/провайдеры/
+  fallback chain/менеджер моделей/Privacy Gate, «Спроси галерею»/умная очистка,
+  питание/OneClickPowerSetup, Offline-галерея, Telegram-мост, голосовой
+  помощник, 7 модулей ПРО; локализация ru/en/de/es, Semantics, состояния
+  загрузки/пусто/ошибка.
+- **Документация и безопасность:** `docs/ADR-002-lansync-v2-native-core.md`,
+  `docs/DONORS.md`, обновлены `docs/PLAN.md`, `docs/THREAT_MODEL.md`,
+  `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/BACKUP.md`,
+  `docs/PRIVACY_CLOUD.md`, `docs/RELAY.md`, `docs/UPDATES.md`.
+- **Итоги проверок v2.0 (локально, 30.12.2026):** `flutter analyze --no-pub` —
+  0 issues; `dart format`; `dart tool/l10n_scan.dart` — 0 замечаний (2078
+  статических строк, 180 динамических, 498 полей/шаблонов); `secret_scan` — 0;
+  `dependency_audit` — OK (201 пакет, локальный `omnicore_sdk` в `packages/`);
+  `osv_audit` — 0 уязвимостей; SBOM CycloneDX 1.5; `flutter test --no-pub
+--coverage` — **1484 passed, 4 skipped, 0 failed**; покрытие: **75.6%**
+  исходный код без `*.g.dart` (62326/82422), **85.1%** бизнес-логика
+  (44164/51898), сырой lcov **69.5%** (66558/95740); CI-гейт `--min 85
+--min-overall 75` пройден; Rust — **283 теста**, clippy/fmt зелёные.
+  Целевые 80/90 из ТЗ v2.0 не достигнуты из-за большого объёма новых
+  платформенных адаптеров/UI без физического оборудования — зафиксировано
+  честно.
+- **Честные ограничения v2.0:** физические устройства Android 14–16/камеры/
+  микрофоны, GPU 6 ГБ VRAM/32 ГБ RAM/NVMe, Windows Session 0 admin-сессия,
+  Telegram API ID/аккаунт и реальный grammers-клиент, реальные ключи AI,
+  production TURN/relay и Windows Authenticode-сертификат в среде агента
+  недоступны; достижимый код покрыт Rust/Dart/виджет-тестами, loopback/
+  fake-адаптерами и CI, ручная приёмка перечислена в `docs/E2E_CHECKLIST.md`.
+  AVIF-энкодера в `image` нет (нативный канал + fallback WebP), sqlite-vec без
+  расширения использует точный int8-fallback, int8 512/768 dim = 512/768 байт
+  (128/192 байта — Packed2).
+
 ## Что нового в v4.0.0 (онбординг 2.0, поиск и палитра, темы/бренд, доступность, покрытие ≥75/85)
 
 - **Онбординг 2.0**: пятишаговый мастер первого запуска (язык, тема и акцент → профиль, категории, корневая папка, лимит скорости и порог батареи → сопряжение → напоминания/расписание бэкапов 3-2-1 → итоговый чек-лист безопасности) с прогрессом, кнопками «Назад/Далее/Пропустить», сохранением `onboardingVersion=2`/`onboardingProfile`, адаптивом 320dp–4K и Semantics. Повторный запуск доступен из палитры и поиска настроек; существующие пользователи с `onboardingSeen=true` мастер повторно не видят.

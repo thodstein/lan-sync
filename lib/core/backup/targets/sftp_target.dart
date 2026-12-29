@@ -42,6 +42,33 @@ class SftpFailure implements Exception {
   String toString() => 'SftpFailure(${kind.name}): $message';
 }
 
+/// Параметры одного jump-сервера ProxyJump. Секреты не попадают в [toString].
+class SftpJumpSettings {
+  const SftpJumpSettings({
+    required this.host,
+    required this.port,
+    required this.username,
+    required this.authType,
+    required this.password,
+    required this.privateKey,
+    required this.privateKeyPassphrase,
+    required this.expectedHostKeyFingerprint,
+  });
+
+  final String host;
+  final int port;
+  final String username;
+  final BackupTargetAuthType authType;
+  final String? password;
+  final String? privateKey;
+  final String? privateKeyPassphrase;
+  final String expectedHostKeyFingerprint;
+
+  @override
+  String toString() =>
+      'SftpJumpSettings($username@$host:$port, auth: ${authType.name})';
+}
+
 /// Параметры подключения SFTP. Секреты не попадают в [toString].
 class SftpConnectionSettings {
   const SftpConnectionSettings({
@@ -55,6 +82,7 @@ class SftpConnectionSettings {
     required this.expectedHostKeyFingerprint,
     required this.connectTimeout,
     required this.operationTimeout,
+    this.jumpHosts = const <SftpJumpSettings>[],
   });
 
   final String host;
@@ -68,9 +96,13 @@ class SftpConnectionSettings {
   final Duration connectTimeout;
   final Duration operationTimeout;
 
+  /// Цепочка jump-серверов (от клиента к целевому SFTP-серверу).
+  final List<SftpJumpSettings> jumpHosts;
+
   @override
   String toString() =>
-      'SftpConnectionSettings($username@$host:$port, auth: ${authType.name})';
+      'SftpConnectionSettings($username@$host:$port, auth: ${authType.name}'
+      '${jumpHosts.isEmpty ? '' : ', jumps: ${jumpHosts.length}'})';
 }
 
 /// Тип объекта в файловой системе SFTP.
@@ -344,15 +376,165 @@ const String _hostKeyMismatchMessage =
     'Отпечаток ключа SFTP-сервера не совпадает с указанным (SHA256:...) — '
     'подключение отклонено, возможна атака MITM';
 
-/// Реальная SFTP-сессия через dartssh2 (SSH + подсистема sftp).
+/// Открытое SSH-соединение одного звена цепочки ProxyJump (инъекция в тестах).
+abstract class SftpSshConnection {
+  Future<void> authenticate(Duration timeout);
+  Future<SftpClient> openSftp(Duration timeout);
+  Future<SSHSocket> forwardLocal(String host, int port, Duration timeout);
+  Future<void> close();
+}
+
+/// Открывает SSH-соединения для SFTP; [via] задаёт ProxyJump-туннель через
+/// уже установленное соединение jump-сервера.
+abstract class SftpSshDialer {
+  Future<SftpSshConnection> connect({
+    required String host,
+    required int port,
+    required String username,
+    required List<SSHIdentity>? identities,
+    required String? password,
+    required String expectedHostKeyFingerprint,
+    required Duration connectTimeout,
+    required Duration authTimeout,
+    required void Function() onHostKeyMismatch,
+    SftpSshConnection? via,
+  });
+}
+
+class _DartSshConnection implements SftpSshConnection {
+  _DartSshConnection(this._client);
+
+  final SSHClient _client;
+
+  @override
+  Future<void> authenticate(Duration timeout) =>
+      _client.authenticated.timeout(timeout);
+
+  @override
+  Future<SftpClient> openSftp(Duration timeout) =>
+      _client.sftp().timeout(timeout);
+
+  @override
+  Future<SSHSocket> forwardLocal(
+    String host,
+    int port,
+    Duration timeout,
+  ) async {
+    // SSHForwardChannel реализует SSHSocket — поверх него поднимаем
+    // следующий SSHClient (вложенный ProxyJump-туннель).
+    final channel = await _client.forwardLocal(host, port).timeout(timeout);
+    return channel;
+  }
+
+  @override
+  Future<void> close() async {
+    try {
+      await _client.close();
+    } catch (_) {}
+  }
+}
+
+class _DartSshDialer implements SftpSshDialer {
+  const _DartSshDialer();
+
+  @override
+  Future<SftpSshConnection> connect({
+    required String host,
+    required int port,
+    required String username,
+    required List<SSHIdentity>? identities,
+    required String? password,
+    required String expectedHostKeyFingerprint,
+    required Duration connectTimeout,
+    required Duration authTimeout,
+    required void Function() onHostKeyMismatch,
+    SftpSshConnection? via,
+  }) async {
+    final SSHSocket socket;
+    if (via == null) {
+      socket = await SSHSocket.connect(host, port, timeout: connectTimeout);
+    } else if (via is _DartSshConnection) {
+      socket = await via.forwardLocal(host, port, connectTimeout);
+    } else {
+      throw const SftpFailure(
+        SftpFailureKind.network,
+        'Неподдерживаемое ProxyJump-соединение',
+      );
+    }
+    final client = SSHClient(
+      socket,
+      username: username,
+      identities: identities,
+      onPasswordRequest: password == null ? null : () => password,
+      onVerifyHostKey: (type, fingerprint) {
+        final matches = matchesSftpHostKeyFingerprint(
+          expectedHostKeyFingerprint,
+          fingerprint,
+        );
+        if (!matches) {
+          onHostKeyMismatch();
+        }
+        return matches;
+      },
+      handshakeTimeout: connectTimeout,
+      authTimeout: authTimeout,
+      keepAliveInterval: const Duration(seconds: 30),
+    );
+    return _DartSshConnection(client);
+  }
+}
+
+class _PreparedSshAuth {
+  const _PreparedSshAuth({this.identities, this.password});
+
+  final List<SSHIdentity>? identities;
+  final String? password;
+}
+
+/// Реальная SFTP-сессия через dartssh2 (SSH + подсистема sftp), в том числе
+/// через цепочку ProxyJump (`SSHClient.forwardLocal` → `SSHSocket` →
+/// вложенный `SSHClient`). Отпечаток ключа проверяется на каждом прыжке.
 class DartSshSftpSession implements SftpSession, SftpStreamingSession {
-  DartSshSftpSession(this.settings);
+  DartSshSftpSession(this.settings, {SftpSshDialer? dialer})
+    : _dialer = dialer ?? const _DartSshDialer();
 
   final SftpConnectionSettings settings;
-  SSHClient? _client;
+  final SftpSshDialer _dialer;
   SftpClient? _sftp;
-  bool _hostKeyMismatch = false;
+  List<SftpSshConnection> _connections = <SftpSshConnection>[];
+  String? _hostKeyMismatchDetail;
   bool _closed = false;
+
+  _PreparedSshAuth _prepareAuth({
+    required String username,
+    required BackupTargetAuthType authType,
+    required String? password,
+    required String? privateKey,
+    required String? privateKeyPassphrase,
+  }) {
+    if (username.isEmpty) {
+      throw const SftpFailure(SftpFailureKind.auth, 'Не задан логин SFTP');
+    }
+    if (authType == BackupTargetAuthType.privateKey) {
+      return _PreparedSshAuth(
+        identities: parseSftpPrivateKeyIdentities(
+          privateKey ?? '',
+          privateKeyPassphrase,
+        ),
+      );
+    }
+    if (authType != BackupTargetAuthType.basic) {
+      throw const SftpFailure(
+        SftpFailureKind.auth,
+        'Для SFTP выберите авторизацию по паролю или приватному ключу',
+      );
+    }
+    final value = password ?? '';
+    if (value.trim().isEmpty) {
+      throw const SftpFailure(SftpFailureKind.auth, 'Не задан пароль SSH');
+    }
+    return _PreparedSshAuth(password: value);
+  }
 
   @override
   Future<void> connect() async {
@@ -366,66 +548,100 @@ class DartSshSftpSession implements SftpSession, SftpStreamingSession {
       return;
     }
     final username = settings.username.trim();
-    if (username.isEmpty) {
-      throw const SftpFailure(SftpFailureKind.auth, 'Не задан логин SFTP');
-    }
-    List<SSHIdentity>? identities;
-    String? password;
-    if (settings.authType == BackupTargetAuthType.privateKey) {
-      identities = parseSftpPrivateKeyIdentities(
-        settings.privateKey ?? '',
-        settings.privateKeyPassphrase,
-      );
-    } else {
-      final value = settings.password ?? '';
-      if (value.trim().isEmpty) {
-        throw const SftpFailure(SftpFailureKind.auth, 'Не задан пароль SSH');
-      }
-      password = value;
-    }
+    final targetAuth = _prepareAuth(
+      username: username,
+      authType: settings.authType,
+      password: settings.password,
+      privateKey: settings.privateKey,
+      privateKeyPassphrase: settings.privateKeyPassphrase,
+    );
     if (!isValidBackupHostKeyFingerprint(settings.expectedHostKeyFingerprint)) {
       throw const SftpFailure(
         SftpFailureKind.hostKeyMismatch,
         'Не задан корректный отпечаток ключа SFTP-сервера (SHA256:...)',
       );
     }
-    _hostKeyMismatch = false;
-    SSHClient? client;
-    try {
-      final socket = await SSHSocket.connect(
-        settings.host,
-        settings.port,
-        timeout: settings.connectTimeout,
-      );
-      client = SSHClient(
-        socket,
-        username: username,
-        identities: identities,
-        onPasswordRequest: password == null ? null : () => password,
-        onVerifyHostKey: (type, fingerprint) {
-          final matches = matchesSftpHostKeyFingerprint(
-            settings.expectedHostKeyFingerprint,
-            fingerprint,
-          );
-          if (!matches) {
-            _hostKeyMismatch = true;
-          }
-          return matches;
-        },
-        handshakeTimeout: settings.connectTimeout,
-        authTimeout: settings.connectTimeout,
-        keepAliveInterval: const Duration(seconds: 30),
-      );
-      _client = client;
-      await client.authenticated.timeout(settings.connectTimeout);
-      _sftp = await client.sftp().timeout(settings.operationTimeout);
-    } catch (error) {
-      await _cleanup(client);
-      if (_hostKeyMismatch) {
-        throw const SftpFailure(
+
+    final jumpAuths = <_PreparedSshAuth>[];
+    for (var i = 0; i < settings.jumpHosts.length; i++) {
+      final jump = settings.jumpHosts[i];
+      final label = 'jump-сервера #${i + 1}';
+      if (jump.username.trim().isEmpty) {
+        throw SftpFailure(SftpFailureKind.auth, 'Не задан логин $label');
+      }
+      if (!isValidBackupHostKeyFingerprint(jump.expectedHostKeyFingerprint)) {
+        throw SftpFailure(
           SftpFailureKind.hostKeyMismatch,
-          _hostKeyMismatchMessage,
+          'Не задан корректный отпечаток ключа $label (SHA256:...)',
         );
+      }
+      jumpAuths.add(
+        _prepareAuth(
+          username: jump.username.trim(),
+          authType: jump.authType,
+          password: jump.password,
+          privateKey: jump.privateKey,
+          privateKeyPassphrase: jump.privateKeyPassphrase,
+        ),
+      );
+    }
+
+    _hostKeyMismatchDetail = null;
+    final connections = <SftpSshConnection>[];
+    try {
+      SftpSshConnection? previous;
+      for (var i = 0; i < settings.jumpHosts.length; i++) {
+        final jump = settings.jumpHosts[i];
+        final auth = jumpAuths[i];
+        final label = '${jump.host.trim()}:${jump.port}';
+        final connection = await _dialer.connect(
+          host: jump.host.trim(),
+          port: jump.port,
+          username: jump.username.trim(),
+          identities: auth.identities,
+          password: auth.password,
+          expectedHostKeyFingerprint: normalizeBackupHostKeyFingerprint(
+            jump.expectedHostKeyFingerprint,
+          ),
+          connectTimeout: settings.connectTimeout,
+          authTimeout: settings.connectTimeout,
+          onHostKeyMismatch: () {
+            _hostKeyMismatchDetail ??=
+                'Отпечаток ключа jump-сервера $label не совпадает с указанным '
+                '(SHA256:...) — подключение отклонено, возможна атака MITM';
+          },
+          via: previous,
+        );
+        connections.add(connection);
+        await connection.authenticate(settings.connectTimeout);
+        previous = connection;
+      }
+      final targetConnection = await _dialer.connect(
+        host: settings.host,
+        port: settings.port,
+        username: username,
+        identities: targetAuth.identities,
+        password: targetAuth.password,
+        expectedHostKeyFingerprint: normalizeBackupHostKeyFingerprint(
+          settings.expectedHostKeyFingerprint,
+        ),
+        connectTimeout: settings.connectTimeout,
+        authTimeout: settings.connectTimeout,
+        onHostKeyMismatch: () {
+          _hostKeyMismatchDetail ??= _hostKeyMismatchMessage;
+        },
+        via: previous,
+      );
+      connections.add(targetConnection);
+      await targetConnection.authenticate(settings.connectTimeout);
+      final sftp = await targetConnection.openSftp(settings.operationTimeout);
+      _connections = connections;
+      _sftp = sftp;
+    } catch (error) {
+      await _cleanupConnections(connections);
+      final mismatch = _hostKeyMismatchDetail;
+      if (mismatch != null) {
+        throw SftpFailure(SftpFailureKind.hostKeyMismatch, mismatch);
       }
       if (error is SftpFailure) {
         rethrow;
@@ -456,10 +672,10 @@ class DartSshSftpSession implements SftpSession, SftpStreamingSession {
             'Превышено время ожидания аутентификации на SFTP-сервере',
           );
         }
-        throw _authFailure(identities != null);
+        throw _authFailure(targetAuth.identities != null);
       }
       if (error is SSHAuthError) {
-        throw _authFailure(identities != null);
+        throw _authFailure(targetAuth.identities != null);
       }
       if (error is SSHHandshakeError) {
         throw const SftpFailure(
@@ -487,20 +703,25 @@ class DartSshSftpSession implements SftpSession, SftpStreamingSession {
         : 'Не удалось авторизоваться на SFTP-сервере: проверьте логин и пароль SSH',
   );
 
-  Future<void> _cleanup(SSHClient? client) async {
+  Future<void> _cleanupConnections(List<SftpSshConnection> connections) async {
+    for (final connection in connections.reversed) {
+      try {
+        await connection.close();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _cleanup() async {
     final sftp = _sftp;
     _sftp = null;
-    _client = null;
+    final connections = _connections;
+    _connections = <SftpSshConnection>[];
     if (sftp != null) {
       try {
         await sftp.close();
       } catch (_) {}
     }
-    if (client != null) {
-      try {
-        await client.close();
-      } catch (_) {}
-    }
+    await _cleanupConnections(connections);
   }
 
   Future<T> _run<T>(
@@ -943,7 +1164,7 @@ class DartSshSftpSession implements SftpSession, SftpStreamingSession {
   @override
   Future<void> close() async {
     _closed = true;
-    await _cleanup(_client);
+    await _cleanup();
   }
 }
 
@@ -1040,10 +1261,41 @@ class SftpTarget implements BackupTargetAdapter, StreamingBackupTargetAdapter {
         message: 'Для SFTP выберите авторизацию по паролю или приватному ключу',
       );
     }
+    final jumpHosts = normalizeSftpJumpHosts(config.jumpHosts);
+    final jumpErrors = validateSftpJumpHosts(jumpHosts);
+    if (jumpErrors.isNotEmpty) {
+      throw BackupTargetException(
+        BackupTargetErrorKind.validation,
+        message: jumpErrors.first,
+      );
+    }
     final remoteDir = normalizeBackupRemotePath(config.remotePath);
     _remoteDir = remoteDir;
     final username = config.username.trim();
     final useKey = config.authType == BackupTargetAuthType.privateKey;
+    final jumpSettings = <SftpJumpSettings>[];
+    for (var i = 0; i < jumpHosts.length; i++) {
+      final jump = jumpHosts[i];
+      final jumpUseKey = jump.authType == BackupTargetAuthType.privateKey;
+      jumpSettings.add(
+        SftpJumpSettings(
+          host: jump.host,
+          port: jump.port,
+          username: jump.username,
+          authType: jump.authType,
+          password: jumpUseKey ? null : secrets.valueOf(jump.passwordRefAt(i)),
+          privateKey: jumpUseKey
+              ? (secrets.valueOf(jump.privateKeyRefAt(i)) ?? '').trim()
+              : null,
+          privateKeyPassphrase: jumpUseKey
+              ? secrets.valueOf(jump.passphraseRefAt(i))
+              : null,
+          expectedHostKeyFingerprint: normalizeBackupHostKeyFingerprint(
+            jump.hostKeyFingerprint,
+          ),
+        ),
+      );
+    }
     _settings = SftpConnectionSettings(
       host: endpoint.host,
       port: endpoint.hasPort ? endpoint.port : 22,
@@ -1055,6 +1307,7 @@ class SftpTarget implements BackupTargetAdapter, StreamingBackupTargetAdapter {
       expectedHostKeyFingerprint: fingerprint,
       connectTimeout: options.requestTimeout,
       operationTimeout: options.responseTimeout,
+      jumpHosts: jumpSettings,
     );
   }
 

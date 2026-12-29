@@ -1,0 +1,16 @@
+[package]
+name = "lansync_pro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync v2.0 Pro modules: Screen Recall, Meeting Scribe, KVM budget, Continuity Clipboard, Visual RPA, Trip Guard, Self-Updater"
+
+[dependencies]
+chacha20poly1305.workspace = true
+ed25519-dalek.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

@@ -100,7 +100,7 @@ class BackupTargetService implements BackupTargetUploader {
   /// Заданы ли все обязательные секреты для конфигурации.
   Future<bool> hasRequiredSecrets(BackupTargetConfig config) async {
     try {
-      final secrets = await _loadSecrets(config.id);
+      final secrets = await _loadSecrets(config);
       return _missingSecrets(config, secrets).isEmpty;
     } catch (_) {
       return false;
@@ -189,8 +189,13 @@ class BackupTargetService implements BackupTargetUploader {
       );
     }
 
-    // Удаляем секреты, не относящиеся к новому типу/авторизации.
-    for (final field in BackupTargetSecretFields.all) {
+    // Удаляем секреты, не относящиеся к новому типу/авторизации, включая
+    // устаревшие поля jump-серверов ProxyJump.
+    final staleFields = <String>{
+      ...BackupTargetSecretFields.all,
+      ...?existing?.jumpSecretRefs,
+    };
+    for (final field in staleFields) {
       if (allowed.contains(field)) {
         continue;
       }
@@ -257,7 +262,7 @@ class BackupTargetService implements BackupTargetUploader {
       BackupTargetSecrets secrets = BackupTargetSecrets.empty;
       BackupTargetAdapter? adapter;
       try {
-        secrets = await _loadSecrets(targetId);
+        secrets = await _loadSecrets(target);
         adapter = _adapterFactory.create(target, secrets);
         final files = await adapter.list();
         for (final file in files) {
@@ -305,7 +310,11 @@ class BackupTargetService implements BackupTargetUploader {
     try {
       await _db.setKv(backupOutboxKvKey, encodeBackupOutbox(outbox));
     } catch (_) {}
-    for (final field in BackupTargetSecretFields.all) {
+    final secretFields = <String>{
+      ...BackupTargetSecretFields.all,
+      ...?target?.jumpSecretRefs,
+    };
+    for (final field in secretFields) {
       try {
         await _secretStore.delete(backupTargetSecretStoreKey(targetId, field));
       } catch (_) {}
@@ -346,7 +355,7 @@ class BackupTargetService implements BackupTargetUploader {
         kind: BackupTargetErrorKind.validation,
       );
     }
-    final secrets = await _mergeSecrets(normalized.id, draftSecrets);
+    final secrets = await _mergeSecrets(normalized, draftSecrets);
     final missing = _missingSecrets(normalized, secrets);
     if (missing.isNotEmpty) {
       return BackupTargetProbeResult(
@@ -452,7 +461,7 @@ class BackupTargetService implements BackupTargetUploader {
     final now = _nowUtc();
     BackupTargetSecrets secrets;
     try {
-      secrets = await _loadSecrets(target.id);
+      secrets = await _loadSecrets(target);
     } catch (_) {
       secrets = BackupTargetSecrets.empty;
     }
@@ -593,7 +602,7 @@ class BackupTargetService implements BackupTargetUploader {
           }
           bytes = await file.readAsBytes();
         } catch (_) {
-          final secrets = await _loadSecrets(target.id);
+          final secrets = await _loadSecrets(target);
           results.add(
             await _recordFailure(
               target,
@@ -820,7 +829,7 @@ class BackupTargetService implements BackupTargetUploader {
   /// Список резервных копий во внешней цели (новые первыми).
   Future<List<RemoteBackupFile>> listRemoteBackups(String targetId) async {
     final target = await _requireTarget(targetId);
-    final secrets = await _loadSecrets(targetId);
+    final secrets = await _loadSecrets(target);
     BackupTargetAdapter? adapter;
     try {
       adapter = _adapterFactory.create(target, secrets);
@@ -940,7 +949,7 @@ class BackupTargetService implements BackupTargetUploader {
     String fileName,
   ) async {
     final target = await _requireTarget(targetId);
-    final secrets = await _loadSecrets(targetId);
+    final secrets = await _loadSecrets(target);
     BackupTargetAdapter? adapter;
     Uint8List bytes;
     try {
@@ -1061,7 +1070,8 @@ class BackupTargetService implements BackupTargetUploader {
     }
   }
 
-  Future<BackupTargetSecrets> _loadSecrets(String targetId) async {
+  Future<BackupTargetSecrets> _loadSecrets(BackupTargetConfig config) async {
+    final targetId = config.id;
     Future<String?> read(String field) async {
       final value = await _readSecretRaw(targetId, field);
       if (value == null) {
@@ -1070,6 +1080,13 @@ class BackupTargetService implements BackupTargetUploader {
       return BackupTargetSecretFields.isRaw(field) ? value : value.trim();
     }
 
+    final jumpSecrets = <String, String>{};
+    for (final ref in config.jumpSecretRefs) {
+      final value = await read(ref);
+      if (value != null && value.isNotEmpty) {
+        jumpSecrets[ref] = value;
+      }
+    }
     return BackupTargetSecrets(
       password: await read(BackupTargetSecretFields.password),
       token: await read(BackupTargetSecretFields.token),
@@ -1080,14 +1097,15 @@ class BackupTargetService implements BackupTargetUploader {
       privateKeyPassphrase: await read(
         BackupTargetSecretFields.privateKeyPassphrase,
       ),
+      jumpSecrets: jumpSecrets,
     );
   }
 
   Future<BackupTargetSecrets> _mergeSecrets(
-    String targetId,
+    BackupTargetConfig config,
     Map<String, String?>? draft,
   ) async {
-    final base = await _loadSecrets(targetId);
+    final base = await _loadSecrets(config);
     final map = base.toSecretMap();
     if (draft != null) {
       draft.forEach((field, value) {
@@ -1104,6 +1122,13 @@ class BackupTargetService implements BackupTargetUploader {
       return (value == null || value.isEmpty) ? null : value;
     }
 
+    final baseFields = BackupTargetSecretFields.all.toSet();
+    final jumpSecrets = <String, String>{};
+    map.forEach((field, value) {
+      if (!baseFields.contains(field) && value.isNotEmpty) {
+        jumpSecrets[field] = value;
+      }
+    });
     return BackupTargetSecrets(
       password: read(BackupTargetSecretFields.password),
       token: read(BackupTargetSecretFields.token),
@@ -1112,6 +1137,7 @@ class BackupTargetService implements BackupTargetUploader {
       sessionToken: read(BackupTargetSecretFields.sessionToken),
       privateKey: read(BackupTargetSecretFields.privateKey),
       privateKeyPassphrase: read(BackupTargetSecretFields.privateKeyPassphrase),
+      jumpSecrets: jumpSecrets,
     );
   }
 

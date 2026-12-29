@@ -12377,6 +12377,7219 @@ class ChatGroupKeyEnvelopesCompanion
   }
 }
 
+class $MediaAssetsTable extends MediaAssets
+    with TableInfo<$MediaAssetsTable, MediaAsset> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MediaAssetsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _blake3Meta = const VerificationMeta('blake3');
+  @override
+  late final GeneratedColumn<String> blake3 = GeneratedColumn<String>(
+    'blake3',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _relativePathMeta = const VerificationMeta(
+    'relativePath',
+  );
+  @override
+  late final GeneratedColumn<String> relativePath = GeneratedColumn<String>(
+    'relative_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta(
+    'mimeType',
+  );
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
+    'sizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _modifiedAtMsMeta = const VerificationMeta(
+    'modifiedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> modifiedAtMs = GeneratedColumn<int>(
+    'modified_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _metadataJsonMeta = const VerificationMeta(
+    'metadataJson',
+  );
+  @override
+  late final GeneratedColumn<String> metadataJson = GeneratedColumn<String>(
+    'metadata_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _latitudeMeta = const VerificationMeta(
+    'latitude',
+  );
+  @override
+  late final GeneratedColumn<double> latitude = GeneratedColumn<double>(
+    'latitude',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _longitudeMeta = const VerificationMeta(
+    'longitude',
+  );
+  @override
+  late final GeneratedColumn<double> longitude = GeneratedColumn<double>(
+    'longitude',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tierLevelMeta = const VerificationMeta(
+    'tierLevel',
+  );
+  @override
+  late final GeneratedColumn<int> tierLevel = GeneratedColumn<int>(
+    'tier_level',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(2),
+  );
+  static const VerificationMeta _isPinnedMeta = const VerificationMeta(
+    'isPinned',
+  );
+  @override
+  late final GeneratedColumn<bool> isPinned = GeneratedColumn<bool>(
+    'is_pinned',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_pinned" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _syncedLocalPcMeta = const VerificationMeta(
+    'syncedLocalPc',
+  );
+  @override
+  late final GeneratedColumn<bool> syncedLocalPc = GeneratedColumn<bool>(
+    'synced_local_pc',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("synced_local_pc" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _syncedVerifiedMeta = const VerificationMeta(
+    'syncedVerified',
+  );
+  @override
+  late final GeneratedColumn<bool> syncedVerified = GeneratedColumn<bool>(
+    'synced_verified',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("synced_verified" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _syncedTgMeta = const VerificationMeta(
+    'syncedTg',
+  );
+  @override
+  late final GeneratedColumn<bool> syncedTg = GeneratedColumn<bool>(
+    'synced_tg',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("synced_tg" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _isTrashedMeta = const VerificationMeta(
+    'isTrashed',
+  );
+  @override
+  late final GeneratedColumn<bool> isTrashed = GeneratedColumn<bool>(
+    'is_trashed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_trashed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _privacyOverrideMeta = const VerificationMeta(
+    'privacyOverride',
+  );
+  @override
+  late final GeneratedColumn<String> privacyOverride = GeneratedColumn<String>(
+    'privacy_override',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _previewPathMeta = const VerificationMeta(
+    'previewPath',
+  );
+  @override
+  late final GeneratedColumn<String> previewPath = GeneratedColumn<String>(
+    'preview_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastAccessedAtMsMeta = const VerificationMeta(
+    'lastAccessedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastAccessedAtMs = GeneratedColumn<int>(
+    'last_accessed_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    blake3,
+    relativePath,
+    mimeType,
+    sizeBytes,
+    createdAtMs,
+    modifiedAtMs,
+    metadataJson,
+    latitude,
+    longitude,
+    tierLevel,
+    isPinned,
+    syncedLocalPc,
+    syncedVerified,
+    syncedTg,
+    isTrashed,
+    privacyOverride,
+    previewPath,
+    lastAccessedAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'media_assets';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MediaAsset> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('blake3')) {
+      context.handle(
+        _blake3Meta,
+        blake3.isAcceptableOrUnknown(data['blake3']!, _blake3Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_blake3Meta);
+    }
+    if (data.containsKey('relative_path')) {
+      context.handle(
+        _relativePathMeta,
+        relativePath.isAcceptableOrUnknown(
+          data['relative_path']!,
+          _relativePathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(
+        _mimeTypeMeta,
+        mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta),
+      );
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(
+        _sizeBytesMeta,
+        sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('modified_at_ms')) {
+      context.handle(
+        _modifiedAtMsMeta,
+        modifiedAtMs.isAcceptableOrUnknown(
+          data['modified_at_ms']!,
+          _modifiedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('metadata_json')) {
+      context.handle(
+        _metadataJsonMeta,
+        metadataJson.isAcceptableOrUnknown(
+          data['metadata_json']!,
+          _metadataJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('latitude')) {
+      context.handle(
+        _latitudeMeta,
+        latitude.isAcceptableOrUnknown(data['latitude']!, _latitudeMeta),
+      );
+    }
+    if (data.containsKey('longitude')) {
+      context.handle(
+        _longitudeMeta,
+        longitude.isAcceptableOrUnknown(data['longitude']!, _longitudeMeta),
+      );
+    }
+    if (data.containsKey('tier_level')) {
+      context.handle(
+        _tierLevelMeta,
+        tierLevel.isAcceptableOrUnknown(data['tier_level']!, _tierLevelMeta),
+      );
+    }
+    if (data.containsKey('is_pinned')) {
+      context.handle(
+        _isPinnedMeta,
+        isPinned.isAcceptableOrUnknown(data['is_pinned']!, _isPinnedMeta),
+      );
+    }
+    if (data.containsKey('synced_local_pc')) {
+      context.handle(
+        _syncedLocalPcMeta,
+        syncedLocalPc.isAcceptableOrUnknown(
+          data['synced_local_pc']!,
+          _syncedLocalPcMeta,
+        ),
+      );
+    }
+    if (data.containsKey('synced_verified')) {
+      context.handle(
+        _syncedVerifiedMeta,
+        syncedVerified.isAcceptableOrUnknown(
+          data['synced_verified']!,
+          _syncedVerifiedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('synced_tg')) {
+      context.handle(
+        _syncedTgMeta,
+        syncedTg.isAcceptableOrUnknown(data['synced_tg']!, _syncedTgMeta),
+      );
+    }
+    if (data.containsKey('is_trashed')) {
+      context.handle(
+        _isTrashedMeta,
+        isTrashed.isAcceptableOrUnknown(data['is_trashed']!, _isTrashedMeta),
+      );
+    }
+    if (data.containsKey('privacy_override')) {
+      context.handle(
+        _privacyOverrideMeta,
+        privacyOverride.isAcceptableOrUnknown(
+          data['privacy_override']!,
+          _privacyOverrideMeta,
+        ),
+      );
+    }
+    if (data.containsKey('preview_path')) {
+      context.handle(
+        _previewPathMeta,
+        previewPath.isAcceptableOrUnknown(
+          data['preview_path']!,
+          _previewPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_accessed_at_ms')) {
+      context.handle(
+        _lastAccessedAtMsMeta,
+        lastAccessedAtMs.isAcceptableOrUnknown(
+          data['last_accessed_at_ms']!,
+          _lastAccessedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MediaAsset map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MediaAsset(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      blake3: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}blake3'],
+      )!,
+      relativePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}relative_path'],
+      )!,
+      mimeType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime_type'],
+      )!,
+      sizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size_bytes'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      modifiedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}modified_at_ms'],
+      )!,
+      metadataJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}metadata_json'],
+      )!,
+      latitude: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}latitude'],
+      ),
+      longitude: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}longitude'],
+      ),
+      tierLevel: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tier_level'],
+      )!,
+      isPinned: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_pinned'],
+      )!,
+      syncedLocalPc: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}synced_local_pc'],
+      )!,
+      syncedVerified: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}synced_verified'],
+      )!,
+      syncedTg: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}synced_tg'],
+      )!,
+      isTrashed: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_trashed'],
+      )!,
+      privacyOverride: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}privacy_override'],
+      ),
+      previewPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}preview_path'],
+      ),
+      lastAccessedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_accessed_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $MediaAssetsTable createAlias(String alias) {
+    return $MediaAssetsTable(attachedDatabase, alias);
+  }
+}
+
+class MediaAsset extends DataClass implements Insertable<MediaAsset> {
+  final String id;
+  final String blake3;
+  final String relativePath;
+  final String mimeType;
+  final int sizeBytes;
+  final int createdAtMs;
+  final int modifiedAtMs;
+  final String metadataJson;
+  final double? latitude;
+  final double? longitude;
+  final int tierLevel;
+  final bool isPinned;
+  final bool syncedLocalPc;
+  final bool syncedVerified;
+  final bool syncedTg;
+  final bool isTrashed;
+  final String? privacyOverride;
+  final String? previewPath;
+  final int lastAccessedAtMs;
+  final int updatedAtMs;
+  const MediaAsset({
+    required this.id,
+    required this.blake3,
+    required this.relativePath,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.createdAtMs,
+    required this.modifiedAtMs,
+    required this.metadataJson,
+    this.latitude,
+    this.longitude,
+    required this.tierLevel,
+    required this.isPinned,
+    required this.syncedLocalPc,
+    required this.syncedVerified,
+    required this.syncedTg,
+    required this.isTrashed,
+    this.privacyOverride,
+    this.previewPath,
+    required this.lastAccessedAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['blake3'] = Variable<String>(blake3);
+    map['relative_path'] = Variable<String>(relativePath);
+    map['mime_type'] = Variable<String>(mimeType);
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['modified_at_ms'] = Variable<int>(modifiedAtMs);
+    map['metadata_json'] = Variable<String>(metadataJson);
+    if (!nullToAbsent || latitude != null) {
+      map['latitude'] = Variable<double>(latitude);
+    }
+    if (!nullToAbsent || longitude != null) {
+      map['longitude'] = Variable<double>(longitude);
+    }
+    map['tier_level'] = Variable<int>(tierLevel);
+    map['is_pinned'] = Variable<bool>(isPinned);
+    map['synced_local_pc'] = Variable<bool>(syncedLocalPc);
+    map['synced_verified'] = Variable<bool>(syncedVerified);
+    map['synced_tg'] = Variable<bool>(syncedTg);
+    map['is_trashed'] = Variable<bool>(isTrashed);
+    if (!nullToAbsent || privacyOverride != null) {
+      map['privacy_override'] = Variable<String>(privacyOverride);
+    }
+    if (!nullToAbsent || previewPath != null) {
+      map['preview_path'] = Variable<String>(previewPath);
+    }
+    map['last_accessed_at_ms'] = Variable<int>(lastAccessedAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  MediaAssetsCompanion toCompanion(bool nullToAbsent) {
+    return MediaAssetsCompanion(
+      id: Value(id),
+      blake3: Value(blake3),
+      relativePath: Value(relativePath),
+      mimeType: Value(mimeType),
+      sizeBytes: Value(sizeBytes),
+      createdAtMs: Value(createdAtMs),
+      modifiedAtMs: Value(modifiedAtMs),
+      metadataJson: Value(metadataJson),
+      latitude: latitude == null && nullToAbsent
+          ? const Value.absent()
+          : Value(latitude),
+      longitude: longitude == null && nullToAbsent
+          ? const Value.absent()
+          : Value(longitude),
+      tierLevel: Value(tierLevel),
+      isPinned: Value(isPinned),
+      syncedLocalPc: Value(syncedLocalPc),
+      syncedVerified: Value(syncedVerified),
+      syncedTg: Value(syncedTg),
+      isTrashed: Value(isTrashed),
+      privacyOverride: privacyOverride == null && nullToAbsent
+          ? const Value.absent()
+          : Value(privacyOverride),
+      previewPath: previewPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(previewPath),
+      lastAccessedAtMs: Value(lastAccessedAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory MediaAsset.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MediaAsset(
+      id: serializer.fromJson<String>(json['id']),
+      blake3: serializer.fromJson<String>(json['blake3']),
+      relativePath: serializer.fromJson<String>(json['relativePath']),
+      mimeType: serializer.fromJson<String>(json['mimeType']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      modifiedAtMs: serializer.fromJson<int>(json['modifiedAtMs']),
+      metadataJson: serializer.fromJson<String>(json['metadataJson']),
+      latitude: serializer.fromJson<double?>(json['latitude']),
+      longitude: serializer.fromJson<double?>(json['longitude']),
+      tierLevel: serializer.fromJson<int>(json['tierLevel']),
+      isPinned: serializer.fromJson<bool>(json['isPinned']),
+      syncedLocalPc: serializer.fromJson<bool>(json['syncedLocalPc']),
+      syncedVerified: serializer.fromJson<bool>(json['syncedVerified']),
+      syncedTg: serializer.fromJson<bool>(json['syncedTg']),
+      isTrashed: serializer.fromJson<bool>(json['isTrashed']),
+      privacyOverride: serializer.fromJson<String?>(json['privacyOverride']),
+      previewPath: serializer.fromJson<String?>(json['previewPath']),
+      lastAccessedAtMs: serializer.fromJson<int>(json['lastAccessedAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'blake3': serializer.toJson<String>(blake3),
+      'relativePath': serializer.toJson<String>(relativePath),
+      'mimeType': serializer.toJson<String>(mimeType),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'modifiedAtMs': serializer.toJson<int>(modifiedAtMs),
+      'metadataJson': serializer.toJson<String>(metadataJson),
+      'latitude': serializer.toJson<double?>(latitude),
+      'longitude': serializer.toJson<double?>(longitude),
+      'tierLevel': serializer.toJson<int>(tierLevel),
+      'isPinned': serializer.toJson<bool>(isPinned),
+      'syncedLocalPc': serializer.toJson<bool>(syncedLocalPc),
+      'syncedVerified': serializer.toJson<bool>(syncedVerified),
+      'syncedTg': serializer.toJson<bool>(syncedTg),
+      'isTrashed': serializer.toJson<bool>(isTrashed),
+      'privacyOverride': serializer.toJson<String?>(privacyOverride),
+      'previewPath': serializer.toJson<String?>(previewPath),
+      'lastAccessedAtMs': serializer.toJson<int>(lastAccessedAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  MediaAsset copyWith({
+    String? id,
+    String? blake3,
+    String? relativePath,
+    String? mimeType,
+    int? sizeBytes,
+    int? createdAtMs,
+    int? modifiedAtMs,
+    String? metadataJson,
+    Value<double?> latitude = const Value.absent(),
+    Value<double?> longitude = const Value.absent(),
+    int? tierLevel,
+    bool? isPinned,
+    bool? syncedLocalPc,
+    bool? syncedVerified,
+    bool? syncedTg,
+    bool? isTrashed,
+    Value<String?> privacyOverride = const Value.absent(),
+    Value<String?> previewPath = const Value.absent(),
+    int? lastAccessedAtMs,
+    int? updatedAtMs,
+  }) => MediaAsset(
+    id: id ?? this.id,
+    blake3: blake3 ?? this.blake3,
+    relativePath: relativePath ?? this.relativePath,
+    mimeType: mimeType ?? this.mimeType,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    modifiedAtMs: modifiedAtMs ?? this.modifiedAtMs,
+    metadataJson: metadataJson ?? this.metadataJson,
+    latitude: latitude.present ? latitude.value : this.latitude,
+    longitude: longitude.present ? longitude.value : this.longitude,
+    tierLevel: tierLevel ?? this.tierLevel,
+    isPinned: isPinned ?? this.isPinned,
+    syncedLocalPc: syncedLocalPc ?? this.syncedLocalPc,
+    syncedVerified: syncedVerified ?? this.syncedVerified,
+    syncedTg: syncedTg ?? this.syncedTg,
+    isTrashed: isTrashed ?? this.isTrashed,
+    privacyOverride: privacyOverride.present
+        ? privacyOverride.value
+        : this.privacyOverride,
+    previewPath: previewPath.present ? previewPath.value : this.previewPath,
+    lastAccessedAtMs: lastAccessedAtMs ?? this.lastAccessedAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  MediaAsset copyWithCompanion(MediaAssetsCompanion data) {
+    return MediaAsset(
+      id: data.id.present ? data.id.value : this.id,
+      blake3: data.blake3.present ? data.blake3.value : this.blake3,
+      relativePath: data.relativePath.present
+          ? data.relativePath.value
+          : this.relativePath,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      modifiedAtMs: data.modifiedAtMs.present
+          ? data.modifiedAtMs.value
+          : this.modifiedAtMs,
+      metadataJson: data.metadataJson.present
+          ? data.metadataJson.value
+          : this.metadataJson,
+      latitude: data.latitude.present ? data.latitude.value : this.latitude,
+      longitude: data.longitude.present ? data.longitude.value : this.longitude,
+      tierLevel: data.tierLevel.present ? data.tierLevel.value : this.tierLevel,
+      isPinned: data.isPinned.present ? data.isPinned.value : this.isPinned,
+      syncedLocalPc: data.syncedLocalPc.present
+          ? data.syncedLocalPc.value
+          : this.syncedLocalPc,
+      syncedVerified: data.syncedVerified.present
+          ? data.syncedVerified.value
+          : this.syncedVerified,
+      syncedTg: data.syncedTg.present ? data.syncedTg.value : this.syncedTg,
+      isTrashed: data.isTrashed.present ? data.isTrashed.value : this.isTrashed,
+      privacyOverride: data.privacyOverride.present
+          ? data.privacyOverride.value
+          : this.privacyOverride,
+      previewPath: data.previewPath.present
+          ? data.previewPath.value
+          : this.previewPath,
+      lastAccessedAtMs: data.lastAccessedAtMs.present
+          ? data.lastAccessedAtMs.value
+          : this.lastAccessedAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MediaAsset(')
+          ..write('id: $id, ')
+          ..write('blake3: $blake3, ')
+          ..write('relativePath: $relativePath, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('modifiedAtMs: $modifiedAtMs, ')
+          ..write('metadataJson: $metadataJson, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('tierLevel: $tierLevel, ')
+          ..write('isPinned: $isPinned, ')
+          ..write('syncedLocalPc: $syncedLocalPc, ')
+          ..write('syncedVerified: $syncedVerified, ')
+          ..write('syncedTg: $syncedTg, ')
+          ..write('isTrashed: $isTrashed, ')
+          ..write('privacyOverride: $privacyOverride, ')
+          ..write('previewPath: $previewPath, ')
+          ..write('lastAccessedAtMs: $lastAccessedAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    blake3,
+    relativePath,
+    mimeType,
+    sizeBytes,
+    createdAtMs,
+    modifiedAtMs,
+    metadataJson,
+    latitude,
+    longitude,
+    tierLevel,
+    isPinned,
+    syncedLocalPc,
+    syncedVerified,
+    syncedTg,
+    isTrashed,
+    privacyOverride,
+    previewPath,
+    lastAccessedAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MediaAsset &&
+          other.id == this.id &&
+          other.blake3 == this.blake3 &&
+          other.relativePath == this.relativePath &&
+          other.mimeType == this.mimeType &&
+          other.sizeBytes == this.sizeBytes &&
+          other.createdAtMs == this.createdAtMs &&
+          other.modifiedAtMs == this.modifiedAtMs &&
+          other.metadataJson == this.metadataJson &&
+          other.latitude == this.latitude &&
+          other.longitude == this.longitude &&
+          other.tierLevel == this.tierLevel &&
+          other.isPinned == this.isPinned &&
+          other.syncedLocalPc == this.syncedLocalPc &&
+          other.syncedVerified == this.syncedVerified &&
+          other.syncedTg == this.syncedTg &&
+          other.isTrashed == this.isTrashed &&
+          other.privacyOverride == this.privacyOverride &&
+          other.previewPath == this.previewPath &&
+          other.lastAccessedAtMs == this.lastAccessedAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class MediaAssetsCompanion extends UpdateCompanion<MediaAsset> {
+  final Value<String> id;
+  final Value<String> blake3;
+  final Value<String> relativePath;
+  final Value<String> mimeType;
+  final Value<int> sizeBytes;
+  final Value<int> createdAtMs;
+  final Value<int> modifiedAtMs;
+  final Value<String> metadataJson;
+  final Value<double?> latitude;
+  final Value<double?> longitude;
+  final Value<int> tierLevel;
+  final Value<bool> isPinned;
+  final Value<bool> syncedLocalPc;
+  final Value<bool> syncedVerified;
+  final Value<bool> syncedTg;
+  final Value<bool> isTrashed;
+  final Value<String?> privacyOverride;
+  final Value<String?> previewPath;
+  final Value<int> lastAccessedAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const MediaAssetsCompanion({
+    this.id = const Value.absent(),
+    this.blake3 = const Value.absent(),
+    this.relativePath = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.modifiedAtMs = const Value.absent(),
+    this.metadataJson = const Value.absent(),
+    this.latitude = const Value.absent(),
+    this.longitude = const Value.absent(),
+    this.tierLevel = const Value.absent(),
+    this.isPinned = const Value.absent(),
+    this.syncedLocalPc = const Value.absent(),
+    this.syncedVerified = const Value.absent(),
+    this.syncedTg = const Value.absent(),
+    this.isTrashed = const Value.absent(),
+    this.privacyOverride = const Value.absent(),
+    this.previewPath = const Value.absent(),
+    this.lastAccessedAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MediaAssetsCompanion.insert({
+    required String id,
+    required String blake3,
+    this.relativePath = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.modifiedAtMs = const Value.absent(),
+    this.metadataJson = const Value.absent(),
+    this.latitude = const Value.absent(),
+    this.longitude = const Value.absent(),
+    this.tierLevel = const Value.absent(),
+    this.isPinned = const Value.absent(),
+    this.syncedLocalPc = const Value.absent(),
+    this.syncedVerified = const Value.absent(),
+    this.syncedTg = const Value.absent(),
+    this.isTrashed = const Value.absent(),
+    this.privacyOverride = const Value.absent(),
+    this.previewPath = const Value.absent(),
+    this.lastAccessedAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       blake3 = Value(blake3);
+  static Insertable<MediaAsset> custom({
+    Expression<String>? id,
+    Expression<String>? blake3,
+    Expression<String>? relativePath,
+    Expression<String>? mimeType,
+    Expression<int>? sizeBytes,
+    Expression<int>? createdAtMs,
+    Expression<int>? modifiedAtMs,
+    Expression<String>? metadataJson,
+    Expression<double>? latitude,
+    Expression<double>? longitude,
+    Expression<int>? tierLevel,
+    Expression<bool>? isPinned,
+    Expression<bool>? syncedLocalPc,
+    Expression<bool>? syncedVerified,
+    Expression<bool>? syncedTg,
+    Expression<bool>? isTrashed,
+    Expression<String>? privacyOverride,
+    Expression<String>? previewPath,
+    Expression<int>? lastAccessedAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (blake3 != null) 'blake3': blake3,
+      if (relativePath != null) 'relative_path': relativePath,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (modifiedAtMs != null) 'modified_at_ms': modifiedAtMs,
+      if (metadataJson != null) 'metadata_json': metadataJson,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (tierLevel != null) 'tier_level': tierLevel,
+      if (isPinned != null) 'is_pinned': isPinned,
+      if (syncedLocalPc != null) 'synced_local_pc': syncedLocalPc,
+      if (syncedVerified != null) 'synced_verified': syncedVerified,
+      if (syncedTg != null) 'synced_tg': syncedTg,
+      if (isTrashed != null) 'is_trashed': isTrashed,
+      if (privacyOverride != null) 'privacy_override': privacyOverride,
+      if (previewPath != null) 'preview_path': previewPath,
+      if (lastAccessedAtMs != null) 'last_accessed_at_ms': lastAccessedAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MediaAssetsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? blake3,
+    Value<String>? relativePath,
+    Value<String>? mimeType,
+    Value<int>? sizeBytes,
+    Value<int>? createdAtMs,
+    Value<int>? modifiedAtMs,
+    Value<String>? metadataJson,
+    Value<double?>? latitude,
+    Value<double?>? longitude,
+    Value<int>? tierLevel,
+    Value<bool>? isPinned,
+    Value<bool>? syncedLocalPc,
+    Value<bool>? syncedVerified,
+    Value<bool>? syncedTg,
+    Value<bool>? isTrashed,
+    Value<String?>? privacyOverride,
+    Value<String?>? previewPath,
+    Value<int>? lastAccessedAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return MediaAssetsCompanion(
+      id: id ?? this.id,
+      blake3: blake3 ?? this.blake3,
+      relativePath: relativePath ?? this.relativePath,
+      mimeType: mimeType ?? this.mimeType,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      modifiedAtMs: modifiedAtMs ?? this.modifiedAtMs,
+      metadataJson: metadataJson ?? this.metadataJson,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      tierLevel: tierLevel ?? this.tierLevel,
+      isPinned: isPinned ?? this.isPinned,
+      syncedLocalPc: syncedLocalPc ?? this.syncedLocalPc,
+      syncedVerified: syncedVerified ?? this.syncedVerified,
+      syncedTg: syncedTg ?? this.syncedTg,
+      isTrashed: isTrashed ?? this.isTrashed,
+      privacyOverride: privacyOverride ?? this.privacyOverride,
+      previewPath: previewPath ?? this.previewPath,
+      lastAccessedAtMs: lastAccessedAtMs ?? this.lastAccessedAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (blake3.present) {
+      map['blake3'] = Variable<String>(blake3.value);
+    }
+    if (relativePath.present) {
+      map['relative_path'] = Variable<String>(relativePath.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (modifiedAtMs.present) {
+      map['modified_at_ms'] = Variable<int>(modifiedAtMs.value);
+    }
+    if (metadataJson.present) {
+      map['metadata_json'] = Variable<String>(metadataJson.value);
+    }
+    if (latitude.present) {
+      map['latitude'] = Variable<double>(latitude.value);
+    }
+    if (longitude.present) {
+      map['longitude'] = Variable<double>(longitude.value);
+    }
+    if (tierLevel.present) {
+      map['tier_level'] = Variable<int>(tierLevel.value);
+    }
+    if (isPinned.present) {
+      map['is_pinned'] = Variable<bool>(isPinned.value);
+    }
+    if (syncedLocalPc.present) {
+      map['synced_local_pc'] = Variable<bool>(syncedLocalPc.value);
+    }
+    if (syncedVerified.present) {
+      map['synced_verified'] = Variable<bool>(syncedVerified.value);
+    }
+    if (syncedTg.present) {
+      map['synced_tg'] = Variable<bool>(syncedTg.value);
+    }
+    if (isTrashed.present) {
+      map['is_trashed'] = Variable<bool>(isTrashed.value);
+    }
+    if (privacyOverride.present) {
+      map['privacy_override'] = Variable<String>(privacyOverride.value);
+    }
+    if (previewPath.present) {
+      map['preview_path'] = Variable<String>(previewPath.value);
+    }
+    if (lastAccessedAtMs.present) {
+      map['last_accessed_at_ms'] = Variable<int>(lastAccessedAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MediaAssetsCompanion(')
+          ..write('id: $id, ')
+          ..write('blake3: $blake3, ')
+          ..write('relativePath: $relativePath, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('modifiedAtMs: $modifiedAtMs, ')
+          ..write('metadataJson: $metadataJson, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('tierLevel: $tierLevel, ')
+          ..write('isPinned: $isPinned, ')
+          ..write('syncedLocalPc: $syncedLocalPc, ')
+          ..write('syncedVerified: $syncedVerified, ')
+          ..write('syncedTg: $syncedTg, ')
+          ..write('isTrashed: $isTrashed, ')
+          ..write('privacyOverride: $privacyOverride, ')
+          ..write('previewPath: $previewPath, ')
+          ..write('lastAccessedAtMs: $lastAccessedAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $VecClipEmbeddingsTable extends VecClipEmbeddings
+    with TableInfo<$VecClipEmbeddingsTable, VecClipEmbedding> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VecClipEmbeddingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _assetIdMeta = const VerificationMeta(
+    'assetId',
+  );
+  @override
+  late final GeneratedColumn<String> assetId = GeneratedColumn<String>(
+    'asset_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES media_assets (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _dimensionsMeta = const VerificationMeta(
+    'dimensions',
+  );
+  @override
+  late final GeneratedColumn<int> dimensions = GeneratedColumn<int>(
+    'dimensions',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelIdMeta = const VerificationMeta(
+    'modelId',
+  );
+  @override
+  late final GeneratedColumn<String> modelId = GeneratedColumn<String>(
+    'model_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('siglip'),
+  );
+  static const VerificationMeta _vectorInt8Meta = const VerificationMeta(
+    'vectorInt8',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> vectorInt8 = GeneratedColumn<Uint8List>(
+    'vector_int8',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _scaleMeta = const VerificationMeta('scale');
+  @override
+  late final GeneratedColumn<double> scale = GeneratedColumn<double>(
+    'scale',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    assetId,
+    dimensions,
+    modelId,
+    vectorInt8,
+    scale,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'vec_clip_embeddings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<VecClipEmbedding> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('asset_id')) {
+      context.handle(
+        _assetIdMeta,
+        assetId.isAcceptableOrUnknown(data['asset_id']!, _assetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_assetIdMeta);
+    }
+    if (data.containsKey('dimensions')) {
+      context.handle(
+        _dimensionsMeta,
+        dimensions.isAcceptableOrUnknown(data['dimensions']!, _dimensionsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dimensionsMeta);
+    }
+    if (data.containsKey('model_id')) {
+      context.handle(
+        _modelIdMeta,
+        modelId.isAcceptableOrUnknown(data['model_id']!, _modelIdMeta),
+      );
+    }
+    if (data.containsKey('vector_int8')) {
+      context.handle(
+        _vectorInt8Meta,
+        vectorInt8.isAcceptableOrUnknown(data['vector_int8']!, _vectorInt8Meta),
+      );
+    } else if (isInserting) {
+      context.missing(_vectorInt8Meta);
+    }
+    if (data.containsKey('scale')) {
+      context.handle(
+        _scaleMeta,
+        scale.isAcceptableOrUnknown(data['scale']!, _scaleMeta),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {assetId};
+  @override
+  VecClipEmbedding map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return VecClipEmbedding(
+      assetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_id'],
+      )!,
+      dimensions: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}dimensions'],
+      )!,
+      modelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_id'],
+      )!,
+      vectorInt8: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}vector_int8'],
+      )!,
+      scale: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}scale'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $VecClipEmbeddingsTable createAlias(String alias) {
+    return $VecClipEmbeddingsTable(attachedDatabase, alias);
+  }
+}
+
+class VecClipEmbedding extends DataClass
+    implements Insertable<VecClipEmbedding> {
+  final String assetId;
+  final int dimensions;
+  final String modelId;
+  final Uint8List vectorInt8;
+  final double scale;
+  final int updatedAtMs;
+  const VecClipEmbedding({
+    required this.assetId,
+    required this.dimensions,
+    required this.modelId,
+    required this.vectorInt8,
+    required this.scale,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['asset_id'] = Variable<String>(assetId);
+    map['dimensions'] = Variable<int>(dimensions);
+    map['model_id'] = Variable<String>(modelId);
+    map['vector_int8'] = Variable<Uint8List>(vectorInt8);
+    map['scale'] = Variable<double>(scale);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  VecClipEmbeddingsCompanion toCompanion(bool nullToAbsent) {
+    return VecClipEmbeddingsCompanion(
+      assetId: Value(assetId),
+      dimensions: Value(dimensions),
+      modelId: Value(modelId),
+      vectorInt8: Value(vectorInt8),
+      scale: Value(scale),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory VecClipEmbedding.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return VecClipEmbedding(
+      assetId: serializer.fromJson<String>(json['assetId']),
+      dimensions: serializer.fromJson<int>(json['dimensions']),
+      modelId: serializer.fromJson<String>(json['modelId']),
+      vectorInt8: serializer.fromJson<Uint8List>(json['vectorInt8']),
+      scale: serializer.fromJson<double>(json['scale']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'assetId': serializer.toJson<String>(assetId),
+      'dimensions': serializer.toJson<int>(dimensions),
+      'modelId': serializer.toJson<String>(modelId),
+      'vectorInt8': serializer.toJson<Uint8List>(vectorInt8),
+      'scale': serializer.toJson<double>(scale),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  VecClipEmbedding copyWith({
+    String? assetId,
+    int? dimensions,
+    String? modelId,
+    Uint8List? vectorInt8,
+    double? scale,
+    int? updatedAtMs,
+  }) => VecClipEmbedding(
+    assetId: assetId ?? this.assetId,
+    dimensions: dimensions ?? this.dimensions,
+    modelId: modelId ?? this.modelId,
+    vectorInt8: vectorInt8 ?? this.vectorInt8,
+    scale: scale ?? this.scale,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  VecClipEmbedding copyWithCompanion(VecClipEmbeddingsCompanion data) {
+    return VecClipEmbedding(
+      assetId: data.assetId.present ? data.assetId.value : this.assetId,
+      dimensions: data.dimensions.present
+          ? data.dimensions.value
+          : this.dimensions,
+      modelId: data.modelId.present ? data.modelId.value : this.modelId,
+      vectorInt8: data.vectorInt8.present
+          ? data.vectorInt8.value
+          : this.vectorInt8,
+      scale: data.scale.present ? data.scale.value : this.scale,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VecClipEmbedding(')
+          ..write('assetId: $assetId, ')
+          ..write('dimensions: $dimensions, ')
+          ..write('modelId: $modelId, ')
+          ..write('vectorInt8: $vectorInt8, ')
+          ..write('scale: $scale, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    assetId,
+    dimensions,
+    modelId,
+    $driftBlobEquality.hash(vectorInt8),
+    scale,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VecClipEmbedding &&
+          other.assetId == this.assetId &&
+          other.dimensions == this.dimensions &&
+          other.modelId == this.modelId &&
+          $driftBlobEquality.equals(other.vectorInt8, this.vectorInt8) &&
+          other.scale == this.scale &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class VecClipEmbeddingsCompanion extends UpdateCompanion<VecClipEmbedding> {
+  final Value<String> assetId;
+  final Value<int> dimensions;
+  final Value<String> modelId;
+  final Value<Uint8List> vectorInt8;
+  final Value<double> scale;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const VecClipEmbeddingsCompanion({
+    this.assetId = const Value.absent(),
+    this.dimensions = const Value.absent(),
+    this.modelId = const Value.absent(),
+    this.vectorInt8 = const Value.absent(),
+    this.scale = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  VecClipEmbeddingsCompanion.insert({
+    required String assetId,
+    required int dimensions,
+    this.modelId = const Value.absent(),
+    required Uint8List vectorInt8,
+    this.scale = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : assetId = Value(assetId),
+       dimensions = Value(dimensions),
+       vectorInt8 = Value(vectorInt8);
+  static Insertable<VecClipEmbedding> custom({
+    Expression<String>? assetId,
+    Expression<int>? dimensions,
+    Expression<String>? modelId,
+    Expression<Uint8List>? vectorInt8,
+    Expression<double>? scale,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (assetId != null) 'asset_id': assetId,
+      if (dimensions != null) 'dimensions': dimensions,
+      if (modelId != null) 'model_id': modelId,
+      if (vectorInt8 != null) 'vector_int8': vectorInt8,
+      if (scale != null) 'scale': scale,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  VecClipEmbeddingsCompanion copyWith({
+    Value<String>? assetId,
+    Value<int>? dimensions,
+    Value<String>? modelId,
+    Value<Uint8List>? vectorInt8,
+    Value<double>? scale,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return VecClipEmbeddingsCompanion(
+      assetId: assetId ?? this.assetId,
+      dimensions: dimensions ?? this.dimensions,
+      modelId: modelId ?? this.modelId,
+      vectorInt8: vectorInt8 ?? this.vectorInt8,
+      scale: scale ?? this.scale,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (assetId.present) {
+      map['asset_id'] = Variable<String>(assetId.value);
+    }
+    if (dimensions.present) {
+      map['dimensions'] = Variable<int>(dimensions.value);
+    }
+    if (modelId.present) {
+      map['model_id'] = Variable<String>(modelId.value);
+    }
+    if (vectorInt8.present) {
+      map['vector_int8'] = Variable<Uint8List>(vectorInt8.value);
+    }
+    if (scale.present) {
+      map['scale'] = Variable<double>(scale.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VecClipEmbeddingsCompanion(')
+          ..write('assetId: $assetId, ')
+          ..write('dimensions: $dimensions, ')
+          ..write('modelId: $modelId, ')
+          ..write('vectorInt8: $vectorInt8, ')
+          ..write('scale: $scale, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $FaceClustersTable extends FaceClusters
+    with TableInfo<$FaceClustersTable, FaceCluster> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FaceClustersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _centroidMeta = const VerificationMeta(
+    'centroid',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> centroid = GeneratedColumn<Uint8List>(
+    'centroid',
+    aliasedName,
+    true,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _memberCountMeta = const VerificationMeta(
+    'memberCount',
+  );
+  @override
+  late final GeneratedColumn<int> memberCount = GeneratedColumn<int>(
+    'member_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _representativeAssetIdMeta =
+      const VerificationMeta('representativeAssetId');
+  @override
+  late final GeneratedColumn<String> representativeAssetId =
+      GeneratedColumn<String>(
+        'representative_asset_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    label,
+    centroid,
+    memberCount,
+    representativeAssetId,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'face_clusters';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FaceCluster> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    }
+    if (data.containsKey('centroid')) {
+      context.handle(
+        _centroidMeta,
+        centroid.isAcceptableOrUnknown(data['centroid']!, _centroidMeta),
+      );
+    }
+    if (data.containsKey('member_count')) {
+      context.handle(
+        _memberCountMeta,
+        memberCount.isAcceptableOrUnknown(
+          data['member_count']!,
+          _memberCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('representative_asset_id')) {
+      context.handle(
+        _representativeAssetIdMeta,
+        representativeAssetId.isAcceptableOrUnknown(
+          data['representative_asset_id']!,
+          _representativeAssetIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FaceCluster map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FaceCluster(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      ),
+      centroid: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}centroid'],
+      ),
+      memberCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}member_count'],
+      )!,
+      representativeAssetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}representative_asset_id'],
+      ),
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $FaceClustersTable createAlias(String alias) {
+    return $FaceClustersTable(attachedDatabase, alias);
+  }
+}
+
+class FaceCluster extends DataClass implements Insertable<FaceCluster> {
+  final String id;
+  final String? label;
+  final Uint8List? centroid;
+  final int memberCount;
+  final String? representativeAssetId;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const FaceCluster({
+    required this.id,
+    this.label,
+    this.centroid,
+    required this.memberCount,
+    this.representativeAssetId,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || label != null) {
+      map['label'] = Variable<String>(label);
+    }
+    if (!nullToAbsent || centroid != null) {
+      map['centroid'] = Variable<Uint8List>(centroid);
+    }
+    map['member_count'] = Variable<int>(memberCount);
+    if (!nullToAbsent || representativeAssetId != null) {
+      map['representative_asset_id'] = Variable<String>(representativeAssetId);
+    }
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  FaceClustersCompanion toCompanion(bool nullToAbsent) {
+    return FaceClustersCompanion(
+      id: Value(id),
+      label: label == null && nullToAbsent
+          ? const Value.absent()
+          : Value(label),
+      centroid: centroid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(centroid),
+      memberCount: Value(memberCount),
+      representativeAssetId: representativeAssetId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(representativeAssetId),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory FaceCluster.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FaceCluster(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String?>(json['label']),
+      centroid: serializer.fromJson<Uint8List?>(json['centroid']),
+      memberCount: serializer.fromJson<int>(json['memberCount']),
+      representativeAssetId: serializer.fromJson<String?>(
+        json['representativeAssetId'],
+      ),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String?>(label),
+      'centroid': serializer.toJson<Uint8List?>(centroid),
+      'memberCount': serializer.toJson<int>(memberCount),
+      'representativeAssetId': serializer.toJson<String?>(
+        representativeAssetId,
+      ),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  FaceCluster copyWith({
+    String? id,
+    Value<String?> label = const Value.absent(),
+    Value<Uint8List?> centroid = const Value.absent(),
+    int? memberCount,
+    Value<String?> representativeAssetId = const Value.absent(),
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => FaceCluster(
+    id: id ?? this.id,
+    label: label.present ? label.value : this.label,
+    centroid: centroid.present ? centroid.value : this.centroid,
+    memberCount: memberCount ?? this.memberCount,
+    representativeAssetId: representativeAssetId.present
+        ? representativeAssetId.value
+        : this.representativeAssetId,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  FaceCluster copyWithCompanion(FaceClustersCompanion data) {
+    return FaceCluster(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      centroid: data.centroid.present ? data.centroid.value : this.centroid,
+      memberCount: data.memberCount.present
+          ? data.memberCount.value
+          : this.memberCount,
+      representativeAssetId: data.representativeAssetId.present
+          ? data.representativeAssetId.value
+          : this.representativeAssetId,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FaceCluster(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('centroid: $centroid, ')
+          ..write('memberCount: $memberCount, ')
+          ..write('representativeAssetId: $representativeAssetId, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    label,
+    $driftBlobEquality.hash(centroid),
+    memberCount,
+    representativeAssetId,
+    createdAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FaceCluster &&
+          other.id == this.id &&
+          other.label == this.label &&
+          $driftBlobEquality.equals(other.centroid, this.centroid) &&
+          other.memberCount == this.memberCount &&
+          other.representativeAssetId == this.representativeAssetId &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class FaceClustersCompanion extends UpdateCompanion<FaceCluster> {
+  final Value<String> id;
+  final Value<String?> label;
+  final Value<Uint8List?> centroid;
+  final Value<int> memberCount;
+  final Value<String?> representativeAssetId;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const FaceClustersCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.centroid = const Value.absent(),
+    this.memberCount = const Value.absent(),
+    this.representativeAssetId = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  FaceClustersCompanion.insert({
+    required String id,
+    this.label = const Value.absent(),
+    this.centroid = const Value.absent(),
+    this.memberCount = const Value.absent(),
+    this.representativeAssetId = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id);
+  static Insertable<FaceCluster> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<Uint8List>? centroid,
+    Expression<int>? memberCount,
+    Expression<String>? representativeAssetId,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (centroid != null) 'centroid': centroid,
+      if (memberCount != null) 'member_count': memberCount,
+      if (representativeAssetId != null)
+        'representative_asset_id': representativeAssetId,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  FaceClustersCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? label,
+    Value<Uint8List?>? centroid,
+    Value<int>? memberCount,
+    Value<String?>? representativeAssetId,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return FaceClustersCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      centroid: centroid ?? this.centroid,
+      memberCount: memberCount ?? this.memberCount,
+      representativeAssetId:
+          representativeAssetId ?? this.representativeAssetId,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (centroid.present) {
+      map['centroid'] = Variable<Uint8List>(centroid.value);
+    }
+    if (memberCount.present) {
+      map['member_count'] = Variable<int>(memberCount.value);
+    }
+    if (representativeAssetId.present) {
+      map['representative_asset_id'] = Variable<String>(
+        representativeAssetId.value,
+      );
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FaceClustersCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('centroid: $centroid, ')
+          ..write('memberCount: $memberCount, ')
+          ..write('representativeAssetId: $representativeAssetId, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $FaceDetectionsTable extends FaceDetections
+    with TableInfo<$FaceDetectionsTable, FaceDetection> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FaceDetectionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _assetIdMeta = const VerificationMeta(
+    'assetId',
+  );
+  @override
+  late final GeneratedColumn<String> assetId = GeneratedColumn<String>(
+    'asset_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES media_assets (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _clusterIdMeta = const VerificationMeta(
+    'clusterId',
+  );
+  @override
+  late final GeneratedColumn<String> clusterId = GeneratedColumn<String>(
+    'cluster_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES face_clusters (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _bboxJsonMeta = const VerificationMeta(
+    'bboxJson',
+  );
+  @override
+  late final GeneratedColumn<String> bboxJson = GeneratedColumn<String>(
+    'bbox_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _scoreMeta = const VerificationMeta('score');
+  @override
+  late final GeneratedColumn<double> score = GeneratedColumn<double>(
+    'score',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _embeddingMeta = const VerificationMeta(
+    'embedding',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> embedding = GeneratedColumn<Uint8List>(
+    'embedding',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _eyesOpenMeta = const VerificationMeta(
+    'eyesOpen',
+  );
+  @override
+  late final GeneratedColumn<bool> eyesOpen = GeneratedColumn<bool>(
+    'eyes_open',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("eyes_open" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    assetId,
+    clusterId,
+    bboxJson,
+    score,
+    embedding,
+    eyesOpen,
+    createdAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'face_detections';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FaceDetection> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('asset_id')) {
+      context.handle(
+        _assetIdMeta,
+        assetId.isAcceptableOrUnknown(data['asset_id']!, _assetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_assetIdMeta);
+    }
+    if (data.containsKey('cluster_id')) {
+      context.handle(
+        _clusterIdMeta,
+        clusterId.isAcceptableOrUnknown(data['cluster_id']!, _clusterIdMeta),
+      );
+    }
+    if (data.containsKey('bbox_json')) {
+      context.handle(
+        _bboxJsonMeta,
+        bboxJson.isAcceptableOrUnknown(data['bbox_json']!, _bboxJsonMeta),
+      );
+    }
+    if (data.containsKey('score')) {
+      context.handle(
+        _scoreMeta,
+        score.isAcceptableOrUnknown(data['score']!, _scoreMeta),
+      );
+    }
+    if (data.containsKey('embedding')) {
+      context.handle(
+        _embeddingMeta,
+        embedding.isAcceptableOrUnknown(data['embedding']!, _embeddingMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_embeddingMeta);
+    }
+    if (data.containsKey('eyes_open')) {
+      context.handle(
+        _eyesOpenMeta,
+        eyesOpen.isAcceptableOrUnknown(data['eyes_open']!, _eyesOpenMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FaceDetection map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FaceDetection(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      assetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_id'],
+      )!,
+      clusterId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cluster_id'],
+      ),
+      bboxJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bbox_json'],
+      )!,
+      score: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}score'],
+      )!,
+      embedding: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}embedding'],
+      )!,
+      eyesOpen: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}eyes_open'],
+      ),
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $FaceDetectionsTable createAlias(String alias) {
+    return $FaceDetectionsTable(attachedDatabase, alias);
+  }
+}
+
+class FaceDetection extends DataClass implements Insertable<FaceDetection> {
+  final String id;
+  final String assetId;
+  final String? clusterId;
+  final String bboxJson;
+  final double score;
+  final Uint8List embedding;
+  final bool? eyesOpen;
+  final int createdAtMs;
+  const FaceDetection({
+    required this.id,
+    required this.assetId,
+    this.clusterId,
+    required this.bboxJson,
+    required this.score,
+    required this.embedding,
+    this.eyesOpen,
+    required this.createdAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['asset_id'] = Variable<String>(assetId);
+    if (!nullToAbsent || clusterId != null) {
+      map['cluster_id'] = Variable<String>(clusterId);
+    }
+    map['bbox_json'] = Variable<String>(bboxJson);
+    map['score'] = Variable<double>(score);
+    map['embedding'] = Variable<Uint8List>(embedding);
+    if (!nullToAbsent || eyesOpen != null) {
+      map['eyes_open'] = Variable<bool>(eyesOpen);
+    }
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    return map;
+  }
+
+  FaceDetectionsCompanion toCompanion(bool nullToAbsent) {
+    return FaceDetectionsCompanion(
+      id: Value(id),
+      assetId: Value(assetId),
+      clusterId: clusterId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(clusterId),
+      bboxJson: Value(bboxJson),
+      score: Value(score),
+      embedding: Value(embedding),
+      eyesOpen: eyesOpen == null && nullToAbsent
+          ? const Value.absent()
+          : Value(eyesOpen),
+      createdAtMs: Value(createdAtMs),
+    );
+  }
+
+  factory FaceDetection.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FaceDetection(
+      id: serializer.fromJson<String>(json['id']),
+      assetId: serializer.fromJson<String>(json['assetId']),
+      clusterId: serializer.fromJson<String?>(json['clusterId']),
+      bboxJson: serializer.fromJson<String>(json['bboxJson']),
+      score: serializer.fromJson<double>(json['score']),
+      embedding: serializer.fromJson<Uint8List>(json['embedding']),
+      eyesOpen: serializer.fromJson<bool?>(json['eyesOpen']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'assetId': serializer.toJson<String>(assetId),
+      'clusterId': serializer.toJson<String?>(clusterId),
+      'bboxJson': serializer.toJson<String>(bboxJson),
+      'score': serializer.toJson<double>(score),
+      'embedding': serializer.toJson<Uint8List>(embedding),
+      'eyesOpen': serializer.toJson<bool?>(eyesOpen),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+    };
+  }
+
+  FaceDetection copyWith({
+    String? id,
+    String? assetId,
+    Value<String?> clusterId = const Value.absent(),
+    String? bboxJson,
+    double? score,
+    Uint8List? embedding,
+    Value<bool?> eyesOpen = const Value.absent(),
+    int? createdAtMs,
+  }) => FaceDetection(
+    id: id ?? this.id,
+    assetId: assetId ?? this.assetId,
+    clusterId: clusterId.present ? clusterId.value : this.clusterId,
+    bboxJson: bboxJson ?? this.bboxJson,
+    score: score ?? this.score,
+    embedding: embedding ?? this.embedding,
+    eyesOpen: eyesOpen.present ? eyesOpen.value : this.eyesOpen,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+  );
+  FaceDetection copyWithCompanion(FaceDetectionsCompanion data) {
+    return FaceDetection(
+      id: data.id.present ? data.id.value : this.id,
+      assetId: data.assetId.present ? data.assetId.value : this.assetId,
+      clusterId: data.clusterId.present ? data.clusterId.value : this.clusterId,
+      bboxJson: data.bboxJson.present ? data.bboxJson.value : this.bboxJson,
+      score: data.score.present ? data.score.value : this.score,
+      embedding: data.embedding.present ? data.embedding.value : this.embedding,
+      eyesOpen: data.eyesOpen.present ? data.eyesOpen.value : this.eyesOpen,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FaceDetection(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('clusterId: $clusterId, ')
+          ..write('bboxJson: $bboxJson, ')
+          ..write('score: $score, ')
+          ..write('embedding: $embedding, ')
+          ..write('eyesOpen: $eyesOpen, ')
+          ..write('createdAtMs: $createdAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    assetId,
+    clusterId,
+    bboxJson,
+    score,
+    $driftBlobEquality.hash(embedding),
+    eyesOpen,
+    createdAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FaceDetection &&
+          other.id == this.id &&
+          other.assetId == this.assetId &&
+          other.clusterId == this.clusterId &&
+          other.bboxJson == this.bboxJson &&
+          other.score == this.score &&
+          $driftBlobEquality.equals(other.embedding, this.embedding) &&
+          other.eyesOpen == this.eyesOpen &&
+          other.createdAtMs == this.createdAtMs);
+}
+
+class FaceDetectionsCompanion extends UpdateCompanion<FaceDetection> {
+  final Value<String> id;
+  final Value<String> assetId;
+  final Value<String?> clusterId;
+  final Value<String> bboxJson;
+  final Value<double> score;
+  final Value<Uint8List> embedding;
+  final Value<bool?> eyesOpen;
+  final Value<int> createdAtMs;
+  final Value<int> rowid;
+  const FaceDetectionsCompanion({
+    this.id = const Value.absent(),
+    this.assetId = const Value.absent(),
+    this.clusterId = const Value.absent(),
+    this.bboxJson = const Value.absent(),
+    this.score = const Value.absent(),
+    this.embedding = const Value.absent(),
+    this.eyesOpen = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  FaceDetectionsCompanion.insert({
+    required String id,
+    required String assetId,
+    this.clusterId = const Value.absent(),
+    this.bboxJson = const Value.absent(),
+    this.score = const Value.absent(),
+    required Uint8List embedding,
+    this.eyesOpen = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       assetId = Value(assetId),
+       embedding = Value(embedding);
+  static Insertable<FaceDetection> custom({
+    Expression<String>? id,
+    Expression<String>? assetId,
+    Expression<String>? clusterId,
+    Expression<String>? bboxJson,
+    Expression<double>? score,
+    Expression<Uint8List>? embedding,
+    Expression<bool>? eyesOpen,
+    Expression<int>? createdAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (assetId != null) 'asset_id': assetId,
+      if (clusterId != null) 'cluster_id': clusterId,
+      if (bboxJson != null) 'bbox_json': bboxJson,
+      if (score != null) 'score': score,
+      if (embedding != null) 'embedding': embedding,
+      if (eyesOpen != null) 'eyes_open': eyesOpen,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  FaceDetectionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? assetId,
+    Value<String?>? clusterId,
+    Value<String>? bboxJson,
+    Value<double>? score,
+    Value<Uint8List>? embedding,
+    Value<bool?>? eyesOpen,
+    Value<int>? createdAtMs,
+    Value<int>? rowid,
+  }) {
+    return FaceDetectionsCompanion(
+      id: id ?? this.id,
+      assetId: assetId ?? this.assetId,
+      clusterId: clusterId ?? this.clusterId,
+      bboxJson: bboxJson ?? this.bboxJson,
+      score: score ?? this.score,
+      embedding: embedding ?? this.embedding,
+      eyesOpen: eyesOpen ?? this.eyesOpen,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (assetId.present) {
+      map['asset_id'] = Variable<String>(assetId.value);
+    }
+    if (clusterId.present) {
+      map['cluster_id'] = Variable<String>(clusterId.value);
+    }
+    if (bboxJson.present) {
+      map['bbox_json'] = Variable<String>(bboxJson.value);
+    }
+    if (score.present) {
+      map['score'] = Variable<double>(score.value);
+    }
+    if (embedding.present) {
+      map['embedding'] = Variable<Uint8List>(embedding.value);
+    }
+    if (eyesOpen.present) {
+      map['eyes_open'] = Variable<bool>(eyesOpen.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FaceDetectionsCompanion(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('clusterId: $clusterId, ')
+          ..write('bboxJson: $bboxJson, ')
+          ..write('score: $score, ')
+          ..write('embedding: $embedding, ')
+          ..write('eyesOpen: $eyesOpen, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AiProvidersTable extends AiProviders
+    with TableInfo<$AiProvidersTable, AiProvider> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AiProvidersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endpointMeta = const VerificationMeta(
+    'endpoint',
+  );
+  @override
+  late final GeneratedColumn<String> endpoint = GeneratedColumn<String>(
+    'endpoint',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _botUsernameMeta = const VerificationMeta(
+    'botUsername',
+  );
+  @override
+  late final GeneratedColumn<String> botUsername = GeneratedColumn<String>(
+    'bot_username',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _modelIdMeta = const VerificationMeta(
+    'modelId',
+  );
+  @override
+  late final GeneratedColumn<String> modelId = GeneratedColumn<String>(
+    'model_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _encryptedApiKeyRefMeta =
+      const VerificationMeta('encryptedApiKeyRef');
+  @override
+  late final GeneratedColumn<String> encryptedApiKeyRef =
+      GeneratedColumn<String>(
+        'encrypted_api_key_ref',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _supportsVisionMeta = const VerificationMeta(
+    'supportsVision',
+  );
+  @override
+  late final GeneratedColumn<bool> supportsVision = GeneratedColumn<bool>(
+    'supports_vision',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("supports_vision" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _privacyLevelMeta = const VerificationMeta(
+    'privacyLevel',
+  );
+  @override
+  late final GeneratedColumn<String> privacyLevel = GeneratedColumn<String>(
+    'privacy_level',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('SANITIZED_CLOUD'),
+  );
+  static const VerificationMeta _priorityMeta = const VerificationMeta(
+    'priority',
+  );
+  @override
+  late final GeneratedColumn<int> priority = GeneratedColumn<int>(
+    'priority',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(100),
+  );
+  static const VerificationMeta _rateLimitPerMinuteMeta =
+      const VerificationMeta('rateLimitPerMinute');
+  @override
+  late final GeneratedColumn<int> rateLimitPerMinute = GeneratedColumn<int>(
+    'rate_limit_per_minute',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(15),
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lastStatusMeta = const VerificationMeta(
+    'lastStatus',
+  );
+  @override
+  late final GeneratedColumn<String> lastStatus = GeneratedColumn<String>(
+    'last_status',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastLatencyMsMeta = const VerificationMeta(
+    'lastLatencyMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastLatencyMs = GeneratedColumn<int>(
+    'last_latency_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastCheckedAtMsMeta = const VerificationMeta(
+    'lastCheckedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastCheckedAtMs = GeneratedColumn<int>(
+    'last_checked_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    name,
+    endpoint,
+    botUsername,
+    modelId,
+    encryptedApiKeyRef,
+    supportsVision,
+    privacyLevel,
+    priority,
+    rateLimitPerMinute,
+    enabled,
+    lastStatus,
+    lastLatencyMs,
+    lastError,
+    lastCheckedAtMs,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ai_providers';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AiProvider> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('endpoint')) {
+      context.handle(
+        _endpointMeta,
+        endpoint.isAcceptableOrUnknown(data['endpoint']!, _endpointMeta),
+      );
+    }
+    if (data.containsKey('bot_username')) {
+      context.handle(
+        _botUsernameMeta,
+        botUsername.isAcceptableOrUnknown(
+          data['bot_username']!,
+          _botUsernameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('model_id')) {
+      context.handle(
+        _modelIdMeta,
+        modelId.isAcceptableOrUnknown(data['model_id']!, _modelIdMeta),
+      );
+    }
+    if (data.containsKey('encrypted_api_key_ref')) {
+      context.handle(
+        _encryptedApiKeyRefMeta,
+        encryptedApiKeyRef.isAcceptableOrUnknown(
+          data['encrypted_api_key_ref']!,
+          _encryptedApiKeyRefMeta,
+        ),
+      );
+    }
+    if (data.containsKey('supports_vision')) {
+      context.handle(
+        _supportsVisionMeta,
+        supportsVision.isAcceptableOrUnknown(
+          data['supports_vision']!,
+          _supportsVisionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('privacy_level')) {
+      context.handle(
+        _privacyLevelMeta,
+        privacyLevel.isAcceptableOrUnknown(
+          data['privacy_level']!,
+          _privacyLevelMeta,
+        ),
+      );
+    }
+    if (data.containsKey('priority')) {
+      context.handle(
+        _priorityMeta,
+        priority.isAcceptableOrUnknown(data['priority']!, _priorityMeta),
+      );
+    }
+    if (data.containsKey('rate_limit_per_minute')) {
+      context.handle(
+        _rateLimitPerMinuteMeta,
+        rateLimitPerMinute.isAcceptableOrUnknown(
+          data['rate_limit_per_minute']!,
+          _rateLimitPerMinuteMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
+    if (data.containsKey('last_status')) {
+      context.handle(
+        _lastStatusMeta,
+        lastStatus.isAcceptableOrUnknown(data['last_status']!, _lastStatusMeta),
+      );
+    }
+    if (data.containsKey('last_latency_ms')) {
+      context.handle(
+        _lastLatencyMsMeta,
+        lastLatencyMs.isAcceptableOrUnknown(
+          data['last_latency_ms']!,
+          _lastLatencyMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('last_checked_at_ms')) {
+      context.handle(
+        _lastCheckedAtMsMeta,
+        lastCheckedAtMs.isAcceptableOrUnknown(
+          data['last_checked_at_ms']!,
+          _lastCheckedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AiProvider map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AiProvider(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      endpoint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endpoint'],
+      ),
+      botUsername: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bot_username'],
+      ),
+      modelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_id'],
+      ),
+      encryptedApiKeyRef: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}encrypted_api_key_ref'],
+      ),
+      supportsVision: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}supports_vision'],
+      )!,
+      privacyLevel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}privacy_level'],
+      )!,
+      priority: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}priority'],
+      )!,
+      rateLimitPerMinute: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rate_limit_per_minute'],
+      )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+      lastStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_status'],
+      ),
+      lastLatencyMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_latency_ms'],
+      ),
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      lastCheckedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_checked_at_ms'],
+      ),
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $AiProvidersTable createAlias(String alias) {
+    return $AiProvidersTable(attachedDatabase, alias);
+  }
+}
+
+class AiProvider extends DataClass implements Insertable<AiProvider> {
+  final String id;
+  final String kind;
+  final String name;
+  final String? endpoint;
+  final String? botUsername;
+  final String? modelId;
+  final String? encryptedApiKeyRef;
+  final bool supportsVision;
+  final String privacyLevel;
+  final int priority;
+  final int rateLimitPerMinute;
+  final bool enabled;
+  final String? lastStatus;
+  final int? lastLatencyMs;
+  final String? lastError;
+  final int? lastCheckedAtMs;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const AiProvider({
+    required this.id,
+    required this.kind,
+    required this.name,
+    this.endpoint,
+    this.botUsername,
+    this.modelId,
+    this.encryptedApiKeyRef,
+    required this.supportsVision,
+    required this.privacyLevel,
+    required this.priority,
+    required this.rateLimitPerMinute,
+    required this.enabled,
+    this.lastStatus,
+    this.lastLatencyMs,
+    this.lastError,
+    this.lastCheckedAtMs,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || endpoint != null) {
+      map['endpoint'] = Variable<String>(endpoint);
+    }
+    if (!nullToAbsent || botUsername != null) {
+      map['bot_username'] = Variable<String>(botUsername);
+    }
+    if (!nullToAbsent || modelId != null) {
+      map['model_id'] = Variable<String>(modelId);
+    }
+    if (!nullToAbsent || encryptedApiKeyRef != null) {
+      map['encrypted_api_key_ref'] = Variable<String>(encryptedApiKeyRef);
+    }
+    map['supports_vision'] = Variable<bool>(supportsVision);
+    map['privacy_level'] = Variable<String>(privacyLevel);
+    map['priority'] = Variable<int>(priority);
+    map['rate_limit_per_minute'] = Variable<int>(rateLimitPerMinute);
+    map['enabled'] = Variable<bool>(enabled);
+    if (!nullToAbsent || lastStatus != null) {
+      map['last_status'] = Variable<String>(lastStatus);
+    }
+    if (!nullToAbsent || lastLatencyMs != null) {
+      map['last_latency_ms'] = Variable<int>(lastLatencyMs);
+    }
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    if (!nullToAbsent || lastCheckedAtMs != null) {
+      map['last_checked_at_ms'] = Variable<int>(lastCheckedAtMs);
+    }
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  AiProvidersCompanion toCompanion(bool nullToAbsent) {
+    return AiProvidersCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      name: Value(name),
+      endpoint: endpoint == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endpoint),
+      botUsername: botUsername == null && nullToAbsent
+          ? const Value.absent()
+          : Value(botUsername),
+      modelId: modelId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(modelId),
+      encryptedApiKeyRef: encryptedApiKeyRef == null && nullToAbsent
+          ? const Value.absent()
+          : Value(encryptedApiKeyRef),
+      supportsVision: Value(supportsVision),
+      privacyLevel: Value(privacyLevel),
+      priority: Value(priority),
+      rateLimitPerMinute: Value(rateLimitPerMinute),
+      enabled: Value(enabled),
+      lastStatus: lastStatus == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastStatus),
+      lastLatencyMs: lastLatencyMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastLatencyMs),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      lastCheckedAtMs: lastCheckedAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastCheckedAtMs),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory AiProvider.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AiProvider(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      name: serializer.fromJson<String>(json['name']),
+      endpoint: serializer.fromJson<String?>(json['endpoint']),
+      botUsername: serializer.fromJson<String?>(json['botUsername']),
+      modelId: serializer.fromJson<String?>(json['modelId']),
+      encryptedApiKeyRef: serializer.fromJson<String?>(
+        json['encryptedApiKeyRef'],
+      ),
+      supportsVision: serializer.fromJson<bool>(json['supportsVision']),
+      privacyLevel: serializer.fromJson<String>(json['privacyLevel']),
+      priority: serializer.fromJson<int>(json['priority']),
+      rateLimitPerMinute: serializer.fromJson<int>(json['rateLimitPerMinute']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      lastStatus: serializer.fromJson<String?>(json['lastStatus']),
+      lastLatencyMs: serializer.fromJson<int?>(json['lastLatencyMs']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      lastCheckedAtMs: serializer.fromJson<int?>(json['lastCheckedAtMs']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'name': serializer.toJson<String>(name),
+      'endpoint': serializer.toJson<String?>(endpoint),
+      'botUsername': serializer.toJson<String?>(botUsername),
+      'modelId': serializer.toJson<String?>(modelId),
+      'encryptedApiKeyRef': serializer.toJson<String?>(encryptedApiKeyRef),
+      'supportsVision': serializer.toJson<bool>(supportsVision),
+      'privacyLevel': serializer.toJson<String>(privacyLevel),
+      'priority': serializer.toJson<int>(priority),
+      'rateLimitPerMinute': serializer.toJson<int>(rateLimitPerMinute),
+      'enabled': serializer.toJson<bool>(enabled),
+      'lastStatus': serializer.toJson<String?>(lastStatus),
+      'lastLatencyMs': serializer.toJson<int?>(lastLatencyMs),
+      'lastError': serializer.toJson<String?>(lastError),
+      'lastCheckedAtMs': serializer.toJson<int?>(lastCheckedAtMs),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  AiProvider copyWith({
+    String? id,
+    String? kind,
+    String? name,
+    Value<String?> endpoint = const Value.absent(),
+    Value<String?> botUsername = const Value.absent(),
+    Value<String?> modelId = const Value.absent(),
+    Value<String?> encryptedApiKeyRef = const Value.absent(),
+    bool? supportsVision,
+    String? privacyLevel,
+    int? priority,
+    int? rateLimitPerMinute,
+    bool? enabled,
+    Value<String?> lastStatus = const Value.absent(),
+    Value<int?> lastLatencyMs = const Value.absent(),
+    Value<String?> lastError = const Value.absent(),
+    Value<int?> lastCheckedAtMs = const Value.absent(),
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => AiProvider(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    name: name ?? this.name,
+    endpoint: endpoint.present ? endpoint.value : this.endpoint,
+    botUsername: botUsername.present ? botUsername.value : this.botUsername,
+    modelId: modelId.present ? modelId.value : this.modelId,
+    encryptedApiKeyRef: encryptedApiKeyRef.present
+        ? encryptedApiKeyRef.value
+        : this.encryptedApiKeyRef,
+    supportsVision: supportsVision ?? this.supportsVision,
+    privacyLevel: privacyLevel ?? this.privacyLevel,
+    priority: priority ?? this.priority,
+    rateLimitPerMinute: rateLimitPerMinute ?? this.rateLimitPerMinute,
+    enabled: enabled ?? this.enabled,
+    lastStatus: lastStatus.present ? lastStatus.value : this.lastStatus,
+    lastLatencyMs: lastLatencyMs.present
+        ? lastLatencyMs.value
+        : this.lastLatencyMs,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    lastCheckedAtMs: lastCheckedAtMs.present
+        ? lastCheckedAtMs.value
+        : this.lastCheckedAtMs,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  AiProvider copyWithCompanion(AiProvidersCompanion data) {
+    return AiProvider(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      name: data.name.present ? data.name.value : this.name,
+      endpoint: data.endpoint.present ? data.endpoint.value : this.endpoint,
+      botUsername: data.botUsername.present
+          ? data.botUsername.value
+          : this.botUsername,
+      modelId: data.modelId.present ? data.modelId.value : this.modelId,
+      encryptedApiKeyRef: data.encryptedApiKeyRef.present
+          ? data.encryptedApiKeyRef.value
+          : this.encryptedApiKeyRef,
+      supportsVision: data.supportsVision.present
+          ? data.supportsVision.value
+          : this.supportsVision,
+      privacyLevel: data.privacyLevel.present
+          ? data.privacyLevel.value
+          : this.privacyLevel,
+      priority: data.priority.present ? data.priority.value : this.priority,
+      rateLimitPerMinute: data.rateLimitPerMinute.present
+          ? data.rateLimitPerMinute.value
+          : this.rateLimitPerMinute,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      lastStatus: data.lastStatus.present
+          ? data.lastStatus.value
+          : this.lastStatus,
+      lastLatencyMs: data.lastLatencyMs.present
+          ? data.lastLatencyMs.value
+          : this.lastLatencyMs,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      lastCheckedAtMs: data.lastCheckedAtMs.present
+          ? data.lastCheckedAtMs.value
+          : this.lastCheckedAtMs,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiProvider(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('endpoint: $endpoint, ')
+          ..write('botUsername: $botUsername, ')
+          ..write('modelId: $modelId, ')
+          ..write('encryptedApiKeyRef: $encryptedApiKeyRef, ')
+          ..write('supportsVision: $supportsVision, ')
+          ..write('privacyLevel: $privacyLevel, ')
+          ..write('priority: $priority, ')
+          ..write('rateLimitPerMinute: $rateLimitPerMinute, ')
+          ..write('enabled: $enabled, ')
+          ..write('lastStatus: $lastStatus, ')
+          ..write('lastLatencyMs: $lastLatencyMs, ')
+          ..write('lastError: $lastError, ')
+          ..write('lastCheckedAtMs: $lastCheckedAtMs, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    name,
+    endpoint,
+    botUsername,
+    modelId,
+    encryptedApiKeyRef,
+    supportsVision,
+    privacyLevel,
+    priority,
+    rateLimitPerMinute,
+    enabled,
+    lastStatus,
+    lastLatencyMs,
+    lastError,
+    lastCheckedAtMs,
+    createdAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AiProvider &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.name == this.name &&
+          other.endpoint == this.endpoint &&
+          other.botUsername == this.botUsername &&
+          other.modelId == this.modelId &&
+          other.encryptedApiKeyRef == this.encryptedApiKeyRef &&
+          other.supportsVision == this.supportsVision &&
+          other.privacyLevel == this.privacyLevel &&
+          other.priority == this.priority &&
+          other.rateLimitPerMinute == this.rateLimitPerMinute &&
+          other.enabled == this.enabled &&
+          other.lastStatus == this.lastStatus &&
+          other.lastLatencyMs == this.lastLatencyMs &&
+          other.lastError == this.lastError &&
+          other.lastCheckedAtMs == this.lastCheckedAtMs &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class AiProvidersCompanion extends UpdateCompanion<AiProvider> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String> name;
+  final Value<String?> endpoint;
+  final Value<String?> botUsername;
+  final Value<String?> modelId;
+  final Value<String?> encryptedApiKeyRef;
+  final Value<bool> supportsVision;
+  final Value<String> privacyLevel;
+  final Value<int> priority;
+  final Value<int> rateLimitPerMinute;
+  final Value<bool> enabled;
+  final Value<String?> lastStatus;
+  final Value<int?> lastLatencyMs;
+  final Value<String?> lastError;
+  final Value<int?> lastCheckedAtMs;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const AiProvidersCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.name = const Value.absent(),
+    this.endpoint = const Value.absent(),
+    this.botUsername = const Value.absent(),
+    this.modelId = const Value.absent(),
+    this.encryptedApiKeyRef = const Value.absent(),
+    this.supportsVision = const Value.absent(),
+    this.privacyLevel = const Value.absent(),
+    this.priority = const Value.absent(),
+    this.rateLimitPerMinute = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.lastStatus = const Value.absent(),
+    this.lastLatencyMs = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.lastCheckedAtMs = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AiProvidersCompanion.insert({
+    required String id,
+    required String kind,
+    required String name,
+    this.endpoint = const Value.absent(),
+    this.botUsername = const Value.absent(),
+    this.modelId = const Value.absent(),
+    this.encryptedApiKeyRef = const Value.absent(),
+    this.supportsVision = const Value.absent(),
+    this.privacyLevel = const Value.absent(),
+    this.priority = const Value.absent(),
+    this.rateLimitPerMinute = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.lastStatus = const Value.absent(),
+    this.lastLatencyMs = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.lastCheckedAtMs = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind),
+       name = Value(name);
+  static Insertable<AiProvider> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? name,
+    Expression<String>? endpoint,
+    Expression<String>? botUsername,
+    Expression<String>? modelId,
+    Expression<String>? encryptedApiKeyRef,
+    Expression<bool>? supportsVision,
+    Expression<String>? privacyLevel,
+    Expression<int>? priority,
+    Expression<int>? rateLimitPerMinute,
+    Expression<bool>? enabled,
+    Expression<String>? lastStatus,
+    Expression<int>? lastLatencyMs,
+    Expression<String>? lastError,
+    Expression<int>? lastCheckedAtMs,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (name != null) 'name': name,
+      if (endpoint != null) 'endpoint': endpoint,
+      if (botUsername != null) 'bot_username': botUsername,
+      if (modelId != null) 'model_id': modelId,
+      if (encryptedApiKeyRef != null)
+        'encrypted_api_key_ref': encryptedApiKeyRef,
+      if (supportsVision != null) 'supports_vision': supportsVision,
+      if (privacyLevel != null) 'privacy_level': privacyLevel,
+      if (priority != null) 'priority': priority,
+      if (rateLimitPerMinute != null)
+        'rate_limit_per_minute': rateLimitPerMinute,
+      if (enabled != null) 'enabled': enabled,
+      if (lastStatus != null) 'last_status': lastStatus,
+      if (lastLatencyMs != null) 'last_latency_ms': lastLatencyMs,
+      if (lastError != null) 'last_error': lastError,
+      if (lastCheckedAtMs != null) 'last_checked_at_ms': lastCheckedAtMs,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AiProvidersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String>? name,
+    Value<String?>? endpoint,
+    Value<String?>? botUsername,
+    Value<String?>? modelId,
+    Value<String?>? encryptedApiKeyRef,
+    Value<bool>? supportsVision,
+    Value<String>? privacyLevel,
+    Value<int>? priority,
+    Value<int>? rateLimitPerMinute,
+    Value<bool>? enabled,
+    Value<String?>? lastStatus,
+    Value<int?>? lastLatencyMs,
+    Value<String?>? lastError,
+    Value<int?>? lastCheckedAtMs,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return AiProvidersCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      name: name ?? this.name,
+      endpoint: endpoint ?? this.endpoint,
+      botUsername: botUsername ?? this.botUsername,
+      modelId: modelId ?? this.modelId,
+      encryptedApiKeyRef: encryptedApiKeyRef ?? this.encryptedApiKeyRef,
+      supportsVision: supportsVision ?? this.supportsVision,
+      privacyLevel: privacyLevel ?? this.privacyLevel,
+      priority: priority ?? this.priority,
+      rateLimitPerMinute: rateLimitPerMinute ?? this.rateLimitPerMinute,
+      enabled: enabled ?? this.enabled,
+      lastStatus: lastStatus ?? this.lastStatus,
+      lastLatencyMs: lastLatencyMs ?? this.lastLatencyMs,
+      lastError: lastError ?? this.lastError,
+      lastCheckedAtMs: lastCheckedAtMs ?? this.lastCheckedAtMs,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (endpoint.present) {
+      map['endpoint'] = Variable<String>(endpoint.value);
+    }
+    if (botUsername.present) {
+      map['bot_username'] = Variable<String>(botUsername.value);
+    }
+    if (modelId.present) {
+      map['model_id'] = Variable<String>(modelId.value);
+    }
+    if (encryptedApiKeyRef.present) {
+      map['encrypted_api_key_ref'] = Variable<String>(encryptedApiKeyRef.value);
+    }
+    if (supportsVision.present) {
+      map['supports_vision'] = Variable<bool>(supportsVision.value);
+    }
+    if (privacyLevel.present) {
+      map['privacy_level'] = Variable<String>(privacyLevel.value);
+    }
+    if (priority.present) {
+      map['priority'] = Variable<int>(priority.value);
+    }
+    if (rateLimitPerMinute.present) {
+      map['rate_limit_per_minute'] = Variable<int>(rateLimitPerMinute.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (lastStatus.present) {
+      map['last_status'] = Variable<String>(lastStatus.value);
+    }
+    if (lastLatencyMs.present) {
+      map['last_latency_ms'] = Variable<int>(lastLatencyMs.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (lastCheckedAtMs.present) {
+      map['last_checked_at_ms'] = Variable<int>(lastCheckedAtMs.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiProvidersCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('endpoint: $endpoint, ')
+          ..write('botUsername: $botUsername, ')
+          ..write('modelId: $modelId, ')
+          ..write('encryptedApiKeyRef: $encryptedApiKeyRef, ')
+          ..write('supportsVision: $supportsVision, ')
+          ..write('privacyLevel: $privacyLevel, ')
+          ..write('priority: $priority, ')
+          ..write('rateLimitPerMinute: $rateLimitPerMinute, ')
+          ..write('enabled: $enabled, ')
+          ..write('lastStatus: $lastStatus, ')
+          ..write('lastLatencyMs: $lastLatencyMs, ')
+          ..write('lastError: $lastError, ')
+          ..write('lastCheckedAtMs: $lastCheckedAtMs, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AiAssetAnnotationsTable extends AiAssetAnnotations
+    with TableInfo<$AiAssetAnnotationsTable, AiAssetAnnotation> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AiAssetAnnotationsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _assetIdMeta = const VerificationMeta(
+    'assetId',
+  );
+  @override
+  late final GeneratedColumn<String> assetId = GeneratedColumn<String>(
+    'asset_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES media_assets (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _captionRuMeta = const VerificationMeta(
+    'captionRu',
+  );
+  @override
+  late final GeneratedColumn<String> captionRu = GeneratedColumn<String>(
+    'caption_ru',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _extractedTextMeta = const VerificationMeta(
+    'extractedText',
+  );
+  @override
+  late final GeneratedColumn<String> extractedText = GeneratedColumn<String>(
+    'extracted_text',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _detectedCategoryMeta = const VerificationMeta(
+    'detectedCategory',
+  );
+  @override
+  late final GeneratedColumn<String> detectedCategory = GeneratedColumn<String>(
+    'detected_category',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _structuredJsonMeta = const VerificationMeta(
+    'structuredJson',
+  );
+  @override
+  late final GeneratedColumn<String> structuredJson = GeneratedColumn<String>(
+    'structured_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _qualityScoreMeta = const VerificationMeta(
+    'qualityScore',
+  );
+  @override
+  late final GeneratedColumn<double> qualityScore = GeneratedColumn<double>(
+    'quality_score',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    assetId,
+    captionRu,
+    extractedText,
+    detectedCategory,
+    structuredJson,
+    qualityScore,
+    providerId,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ai_asset_annotations';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AiAssetAnnotation> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('asset_id')) {
+      context.handle(
+        _assetIdMeta,
+        assetId.isAcceptableOrUnknown(data['asset_id']!, _assetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_assetIdMeta);
+    }
+    if (data.containsKey('caption_ru')) {
+      context.handle(
+        _captionRuMeta,
+        captionRu.isAcceptableOrUnknown(data['caption_ru']!, _captionRuMeta),
+      );
+    }
+    if (data.containsKey('extracted_text')) {
+      context.handle(
+        _extractedTextMeta,
+        extractedText.isAcceptableOrUnknown(
+          data['extracted_text']!,
+          _extractedTextMeta,
+        ),
+      );
+    }
+    if (data.containsKey('detected_category')) {
+      context.handle(
+        _detectedCategoryMeta,
+        detectedCategory.isAcceptableOrUnknown(
+          data['detected_category']!,
+          _detectedCategoryMeta,
+        ),
+      );
+    }
+    if (data.containsKey('structured_json')) {
+      context.handle(
+        _structuredJsonMeta,
+        structuredJson.isAcceptableOrUnknown(
+          data['structured_json']!,
+          _structuredJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('quality_score')) {
+      context.handle(
+        _qualityScoreMeta,
+        qualityScore.isAcceptableOrUnknown(
+          data['quality_score']!,
+          _qualityScoreMeta,
+        ),
+      );
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AiAssetAnnotation map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AiAssetAnnotation(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      assetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_id'],
+      )!,
+      captionRu: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}caption_ru'],
+      )!,
+      extractedText: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}extracted_text'],
+      )!,
+      detectedCategory: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}detected_category'],
+      ),
+      structuredJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}structured_json'],
+      )!,
+      qualityScore: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}quality_score'],
+      ),
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      ),
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $AiAssetAnnotationsTable createAlias(String alias) {
+    return $AiAssetAnnotationsTable(attachedDatabase, alias);
+  }
+}
+
+class AiAssetAnnotation extends DataClass
+    implements Insertable<AiAssetAnnotation> {
+  final String id;
+  final String assetId;
+  final String captionRu;
+  final String extractedText;
+  final String? detectedCategory;
+  final String structuredJson;
+  final double? qualityScore;
+  final String? providerId;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const AiAssetAnnotation({
+    required this.id,
+    required this.assetId,
+    required this.captionRu,
+    required this.extractedText,
+    this.detectedCategory,
+    required this.structuredJson,
+    this.qualityScore,
+    this.providerId,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['asset_id'] = Variable<String>(assetId);
+    map['caption_ru'] = Variable<String>(captionRu);
+    map['extracted_text'] = Variable<String>(extractedText);
+    if (!nullToAbsent || detectedCategory != null) {
+      map['detected_category'] = Variable<String>(detectedCategory);
+    }
+    map['structured_json'] = Variable<String>(structuredJson);
+    if (!nullToAbsent || qualityScore != null) {
+      map['quality_score'] = Variable<double>(qualityScore);
+    }
+    if (!nullToAbsent || providerId != null) {
+      map['provider_id'] = Variable<String>(providerId);
+    }
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  AiAssetAnnotationsCompanion toCompanion(bool nullToAbsent) {
+    return AiAssetAnnotationsCompanion(
+      id: Value(id),
+      assetId: Value(assetId),
+      captionRu: Value(captionRu),
+      extractedText: Value(extractedText),
+      detectedCategory: detectedCategory == null && nullToAbsent
+          ? const Value.absent()
+          : Value(detectedCategory),
+      structuredJson: Value(structuredJson),
+      qualityScore: qualityScore == null && nullToAbsent
+          ? const Value.absent()
+          : Value(qualityScore),
+      providerId: providerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerId),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory AiAssetAnnotation.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AiAssetAnnotation(
+      id: serializer.fromJson<String>(json['id']),
+      assetId: serializer.fromJson<String>(json['assetId']),
+      captionRu: serializer.fromJson<String>(json['captionRu']),
+      extractedText: serializer.fromJson<String>(json['extractedText']),
+      detectedCategory: serializer.fromJson<String?>(json['detectedCategory']),
+      structuredJson: serializer.fromJson<String>(json['structuredJson']),
+      qualityScore: serializer.fromJson<double?>(json['qualityScore']),
+      providerId: serializer.fromJson<String?>(json['providerId']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'assetId': serializer.toJson<String>(assetId),
+      'captionRu': serializer.toJson<String>(captionRu),
+      'extractedText': serializer.toJson<String>(extractedText),
+      'detectedCategory': serializer.toJson<String?>(detectedCategory),
+      'structuredJson': serializer.toJson<String>(structuredJson),
+      'qualityScore': serializer.toJson<double?>(qualityScore),
+      'providerId': serializer.toJson<String?>(providerId),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  AiAssetAnnotation copyWith({
+    String? id,
+    String? assetId,
+    String? captionRu,
+    String? extractedText,
+    Value<String?> detectedCategory = const Value.absent(),
+    String? structuredJson,
+    Value<double?> qualityScore = const Value.absent(),
+    Value<String?> providerId = const Value.absent(),
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => AiAssetAnnotation(
+    id: id ?? this.id,
+    assetId: assetId ?? this.assetId,
+    captionRu: captionRu ?? this.captionRu,
+    extractedText: extractedText ?? this.extractedText,
+    detectedCategory: detectedCategory.present
+        ? detectedCategory.value
+        : this.detectedCategory,
+    structuredJson: structuredJson ?? this.structuredJson,
+    qualityScore: qualityScore.present ? qualityScore.value : this.qualityScore,
+    providerId: providerId.present ? providerId.value : this.providerId,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  AiAssetAnnotation copyWithCompanion(AiAssetAnnotationsCompanion data) {
+    return AiAssetAnnotation(
+      id: data.id.present ? data.id.value : this.id,
+      assetId: data.assetId.present ? data.assetId.value : this.assetId,
+      captionRu: data.captionRu.present ? data.captionRu.value : this.captionRu,
+      extractedText: data.extractedText.present
+          ? data.extractedText.value
+          : this.extractedText,
+      detectedCategory: data.detectedCategory.present
+          ? data.detectedCategory.value
+          : this.detectedCategory,
+      structuredJson: data.structuredJson.present
+          ? data.structuredJson.value
+          : this.structuredJson,
+      qualityScore: data.qualityScore.present
+          ? data.qualityScore.value
+          : this.qualityScore,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiAssetAnnotation(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('captionRu: $captionRu, ')
+          ..write('extractedText: $extractedText, ')
+          ..write('detectedCategory: $detectedCategory, ')
+          ..write('structuredJson: $structuredJson, ')
+          ..write('qualityScore: $qualityScore, ')
+          ..write('providerId: $providerId, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    assetId,
+    captionRu,
+    extractedText,
+    detectedCategory,
+    structuredJson,
+    qualityScore,
+    providerId,
+    createdAtMs,
+    updatedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AiAssetAnnotation &&
+          other.id == this.id &&
+          other.assetId == this.assetId &&
+          other.captionRu == this.captionRu &&
+          other.extractedText == this.extractedText &&
+          other.detectedCategory == this.detectedCategory &&
+          other.structuredJson == this.structuredJson &&
+          other.qualityScore == this.qualityScore &&
+          other.providerId == this.providerId &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class AiAssetAnnotationsCompanion extends UpdateCompanion<AiAssetAnnotation> {
+  final Value<String> id;
+  final Value<String> assetId;
+  final Value<String> captionRu;
+  final Value<String> extractedText;
+  final Value<String?> detectedCategory;
+  final Value<String> structuredJson;
+  final Value<double?> qualityScore;
+  final Value<String?> providerId;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const AiAssetAnnotationsCompanion({
+    this.id = const Value.absent(),
+    this.assetId = const Value.absent(),
+    this.captionRu = const Value.absent(),
+    this.extractedText = const Value.absent(),
+    this.detectedCategory = const Value.absent(),
+    this.structuredJson = const Value.absent(),
+    this.qualityScore = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AiAssetAnnotationsCompanion.insert({
+    required String id,
+    required String assetId,
+    this.captionRu = const Value.absent(),
+    this.extractedText = const Value.absent(),
+    this.detectedCategory = const Value.absent(),
+    this.structuredJson = const Value.absent(),
+    this.qualityScore = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       assetId = Value(assetId);
+  static Insertable<AiAssetAnnotation> custom({
+    Expression<String>? id,
+    Expression<String>? assetId,
+    Expression<String>? captionRu,
+    Expression<String>? extractedText,
+    Expression<String>? detectedCategory,
+    Expression<String>? structuredJson,
+    Expression<double>? qualityScore,
+    Expression<String>? providerId,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (assetId != null) 'asset_id': assetId,
+      if (captionRu != null) 'caption_ru': captionRu,
+      if (extractedText != null) 'extracted_text': extractedText,
+      if (detectedCategory != null) 'detected_category': detectedCategory,
+      if (structuredJson != null) 'structured_json': structuredJson,
+      if (qualityScore != null) 'quality_score': qualityScore,
+      if (providerId != null) 'provider_id': providerId,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AiAssetAnnotationsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? assetId,
+    Value<String>? captionRu,
+    Value<String>? extractedText,
+    Value<String?>? detectedCategory,
+    Value<String>? structuredJson,
+    Value<double?>? qualityScore,
+    Value<String?>? providerId,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return AiAssetAnnotationsCompanion(
+      id: id ?? this.id,
+      assetId: assetId ?? this.assetId,
+      captionRu: captionRu ?? this.captionRu,
+      extractedText: extractedText ?? this.extractedText,
+      detectedCategory: detectedCategory ?? this.detectedCategory,
+      structuredJson: structuredJson ?? this.structuredJson,
+      qualityScore: qualityScore ?? this.qualityScore,
+      providerId: providerId ?? this.providerId,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (assetId.present) {
+      map['asset_id'] = Variable<String>(assetId.value);
+    }
+    if (captionRu.present) {
+      map['caption_ru'] = Variable<String>(captionRu.value);
+    }
+    if (extractedText.present) {
+      map['extracted_text'] = Variable<String>(extractedText.value);
+    }
+    if (detectedCategory.present) {
+      map['detected_category'] = Variable<String>(detectedCategory.value);
+    }
+    if (structuredJson.present) {
+      map['structured_json'] = Variable<String>(structuredJson.value);
+    }
+    if (qualityScore.present) {
+      map['quality_score'] = Variable<double>(qualityScore.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiAssetAnnotationsCompanion(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('captionRu: $captionRu, ')
+          ..write('extractedText: $extractedText, ')
+          ..write('detectedCategory: $detectedCategory, ')
+          ..write('structuredJson: $structuredJson, ')
+          ..write('qualityScore: $qualityScore, ')
+          ..write('providerId: $providerId, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AiChatSessionsTable extends AiChatSessions
+    with TableInfo<$AiChatSessionsTable, AiChatSession> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AiChatSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    providerId,
+    createdAtMs,
+    updatedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ai_chat_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AiChatSession> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AiChatSession map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AiChatSession(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      ),
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $AiChatSessionsTable createAlias(String alias) {
+    return $AiChatSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class AiChatSession extends DataClass implements Insertable<AiChatSession> {
+  final String id;
+  final String title;
+  final String? providerId;
+  final int createdAtMs;
+  final int updatedAtMs;
+  const AiChatSession({
+    required this.id,
+    required this.title,
+    this.providerId,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || providerId != null) {
+      map['provider_id'] = Variable<String>(providerId);
+    }
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  AiChatSessionsCompanion toCompanion(bool nullToAbsent) {
+    return AiChatSessionsCompanion(
+      id: Value(id),
+      title: Value(title),
+      providerId: providerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerId),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory AiChatSession.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AiChatSession(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      providerId: serializer.fromJson<String?>(json['providerId']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'providerId': serializer.toJson<String?>(providerId),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  AiChatSession copyWith({
+    String? id,
+    String? title,
+    Value<String?> providerId = const Value.absent(),
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => AiChatSession(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    providerId: providerId.present ? providerId.value : this.providerId,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  AiChatSession copyWithCompanion(AiChatSessionsCompanion data) {
+    return AiChatSession(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiChatSession(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('providerId: $providerId, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, providerId, createdAtMs, updatedAtMs);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AiChatSession &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.providerId == this.providerId &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class AiChatSessionsCompanion extends UpdateCompanion<AiChatSession> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String?> providerId;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int> rowid;
+  const AiChatSessionsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AiChatSessionsCompanion.insert({
+    required String id,
+    this.title = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id);
+  static Insertable<AiChatSession> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? providerId,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (providerId != null) 'provider_id': providerId,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AiChatSessionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String?>? providerId,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int>? rowid,
+  }) {
+    return AiChatSessionsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      providerId: providerId ?? this.providerId,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiChatSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('providerId: $providerId, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AiChatMessagesTable extends AiChatMessages
+    with TableInfo<$AiChatMessagesTable, AiChatMessage> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AiChatMessagesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sessionIdMeta = const VerificationMeta(
+    'sessionId',
+  );
+  @override
+  late final GeneratedColumn<String> sessionId = GeneratedColumn<String>(
+    'session_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES ai_chat_sessions (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _roleMeta = const VerificationMeta('role');
+  @override
+  late final GeneratedColumn<String> role = GeneratedColumn<String>(
+    'role',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _latencyMsMeta = const VerificationMeta(
+    'latencyMs',
+  );
+  @override
+  late final GeneratedColumn<int> latencyMs = GeneratedColumn<int>(
+    'latency_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tokensMeta = const VerificationMeta('tokens');
+  @override
+  late final GeneratedColumn<int> tokens = GeneratedColumn<int>(
+    'tokens',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _assetIdsJsonMeta = const VerificationMeta(
+    'assetIdsJson',
+  );
+  @override
+  late final GeneratedColumn<String> assetIdsJson = GeneratedColumn<String>(
+    'asset_ids_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    sessionId,
+    role,
+    content,
+    providerId,
+    latencyMs,
+    tokens,
+    assetIdsJson,
+    createdAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ai_chat_messages';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AiChatMessage> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('session_id')) {
+      context.handle(
+        _sessionIdMeta,
+        sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sessionIdMeta);
+    }
+    if (data.containsKey('role')) {
+      context.handle(
+        _roleMeta,
+        role.isAcceptableOrUnknown(data['role']!, _roleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_roleMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    }
+    if (data.containsKey('latency_ms')) {
+      context.handle(
+        _latencyMsMeta,
+        latencyMs.isAcceptableOrUnknown(data['latency_ms']!, _latencyMsMeta),
+      );
+    }
+    if (data.containsKey('tokens')) {
+      context.handle(
+        _tokensMeta,
+        tokens.isAcceptableOrUnknown(data['tokens']!, _tokensMeta),
+      );
+    }
+    if (data.containsKey('asset_ids_json')) {
+      context.handle(
+        _assetIdsJsonMeta,
+        assetIdsJson.isAcceptableOrUnknown(
+          data['asset_ids_json']!,
+          _assetIdsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AiChatMessage map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AiChatMessage(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      sessionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}session_id'],
+      )!,
+      role: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}role'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      ),
+      latencyMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}latency_ms'],
+      ),
+      tokens: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tokens'],
+      ),
+      assetIdsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_ids_json'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $AiChatMessagesTable createAlias(String alias) {
+    return $AiChatMessagesTable(attachedDatabase, alias);
+  }
+}
+
+class AiChatMessage extends DataClass implements Insertable<AiChatMessage> {
+  final String id;
+  final String sessionId;
+  final String role;
+  final String content;
+  final String? providerId;
+  final int? latencyMs;
+  final int? tokens;
+  final String assetIdsJson;
+  final int createdAtMs;
+  const AiChatMessage({
+    required this.id,
+    required this.sessionId,
+    required this.role,
+    required this.content,
+    this.providerId,
+    this.latencyMs,
+    this.tokens,
+    required this.assetIdsJson,
+    required this.createdAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['session_id'] = Variable<String>(sessionId);
+    map['role'] = Variable<String>(role);
+    map['content'] = Variable<String>(content);
+    if (!nullToAbsent || providerId != null) {
+      map['provider_id'] = Variable<String>(providerId);
+    }
+    if (!nullToAbsent || latencyMs != null) {
+      map['latency_ms'] = Variable<int>(latencyMs);
+    }
+    if (!nullToAbsent || tokens != null) {
+      map['tokens'] = Variable<int>(tokens);
+    }
+    map['asset_ids_json'] = Variable<String>(assetIdsJson);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    return map;
+  }
+
+  AiChatMessagesCompanion toCompanion(bool nullToAbsent) {
+    return AiChatMessagesCompanion(
+      id: Value(id),
+      sessionId: Value(sessionId),
+      role: Value(role),
+      content: Value(content),
+      providerId: providerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerId),
+      latencyMs: latencyMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(latencyMs),
+      tokens: tokens == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tokens),
+      assetIdsJson: Value(assetIdsJson),
+      createdAtMs: Value(createdAtMs),
+    );
+  }
+
+  factory AiChatMessage.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AiChatMessage(
+      id: serializer.fromJson<String>(json['id']),
+      sessionId: serializer.fromJson<String>(json['sessionId']),
+      role: serializer.fromJson<String>(json['role']),
+      content: serializer.fromJson<String>(json['content']),
+      providerId: serializer.fromJson<String?>(json['providerId']),
+      latencyMs: serializer.fromJson<int?>(json['latencyMs']),
+      tokens: serializer.fromJson<int?>(json['tokens']),
+      assetIdsJson: serializer.fromJson<String>(json['assetIdsJson']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'sessionId': serializer.toJson<String>(sessionId),
+      'role': serializer.toJson<String>(role),
+      'content': serializer.toJson<String>(content),
+      'providerId': serializer.toJson<String?>(providerId),
+      'latencyMs': serializer.toJson<int?>(latencyMs),
+      'tokens': serializer.toJson<int?>(tokens),
+      'assetIdsJson': serializer.toJson<String>(assetIdsJson),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+    };
+  }
+
+  AiChatMessage copyWith({
+    String? id,
+    String? sessionId,
+    String? role,
+    String? content,
+    Value<String?> providerId = const Value.absent(),
+    Value<int?> latencyMs = const Value.absent(),
+    Value<int?> tokens = const Value.absent(),
+    String? assetIdsJson,
+    int? createdAtMs,
+  }) => AiChatMessage(
+    id: id ?? this.id,
+    sessionId: sessionId ?? this.sessionId,
+    role: role ?? this.role,
+    content: content ?? this.content,
+    providerId: providerId.present ? providerId.value : this.providerId,
+    latencyMs: latencyMs.present ? latencyMs.value : this.latencyMs,
+    tokens: tokens.present ? tokens.value : this.tokens,
+    assetIdsJson: assetIdsJson ?? this.assetIdsJson,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+  );
+  AiChatMessage copyWithCompanion(AiChatMessagesCompanion data) {
+    return AiChatMessage(
+      id: data.id.present ? data.id.value : this.id,
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
+      role: data.role.present ? data.role.value : this.role,
+      content: data.content.present ? data.content.value : this.content,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+      latencyMs: data.latencyMs.present ? data.latencyMs.value : this.latencyMs,
+      tokens: data.tokens.present ? data.tokens.value : this.tokens,
+      assetIdsJson: data.assetIdsJson.present
+          ? data.assetIdsJson.value
+          : this.assetIdsJson,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiChatMessage(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('role: $role, ')
+          ..write('content: $content, ')
+          ..write('providerId: $providerId, ')
+          ..write('latencyMs: $latencyMs, ')
+          ..write('tokens: $tokens, ')
+          ..write('assetIdsJson: $assetIdsJson, ')
+          ..write('createdAtMs: $createdAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    sessionId,
+    role,
+    content,
+    providerId,
+    latencyMs,
+    tokens,
+    assetIdsJson,
+    createdAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AiChatMessage &&
+          other.id == this.id &&
+          other.sessionId == this.sessionId &&
+          other.role == this.role &&
+          other.content == this.content &&
+          other.providerId == this.providerId &&
+          other.latencyMs == this.latencyMs &&
+          other.tokens == this.tokens &&
+          other.assetIdsJson == this.assetIdsJson &&
+          other.createdAtMs == this.createdAtMs);
+}
+
+class AiChatMessagesCompanion extends UpdateCompanion<AiChatMessage> {
+  final Value<String> id;
+  final Value<String> sessionId;
+  final Value<String> role;
+  final Value<String> content;
+  final Value<String?> providerId;
+  final Value<int?> latencyMs;
+  final Value<int?> tokens;
+  final Value<String> assetIdsJson;
+  final Value<int> createdAtMs;
+  final Value<int> rowid;
+  const AiChatMessagesCompanion({
+    this.id = const Value.absent(),
+    this.sessionId = const Value.absent(),
+    this.role = const Value.absent(),
+    this.content = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.latencyMs = const Value.absent(),
+    this.tokens = const Value.absent(),
+    this.assetIdsJson = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AiChatMessagesCompanion.insert({
+    required String id,
+    required String sessionId,
+    required String role,
+    this.content = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.latencyMs = const Value.absent(),
+    this.tokens = const Value.absent(),
+    this.assetIdsJson = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       sessionId = Value(sessionId),
+       role = Value(role);
+  static Insertable<AiChatMessage> custom({
+    Expression<String>? id,
+    Expression<String>? sessionId,
+    Expression<String>? role,
+    Expression<String>? content,
+    Expression<String>? providerId,
+    Expression<int>? latencyMs,
+    Expression<int>? tokens,
+    Expression<String>? assetIdsJson,
+    Expression<int>? createdAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (sessionId != null) 'session_id': sessionId,
+      if (role != null) 'role': role,
+      if (content != null) 'content': content,
+      if (providerId != null) 'provider_id': providerId,
+      if (latencyMs != null) 'latency_ms': latencyMs,
+      if (tokens != null) 'tokens': tokens,
+      if (assetIdsJson != null) 'asset_ids_json': assetIdsJson,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AiChatMessagesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? sessionId,
+    Value<String>? role,
+    Value<String>? content,
+    Value<String?>? providerId,
+    Value<int?>? latencyMs,
+    Value<int?>? tokens,
+    Value<String>? assetIdsJson,
+    Value<int>? createdAtMs,
+    Value<int>? rowid,
+  }) {
+    return AiChatMessagesCompanion(
+      id: id ?? this.id,
+      sessionId: sessionId ?? this.sessionId,
+      role: role ?? this.role,
+      content: content ?? this.content,
+      providerId: providerId ?? this.providerId,
+      latencyMs: latencyMs ?? this.latencyMs,
+      tokens: tokens ?? this.tokens,
+      assetIdsJson: assetIdsJson ?? this.assetIdsJson,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (sessionId.present) {
+      map['session_id'] = Variable<String>(sessionId.value);
+    }
+    if (role.present) {
+      map['role'] = Variable<String>(role.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (latencyMs.present) {
+      map['latency_ms'] = Variable<int>(latencyMs.value);
+    }
+    if (tokens.present) {
+      map['tokens'] = Variable<int>(tokens.value);
+    }
+    if (assetIdsJson.present) {
+      map['asset_ids_json'] = Variable<String>(assetIdsJson.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiChatMessagesCompanion(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('role: $role, ')
+          ..write('content: $content, ')
+          ..write('providerId: $providerId, ')
+          ..write('latencyMs: $latencyMs, ')
+          ..write('tokens: $tokens, ')
+          ..write('assetIdsJson: $assetIdsJson, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PowerSchedulesTable extends PowerSchedules
+    with TableInfo<$PowerSchedulesTable, PowerSchedule> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PowerSchedulesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _cronExpressionMeta = const VerificationMeta(
+    'cronExpression',
+  );
+  @override
+  late final GeneratedColumn<String> cronExpression = GeneratedColumn<String>(
+    'cron_expression',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _intervalMinutesMeta = const VerificationMeta(
+    'intervalMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> intervalMinutes = GeneratedColumn<int>(
+    'interval_minutes',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _oneTimeAtMsMeta = const VerificationMeta(
+    'oneTimeAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> oneTimeAtMs = GeneratedColumn<int>(
+    'one_time_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _activeDurationMinutesMeta =
+      const VerificationMeta('activeDurationMinutes');
+  @override
+  late final GeneratedColumn<int> activeDurationMinutes = GeneratedColumn<int>(
+    'active_duration_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _policyMeta = const VerificationMeta('policy');
+  @override
+  late final GeneratedColumn<String> policy = GeneratedColumn<String>(
+    'policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('SMART_SYNC_WITH_CAP'),
+  );
+  static const VerificationMeta _targetStateMeta = const VerificationMeta(
+    'targetState',
+  );
+  @override
+  late final GeneratedColumn<String> targetState = GeneratedColumn<String>(
+    'target_state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('hibernate'),
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastTriggeredAtMsMeta = const VerificationMeta(
+    'lastTriggeredAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastTriggeredAtMs = GeneratedColumn<int>(
+    'last_triggered_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    cronExpression,
+    intervalMinutes,
+    oneTimeAtMs,
+    activeDurationMinutes,
+    policy,
+    targetState,
+    enabled,
+    createdAtMs,
+    updatedAtMs,
+    lastTriggeredAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'power_schedules';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PowerSchedule> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('cron_expression')) {
+      context.handle(
+        _cronExpressionMeta,
+        cronExpression.isAcceptableOrUnknown(
+          data['cron_expression']!,
+          _cronExpressionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interval_minutes')) {
+      context.handle(
+        _intervalMinutesMeta,
+        intervalMinutes.isAcceptableOrUnknown(
+          data['interval_minutes']!,
+          _intervalMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('one_time_at_ms')) {
+      context.handle(
+        _oneTimeAtMsMeta,
+        oneTimeAtMs.isAcceptableOrUnknown(
+          data['one_time_at_ms']!,
+          _oneTimeAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('active_duration_minutes')) {
+      context.handle(
+        _activeDurationMinutesMeta,
+        activeDurationMinutes.isAcceptableOrUnknown(
+          data['active_duration_minutes']!,
+          _activeDurationMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('policy')) {
+      context.handle(
+        _policyMeta,
+        policy.isAcceptableOrUnknown(data['policy']!, _policyMeta),
+      );
+    }
+    if (data.containsKey('target_state')) {
+      context.handle(
+        _targetStateMeta,
+        targetState.isAcceptableOrUnknown(
+          data['target_state']!,
+          _targetStateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_triggered_at_ms')) {
+      context.handle(
+        _lastTriggeredAtMsMeta,
+        lastTriggeredAtMs.isAcceptableOrUnknown(
+          data['last_triggered_at_ms']!,
+          _lastTriggeredAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PowerSchedule map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PowerSchedule(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      cronExpression: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cron_expression'],
+      ),
+      intervalMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interval_minutes'],
+      ),
+      oneTimeAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}one_time_at_ms'],
+      ),
+      activeDurationMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}active_duration_minutes'],
+      )!,
+      policy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}policy'],
+      )!,
+      targetState: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_state'],
+      )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+      lastTriggeredAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_triggered_at_ms'],
+      ),
+    );
+  }
+
+  @override
+  $PowerSchedulesTable createAlias(String alias) {
+    return $PowerSchedulesTable(attachedDatabase, alias);
+  }
+}
+
+class PowerSchedule extends DataClass implements Insertable<PowerSchedule> {
+  final String id;
+  final String name;
+  final String? cronExpression;
+  final int? intervalMinutes;
+  final int? oneTimeAtMs;
+  final int activeDurationMinutes;
+  final String policy;
+  final String targetState;
+  final bool enabled;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? lastTriggeredAtMs;
+  const PowerSchedule({
+    required this.id,
+    required this.name,
+    this.cronExpression,
+    this.intervalMinutes,
+    this.oneTimeAtMs,
+    required this.activeDurationMinutes,
+    required this.policy,
+    required this.targetState,
+    required this.enabled,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.lastTriggeredAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || cronExpression != null) {
+      map['cron_expression'] = Variable<String>(cronExpression);
+    }
+    if (!nullToAbsent || intervalMinutes != null) {
+      map['interval_minutes'] = Variable<int>(intervalMinutes);
+    }
+    if (!nullToAbsent || oneTimeAtMs != null) {
+      map['one_time_at_ms'] = Variable<int>(oneTimeAtMs);
+    }
+    map['active_duration_minutes'] = Variable<int>(activeDurationMinutes);
+    map['policy'] = Variable<String>(policy);
+    map['target_state'] = Variable<String>(targetState);
+    map['enabled'] = Variable<bool>(enabled);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    if (!nullToAbsent || lastTriggeredAtMs != null) {
+      map['last_triggered_at_ms'] = Variable<int>(lastTriggeredAtMs);
+    }
+    return map;
+  }
+
+  PowerSchedulesCompanion toCompanion(bool nullToAbsent) {
+    return PowerSchedulesCompanion(
+      id: Value(id),
+      name: Value(name),
+      cronExpression: cronExpression == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cronExpression),
+      intervalMinutes: intervalMinutes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(intervalMinutes),
+      oneTimeAtMs: oneTimeAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oneTimeAtMs),
+      activeDurationMinutes: Value(activeDurationMinutes),
+      policy: Value(policy),
+      targetState: Value(targetState),
+      enabled: Value(enabled),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+      lastTriggeredAtMs: lastTriggeredAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastTriggeredAtMs),
+    );
+  }
+
+  factory PowerSchedule.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PowerSchedule(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      cronExpression: serializer.fromJson<String?>(json['cronExpression']),
+      intervalMinutes: serializer.fromJson<int?>(json['intervalMinutes']),
+      oneTimeAtMs: serializer.fromJson<int?>(json['oneTimeAtMs']),
+      activeDurationMinutes: serializer.fromJson<int>(
+        json['activeDurationMinutes'],
+      ),
+      policy: serializer.fromJson<String>(json['policy']),
+      targetState: serializer.fromJson<String>(json['targetState']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+      lastTriggeredAtMs: serializer.fromJson<int?>(json['lastTriggeredAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'cronExpression': serializer.toJson<String?>(cronExpression),
+      'intervalMinutes': serializer.toJson<int?>(intervalMinutes),
+      'oneTimeAtMs': serializer.toJson<int?>(oneTimeAtMs),
+      'activeDurationMinutes': serializer.toJson<int>(activeDurationMinutes),
+      'policy': serializer.toJson<String>(policy),
+      'targetState': serializer.toJson<String>(targetState),
+      'enabled': serializer.toJson<bool>(enabled),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+      'lastTriggeredAtMs': serializer.toJson<int?>(lastTriggeredAtMs),
+    };
+  }
+
+  PowerSchedule copyWith({
+    String? id,
+    String? name,
+    Value<String?> cronExpression = const Value.absent(),
+    Value<int?> intervalMinutes = const Value.absent(),
+    Value<int?> oneTimeAtMs = const Value.absent(),
+    int? activeDurationMinutes,
+    String? policy,
+    String? targetState,
+    bool? enabled,
+    int? createdAtMs,
+    int? updatedAtMs,
+    Value<int?> lastTriggeredAtMs = const Value.absent(),
+  }) => PowerSchedule(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    cronExpression: cronExpression.present
+        ? cronExpression.value
+        : this.cronExpression,
+    intervalMinutes: intervalMinutes.present
+        ? intervalMinutes.value
+        : this.intervalMinutes,
+    oneTimeAtMs: oneTimeAtMs.present ? oneTimeAtMs.value : this.oneTimeAtMs,
+    activeDurationMinutes: activeDurationMinutes ?? this.activeDurationMinutes,
+    policy: policy ?? this.policy,
+    targetState: targetState ?? this.targetState,
+    enabled: enabled ?? this.enabled,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    lastTriggeredAtMs: lastTriggeredAtMs.present
+        ? lastTriggeredAtMs.value
+        : this.lastTriggeredAtMs,
+  );
+  PowerSchedule copyWithCompanion(PowerSchedulesCompanion data) {
+    return PowerSchedule(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      cronExpression: data.cronExpression.present
+          ? data.cronExpression.value
+          : this.cronExpression,
+      intervalMinutes: data.intervalMinutes.present
+          ? data.intervalMinutes.value
+          : this.intervalMinutes,
+      oneTimeAtMs: data.oneTimeAtMs.present
+          ? data.oneTimeAtMs.value
+          : this.oneTimeAtMs,
+      activeDurationMinutes: data.activeDurationMinutes.present
+          ? data.activeDurationMinutes.value
+          : this.activeDurationMinutes,
+      policy: data.policy.present ? data.policy.value : this.policy,
+      targetState: data.targetState.present
+          ? data.targetState.value
+          : this.targetState,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+      lastTriggeredAtMs: data.lastTriggeredAtMs.present
+          ? data.lastTriggeredAtMs.value
+          : this.lastTriggeredAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PowerSchedule(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('cronExpression: $cronExpression, ')
+          ..write('intervalMinutes: $intervalMinutes, ')
+          ..write('oneTimeAtMs: $oneTimeAtMs, ')
+          ..write('activeDurationMinutes: $activeDurationMinutes, ')
+          ..write('policy: $policy, ')
+          ..write('targetState: $targetState, ')
+          ..write('enabled: $enabled, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('lastTriggeredAtMs: $lastTriggeredAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    cronExpression,
+    intervalMinutes,
+    oneTimeAtMs,
+    activeDurationMinutes,
+    policy,
+    targetState,
+    enabled,
+    createdAtMs,
+    updatedAtMs,
+    lastTriggeredAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PowerSchedule &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.cronExpression == this.cronExpression &&
+          other.intervalMinutes == this.intervalMinutes &&
+          other.oneTimeAtMs == this.oneTimeAtMs &&
+          other.activeDurationMinutes == this.activeDurationMinutes &&
+          other.policy == this.policy &&
+          other.targetState == this.targetState &&
+          other.enabled == this.enabled &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs &&
+          other.lastTriggeredAtMs == this.lastTriggeredAtMs);
+}
+
+class PowerSchedulesCompanion extends UpdateCompanion<PowerSchedule> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> cronExpression;
+  final Value<int?> intervalMinutes;
+  final Value<int?> oneTimeAtMs;
+  final Value<int> activeDurationMinutes;
+  final Value<String> policy;
+  final Value<String> targetState;
+  final Value<bool> enabled;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int?> lastTriggeredAtMs;
+  final Value<int> rowid;
+  const PowerSchedulesCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.cronExpression = const Value.absent(),
+    this.intervalMinutes = const Value.absent(),
+    this.oneTimeAtMs = const Value.absent(),
+    this.activeDurationMinutes = const Value.absent(),
+    this.policy = const Value.absent(),
+    this.targetState = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.lastTriggeredAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PowerSchedulesCompanion.insert({
+    required String id,
+    this.name = const Value.absent(),
+    this.cronExpression = const Value.absent(),
+    this.intervalMinutes = const Value.absent(),
+    this.oneTimeAtMs = const Value.absent(),
+    this.activeDurationMinutes = const Value.absent(),
+    this.policy = const Value.absent(),
+    this.targetState = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.lastTriggeredAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id);
+  static Insertable<PowerSchedule> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? cronExpression,
+    Expression<int>? intervalMinutes,
+    Expression<int>? oneTimeAtMs,
+    Expression<int>? activeDurationMinutes,
+    Expression<String>? policy,
+    Expression<String>? targetState,
+    Expression<bool>? enabled,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? lastTriggeredAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (cronExpression != null) 'cron_expression': cronExpression,
+      if (intervalMinutes != null) 'interval_minutes': intervalMinutes,
+      if (oneTimeAtMs != null) 'one_time_at_ms': oneTimeAtMs,
+      if (activeDurationMinutes != null)
+        'active_duration_minutes': activeDurationMinutes,
+      if (policy != null) 'policy': policy,
+      if (targetState != null) 'target_state': targetState,
+      if (enabled != null) 'enabled': enabled,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (lastTriggeredAtMs != null) 'last_triggered_at_ms': lastTriggeredAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PowerSchedulesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? cronExpression,
+    Value<int?>? intervalMinutes,
+    Value<int?>? oneTimeAtMs,
+    Value<int>? activeDurationMinutes,
+    Value<String>? policy,
+    Value<String>? targetState,
+    Value<bool>? enabled,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int?>? lastTriggeredAtMs,
+    Value<int>? rowid,
+  }) {
+    return PowerSchedulesCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      cronExpression: cronExpression ?? this.cronExpression,
+      intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+      oneTimeAtMs: oneTimeAtMs ?? this.oneTimeAtMs,
+      activeDurationMinutes:
+          activeDurationMinutes ?? this.activeDurationMinutes,
+      policy: policy ?? this.policy,
+      targetState: targetState ?? this.targetState,
+      enabled: enabled ?? this.enabled,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      lastTriggeredAtMs: lastTriggeredAtMs ?? this.lastTriggeredAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (cronExpression.present) {
+      map['cron_expression'] = Variable<String>(cronExpression.value);
+    }
+    if (intervalMinutes.present) {
+      map['interval_minutes'] = Variable<int>(intervalMinutes.value);
+    }
+    if (oneTimeAtMs.present) {
+      map['one_time_at_ms'] = Variable<int>(oneTimeAtMs.value);
+    }
+    if (activeDurationMinutes.present) {
+      map['active_duration_minutes'] = Variable<int>(
+        activeDurationMinutes.value,
+      );
+    }
+    if (policy.present) {
+      map['policy'] = Variable<String>(policy.value);
+    }
+    if (targetState.present) {
+      map['target_state'] = Variable<String>(targetState.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (lastTriggeredAtMs.present) {
+      map['last_triggered_at_ms'] = Variable<int>(lastTriggeredAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PowerSchedulesCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('cronExpression: $cronExpression, ')
+          ..write('intervalMinutes: $intervalMinutes, ')
+          ..write('oneTimeAtMs: $oneTimeAtMs, ')
+          ..write('activeDurationMinutes: $activeDurationMinutes, ')
+          ..write('policy: $policy, ')
+          ..write('targetState: $targetState, ')
+          ..write('enabled: $enabled, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('lastTriggeredAtMs: $lastTriggeredAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SyncQueueTgTable extends SyncQueueTg
+    with TableInfo<$SyncQueueTgTable, SyncQueueTgRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncQueueTgTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _assetIdMeta = const VerificationMeta(
+    'assetId',
+  );
+  @override
+  late final GeneratedColumn<String> assetId = GeneratedColumn<String>(
+    'asset_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _chunkIndexMeta = const VerificationMeta(
+    'chunkIndex',
+  );
+  @override
+  late final GeneratedColumn<int> chunkIndex = GeneratedColumn<int>(
+    'chunk_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalChunksMeta = const VerificationMeta(
+    'totalChunks',
+  );
+  @override
+  late final GeneratedColumn<int> totalChunks = GeneratedColumn<int>(
+    'total_chunks',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _topicMeta = const VerificationMeta('topic');
+  @override
+  late final GeneratedColumn<String> topic = GeneratedColumn<String>(
+    'topic',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('#inbox_media'),
+  );
+  static const VerificationMeta _directionMeta = const VerificationMeta(
+    'direction',
+  );
+  @override
+  late final GeneratedColumn<String> direction = GeneratedColumn<String>(
+    'direction',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('upload'),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('PENDING'),
+  );
+  static const VerificationMeta _retryCountMeta = const VerificationMeta(
+    'retryCount',
+  );
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+    'retry_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _payloadBlake3Meta = const VerificationMeta(
+    'payloadBlake3',
+  );
+  @override
+  late final GeneratedColumn<String> payloadBlake3 = GeneratedColumn<String>(
+    'payload_blake3',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _byteSizeMeta = const VerificationMeta(
+    'byteSize',
+  );
+  @override
+  late final GeneratedColumn<int> byteSize = GeneratedColumn<int>(
+    'byte_size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _completedAtMsMeta = const VerificationMeta(
+    'completedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> completedAtMs = GeneratedColumn<int>(
+    'completed_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    assetId,
+    chunkIndex,
+    totalChunks,
+    topic,
+    direction,
+    status,
+    retryCount,
+    lastError,
+    payloadBlake3,
+    byteSize,
+    createdAtMs,
+    updatedAtMs,
+    completedAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_queue_tg';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncQueueTgRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('asset_id')) {
+      context.handle(
+        _assetIdMeta,
+        assetId.isAcceptableOrUnknown(data['asset_id']!, _assetIdMeta),
+      );
+    }
+    if (data.containsKey('chunk_index')) {
+      context.handle(
+        _chunkIndexMeta,
+        chunkIndex.isAcceptableOrUnknown(data['chunk_index']!, _chunkIndexMeta),
+      );
+    }
+    if (data.containsKey('total_chunks')) {
+      context.handle(
+        _totalChunksMeta,
+        totalChunks.isAcceptableOrUnknown(
+          data['total_chunks']!,
+          _totalChunksMeta,
+        ),
+      );
+    }
+    if (data.containsKey('topic')) {
+      context.handle(
+        _topicMeta,
+        topic.isAcceptableOrUnknown(data['topic']!, _topicMeta),
+      );
+    }
+    if (data.containsKey('direction')) {
+      context.handle(
+        _directionMeta,
+        direction.isAcceptableOrUnknown(data['direction']!, _directionMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('retry_count')) {
+      context.handle(
+        _retryCountMeta,
+        retryCount.isAcceptableOrUnknown(data['retry_count']!, _retryCountMeta),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('payload_blake3')) {
+      context.handle(
+        _payloadBlake3Meta,
+        payloadBlake3.isAcceptableOrUnknown(
+          data['payload_blake3']!,
+          _payloadBlake3Meta,
+        ),
+      );
+    }
+    if (data.containsKey('byte_size')) {
+      context.handle(
+        _byteSizeMeta,
+        byteSize.isAcceptableOrUnknown(data['byte_size']!, _byteSizeMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('completed_at_ms')) {
+      context.handle(
+        _completedAtMsMeta,
+        completedAtMs.isAcceptableOrUnknown(
+          data['completed_at_ms']!,
+          _completedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncQueueTgRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncQueueTgRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      assetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}asset_id'],
+      ),
+      chunkIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}chunk_index'],
+      )!,
+      totalChunks: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_chunks'],
+      )!,
+      topic: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}topic'],
+      )!,
+      direction: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}direction'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      retryCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}retry_count'],
+      )!,
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      payloadBlake3: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_blake3'],
+      ),
+      byteSize: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}byte_size'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+      completedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}completed_at_ms'],
+      ),
+    );
+  }
+
+  @override
+  $SyncQueueTgTable createAlias(String alias) {
+    return $SyncQueueTgTable(attachedDatabase, alias);
+  }
+}
+
+class SyncQueueTgRow extends DataClass implements Insertable<SyncQueueTgRow> {
+  final String id;
+  final String? assetId;
+  final int chunkIndex;
+  final int totalChunks;
+  final String topic;
+  final String direction;
+  final String status;
+  final int retryCount;
+  final String? lastError;
+  final String? payloadBlake3;
+  final int byteSize;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? completedAtMs;
+  const SyncQueueTgRow({
+    required this.id,
+    this.assetId,
+    required this.chunkIndex,
+    required this.totalChunks,
+    required this.topic,
+    required this.direction,
+    required this.status,
+    required this.retryCount,
+    this.lastError,
+    this.payloadBlake3,
+    required this.byteSize,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.completedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || assetId != null) {
+      map['asset_id'] = Variable<String>(assetId);
+    }
+    map['chunk_index'] = Variable<int>(chunkIndex);
+    map['total_chunks'] = Variable<int>(totalChunks);
+    map['topic'] = Variable<String>(topic);
+    map['direction'] = Variable<String>(direction);
+    map['status'] = Variable<String>(status);
+    map['retry_count'] = Variable<int>(retryCount);
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    if (!nullToAbsent || payloadBlake3 != null) {
+      map['payload_blake3'] = Variable<String>(payloadBlake3);
+    }
+    map['byte_size'] = Variable<int>(byteSize);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    if (!nullToAbsent || completedAtMs != null) {
+      map['completed_at_ms'] = Variable<int>(completedAtMs);
+    }
+    return map;
+  }
+
+  SyncQueueTgCompanion toCompanion(bool nullToAbsent) {
+    return SyncQueueTgCompanion(
+      id: Value(id),
+      assetId: assetId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(assetId),
+      chunkIndex: Value(chunkIndex),
+      totalChunks: Value(totalChunks),
+      topic: Value(topic),
+      direction: Value(direction),
+      status: Value(status),
+      retryCount: Value(retryCount),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      payloadBlake3: payloadBlake3 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(payloadBlake3),
+      byteSize: Value(byteSize),
+      createdAtMs: Value(createdAtMs),
+      updatedAtMs: Value(updatedAtMs),
+      completedAtMs: completedAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completedAtMs),
+    );
+  }
+
+  factory SyncQueueTgRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncQueueTgRow(
+      id: serializer.fromJson<String>(json['id']),
+      assetId: serializer.fromJson<String?>(json['assetId']),
+      chunkIndex: serializer.fromJson<int>(json['chunkIndex']),
+      totalChunks: serializer.fromJson<int>(json['totalChunks']),
+      topic: serializer.fromJson<String>(json['topic']),
+      direction: serializer.fromJson<String>(json['direction']),
+      status: serializer.fromJson<String>(json['status']),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      payloadBlake3: serializer.fromJson<String?>(json['payloadBlake3']),
+      byteSize: serializer.fromJson<int>(json['byteSize']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+      completedAtMs: serializer.fromJson<int?>(json['completedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'assetId': serializer.toJson<String?>(assetId),
+      'chunkIndex': serializer.toJson<int>(chunkIndex),
+      'totalChunks': serializer.toJson<int>(totalChunks),
+      'topic': serializer.toJson<String>(topic),
+      'direction': serializer.toJson<String>(direction),
+      'status': serializer.toJson<String>(status),
+      'retryCount': serializer.toJson<int>(retryCount),
+      'lastError': serializer.toJson<String?>(lastError),
+      'payloadBlake3': serializer.toJson<String?>(payloadBlake3),
+      'byteSize': serializer.toJson<int>(byteSize),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+      'completedAtMs': serializer.toJson<int?>(completedAtMs),
+    };
+  }
+
+  SyncQueueTgRow copyWith({
+    String? id,
+    Value<String?> assetId = const Value.absent(),
+    int? chunkIndex,
+    int? totalChunks,
+    String? topic,
+    String? direction,
+    String? status,
+    int? retryCount,
+    Value<String?> lastError = const Value.absent(),
+    Value<String?> payloadBlake3 = const Value.absent(),
+    int? byteSize,
+    int? createdAtMs,
+    int? updatedAtMs,
+    Value<int?> completedAtMs = const Value.absent(),
+  }) => SyncQueueTgRow(
+    id: id ?? this.id,
+    assetId: assetId.present ? assetId.value : this.assetId,
+    chunkIndex: chunkIndex ?? this.chunkIndex,
+    totalChunks: totalChunks ?? this.totalChunks,
+    topic: topic ?? this.topic,
+    direction: direction ?? this.direction,
+    status: status ?? this.status,
+    retryCount: retryCount ?? this.retryCount,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    payloadBlake3: payloadBlake3.present
+        ? payloadBlake3.value
+        : this.payloadBlake3,
+    byteSize: byteSize ?? this.byteSize,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    completedAtMs: completedAtMs.present
+        ? completedAtMs.value
+        : this.completedAtMs,
+  );
+  SyncQueueTgRow copyWithCompanion(SyncQueueTgCompanion data) {
+    return SyncQueueTgRow(
+      id: data.id.present ? data.id.value : this.id,
+      assetId: data.assetId.present ? data.assetId.value : this.assetId,
+      chunkIndex: data.chunkIndex.present
+          ? data.chunkIndex.value
+          : this.chunkIndex,
+      totalChunks: data.totalChunks.present
+          ? data.totalChunks.value
+          : this.totalChunks,
+      topic: data.topic.present ? data.topic.value : this.topic,
+      direction: data.direction.present ? data.direction.value : this.direction,
+      status: data.status.present ? data.status.value : this.status,
+      retryCount: data.retryCount.present
+          ? data.retryCount.value
+          : this.retryCount,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      payloadBlake3: data.payloadBlake3.present
+          ? data.payloadBlake3.value
+          : this.payloadBlake3,
+      byteSize: data.byteSize.present ? data.byteSize.value : this.byteSize,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+      completedAtMs: data.completedAtMs.present
+          ? data.completedAtMs.value
+          : this.completedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncQueueTgRow(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('chunkIndex: $chunkIndex, ')
+          ..write('totalChunks: $totalChunks, ')
+          ..write('topic: $topic, ')
+          ..write('direction: $direction, ')
+          ..write('status: $status, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('lastError: $lastError, ')
+          ..write('payloadBlake3: $payloadBlake3, ')
+          ..write('byteSize: $byteSize, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('completedAtMs: $completedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    assetId,
+    chunkIndex,
+    totalChunks,
+    topic,
+    direction,
+    status,
+    retryCount,
+    lastError,
+    payloadBlake3,
+    byteSize,
+    createdAtMs,
+    updatedAtMs,
+    completedAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncQueueTgRow &&
+          other.id == this.id &&
+          other.assetId == this.assetId &&
+          other.chunkIndex == this.chunkIndex &&
+          other.totalChunks == this.totalChunks &&
+          other.topic == this.topic &&
+          other.direction == this.direction &&
+          other.status == this.status &&
+          other.retryCount == this.retryCount &&
+          other.lastError == this.lastError &&
+          other.payloadBlake3 == this.payloadBlake3 &&
+          other.byteSize == this.byteSize &&
+          other.createdAtMs == this.createdAtMs &&
+          other.updatedAtMs == this.updatedAtMs &&
+          other.completedAtMs == this.completedAtMs);
+}
+
+class SyncQueueTgCompanion extends UpdateCompanion<SyncQueueTgRow> {
+  final Value<String> id;
+  final Value<String?> assetId;
+  final Value<int> chunkIndex;
+  final Value<int> totalChunks;
+  final Value<String> topic;
+  final Value<String> direction;
+  final Value<String> status;
+  final Value<int> retryCount;
+  final Value<String?> lastError;
+  final Value<String?> payloadBlake3;
+  final Value<int> byteSize;
+  final Value<int> createdAtMs;
+  final Value<int> updatedAtMs;
+  final Value<int?> completedAtMs;
+  final Value<int> rowid;
+  const SyncQueueTgCompanion({
+    this.id = const Value.absent(),
+    this.assetId = const Value.absent(),
+    this.chunkIndex = const Value.absent(),
+    this.totalChunks = const Value.absent(),
+    this.topic = const Value.absent(),
+    this.direction = const Value.absent(),
+    this.status = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.payloadBlake3 = const Value.absent(),
+    this.byteSize = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.completedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SyncQueueTgCompanion.insert({
+    required String id,
+    this.assetId = const Value.absent(),
+    this.chunkIndex = const Value.absent(),
+    this.totalChunks = const Value.absent(),
+    this.topic = const Value.absent(),
+    this.direction = const Value.absent(),
+    this.status = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.payloadBlake3 = const Value.absent(),
+    this.byteSize = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+    this.completedAtMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id);
+  static Insertable<SyncQueueTgRow> custom({
+    Expression<String>? id,
+    Expression<String>? assetId,
+    Expression<int>? chunkIndex,
+    Expression<int>? totalChunks,
+    Expression<String>? topic,
+    Expression<String>? direction,
+    Expression<String>? status,
+    Expression<int>? retryCount,
+    Expression<String>? lastError,
+    Expression<String>? payloadBlake3,
+    Expression<int>? byteSize,
+    Expression<int>? createdAtMs,
+    Expression<int>? updatedAtMs,
+    Expression<int>? completedAtMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (assetId != null) 'asset_id': assetId,
+      if (chunkIndex != null) 'chunk_index': chunkIndex,
+      if (totalChunks != null) 'total_chunks': totalChunks,
+      if (topic != null) 'topic': topic,
+      if (direction != null) 'direction': direction,
+      if (status != null) 'status': status,
+      if (retryCount != null) 'retry_count': retryCount,
+      if (lastError != null) 'last_error': lastError,
+      if (payloadBlake3 != null) 'payload_blake3': payloadBlake3,
+      if (byteSize != null) 'byte_size': byteSize,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+      if (completedAtMs != null) 'completed_at_ms': completedAtMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SyncQueueTgCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? assetId,
+    Value<int>? chunkIndex,
+    Value<int>? totalChunks,
+    Value<String>? topic,
+    Value<String>? direction,
+    Value<String>? status,
+    Value<int>? retryCount,
+    Value<String?>? lastError,
+    Value<String?>? payloadBlake3,
+    Value<int>? byteSize,
+    Value<int>? createdAtMs,
+    Value<int>? updatedAtMs,
+    Value<int?>? completedAtMs,
+    Value<int>? rowid,
+  }) {
+    return SyncQueueTgCompanion(
+      id: id ?? this.id,
+      assetId: assetId ?? this.assetId,
+      chunkIndex: chunkIndex ?? this.chunkIndex,
+      totalChunks: totalChunks ?? this.totalChunks,
+      topic: topic ?? this.topic,
+      direction: direction ?? this.direction,
+      status: status ?? this.status,
+      retryCount: retryCount ?? this.retryCount,
+      lastError: lastError ?? this.lastError,
+      payloadBlake3: payloadBlake3 ?? this.payloadBlake3,
+      byteSize: byteSize ?? this.byteSize,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      completedAtMs: completedAtMs ?? this.completedAtMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (assetId.present) {
+      map['asset_id'] = Variable<String>(assetId.value);
+    }
+    if (chunkIndex.present) {
+      map['chunk_index'] = Variable<int>(chunkIndex.value);
+    }
+    if (totalChunks.present) {
+      map['total_chunks'] = Variable<int>(totalChunks.value);
+    }
+    if (topic.present) {
+      map['topic'] = Variable<String>(topic.value);
+    }
+    if (direction.present) {
+      map['direction'] = Variable<String>(direction.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (payloadBlake3.present) {
+      map['payload_blake3'] = Variable<String>(payloadBlake3.value);
+    }
+    if (byteSize.present) {
+      map['byte_size'] = Variable<int>(byteSize.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    if (completedAtMs.present) {
+      map['completed_at_ms'] = Variable<int>(completedAtMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncQueueTgCompanion(')
+          ..write('id: $id, ')
+          ..write('assetId: $assetId, ')
+          ..write('chunkIndex: $chunkIndex, ')
+          ..write('totalChunks: $totalChunks, ')
+          ..write('topic: $topic, ')
+          ..write('direction: $direction, ')
+          ..write('status: $status, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('lastError: $lastError, ')
+          ..write('payloadBlake3: $payloadBlake3, ')
+          ..write('byteSize: $byteSize, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('updatedAtMs: $updatedAtMs, ')
+          ..write('completedAtMs: $completedAtMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PrivacyAuditEntriesTable extends PrivacyAuditEntries
+    with TableInfo<$PrivacyAuditEntriesTable, PrivacyAuditEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PrivacyAuditEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _timestampMsMeta = const VerificationMeta(
+    'timestampMs',
+  );
+  @override
+  late final GeneratedColumn<int> timestampMs = GeneratedColumn<int>(
+    'timestamp_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+    'action',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _decisionMeta = const VerificationMeta(
+    'decision',
+  );
+  @override
+  late final GeneratedColumn<String> decision = GeneratedColumn<String>(
+    'decision',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _redactedSummaryMeta = const VerificationMeta(
+    'redactedSummary',
+  );
+  @override
+  late final GeneratedColumn<String> redactedSummary = GeneratedColumn<String>(
+    'redacted_summary',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    timestampMs,
+    action,
+    providerId,
+    decision,
+    reason,
+    redactedSummary,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'privacy_audit_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PrivacyAuditEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('timestamp_ms')) {
+      context.handle(
+        _timestampMsMeta,
+        timestampMs.isAcceptableOrUnknown(
+          data['timestamp_ms']!,
+          _timestampMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_timestampMsMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(
+        _actionMeta,
+        action.isAcceptableOrUnknown(data['action']!, _actionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_actionMeta);
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    }
+    if (data.containsKey('decision')) {
+      context.handle(
+        _decisionMeta,
+        decision.isAcceptableOrUnknown(data['decision']!, _decisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_decisionMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    }
+    if (data.containsKey('redacted_summary')) {
+      context.handle(
+        _redactedSummaryMeta,
+        redactedSummary.isAcceptableOrUnknown(
+          data['redacted_summary']!,
+          _redactedSummaryMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PrivacyAuditEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PrivacyAuditEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      timestampMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}timestamp_ms'],
+      )!,
+      action: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}action'],
+      )!,
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      ),
+      decision: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}decision'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      )!,
+      redactedSummary: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}redacted_summary'],
+      )!,
+    );
+  }
+
+  @override
+  $PrivacyAuditEntriesTable createAlias(String alias) {
+    return $PrivacyAuditEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class PrivacyAuditEntry extends DataClass
+    implements Insertable<PrivacyAuditEntry> {
+  final String id;
+  final int timestampMs;
+  final String action;
+  final String? providerId;
+  final String decision;
+  final String reason;
+  final String redactedSummary;
+  const PrivacyAuditEntry({
+    required this.id,
+    required this.timestampMs,
+    required this.action,
+    this.providerId,
+    required this.decision,
+    required this.reason,
+    required this.redactedSummary,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['timestamp_ms'] = Variable<int>(timestampMs);
+    map['action'] = Variable<String>(action);
+    if (!nullToAbsent || providerId != null) {
+      map['provider_id'] = Variable<String>(providerId);
+    }
+    map['decision'] = Variable<String>(decision);
+    map['reason'] = Variable<String>(reason);
+    map['redacted_summary'] = Variable<String>(redactedSummary);
+    return map;
+  }
+
+  PrivacyAuditEntriesCompanion toCompanion(bool nullToAbsent) {
+    return PrivacyAuditEntriesCompanion(
+      id: Value(id),
+      timestampMs: Value(timestampMs),
+      action: Value(action),
+      providerId: providerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerId),
+      decision: Value(decision),
+      reason: Value(reason),
+      redactedSummary: Value(redactedSummary),
+    );
+  }
+
+  factory PrivacyAuditEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PrivacyAuditEntry(
+      id: serializer.fromJson<String>(json['id']),
+      timestampMs: serializer.fromJson<int>(json['timestampMs']),
+      action: serializer.fromJson<String>(json['action']),
+      providerId: serializer.fromJson<String?>(json['providerId']),
+      decision: serializer.fromJson<String>(json['decision']),
+      reason: serializer.fromJson<String>(json['reason']),
+      redactedSummary: serializer.fromJson<String>(json['redactedSummary']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'timestampMs': serializer.toJson<int>(timestampMs),
+      'action': serializer.toJson<String>(action),
+      'providerId': serializer.toJson<String?>(providerId),
+      'decision': serializer.toJson<String>(decision),
+      'reason': serializer.toJson<String>(reason),
+      'redactedSummary': serializer.toJson<String>(redactedSummary),
+    };
+  }
+
+  PrivacyAuditEntry copyWith({
+    String? id,
+    int? timestampMs,
+    String? action,
+    Value<String?> providerId = const Value.absent(),
+    String? decision,
+    String? reason,
+    String? redactedSummary,
+  }) => PrivacyAuditEntry(
+    id: id ?? this.id,
+    timestampMs: timestampMs ?? this.timestampMs,
+    action: action ?? this.action,
+    providerId: providerId.present ? providerId.value : this.providerId,
+    decision: decision ?? this.decision,
+    reason: reason ?? this.reason,
+    redactedSummary: redactedSummary ?? this.redactedSummary,
+  );
+  PrivacyAuditEntry copyWithCompanion(PrivacyAuditEntriesCompanion data) {
+    return PrivacyAuditEntry(
+      id: data.id.present ? data.id.value : this.id,
+      timestampMs: data.timestampMs.present
+          ? data.timestampMs.value
+          : this.timestampMs,
+      action: data.action.present ? data.action.value : this.action,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+      decision: data.decision.present ? data.decision.value : this.decision,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      redactedSummary: data.redactedSummary.present
+          ? data.redactedSummary.value
+          : this.redactedSummary,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PrivacyAuditEntry(')
+          ..write('id: $id, ')
+          ..write('timestampMs: $timestampMs, ')
+          ..write('action: $action, ')
+          ..write('providerId: $providerId, ')
+          ..write('decision: $decision, ')
+          ..write('reason: $reason, ')
+          ..write('redactedSummary: $redactedSummary')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    timestampMs,
+    action,
+    providerId,
+    decision,
+    reason,
+    redactedSummary,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PrivacyAuditEntry &&
+          other.id == this.id &&
+          other.timestampMs == this.timestampMs &&
+          other.action == this.action &&
+          other.providerId == this.providerId &&
+          other.decision == this.decision &&
+          other.reason == this.reason &&
+          other.redactedSummary == this.redactedSummary);
+}
+
+class PrivacyAuditEntriesCompanion extends UpdateCompanion<PrivacyAuditEntry> {
+  final Value<String> id;
+  final Value<int> timestampMs;
+  final Value<String> action;
+  final Value<String?> providerId;
+  final Value<String> decision;
+  final Value<String> reason;
+  final Value<String> redactedSummary;
+  final Value<int> rowid;
+  const PrivacyAuditEntriesCompanion({
+    this.id = const Value.absent(),
+    this.timestampMs = const Value.absent(),
+    this.action = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.decision = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.redactedSummary = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PrivacyAuditEntriesCompanion.insert({
+    required String id,
+    required int timestampMs,
+    required String action,
+    this.providerId = const Value.absent(),
+    required String decision,
+    this.reason = const Value.absent(),
+    this.redactedSummary = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       timestampMs = Value(timestampMs),
+       action = Value(action),
+       decision = Value(decision);
+  static Insertable<PrivacyAuditEntry> custom({
+    Expression<String>? id,
+    Expression<int>? timestampMs,
+    Expression<String>? action,
+    Expression<String>? providerId,
+    Expression<String>? decision,
+    Expression<String>? reason,
+    Expression<String>? redactedSummary,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (timestampMs != null) 'timestamp_ms': timestampMs,
+      if (action != null) 'action': action,
+      if (providerId != null) 'provider_id': providerId,
+      if (decision != null) 'decision': decision,
+      if (reason != null) 'reason': reason,
+      if (redactedSummary != null) 'redacted_summary': redactedSummary,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PrivacyAuditEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<int>? timestampMs,
+    Value<String>? action,
+    Value<String?>? providerId,
+    Value<String>? decision,
+    Value<String>? reason,
+    Value<String>? redactedSummary,
+    Value<int>? rowid,
+  }) {
+    return PrivacyAuditEntriesCompanion(
+      id: id ?? this.id,
+      timestampMs: timestampMs ?? this.timestampMs,
+      action: action ?? this.action,
+      providerId: providerId ?? this.providerId,
+      decision: decision ?? this.decision,
+      reason: reason ?? this.reason,
+      redactedSummary: redactedSummary ?? this.redactedSummary,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (timestampMs.present) {
+      map['timestamp_ms'] = Variable<int>(timestampMs.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (decision.present) {
+      map['decision'] = Variable<String>(decision.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (redactedSummary.present) {
+      map['redacted_summary'] = Variable<String>(redactedSummary.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PrivacyAuditEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('timestampMs: $timestampMs, ')
+          ..write('action: $action, ')
+          ..write('providerId: $providerId, ')
+          ..write('decision: $decision, ')
+          ..write('reason: $reason, ')
+          ..write('redactedSummary: $redactedSummary, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -12414,6 +19627,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $ChatMessageHistoriesTable(this);
   late final $ChatGroupKeyEnvelopesTable chatGroupKeyEnvelopes =
       $ChatGroupKeyEnvelopesTable(this);
+  late final $MediaAssetsTable mediaAssets = $MediaAssetsTable(this);
+  late final $VecClipEmbeddingsTable vecClipEmbeddings =
+      $VecClipEmbeddingsTable(this);
+  late final $FaceClustersTable faceClusters = $FaceClustersTable(this);
+  late final $FaceDetectionsTable faceDetections = $FaceDetectionsTable(this);
+  late final $AiProvidersTable aiProviders = $AiProvidersTable(this);
+  late final $AiAssetAnnotationsTable aiAssetAnnotations =
+      $AiAssetAnnotationsTable(this);
+  late final $AiChatSessionsTable aiChatSessions = $AiChatSessionsTable(this);
+  late final $AiChatMessagesTable aiChatMessages = $AiChatMessagesTable(this);
+  late final $PowerSchedulesTable powerSchedules = $PowerSchedulesTable(this);
+  late final $SyncQueueTgTable syncQueueTg = $SyncQueueTgTable(this);
+  late final $PrivacyAuditEntriesTable privacyAuditEntries =
+      $PrivacyAuditEntriesTable(this);
   late final Index idxFileIndexRelCat = Index(
     'idx_file_index_rel_cat',
     'CREATE INDEX idx_file_index_rel_cat ON file_index (relative_path, category)',
@@ -12489,6 +19716,17 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     transferHistory,
     chatMessageHistories,
     chatGroupKeyEnvelopes,
+    mediaAssets,
+    vecClipEmbeddings,
+    faceClusters,
+    faceDetections,
+    aiProviders,
+    aiAssetAnnotations,
+    aiChatSessions,
+    aiChatMessages,
+    powerSchedules,
+    syncQueueTg,
+    privacyAuditEntries,
     idxFileIndexRelCat,
     idxFileIndexState,
     idxSyncLogsTimestamp,
@@ -12502,6 +19740,44 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxChatHistoryMessage,
     idxGroupKeysGroup,
   ];
+  @override
+  StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'media_assets',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('vec_clip_embeddings', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'media_assets',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('face_detections', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'face_clusters',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('face_detections', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'media_assets',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('ai_asset_annotations', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'ai_chat_sessions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('ai_chat_messages', kind: UpdateKind.delete)],
+    ),
+  ]);
 }
 
 typedef $$PairedDevicesTableCreateCompanionBuilder =
@@ -18973,6 +26249,4643 @@ typedef $$ChatGroupKeyEnvelopesTableProcessedTableManager =
       ChatGroupKeyEnvelopeRow,
       PrefetchHooks Function()
     >;
+typedef $$MediaAssetsTableCreateCompanionBuilder =
+    MediaAssetsCompanion Function({
+      required String id,
+      required String blake3,
+      Value<String> relativePath,
+      Value<String> mimeType,
+      Value<int> sizeBytes,
+      Value<int> createdAtMs,
+      Value<int> modifiedAtMs,
+      Value<String> metadataJson,
+      Value<double?> latitude,
+      Value<double?> longitude,
+      Value<int> tierLevel,
+      Value<bool> isPinned,
+      Value<bool> syncedLocalPc,
+      Value<bool> syncedVerified,
+      Value<bool> syncedTg,
+      Value<bool> isTrashed,
+      Value<String?> privacyOverride,
+      Value<String?> previewPath,
+      Value<int> lastAccessedAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$MediaAssetsTableUpdateCompanionBuilder =
+    MediaAssetsCompanion Function({
+      Value<String> id,
+      Value<String> blake3,
+      Value<String> relativePath,
+      Value<String> mimeType,
+      Value<int> sizeBytes,
+      Value<int> createdAtMs,
+      Value<int> modifiedAtMs,
+      Value<String> metadataJson,
+      Value<double?> latitude,
+      Value<double?> longitude,
+      Value<int> tierLevel,
+      Value<bool> isPinned,
+      Value<bool> syncedLocalPc,
+      Value<bool> syncedVerified,
+      Value<bool> syncedTg,
+      Value<bool> isTrashed,
+      Value<String?> privacyOverride,
+      Value<String?> previewPath,
+      Value<int> lastAccessedAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+final class $$MediaAssetsTableReferences
+    extends BaseReferences<_$AppDatabase, $MediaAssetsTable, MediaAsset> {
+  $$MediaAssetsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$VecClipEmbeddingsTable, List<VecClipEmbedding>>
+  _vecClipEmbeddingsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.vecClipEmbeddings,
+        aliasName: 'media_assets__id__vec_clip_embeddings__asset_id',
+      );
+
+  $$VecClipEmbeddingsTableProcessedTableManager get vecClipEmbeddingsRefs {
+    final manager = $$VecClipEmbeddingsTableTableManager(
+      $_db,
+      $_db.vecClipEmbeddings,
+    ).filter((f) => f.assetId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _vecClipEmbeddingsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$FaceDetectionsTable, List<FaceDetection>>
+  _faceDetectionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.faceDetections,
+    aliasName: 'media_assets__id__face_detections__asset_id',
+  );
+
+  $$FaceDetectionsTableProcessedTableManager get faceDetectionsRefs {
+    final manager = $$FaceDetectionsTableTableManager(
+      $_db,
+      $_db.faceDetections,
+    ).filter((f) => f.assetId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_faceDetectionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$AiAssetAnnotationsTable, List<AiAssetAnnotation>>
+  _aiAssetAnnotationsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.aiAssetAnnotations,
+        aliasName: 'media_assets__id__ai_asset_annotations__asset_id',
+      );
+
+  $$AiAssetAnnotationsTableProcessedTableManager get aiAssetAnnotationsRefs {
+    final manager = $$AiAssetAnnotationsTableTableManager(
+      $_db,
+      $_db.aiAssetAnnotations,
+    ).filter((f) => f.assetId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _aiAssetAnnotationsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$MediaAssetsTableFilterComposer
+    extends Composer<_$AppDatabase, $MediaAssetsTable> {
+  $$MediaAssetsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get blake3 => $composableBuilder(
+    column: $table.blake3,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get relativePath => $composableBuilder(
+    column: $table.relativePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get modifiedAtMs => $composableBuilder(
+    column: $table.modifiedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get metadataJson => $composableBuilder(
+    column: $table.metadataJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get latitude => $composableBuilder(
+    column: $table.latitude,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get longitude => $composableBuilder(
+    column: $table.longitude,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tierLevel => $composableBuilder(
+    column: $table.tierLevel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isPinned => $composableBuilder(
+    column: $table.isPinned,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get syncedLocalPc => $composableBuilder(
+    column: $table.syncedLocalPc,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get syncedVerified => $composableBuilder(
+    column: $table.syncedVerified,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get syncedTg => $composableBuilder(
+    column: $table.syncedTg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isTrashed => $composableBuilder(
+    column: $table.isTrashed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get privacyOverride => $composableBuilder(
+    column: $table.privacyOverride,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get previewPath => $composableBuilder(
+    column: $table.previewPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastAccessedAtMs => $composableBuilder(
+    column: $table.lastAccessedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> vecClipEmbeddingsRefs(
+    Expression<bool> Function($$VecClipEmbeddingsTableFilterComposer f) f,
+  ) {
+    final $$VecClipEmbeddingsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.vecClipEmbeddings,
+      getReferencedColumn: (t) => t.assetId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$VecClipEmbeddingsTableFilterComposer(
+            $db: $db,
+            $table: $db.vecClipEmbeddings,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> faceDetectionsRefs(
+    Expression<bool> Function($$FaceDetectionsTableFilterComposer f) f,
+  ) {
+    final $$FaceDetectionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.faceDetections,
+      getReferencedColumn: (t) => t.assetId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceDetectionsTableFilterComposer(
+            $db: $db,
+            $table: $db.faceDetections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> aiAssetAnnotationsRefs(
+    Expression<bool> Function($$AiAssetAnnotationsTableFilterComposer f) f,
+  ) {
+    final $$AiAssetAnnotationsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.aiAssetAnnotations,
+      getReferencedColumn: (t) => t.assetId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AiAssetAnnotationsTableFilterComposer(
+            $db: $db,
+            $table: $db.aiAssetAnnotations,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$MediaAssetsTableOrderingComposer
+    extends Composer<_$AppDatabase, $MediaAssetsTable> {
+  $$MediaAssetsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get blake3 => $composableBuilder(
+    column: $table.blake3,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get relativePath => $composableBuilder(
+    column: $table.relativePath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get modifiedAtMs => $composableBuilder(
+    column: $table.modifiedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get metadataJson => $composableBuilder(
+    column: $table.metadataJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get latitude => $composableBuilder(
+    column: $table.latitude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get longitude => $composableBuilder(
+    column: $table.longitude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tierLevel => $composableBuilder(
+    column: $table.tierLevel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isPinned => $composableBuilder(
+    column: $table.isPinned,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get syncedLocalPc => $composableBuilder(
+    column: $table.syncedLocalPc,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get syncedVerified => $composableBuilder(
+    column: $table.syncedVerified,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get syncedTg => $composableBuilder(
+    column: $table.syncedTg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isTrashed => $composableBuilder(
+    column: $table.isTrashed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get privacyOverride => $composableBuilder(
+    column: $table.privacyOverride,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get previewPath => $composableBuilder(
+    column: $table.previewPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastAccessedAtMs => $composableBuilder(
+    column: $table.lastAccessedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MediaAssetsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MediaAssetsTable> {
+  $$MediaAssetsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get blake3 =>
+      $composableBuilder(column: $table.blake3, builder: (column) => column);
+
+  GeneratedColumn<String> get relativePath => $composableBuilder(
+    column: $table.relativePath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get modifiedAtMs => $composableBuilder(
+    column: $table.modifiedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get metadataJson => $composableBuilder(
+    column: $table.metadataJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get latitude =>
+      $composableBuilder(column: $table.latitude, builder: (column) => column);
+
+  GeneratedColumn<double> get longitude =>
+      $composableBuilder(column: $table.longitude, builder: (column) => column);
+
+  GeneratedColumn<int> get tierLevel =>
+      $composableBuilder(column: $table.tierLevel, builder: (column) => column);
+
+  GeneratedColumn<bool> get isPinned =>
+      $composableBuilder(column: $table.isPinned, builder: (column) => column);
+
+  GeneratedColumn<bool> get syncedLocalPc => $composableBuilder(
+    column: $table.syncedLocalPc,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get syncedVerified => $composableBuilder(
+    column: $table.syncedVerified,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get syncedTg =>
+      $composableBuilder(column: $table.syncedTg, builder: (column) => column);
+
+  GeneratedColumn<bool> get isTrashed =>
+      $composableBuilder(column: $table.isTrashed, builder: (column) => column);
+
+  GeneratedColumn<String> get privacyOverride => $composableBuilder(
+    column: $table.privacyOverride,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get previewPath => $composableBuilder(
+    column: $table.previewPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastAccessedAtMs => $composableBuilder(
+    column: $table.lastAccessedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  Expression<T> vecClipEmbeddingsRefs<T extends Object>(
+    Expression<T> Function($$VecClipEmbeddingsTableAnnotationComposer a) f,
+  ) {
+    final $$VecClipEmbeddingsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.vecClipEmbeddings,
+          getReferencedColumn: (t) => t.assetId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$VecClipEmbeddingsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.vecClipEmbeddings,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<T> faceDetectionsRefs<T extends Object>(
+    Expression<T> Function($$FaceDetectionsTableAnnotationComposer a) f,
+  ) {
+    final $$FaceDetectionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.faceDetections,
+      getReferencedColumn: (t) => t.assetId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceDetectionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.faceDetections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> aiAssetAnnotationsRefs<T extends Object>(
+    Expression<T> Function($$AiAssetAnnotationsTableAnnotationComposer a) f,
+  ) {
+    final $$AiAssetAnnotationsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.aiAssetAnnotations,
+          getReferencedColumn: (t) => t.assetId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$AiAssetAnnotationsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.aiAssetAnnotations,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$MediaAssetsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MediaAssetsTable,
+          MediaAsset,
+          $$MediaAssetsTableFilterComposer,
+          $$MediaAssetsTableOrderingComposer,
+          $$MediaAssetsTableAnnotationComposer,
+          $$MediaAssetsTableCreateCompanionBuilder,
+          $$MediaAssetsTableUpdateCompanionBuilder,
+          (MediaAsset, $$MediaAssetsTableReferences),
+          MediaAsset,
+          PrefetchHooks Function({
+            bool vecClipEmbeddingsRefs,
+            bool faceDetectionsRefs,
+            bool aiAssetAnnotationsRefs,
+          })
+        > {
+  $$MediaAssetsTableTableManager(_$AppDatabase db, $MediaAssetsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MediaAssetsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MediaAssetsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MediaAssetsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> blake3 = const Value.absent(),
+                Value<String> relativePath = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> modifiedAtMs = const Value.absent(),
+                Value<String> metadataJson = const Value.absent(),
+                Value<double?> latitude = const Value.absent(),
+                Value<double?> longitude = const Value.absent(),
+                Value<int> tierLevel = const Value.absent(),
+                Value<bool> isPinned = const Value.absent(),
+                Value<bool> syncedLocalPc = const Value.absent(),
+                Value<bool> syncedVerified = const Value.absent(),
+                Value<bool> syncedTg = const Value.absent(),
+                Value<bool> isTrashed = const Value.absent(),
+                Value<String?> privacyOverride = const Value.absent(),
+                Value<String?> previewPath = const Value.absent(),
+                Value<int> lastAccessedAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MediaAssetsCompanion(
+                id: id,
+                blake3: blake3,
+                relativePath: relativePath,
+                mimeType: mimeType,
+                sizeBytes: sizeBytes,
+                createdAtMs: createdAtMs,
+                modifiedAtMs: modifiedAtMs,
+                metadataJson: metadataJson,
+                latitude: latitude,
+                longitude: longitude,
+                tierLevel: tierLevel,
+                isPinned: isPinned,
+                syncedLocalPc: syncedLocalPc,
+                syncedVerified: syncedVerified,
+                syncedTg: syncedTg,
+                isTrashed: isTrashed,
+                privacyOverride: privacyOverride,
+                previewPath: previewPath,
+                lastAccessedAtMs: lastAccessedAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String blake3,
+                Value<String> relativePath = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> modifiedAtMs = const Value.absent(),
+                Value<String> metadataJson = const Value.absent(),
+                Value<double?> latitude = const Value.absent(),
+                Value<double?> longitude = const Value.absent(),
+                Value<int> tierLevel = const Value.absent(),
+                Value<bool> isPinned = const Value.absent(),
+                Value<bool> syncedLocalPc = const Value.absent(),
+                Value<bool> syncedVerified = const Value.absent(),
+                Value<bool> syncedTg = const Value.absent(),
+                Value<bool> isTrashed = const Value.absent(),
+                Value<String?> privacyOverride = const Value.absent(),
+                Value<String?> previewPath = const Value.absent(),
+                Value<int> lastAccessedAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MediaAssetsCompanion.insert(
+                id: id,
+                blake3: blake3,
+                relativePath: relativePath,
+                mimeType: mimeType,
+                sizeBytes: sizeBytes,
+                createdAtMs: createdAtMs,
+                modifiedAtMs: modifiedAtMs,
+                metadataJson: metadataJson,
+                latitude: latitude,
+                longitude: longitude,
+                tierLevel: tierLevel,
+                isPinned: isPinned,
+                syncedLocalPc: syncedLocalPc,
+                syncedVerified: syncedVerified,
+                syncedTg: syncedTg,
+                isTrashed: isTrashed,
+                privacyOverride: privacyOverride,
+                previewPath: previewPath,
+                lastAccessedAtMs: lastAccessedAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MediaAssetsTable, MediaAsset>(table),
+                  $$MediaAssetsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({
+                vecClipEmbeddingsRefs = false,
+                faceDetectionsRefs = false,
+                aiAssetAnnotationsRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (vecClipEmbeddingsRefs) db.vecClipEmbeddings,
+                    if (faceDetectionsRefs) db.faceDetections,
+                    if (aiAssetAnnotationsRefs) db.aiAssetAnnotations,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (vecClipEmbeddingsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          MediaAsset,
+                          $MediaAssetsTable,
+                          VecClipEmbedding,
+                          $VecClipEmbeddingsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$MediaAssetsTableReferences
+                              ._vecClipEmbeddingsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$MediaAssetsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).vecClipEmbeddingsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'asset_id',
+                          typedResults: items,
+                        ),
+                      if (faceDetectionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          MediaAsset,
+                          $MediaAssetsTable,
+                          FaceDetection,
+                          $FaceDetectionsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$MediaAssetsTableReferences
+                              ._faceDetectionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$MediaAssetsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).faceDetectionsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'asset_id',
+                          typedResults: items,
+                        ),
+                      if (aiAssetAnnotationsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          MediaAsset,
+                          $MediaAssetsTable,
+                          AiAssetAnnotation,
+                          $AiAssetAnnotationsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$MediaAssetsTableReferences
+                              ._aiAssetAnnotationsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$MediaAssetsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).aiAssetAnnotationsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'asset_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$MediaAssetsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MediaAssetsTable,
+      MediaAsset,
+      $$MediaAssetsTableFilterComposer,
+      $$MediaAssetsTableOrderingComposer,
+      $$MediaAssetsTableAnnotationComposer,
+      $$MediaAssetsTableCreateCompanionBuilder,
+      $$MediaAssetsTableUpdateCompanionBuilder,
+      (MediaAsset, $$MediaAssetsTableReferences),
+      MediaAsset,
+      PrefetchHooks Function({
+        bool vecClipEmbeddingsRefs,
+        bool faceDetectionsRefs,
+        bool aiAssetAnnotationsRefs,
+      })
+    >;
+typedef $$VecClipEmbeddingsTableCreateCompanionBuilder =
+    VecClipEmbeddingsCompanion Function({
+      required String assetId,
+      required int dimensions,
+      Value<String> modelId,
+      required Uint8List vectorInt8,
+      Value<double> scale,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$VecClipEmbeddingsTableUpdateCompanionBuilder =
+    VecClipEmbeddingsCompanion Function({
+      Value<String> assetId,
+      Value<int> dimensions,
+      Value<String> modelId,
+      Value<Uint8List> vectorInt8,
+      Value<double> scale,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+final class $$VecClipEmbeddingsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $VecClipEmbeddingsTable,
+          VecClipEmbedding
+        > {
+  $$VecClipEmbeddingsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $MediaAssetsTable _assetIdTable(_$AppDatabase db) => db.mediaAssets
+      .createAlias('vec_clip_embeddings__asset_id__media_assets__id');
+
+  $$MediaAssetsTableProcessedTableManager get assetId {
+    final $_column = $_itemColumn<String>('asset_id')!;
+
+    final manager = $$MediaAssetsTableTableManager(
+      $_db,
+      $_db.mediaAssets,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_assetIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$VecClipEmbeddingsTableFilterComposer
+    extends Composer<_$AppDatabase, $VecClipEmbeddingsTable> {
+  $$VecClipEmbeddingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get dimensions => $composableBuilder(
+    column: $table.dimensions,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get vectorInt8 => $composableBuilder(
+    column: $table.vectorInt8,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get scale => $composableBuilder(
+    column: $table.scale,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$MediaAssetsTableFilterComposer get assetId {
+    final $$MediaAssetsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableFilterComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$VecClipEmbeddingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $VecClipEmbeddingsTable> {
+  $$VecClipEmbeddingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get dimensions => $composableBuilder(
+    column: $table.dimensions,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get vectorInt8 => $composableBuilder(
+    column: $table.vectorInt8,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get scale => $composableBuilder(
+    column: $table.scale,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$MediaAssetsTableOrderingComposer get assetId {
+    final $$MediaAssetsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableOrderingComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$VecClipEmbeddingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $VecClipEmbeddingsTable> {
+  $$VecClipEmbeddingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get dimensions => $composableBuilder(
+    column: $table.dimensions,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get modelId =>
+      $composableBuilder(column: $table.modelId, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get vectorInt8 => $composableBuilder(
+    column: $table.vectorInt8,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get scale =>
+      $composableBuilder(column: $table.scale, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  $$MediaAssetsTableAnnotationComposer get assetId {
+    final $$MediaAssetsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$VecClipEmbeddingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $VecClipEmbeddingsTable,
+          VecClipEmbedding,
+          $$VecClipEmbeddingsTableFilterComposer,
+          $$VecClipEmbeddingsTableOrderingComposer,
+          $$VecClipEmbeddingsTableAnnotationComposer,
+          $$VecClipEmbeddingsTableCreateCompanionBuilder,
+          $$VecClipEmbeddingsTableUpdateCompanionBuilder,
+          (VecClipEmbedding, $$VecClipEmbeddingsTableReferences),
+          VecClipEmbedding,
+          PrefetchHooks Function({bool assetId})
+        > {
+  $$VecClipEmbeddingsTableTableManager(
+    _$AppDatabase db,
+    $VecClipEmbeddingsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VecClipEmbeddingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$VecClipEmbeddingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$VecClipEmbeddingsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> assetId = const Value.absent(),
+                Value<int> dimensions = const Value.absent(),
+                Value<String> modelId = const Value.absent(),
+                Value<Uint8List> vectorInt8 = const Value.absent(),
+                Value<double> scale = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => VecClipEmbeddingsCompanion(
+                assetId: assetId,
+                dimensions: dimensions,
+                modelId: modelId,
+                vectorInt8: vectorInt8,
+                scale: scale,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String assetId,
+                required int dimensions,
+                Value<String> modelId = const Value.absent(),
+                required Uint8List vectorInt8,
+                Value<double> scale = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => VecClipEmbeddingsCompanion.insert(
+                assetId: assetId,
+                dimensions: dimensions,
+                modelId: modelId,
+                vectorInt8: vectorInt8,
+                scale: scale,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$VecClipEmbeddingsTable, VecClipEmbedding>(table),
+                  $$VecClipEmbeddingsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({assetId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (assetId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.assetId,
+                        referencedTable: $$VecClipEmbeddingsTableReferences
+                            ._assetIdTable(db),
+                        referencedColumn: $$VecClipEmbeddingsTableReferences
+                            ._assetIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$VecClipEmbeddingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $VecClipEmbeddingsTable,
+      VecClipEmbedding,
+      $$VecClipEmbeddingsTableFilterComposer,
+      $$VecClipEmbeddingsTableOrderingComposer,
+      $$VecClipEmbeddingsTableAnnotationComposer,
+      $$VecClipEmbeddingsTableCreateCompanionBuilder,
+      $$VecClipEmbeddingsTableUpdateCompanionBuilder,
+      (VecClipEmbedding, $$VecClipEmbeddingsTableReferences),
+      VecClipEmbedding,
+      PrefetchHooks Function({bool assetId})
+    >;
+typedef $$FaceClustersTableCreateCompanionBuilder =
+    FaceClustersCompanion Function({
+      required String id,
+      Value<String?> label,
+      Value<Uint8List?> centroid,
+      Value<int> memberCount,
+      Value<String?> representativeAssetId,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$FaceClustersTableUpdateCompanionBuilder =
+    FaceClustersCompanion Function({
+      Value<String> id,
+      Value<String?> label,
+      Value<Uint8List?> centroid,
+      Value<int> memberCount,
+      Value<String?> representativeAssetId,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+final class $$FaceClustersTableReferences
+    extends BaseReferences<_$AppDatabase, $FaceClustersTable, FaceCluster> {
+  $$FaceClustersTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$FaceDetectionsTable, List<FaceDetection>>
+  _faceDetectionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.faceDetections,
+    aliasName: 'face_clusters__id__face_detections__cluster_id',
+  );
+
+  $$FaceDetectionsTableProcessedTableManager get faceDetectionsRefs {
+    final manager = $$FaceDetectionsTableTableManager(
+      $_db,
+      $_db.faceDetections,
+    ).filter((f) => f.clusterId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_faceDetectionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$FaceClustersTableFilterComposer
+    extends Composer<_$AppDatabase, $FaceClustersTable> {
+  $$FaceClustersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get centroid => $composableBuilder(
+    column: $table.centroid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get memberCount => $composableBuilder(
+    column: $table.memberCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get representativeAssetId => $composableBuilder(
+    column: $table.representativeAssetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> faceDetectionsRefs(
+    Expression<bool> Function($$FaceDetectionsTableFilterComposer f) f,
+  ) {
+    final $$FaceDetectionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.faceDetections,
+      getReferencedColumn: (t) => t.clusterId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceDetectionsTableFilterComposer(
+            $db: $db,
+            $table: $db.faceDetections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$FaceClustersTableOrderingComposer
+    extends Composer<_$AppDatabase, $FaceClustersTable> {
+  $$FaceClustersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get centroid => $composableBuilder(
+    column: $table.centroid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get memberCount => $composableBuilder(
+    column: $table.memberCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get representativeAssetId => $composableBuilder(
+    column: $table.representativeAssetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FaceClustersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FaceClustersTable> {
+  $$FaceClustersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get centroid =>
+      $composableBuilder(column: $table.centroid, builder: (column) => column);
+
+  GeneratedColumn<int> get memberCount => $composableBuilder(
+    column: $table.memberCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get representativeAssetId => $composableBuilder(
+    column: $table.representativeAssetId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  Expression<T> faceDetectionsRefs<T extends Object>(
+    Expression<T> Function($$FaceDetectionsTableAnnotationComposer a) f,
+  ) {
+    final $$FaceDetectionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.faceDetections,
+      getReferencedColumn: (t) => t.clusterId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceDetectionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.faceDetections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$FaceClustersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FaceClustersTable,
+          FaceCluster,
+          $$FaceClustersTableFilterComposer,
+          $$FaceClustersTableOrderingComposer,
+          $$FaceClustersTableAnnotationComposer,
+          $$FaceClustersTableCreateCompanionBuilder,
+          $$FaceClustersTableUpdateCompanionBuilder,
+          (FaceCluster, $$FaceClustersTableReferences),
+          FaceCluster,
+          PrefetchHooks Function({bool faceDetectionsRefs})
+        > {
+  $$FaceClustersTableTableManager(_$AppDatabase db, $FaceClustersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FaceClustersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FaceClustersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FaceClustersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> label = const Value.absent(),
+                Value<Uint8List?> centroid = const Value.absent(),
+                Value<int> memberCount = const Value.absent(),
+                Value<String?> representativeAssetId = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FaceClustersCompanion(
+                id: id,
+                label: label,
+                centroid: centroid,
+                memberCount: memberCount,
+                representativeAssetId: representativeAssetId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> label = const Value.absent(),
+                Value<Uint8List?> centroid = const Value.absent(),
+                Value<int> memberCount = const Value.absent(),
+                Value<String?> representativeAssetId = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FaceClustersCompanion.insert(
+                id: id,
+                label: label,
+                centroid: centroid,
+                memberCount: memberCount,
+                representativeAssetId: representativeAssetId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FaceClustersTable, FaceCluster>(table),
+                  $$FaceClustersTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({faceDetectionsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (faceDetectionsRefs) db.faceDetections,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (faceDetectionsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      FaceCluster,
+                      $FaceClustersTable,
+                      FaceDetection,
+                      $FaceDetectionsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$FaceClustersTableReferences
+                          ._faceDetectionsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$FaceClustersTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).faceDetectionsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'cluster_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$FaceClustersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FaceClustersTable,
+      FaceCluster,
+      $$FaceClustersTableFilterComposer,
+      $$FaceClustersTableOrderingComposer,
+      $$FaceClustersTableAnnotationComposer,
+      $$FaceClustersTableCreateCompanionBuilder,
+      $$FaceClustersTableUpdateCompanionBuilder,
+      (FaceCluster, $$FaceClustersTableReferences),
+      FaceCluster,
+      PrefetchHooks Function({bool faceDetectionsRefs})
+    >;
+typedef $$FaceDetectionsTableCreateCompanionBuilder =
+    FaceDetectionsCompanion Function({
+      required String id,
+      required String assetId,
+      Value<String?> clusterId,
+      Value<String> bboxJson,
+      Value<double> score,
+      required Uint8List embedding,
+      Value<bool?> eyesOpen,
+      Value<int> createdAtMs,
+      Value<int> rowid,
+    });
+typedef $$FaceDetectionsTableUpdateCompanionBuilder =
+    FaceDetectionsCompanion Function({
+      Value<String> id,
+      Value<String> assetId,
+      Value<String?> clusterId,
+      Value<String> bboxJson,
+      Value<double> score,
+      Value<Uint8List> embedding,
+      Value<bool?> eyesOpen,
+      Value<int> createdAtMs,
+      Value<int> rowid,
+    });
+
+final class $$FaceDetectionsTableReferences
+    extends BaseReferences<_$AppDatabase, $FaceDetectionsTable, FaceDetection> {
+  $$FaceDetectionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $MediaAssetsTable _assetIdTable(_$AppDatabase db) =>
+      db.mediaAssets.createAlias('face_detections__asset_id__media_assets__id');
+
+  $$MediaAssetsTableProcessedTableManager get assetId {
+    final $_column = $_itemColumn<String>('asset_id')!;
+
+    final manager = $$MediaAssetsTableTableManager(
+      $_db,
+      $_db.mediaAssets,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_assetIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $FaceClustersTable _clusterIdTable(_$AppDatabase db) => db.faceClusters
+      .createAlias('face_detections__cluster_id__face_clusters__id');
+
+  $$FaceClustersTableProcessedTableManager? get clusterId {
+    final $_column = $_itemColumn<String>('cluster_id');
+    if ($_column == null) return null;
+    final manager = $$FaceClustersTableTableManager(
+      $_db,
+      $_db.faceClusters,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_clusterIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$FaceDetectionsTableFilterComposer
+    extends Composer<_$AppDatabase, $FaceDetectionsTable> {
+  $$FaceDetectionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bboxJson => $composableBuilder(
+    column: $table.bboxJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get score => $composableBuilder(
+    column: $table.score,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get embedding => $composableBuilder(
+    column: $table.embedding,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get eyesOpen => $composableBuilder(
+    column: $table.eyesOpen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$MediaAssetsTableFilterComposer get assetId {
+    final $$MediaAssetsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableFilterComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$FaceClustersTableFilterComposer get clusterId {
+    final $$FaceClustersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.clusterId,
+      referencedTable: $db.faceClusters,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceClustersTableFilterComposer(
+            $db: $db,
+            $table: $db.faceClusters,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$FaceDetectionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $FaceDetectionsTable> {
+  $$FaceDetectionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bboxJson => $composableBuilder(
+    column: $table.bboxJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get score => $composableBuilder(
+    column: $table.score,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get embedding => $composableBuilder(
+    column: $table.embedding,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get eyesOpen => $composableBuilder(
+    column: $table.eyesOpen,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$MediaAssetsTableOrderingComposer get assetId {
+    final $$MediaAssetsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableOrderingComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$FaceClustersTableOrderingComposer get clusterId {
+    final $$FaceClustersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.clusterId,
+      referencedTable: $db.faceClusters,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceClustersTableOrderingComposer(
+            $db: $db,
+            $table: $db.faceClusters,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$FaceDetectionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FaceDetectionsTable> {
+  $$FaceDetectionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get bboxJson =>
+      $composableBuilder(column: $table.bboxJson, builder: (column) => column);
+
+  GeneratedColumn<double> get score =>
+      $composableBuilder(column: $table.score, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get embedding =>
+      $composableBuilder(column: $table.embedding, builder: (column) => column);
+
+  GeneratedColumn<bool> get eyesOpen =>
+      $composableBuilder(column: $table.eyesOpen, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  $$MediaAssetsTableAnnotationComposer get assetId {
+    final $$MediaAssetsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$FaceClustersTableAnnotationComposer get clusterId {
+    final $$FaceClustersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.clusterId,
+      referencedTable: $db.faceClusters,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$FaceClustersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.faceClusters,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$FaceDetectionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FaceDetectionsTable,
+          FaceDetection,
+          $$FaceDetectionsTableFilterComposer,
+          $$FaceDetectionsTableOrderingComposer,
+          $$FaceDetectionsTableAnnotationComposer,
+          $$FaceDetectionsTableCreateCompanionBuilder,
+          $$FaceDetectionsTableUpdateCompanionBuilder,
+          (FaceDetection, $$FaceDetectionsTableReferences),
+          FaceDetection,
+          PrefetchHooks Function({bool assetId, bool clusterId})
+        > {
+  $$FaceDetectionsTableTableManager(
+    _$AppDatabase db,
+    $FaceDetectionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FaceDetectionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FaceDetectionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FaceDetectionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> assetId = const Value.absent(),
+                Value<String?> clusterId = const Value.absent(),
+                Value<String> bboxJson = const Value.absent(),
+                Value<double> score = const Value.absent(),
+                Value<Uint8List> embedding = const Value.absent(),
+                Value<bool?> eyesOpen = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FaceDetectionsCompanion(
+                id: id,
+                assetId: assetId,
+                clusterId: clusterId,
+                bboxJson: bboxJson,
+                score: score,
+                embedding: embedding,
+                eyesOpen: eyesOpen,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String assetId,
+                Value<String?> clusterId = const Value.absent(),
+                Value<String> bboxJson = const Value.absent(),
+                Value<double> score = const Value.absent(),
+                required Uint8List embedding,
+                Value<bool?> eyesOpen = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => FaceDetectionsCompanion.insert(
+                id: id,
+                assetId: assetId,
+                clusterId: clusterId,
+                bboxJson: bboxJson,
+                score: score,
+                embedding: embedding,
+                eyesOpen: eyesOpen,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FaceDetectionsTable, FaceDetection>(table),
+                  $$FaceDetectionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({assetId = false, clusterId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (assetId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.assetId,
+                        referencedTable: $$FaceDetectionsTableReferences
+                            ._assetIdTable(db),
+                        referencedColumn: $$FaceDetectionsTableReferences
+                            ._assetIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (clusterId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.clusterId,
+                        referencedTable: $$FaceDetectionsTableReferences
+                            ._clusterIdTable(db),
+                        referencedColumn: $$FaceDetectionsTableReferences
+                            ._clusterIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$FaceDetectionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FaceDetectionsTable,
+      FaceDetection,
+      $$FaceDetectionsTableFilterComposer,
+      $$FaceDetectionsTableOrderingComposer,
+      $$FaceDetectionsTableAnnotationComposer,
+      $$FaceDetectionsTableCreateCompanionBuilder,
+      $$FaceDetectionsTableUpdateCompanionBuilder,
+      (FaceDetection, $$FaceDetectionsTableReferences),
+      FaceDetection,
+      PrefetchHooks Function({bool assetId, bool clusterId})
+    >;
+typedef $$AiProvidersTableCreateCompanionBuilder =
+    AiProvidersCompanion Function({
+      required String id,
+      required String kind,
+      required String name,
+      Value<String?> endpoint,
+      Value<String?> botUsername,
+      Value<String?> modelId,
+      Value<String?> encryptedApiKeyRef,
+      Value<bool> supportsVision,
+      Value<String> privacyLevel,
+      Value<int> priority,
+      Value<int> rateLimitPerMinute,
+      Value<bool> enabled,
+      Value<String?> lastStatus,
+      Value<int?> lastLatencyMs,
+      Value<String?> lastError,
+      Value<int?> lastCheckedAtMs,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$AiProvidersTableUpdateCompanionBuilder =
+    AiProvidersCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String> name,
+      Value<String?> endpoint,
+      Value<String?> botUsername,
+      Value<String?> modelId,
+      Value<String?> encryptedApiKeyRef,
+      Value<bool> supportsVision,
+      Value<String> privacyLevel,
+      Value<int> priority,
+      Value<int> rateLimitPerMinute,
+      Value<bool> enabled,
+      Value<String?> lastStatus,
+      Value<int?> lastLatencyMs,
+      Value<String?> lastError,
+      Value<int?> lastCheckedAtMs,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+class $$AiProvidersTableFilterComposer
+    extends Composer<_$AppDatabase, $AiProvidersTable> {
+  $$AiProvidersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get endpoint => $composableBuilder(
+    column: $table.endpoint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get botUsername => $composableBuilder(
+    column: $table.botUsername,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get encryptedApiKeyRef => $composableBuilder(
+    column: $table.encryptedApiKeyRef,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get supportsVision => $composableBuilder(
+    column: $table.supportsVision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get privacyLevel => $composableBuilder(
+    column: $table.privacyLevel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get priority => $composableBuilder(
+    column: $table.priority,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rateLimitPerMinute => $composableBuilder(
+    column: $table.rateLimitPerMinute,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastStatus => $composableBuilder(
+    column: $table.lastStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastLatencyMs => $composableBuilder(
+    column: $table.lastLatencyMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastCheckedAtMs => $composableBuilder(
+    column: $table.lastCheckedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AiProvidersTableOrderingComposer
+    extends Composer<_$AppDatabase, $AiProvidersTable> {
+  $$AiProvidersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get endpoint => $composableBuilder(
+    column: $table.endpoint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get botUsername => $composableBuilder(
+    column: $table.botUsername,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get encryptedApiKeyRef => $composableBuilder(
+    column: $table.encryptedApiKeyRef,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get supportsVision => $composableBuilder(
+    column: $table.supportsVision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get privacyLevel => $composableBuilder(
+    column: $table.privacyLevel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get priority => $composableBuilder(
+    column: $table.priority,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rateLimitPerMinute => $composableBuilder(
+    column: $table.rateLimitPerMinute,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastStatus => $composableBuilder(
+    column: $table.lastStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastLatencyMs => $composableBuilder(
+    column: $table.lastLatencyMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastCheckedAtMs => $composableBuilder(
+    column: $table.lastCheckedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AiProvidersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AiProvidersTable> {
+  $$AiProvidersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get endpoint =>
+      $composableBuilder(column: $table.endpoint, builder: (column) => column);
+
+  GeneratedColumn<String> get botUsername => $composableBuilder(
+    column: $table.botUsername,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get modelId =>
+      $composableBuilder(column: $table.modelId, builder: (column) => column);
+
+  GeneratedColumn<String> get encryptedApiKeyRef => $composableBuilder(
+    column: $table.encryptedApiKeyRef,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get supportsVision => $composableBuilder(
+    column: $table.supportsVision,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get privacyLevel => $composableBuilder(
+    column: $table.privacyLevel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get priority =>
+      $composableBuilder(column: $table.priority, builder: (column) => column);
+
+  GeneratedColumn<int> get rateLimitPerMinute => $composableBuilder(
+    column: $table.rateLimitPerMinute,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<String> get lastStatus => $composableBuilder(
+    column: $table.lastStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastLatencyMs => $composableBuilder(
+    column: $table.lastLatencyMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<int> get lastCheckedAtMs => $composableBuilder(
+    column: $table.lastCheckedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$AiProvidersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AiProvidersTable,
+          AiProvider,
+          $$AiProvidersTableFilterComposer,
+          $$AiProvidersTableOrderingComposer,
+          $$AiProvidersTableAnnotationComposer,
+          $$AiProvidersTableCreateCompanionBuilder,
+          $$AiProvidersTableUpdateCompanionBuilder,
+          (
+            AiProvider,
+            BaseReferences<_$AppDatabase, $AiProvidersTable, AiProvider>,
+          ),
+          AiProvider,
+          PrefetchHooks Function()
+        > {
+  $$AiProvidersTableTableManager(_$AppDatabase db, $AiProvidersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AiProvidersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AiProvidersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AiProvidersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> endpoint = const Value.absent(),
+                Value<String?> botUsername = const Value.absent(),
+                Value<String?> modelId = const Value.absent(),
+                Value<String?> encryptedApiKeyRef = const Value.absent(),
+                Value<bool> supportsVision = const Value.absent(),
+                Value<String> privacyLevel = const Value.absent(),
+                Value<int> priority = const Value.absent(),
+                Value<int> rateLimitPerMinute = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<String?> lastStatus = const Value.absent(),
+                Value<int?> lastLatencyMs = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<int?> lastCheckedAtMs = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiProvidersCompanion(
+                id: id,
+                kind: kind,
+                name: name,
+                endpoint: endpoint,
+                botUsername: botUsername,
+                modelId: modelId,
+                encryptedApiKeyRef: encryptedApiKeyRef,
+                supportsVision: supportsVision,
+                privacyLevel: privacyLevel,
+                priority: priority,
+                rateLimitPerMinute: rateLimitPerMinute,
+                enabled: enabled,
+                lastStatus: lastStatus,
+                lastLatencyMs: lastLatencyMs,
+                lastError: lastError,
+                lastCheckedAtMs: lastCheckedAtMs,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String kind,
+                required String name,
+                Value<String?> endpoint = const Value.absent(),
+                Value<String?> botUsername = const Value.absent(),
+                Value<String?> modelId = const Value.absent(),
+                Value<String?> encryptedApiKeyRef = const Value.absent(),
+                Value<bool> supportsVision = const Value.absent(),
+                Value<String> privacyLevel = const Value.absent(),
+                Value<int> priority = const Value.absent(),
+                Value<int> rateLimitPerMinute = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<String?> lastStatus = const Value.absent(),
+                Value<int?> lastLatencyMs = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<int?> lastCheckedAtMs = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiProvidersCompanion.insert(
+                id: id,
+                kind: kind,
+                name: name,
+                endpoint: endpoint,
+                botUsername: botUsername,
+                modelId: modelId,
+                encryptedApiKeyRef: encryptedApiKeyRef,
+                supportsVision: supportsVision,
+                privacyLevel: privacyLevel,
+                priority: priority,
+                rateLimitPerMinute: rateLimitPerMinute,
+                enabled: enabled,
+                lastStatus: lastStatus,
+                lastLatencyMs: lastLatencyMs,
+                lastError: lastError,
+                lastCheckedAtMs: lastCheckedAtMs,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AiProvidersTable, AiProvider>(table),
+                  BaseReferences<_$AppDatabase, $AiProvidersTable, AiProvider>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AiProvidersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AiProvidersTable,
+      AiProvider,
+      $$AiProvidersTableFilterComposer,
+      $$AiProvidersTableOrderingComposer,
+      $$AiProvidersTableAnnotationComposer,
+      $$AiProvidersTableCreateCompanionBuilder,
+      $$AiProvidersTableUpdateCompanionBuilder,
+      (
+        AiProvider,
+        BaseReferences<_$AppDatabase, $AiProvidersTable, AiProvider>,
+      ),
+      AiProvider,
+      PrefetchHooks Function()
+    >;
+typedef $$AiAssetAnnotationsTableCreateCompanionBuilder =
+    AiAssetAnnotationsCompanion Function({
+      required String id,
+      required String assetId,
+      Value<String> captionRu,
+      Value<String> extractedText,
+      Value<String?> detectedCategory,
+      Value<String> structuredJson,
+      Value<double?> qualityScore,
+      Value<String?> providerId,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$AiAssetAnnotationsTableUpdateCompanionBuilder =
+    AiAssetAnnotationsCompanion Function({
+      Value<String> id,
+      Value<String> assetId,
+      Value<String> captionRu,
+      Value<String> extractedText,
+      Value<String?> detectedCategory,
+      Value<String> structuredJson,
+      Value<double?> qualityScore,
+      Value<String?> providerId,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+final class $$AiAssetAnnotationsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $AiAssetAnnotationsTable,
+          AiAssetAnnotation
+        > {
+  $$AiAssetAnnotationsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $MediaAssetsTable _assetIdTable(_$AppDatabase db) => db.mediaAssets
+      .createAlias('ai_asset_annotations__asset_id__media_assets__id');
+
+  $$MediaAssetsTableProcessedTableManager get assetId {
+    final $_column = $_itemColumn<String>('asset_id')!;
+
+    final manager = $$MediaAssetsTableTableManager(
+      $_db,
+      $_db.mediaAssets,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_assetIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$AiAssetAnnotationsTableFilterComposer
+    extends Composer<_$AppDatabase, $AiAssetAnnotationsTable> {
+  $$AiAssetAnnotationsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get captionRu => $composableBuilder(
+    column: $table.captionRu,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get extractedText => $composableBuilder(
+    column: $table.extractedText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get detectedCategory => $composableBuilder(
+    column: $table.detectedCategory,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get structuredJson => $composableBuilder(
+    column: $table.structuredJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get qualityScore => $composableBuilder(
+    column: $table.qualityScore,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$MediaAssetsTableFilterComposer get assetId {
+    final $$MediaAssetsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableFilterComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AiAssetAnnotationsTableOrderingComposer
+    extends Composer<_$AppDatabase, $AiAssetAnnotationsTable> {
+  $$AiAssetAnnotationsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get captionRu => $composableBuilder(
+    column: $table.captionRu,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get extractedText => $composableBuilder(
+    column: $table.extractedText,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get detectedCategory => $composableBuilder(
+    column: $table.detectedCategory,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get structuredJson => $composableBuilder(
+    column: $table.structuredJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get qualityScore => $composableBuilder(
+    column: $table.qualityScore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$MediaAssetsTableOrderingComposer get assetId {
+    final $$MediaAssetsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableOrderingComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AiAssetAnnotationsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AiAssetAnnotationsTable> {
+  $$AiAssetAnnotationsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get captionRu =>
+      $composableBuilder(column: $table.captionRu, builder: (column) => column);
+
+  GeneratedColumn<String> get extractedText => $composableBuilder(
+    column: $table.extractedText,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get detectedCategory => $composableBuilder(
+    column: $table.detectedCategory,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get structuredJson => $composableBuilder(
+    column: $table.structuredJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get qualityScore => $composableBuilder(
+    column: $table.qualityScore,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  $$MediaAssetsTableAnnotationComposer get assetId {
+    final $$MediaAssetsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.assetId,
+      referencedTable: $db.mediaAssets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$MediaAssetsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.mediaAssets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AiAssetAnnotationsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AiAssetAnnotationsTable,
+          AiAssetAnnotation,
+          $$AiAssetAnnotationsTableFilterComposer,
+          $$AiAssetAnnotationsTableOrderingComposer,
+          $$AiAssetAnnotationsTableAnnotationComposer,
+          $$AiAssetAnnotationsTableCreateCompanionBuilder,
+          $$AiAssetAnnotationsTableUpdateCompanionBuilder,
+          (AiAssetAnnotation, $$AiAssetAnnotationsTableReferences),
+          AiAssetAnnotation,
+          PrefetchHooks Function({bool assetId})
+        > {
+  $$AiAssetAnnotationsTableTableManager(
+    _$AppDatabase db,
+    $AiAssetAnnotationsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AiAssetAnnotationsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AiAssetAnnotationsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AiAssetAnnotationsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> assetId = const Value.absent(),
+                Value<String> captionRu = const Value.absent(),
+                Value<String> extractedText = const Value.absent(),
+                Value<String?> detectedCategory = const Value.absent(),
+                Value<String> structuredJson = const Value.absent(),
+                Value<double?> qualityScore = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiAssetAnnotationsCompanion(
+                id: id,
+                assetId: assetId,
+                captionRu: captionRu,
+                extractedText: extractedText,
+                detectedCategory: detectedCategory,
+                structuredJson: structuredJson,
+                qualityScore: qualityScore,
+                providerId: providerId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String assetId,
+                Value<String> captionRu = const Value.absent(),
+                Value<String> extractedText = const Value.absent(),
+                Value<String?> detectedCategory = const Value.absent(),
+                Value<String> structuredJson = const Value.absent(),
+                Value<double?> qualityScore = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiAssetAnnotationsCompanion.insert(
+                id: id,
+                assetId: assetId,
+                captionRu: captionRu,
+                extractedText: extractedText,
+                detectedCategory: detectedCategory,
+                structuredJson: structuredJson,
+                qualityScore: qualityScore,
+                providerId: providerId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AiAssetAnnotationsTable, AiAssetAnnotation>(
+                    table,
+                  ),
+                  $$AiAssetAnnotationsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({assetId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (assetId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.assetId,
+                        referencedTable: $$AiAssetAnnotationsTableReferences
+                            ._assetIdTable(db),
+                        referencedColumn: $$AiAssetAnnotationsTableReferences
+                            ._assetIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$AiAssetAnnotationsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AiAssetAnnotationsTable,
+      AiAssetAnnotation,
+      $$AiAssetAnnotationsTableFilterComposer,
+      $$AiAssetAnnotationsTableOrderingComposer,
+      $$AiAssetAnnotationsTableAnnotationComposer,
+      $$AiAssetAnnotationsTableCreateCompanionBuilder,
+      $$AiAssetAnnotationsTableUpdateCompanionBuilder,
+      (AiAssetAnnotation, $$AiAssetAnnotationsTableReferences),
+      AiAssetAnnotation,
+      PrefetchHooks Function({bool assetId})
+    >;
+typedef $$AiChatSessionsTableCreateCompanionBuilder =
+    AiChatSessionsCompanion Function({
+      required String id,
+      Value<String> title,
+      Value<String?> providerId,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+typedef $$AiChatSessionsTableUpdateCompanionBuilder =
+    AiChatSessionsCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String?> providerId,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int> rowid,
+    });
+
+final class $$AiChatSessionsTableReferences
+    extends BaseReferences<_$AppDatabase, $AiChatSessionsTable, AiChatSession> {
+  $$AiChatSessionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<$AiChatMessagesTable, List<AiChatMessage>>
+  _aiChatMessagesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.aiChatMessages,
+    aliasName: 'ai_chat_sessions__id__ai_chat_messages__session_id',
+  );
+
+  $$AiChatMessagesTableProcessedTableManager get aiChatMessagesRefs {
+    final manager = $$AiChatMessagesTableTableManager(
+      $_db,
+      $_db.aiChatMessages,
+    ).filter((f) => f.sessionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_aiChatMessagesRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$AiChatSessionsTableFilterComposer
+    extends Composer<_$AppDatabase, $AiChatSessionsTable> {
+  $$AiChatSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> aiChatMessagesRefs(
+    Expression<bool> Function($$AiChatMessagesTableFilterComposer f) f,
+  ) {
+    final $$AiChatMessagesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.aiChatMessages,
+      getReferencedColumn: (t) => t.sessionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AiChatMessagesTableFilterComposer(
+            $db: $db,
+            $table: $db.aiChatMessages,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$AiChatSessionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $AiChatSessionsTable> {
+  $$AiChatSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AiChatSessionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AiChatSessionsTable> {
+  $$AiChatSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  Expression<T> aiChatMessagesRefs<T extends Object>(
+    Expression<T> Function($$AiChatMessagesTableAnnotationComposer a) f,
+  ) {
+    final $$AiChatMessagesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.aiChatMessages,
+      getReferencedColumn: (t) => t.sessionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AiChatMessagesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.aiChatMessages,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$AiChatSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AiChatSessionsTable,
+          AiChatSession,
+          $$AiChatSessionsTableFilterComposer,
+          $$AiChatSessionsTableOrderingComposer,
+          $$AiChatSessionsTableAnnotationComposer,
+          $$AiChatSessionsTableCreateCompanionBuilder,
+          $$AiChatSessionsTableUpdateCompanionBuilder,
+          (AiChatSession, $$AiChatSessionsTableReferences),
+          AiChatSession,
+          PrefetchHooks Function({bool aiChatMessagesRefs})
+        > {
+  $$AiChatSessionsTableTableManager(
+    _$AppDatabase db,
+    $AiChatSessionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AiChatSessionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AiChatSessionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AiChatSessionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiChatSessionsCompanion(
+                id: id,
+                title: title,
+                providerId: providerId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> title = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiChatSessionsCompanion.insert(
+                id: id,
+                title: title,
+                providerId: providerId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AiChatSessionsTable, AiChatSession>(table),
+                  $$AiChatSessionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({aiChatMessagesRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (aiChatMessagesRefs) db.aiChatMessages,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (aiChatMessagesRefs)
+                    await $_getPrefetchedDataByColumns<
+                      AiChatSession,
+                      $AiChatSessionsTable,
+                      AiChatMessage,
+                      $AiChatMessagesTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$AiChatSessionsTableReferences
+                          ._aiChatMessagesRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$AiChatSessionsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).aiChatMessagesRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'session_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$AiChatSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AiChatSessionsTable,
+      AiChatSession,
+      $$AiChatSessionsTableFilterComposer,
+      $$AiChatSessionsTableOrderingComposer,
+      $$AiChatSessionsTableAnnotationComposer,
+      $$AiChatSessionsTableCreateCompanionBuilder,
+      $$AiChatSessionsTableUpdateCompanionBuilder,
+      (AiChatSession, $$AiChatSessionsTableReferences),
+      AiChatSession,
+      PrefetchHooks Function({bool aiChatMessagesRefs})
+    >;
+typedef $$AiChatMessagesTableCreateCompanionBuilder =
+    AiChatMessagesCompanion Function({
+      required String id,
+      required String sessionId,
+      required String role,
+      Value<String> content,
+      Value<String?> providerId,
+      Value<int?> latencyMs,
+      Value<int?> tokens,
+      Value<String> assetIdsJson,
+      Value<int> createdAtMs,
+      Value<int> rowid,
+    });
+typedef $$AiChatMessagesTableUpdateCompanionBuilder =
+    AiChatMessagesCompanion Function({
+      Value<String> id,
+      Value<String> sessionId,
+      Value<String> role,
+      Value<String> content,
+      Value<String?> providerId,
+      Value<int?> latencyMs,
+      Value<int?> tokens,
+      Value<String> assetIdsJson,
+      Value<int> createdAtMs,
+      Value<int> rowid,
+    });
+
+final class $$AiChatMessagesTableReferences
+    extends BaseReferences<_$AppDatabase, $AiChatMessagesTable, AiChatMessage> {
+  $$AiChatMessagesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $AiChatSessionsTable _sessionIdTable(_$AppDatabase db) => db
+      .aiChatSessions
+      .createAlias('ai_chat_messages__session_id__ai_chat_sessions__id');
+
+  $$AiChatSessionsTableProcessedTableManager get sessionId {
+    final $_column = $_itemColumn<String>('session_id')!;
+
+    final manager = $$AiChatSessionsTableTableManager(
+      $_db,
+      $_db.aiChatSessions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sessionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$AiChatMessagesTableFilterComposer
+    extends Composer<_$AppDatabase, $AiChatMessagesTable> {
+  $$AiChatMessagesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get latencyMs => $composableBuilder(
+    column: $table.latencyMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tokens => $composableBuilder(
+    column: $table.tokens,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get assetIdsJson => $composableBuilder(
+    column: $table.assetIdsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$AiChatSessionsTableFilterComposer get sessionId {
+    final $$AiChatSessionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.aiChatSessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AiChatSessionsTableFilterComposer(
+            $db: $db,
+            $table: $db.aiChatSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AiChatMessagesTableOrderingComposer
+    extends Composer<_$AppDatabase, $AiChatMessagesTable> {
+  $$AiChatMessagesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get latencyMs => $composableBuilder(
+    column: $table.latencyMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tokens => $composableBuilder(
+    column: $table.tokens,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get assetIdsJson => $composableBuilder(
+    column: $table.assetIdsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$AiChatSessionsTableOrderingComposer get sessionId {
+    final $$AiChatSessionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.aiChatSessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AiChatSessionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.aiChatSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AiChatMessagesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AiChatMessagesTable> {
+  $$AiChatMessagesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get role =>
+      $composableBuilder(column: $table.role, builder: (column) => column);
+
+  GeneratedColumn<String> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get latencyMs =>
+      $composableBuilder(column: $table.latencyMs, builder: (column) => column);
+
+  GeneratedColumn<int> get tokens =>
+      $composableBuilder(column: $table.tokens, builder: (column) => column);
+
+  GeneratedColumn<String> get assetIdsJson => $composableBuilder(
+    column: $table.assetIdsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  $$AiChatSessionsTableAnnotationComposer get sessionId {
+    final $$AiChatSessionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.aiChatSessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AiChatSessionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.aiChatSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$AiChatMessagesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AiChatMessagesTable,
+          AiChatMessage,
+          $$AiChatMessagesTableFilterComposer,
+          $$AiChatMessagesTableOrderingComposer,
+          $$AiChatMessagesTableAnnotationComposer,
+          $$AiChatMessagesTableCreateCompanionBuilder,
+          $$AiChatMessagesTableUpdateCompanionBuilder,
+          (AiChatMessage, $$AiChatMessagesTableReferences),
+          AiChatMessage,
+          PrefetchHooks Function({bool sessionId})
+        > {
+  $$AiChatMessagesTableTableManager(
+    _$AppDatabase db,
+    $AiChatMessagesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AiChatMessagesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AiChatMessagesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AiChatMessagesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> sessionId = const Value.absent(),
+                Value<String> role = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int?> latencyMs = const Value.absent(),
+                Value<int?> tokens = const Value.absent(),
+                Value<String> assetIdsJson = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiChatMessagesCompanion(
+                id: id,
+                sessionId: sessionId,
+                role: role,
+                content: content,
+                providerId: providerId,
+                latencyMs: latencyMs,
+                tokens: tokens,
+                assetIdsJson: assetIdsJson,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String sessionId,
+                required String role,
+                Value<String> content = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int?> latencyMs = const Value.absent(),
+                Value<int?> tokens = const Value.absent(),
+                Value<String> assetIdsJson = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiChatMessagesCompanion.insert(
+                id: id,
+                sessionId: sessionId,
+                role: role,
+                content: content,
+                providerId: providerId,
+                latencyMs: latencyMs,
+                tokens: tokens,
+                assetIdsJson: assetIdsJson,
+                createdAtMs: createdAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AiChatMessagesTable, AiChatMessage>(table),
+                  $$AiChatMessagesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sessionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sessionId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.sessionId,
+                        referencedTable: $$AiChatMessagesTableReferences
+                            ._sessionIdTable(db),
+                        referencedColumn: $$AiChatMessagesTableReferences
+                            ._sessionIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$AiChatMessagesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AiChatMessagesTable,
+      AiChatMessage,
+      $$AiChatMessagesTableFilterComposer,
+      $$AiChatMessagesTableOrderingComposer,
+      $$AiChatMessagesTableAnnotationComposer,
+      $$AiChatMessagesTableCreateCompanionBuilder,
+      $$AiChatMessagesTableUpdateCompanionBuilder,
+      (AiChatMessage, $$AiChatMessagesTableReferences),
+      AiChatMessage,
+      PrefetchHooks Function({bool sessionId})
+    >;
+typedef $$PowerSchedulesTableCreateCompanionBuilder =
+    PowerSchedulesCompanion Function({
+      required String id,
+      Value<String> name,
+      Value<String?> cronExpression,
+      Value<int?> intervalMinutes,
+      Value<int?> oneTimeAtMs,
+      Value<int> activeDurationMinutes,
+      Value<String> policy,
+      Value<String> targetState,
+      Value<bool> enabled,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int?> lastTriggeredAtMs,
+      Value<int> rowid,
+    });
+typedef $$PowerSchedulesTableUpdateCompanionBuilder =
+    PowerSchedulesCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String?> cronExpression,
+      Value<int?> intervalMinutes,
+      Value<int?> oneTimeAtMs,
+      Value<int> activeDurationMinutes,
+      Value<String> policy,
+      Value<String> targetState,
+      Value<bool> enabled,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int?> lastTriggeredAtMs,
+      Value<int> rowid,
+    });
+
+class $$PowerSchedulesTableFilterComposer
+    extends Composer<_$AppDatabase, $PowerSchedulesTable> {
+  $$PowerSchedulesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cronExpression => $composableBuilder(
+    column: $table.cronExpression,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get oneTimeAtMs => $composableBuilder(
+    column: $table.oneTimeAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get activeDurationMinutes => $composableBuilder(
+    column: $table.activeDurationMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get policy => $composableBuilder(
+    column: $table.policy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetState => $composableBuilder(
+    column: $table.targetState,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastTriggeredAtMs => $composableBuilder(
+    column: $table.lastTriggeredAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PowerSchedulesTableOrderingComposer
+    extends Composer<_$AppDatabase, $PowerSchedulesTable> {
+  $$PowerSchedulesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cronExpression => $composableBuilder(
+    column: $table.cronExpression,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get oneTimeAtMs => $composableBuilder(
+    column: $table.oneTimeAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get activeDurationMinutes => $composableBuilder(
+    column: $table.activeDurationMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get policy => $composableBuilder(
+    column: $table.policy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetState => $composableBuilder(
+    column: $table.targetState,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastTriggeredAtMs => $composableBuilder(
+    column: $table.lastTriggeredAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PowerSchedulesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PowerSchedulesTable> {
+  $$PowerSchedulesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get cronExpression => $composableBuilder(
+    column: $table.cronExpression,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get oneTimeAtMs => $composableBuilder(
+    column: $table.oneTimeAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get activeDurationMinutes => $composableBuilder(
+    column: $table.activeDurationMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get policy =>
+      $composableBuilder(column: $table.policy, builder: (column) => column);
+
+  GeneratedColumn<String> get targetState => $composableBuilder(
+    column: $table.targetState,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastTriggeredAtMs => $composableBuilder(
+    column: $table.lastTriggeredAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$PowerSchedulesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PowerSchedulesTable,
+          PowerSchedule,
+          $$PowerSchedulesTableFilterComposer,
+          $$PowerSchedulesTableOrderingComposer,
+          $$PowerSchedulesTableAnnotationComposer,
+          $$PowerSchedulesTableCreateCompanionBuilder,
+          $$PowerSchedulesTableUpdateCompanionBuilder,
+          (
+            PowerSchedule,
+            BaseReferences<_$AppDatabase, $PowerSchedulesTable, PowerSchedule>,
+          ),
+          PowerSchedule,
+          PrefetchHooks Function()
+        > {
+  $$PowerSchedulesTableTableManager(
+    _$AppDatabase db,
+    $PowerSchedulesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PowerSchedulesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PowerSchedulesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PowerSchedulesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> cronExpression = const Value.absent(),
+                Value<int?> intervalMinutes = const Value.absent(),
+                Value<int?> oneTimeAtMs = const Value.absent(),
+                Value<int> activeDurationMinutes = const Value.absent(),
+                Value<String> policy = const Value.absent(),
+                Value<String> targetState = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int?> lastTriggeredAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PowerSchedulesCompanion(
+                id: id,
+                name: name,
+                cronExpression: cronExpression,
+                intervalMinutes: intervalMinutes,
+                oneTimeAtMs: oneTimeAtMs,
+                activeDurationMinutes: activeDurationMinutes,
+                policy: policy,
+                targetState: targetState,
+                enabled: enabled,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                lastTriggeredAtMs: lastTriggeredAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> name = const Value.absent(),
+                Value<String?> cronExpression = const Value.absent(),
+                Value<int?> intervalMinutes = const Value.absent(),
+                Value<int?> oneTimeAtMs = const Value.absent(),
+                Value<int> activeDurationMinutes = const Value.absent(),
+                Value<String> policy = const Value.absent(),
+                Value<String> targetState = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int?> lastTriggeredAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PowerSchedulesCompanion.insert(
+                id: id,
+                name: name,
+                cronExpression: cronExpression,
+                intervalMinutes: intervalMinutes,
+                oneTimeAtMs: oneTimeAtMs,
+                activeDurationMinutes: activeDurationMinutes,
+                policy: policy,
+                targetState: targetState,
+                enabled: enabled,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                lastTriggeredAtMs: lastTriggeredAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PowerSchedulesTable, PowerSchedule>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PowerSchedulesTable,
+                    PowerSchedule
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PowerSchedulesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PowerSchedulesTable,
+      PowerSchedule,
+      $$PowerSchedulesTableFilterComposer,
+      $$PowerSchedulesTableOrderingComposer,
+      $$PowerSchedulesTableAnnotationComposer,
+      $$PowerSchedulesTableCreateCompanionBuilder,
+      $$PowerSchedulesTableUpdateCompanionBuilder,
+      (
+        PowerSchedule,
+        BaseReferences<_$AppDatabase, $PowerSchedulesTable, PowerSchedule>,
+      ),
+      PowerSchedule,
+      PrefetchHooks Function()
+    >;
+typedef $$SyncQueueTgTableCreateCompanionBuilder =
+    SyncQueueTgCompanion Function({
+      required String id,
+      Value<String?> assetId,
+      Value<int> chunkIndex,
+      Value<int> totalChunks,
+      Value<String> topic,
+      Value<String> direction,
+      Value<String> status,
+      Value<int> retryCount,
+      Value<String?> lastError,
+      Value<String?> payloadBlake3,
+      Value<int> byteSize,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int?> completedAtMs,
+      Value<int> rowid,
+    });
+typedef $$SyncQueueTgTableUpdateCompanionBuilder =
+    SyncQueueTgCompanion Function({
+      Value<String> id,
+      Value<String?> assetId,
+      Value<int> chunkIndex,
+      Value<int> totalChunks,
+      Value<String> topic,
+      Value<String> direction,
+      Value<String> status,
+      Value<int> retryCount,
+      Value<String?> lastError,
+      Value<String?> payloadBlake3,
+      Value<int> byteSize,
+      Value<int> createdAtMs,
+      Value<int> updatedAtMs,
+      Value<int?> completedAtMs,
+      Value<int> rowid,
+    });
+
+class $$SyncQueueTgTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncQueueTgTable> {
+  $$SyncQueueTgTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get assetId => $composableBuilder(
+    column: $table.assetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalChunks => $composableBuilder(
+    column: $table.totalChunks,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get topic => $composableBuilder(
+    column: $table.topic,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get direction => $composableBuilder(
+    column: $table.direction,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadBlake3 => $composableBuilder(
+    column: $table.payloadBlake3,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get byteSize => $composableBuilder(
+    column: $table.byteSize,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get completedAtMs => $composableBuilder(
+    column: $table.completedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SyncQueueTgTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncQueueTgTable> {
+  $$SyncQueueTgTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get assetId => $composableBuilder(
+    column: $table.assetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalChunks => $composableBuilder(
+    column: $table.totalChunks,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get topic => $composableBuilder(
+    column: $table.topic,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get direction => $composableBuilder(
+    column: $table.direction,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadBlake3 => $composableBuilder(
+    column: $table.payloadBlake3,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get byteSize => $composableBuilder(
+    column: $table.byteSize,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get completedAtMs => $composableBuilder(
+    column: $table.completedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SyncQueueTgTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncQueueTgTable> {
+  $$SyncQueueTgTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get assetId =>
+      $composableBuilder(column: $table.assetId, builder: (column) => column);
+
+  GeneratedColumn<int> get chunkIndex => $composableBuilder(
+    column: $table.chunkIndex,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalChunks => $composableBuilder(
+    column: $table.totalChunks,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get topic =>
+      $composableBuilder(column: $table.topic, builder: (column) => column);
+
+  GeneratedColumn<String> get direction =>
+      $composableBuilder(column: $table.direction, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get retryCount => $composableBuilder(
+    column: $table.retryCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadBlake3 => $composableBuilder(
+    column: $table.payloadBlake3,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get byteSize =>
+      $composableBuilder(column: $table.byteSize, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get completedAtMs => $composableBuilder(
+    column: $table.completedAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$SyncQueueTgTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncQueueTgTable,
+          SyncQueueTgRow,
+          $$SyncQueueTgTableFilterComposer,
+          $$SyncQueueTgTableOrderingComposer,
+          $$SyncQueueTgTableAnnotationComposer,
+          $$SyncQueueTgTableCreateCompanionBuilder,
+          $$SyncQueueTgTableUpdateCompanionBuilder,
+          (
+            SyncQueueTgRow,
+            BaseReferences<_$AppDatabase, $SyncQueueTgTable, SyncQueueTgRow>,
+          ),
+          SyncQueueTgRow,
+          PrefetchHooks Function()
+        > {
+  $$SyncQueueTgTableTableManager(_$AppDatabase db, $SyncQueueTgTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncQueueTgTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncQueueTgTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncQueueTgTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> assetId = const Value.absent(),
+                Value<int> chunkIndex = const Value.absent(),
+                Value<int> totalChunks = const Value.absent(),
+                Value<String> topic = const Value.absent(),
+                Value<String> direction = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<String?> payloadBlake3 = const Value.absent(),
+                Value<int> byteSize = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int?> completedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncQueueTgCompanion(
+                id: id,
+                assetId: assetId,
+                chunkIndex: chunkIndex,
+                totalChunks: totalChunks,
+                topic: topic,
+                direction: direction,
+                status: status,
+                retryCount: retryCount,
+                lastError: lastError,
+                payloadBlake3: payloadBlake3,
+                byteSize: byteSize,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                completedAtMs: completedAtMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> assetId = const Value.absent(),
+                Value<int> chunkIndex = const Value.absent(),
+                Value<int> totalChunks = const Value.absent(),
+                Value<String> topic = const Value.absent(),
+                Value<String> direction = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<String?> payloadBlake3 = const Value.absent(),
+                Value<int> byteSize = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+                Value<int?> completedAtMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SyncQueueTgCompanion.insert(
+                id: id,
+                assetId: assetId,
+                chunkIndex: chunkIndex,
+                totalChunks: totalChunks,
+                topic: topic,
+                direction: direction,
+                status: status,
+                retryCount: retryCount,
+                lastError: lastError,
+                payloadBlake3: payloadBlake3,
+                byteSize: byteSize,
+                createdAtMs: createdAtMs,
+                updatedAtMs: updatedAtMs,
+                completedAtMs: completedAtMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncQueueTgTable, SyncQueueTgRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncQueueTgTable,
+                    SyncQueueTgRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SyncQueueTgTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncQueueTgTable,
+      SyncQueueTgRow,
+      $$SyncQueueTgTableFilterComposer,
+      $$SyncQueueTgTableOrderingComposer,
+      $$SyncQueueTgTableAnnotationComposer,
+      $$SyncQueueTgTableCreateCompanionBuilder,
+      $$SyncQueueTgTableUpdateCompanionBuilder,
+      (
+        SyncQueueTgRow,
+        BaseReferences<_$AppDatabase, $SyncQueueTgTable, SyncQueueTgRow>,
+      ),
+      SyncQueueTgRow,
+      PrefetchHooks Function()
+    >;
+typedef $$PrivacyAuditEntriesTableCreateCompanionBuilder =
+    PrivacyAuditEntriesCompanion Function({
+      required String id,
+      required int timestampMs,
+      required String action,
+      Value<String?> providerId,
+      required String decision,
+      Value<String> reason,
+      Value<String> redactedSummary,
+      Value<int> rowid,
+    });
+typedef $$PrivacyAuditEntriesTableUpdateCompanionBuilder =
+    PrivacyAuditEntriesCompanion Function({
+      Value<String> id,
+      Value<int> timestampMs,
+      Value<String> action,
+      Value<String?> providerId,
+      Value<String> decision,
+      Value<String> reason,
+      Value<String> redactedSummary,
+      Value<int> rowid,
+    });
+
+class $$PrivacyAuditEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $PrivacyAuditEntriesTable> {
+  $$PrivacyAuditEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get timestampMs => $composableBuilder(
+    column: $table.timestampMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get decision => $composableBuilder(
+    column: $table.decision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get redactedSummary => $composableBuilder(
+    column: $table.redactedSummary,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PrivacyAuditEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $PrivacyAuditEntriesTable> {
+  $$PrivacyAuditEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get timestampMs => $composableBuilder(
+    column: $table.timestampMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get action => $composableBuilder(
+    column: $table.action,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get decision => $composableBuilder(
+    column: $table.decision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get redactedSummary => $composableBuilder(
+    column: $table.redactedSummary,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PrivacyAuditEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PrivacyAuditEntriesTable> {
+  $$PrivacyAuditEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get timestampMs => $composableBuilder(
+    column: $table.timestampMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get decision =>
+      $composableBuilder(column: $table.decision, builder: (column) => column);
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<String> get redactedSummary => $composableBuilder(
+    column: $table.redactedSummary,
+    builder: (column) => column,
+  );
+}
+
+class $$PrivacyAuditEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PrivacyAuditEntriesTable,
+          PrivacyAuditEntry,
+          $$PrivacyAuditEntriesTableFilterComposer,
+          $$PrivacyAuditEntriesTableOrderingComposer,
+          $$PrivacyAuditEntriesTableAnnotationComposer,
+          $$PrivacyAuditEntriesTableCreateCompanionBuilder,
+          $$PrivacyAuditEntriesTableUpdateCompanionBuilder,
+          (
+            PrivacyAuditEntry,
+            BaseReferences<
+              _$AppDatabase,
+              $PrivacyAuditEntriesTable,
+              PrivacyAuditEntry
+            >,
+          ),
+          PrivacyAuditEntry,
+          PrefetchHooks Function()
+        > {
+  $$PrivacyAuditEntriesTableTableManager(
+    _$AppDatabase db,
+    $PrivacyAuditEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PrivacyAuditEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PrivacyAuditEntriesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$PrivacyAuditEntriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> timestampMs = const Value.absent(),
+                Value<String> action = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<String> decision = const Value.absent(),
+                Value<String> reason = const Value.absent(),
+                Value<String> redactedSummary = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PrivacyAuditEntriesCompanion(
+                id: id,
+                timestampMs: timestampMs,
+                action: action,
+                providerId: providerId,
+                decision: decision,
+                reason: reason,
+                redactedSummary: redactedSummary,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int timestampMs,
+                required String action,
+                Value<String?> providerId = const Value.absent(),
+                required String decision,
+                Value<String> reason = const Value.absent(),
+                Value<String> redactedSummary = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PrivacyAuditEntriesCompanion.insert(
+                id: id,
+                timestampMs: timestampMs,
+                action: action,
+                providerId: providerId,
+                decision: decision,
+                reason: reason,
+                redactedSummary: redactedSummary,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PrivacyAuditEntriesTable, PrivacyAuditEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PrivacyAuditEntriesTable,
+                    PrivacyAuditEntry
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PrivacyAuditEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PrivacyAuditEntriesTable,
+      PrivacyAuditEntry,
+      $$PrivacyAuditEntriesTableFilterComposer,
+      $$PrivacyAuditEntriesTableOrderingComposer,
+      $$PrivacyAuditEntriesTableAnnotationComposer,
+      $$PrivacyAuditEntriesTableCreateCompanionBuilder,
+      $$PrivacyAuditEntriesTableUpdateCompanionBuilder,
+      (
+        PrivacyAuditEntry,
+        BaseReferences<
+          _$AppDatabase,
+          $PrivacyAuditEntriesTable,
+          PrivacyAuditEntry
+        >,
+      ),
+      PrivacyAuditEntry,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -19021,4 +30934,26 @@ class $AppDatabaseManager {
       $$ChatMessageHistoriesTableTableManager(_db, _db.chatMessageHistories);
   $$ChatGroupKeyEnvelopesTableTableManager get chatGroupKeyEnvelopes =>
       $$ChatGroupKeyEnvelopesTableTableManager(_db, _db.chatGroupKeyEnvelopes);
+  $$MediaAssetsTableTableManager get mediaAssets =>
+      $$MediaAssetsTableTableManager(_db, _db.mediaAssets);
+  $$VecClipEmbeddingsTableTableManager get vecClipEmbeddings =>
+      $$VecClipEmbeddingsTableTableManager(_db, _db.vecClipEmbeddings);
+  $$FaceClustersTableTableManager get faceClusters =>
+      $$FaceClustersTableTableManager(_db, _db.faceClusters);
+  $$FaceDetectionsTableTableManager get faceDetections =>
+      $$FaceDetectionsTableTableManager(_db, _db.faceDetections);
+  $$AiProvidersTableTableManager get aiProviders =>
+      $$AiProvidersTableTableManager(_db, _db.aiProviders);
+  $$AiAssetAnnotationsTableTableManager get aiAssetAnnotations =>
+      $$AiAssetAnnotationsTableTableManager(_db, _db.aiAssetAnnotations);
+  $$AiChatSessionsTableTableManager get aiChatSessions =>
+      $$AiChatSessionsTableTableManager(_db, _db.aiChatSessions);
+  $$AiChatMessagesTableTableManager get aiChatMessages =>
+      $$AiChatMessagesTableTableManager(_db, _db.aiChatMessages);
+  $$PowerSchedulesTableTableManager get powerSchedules =>
+      $$PowerSchedulesTableTableManager(_db, _db.powerSchedules);
+  $$SyncQueueTgTableTableManager get syncQueueTg =>
+      $$SyncQueueTgTableTableManager(_db, _db.syncQueueTg);
+  $$PrivacyAuditEntriesTableTableManager get privacyAuditEntries =>
+      $$PrivacyAuditEntriesTableTableManager(_db, _db.privacyAuditEntries);
 }

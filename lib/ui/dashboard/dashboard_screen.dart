@@ -42,6 +42,7 @@ import 'send_to_device_dialog.dart';
 import 'share_links_dialog.dart';
 import 'transfer_center_dialog.dart';
 import '../devices/devices_hub_dialog.dart';
+import '../v2/v2_hub_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({
@@ -1144,6 +1145,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       );
                     },
                   ),
+                  if (services.v2 != null)
+                    QuickActionTile(
+                      key: const Key('v2-hub-quick-action'),
+                      icon: Icons.auto_awesome_rounded,
+                      label: 'V2: AI и медиатека',
+                      subtitle: 'AI-центр, галерея, Telegram и ПРО',
+                      accentIndex: 1,
+                      onTap: () {
+                        final v2 = services.v2;
+                        if (v2 == null) {
+                          return;
+                        }
+                        showDialog<void>(
+                          context: context,
+                          builder: (_) => V2HubDialog(services: v2),
+                        );
+                      },
+                    ),
                   QuickActionTile(
                     icon: Icons.folder_shared_outlined,
                     label: 'Удалённый проводник',
@@ -1339,6 +1358,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   );
                 },
               ),
+              if (ref.read(appServicesProvider).v2 != null)
+                tile(
+                  icon: Icons.auto_awesome_rounded,
+                  title: 'V2: AI и медиатека',
+                  subtitle:
+                      'AI-центр, помощник галереи, питание ПК, Telegram и ПРО',
+                  onTap: () {
+                    final v2 = ref.read(appServicesProvider).v2;
+                    if (v2 == null) {
+                      return;
+                    }
+                    unawaited(
+                      showDialog<void>(
+                        context: context,
+                        builder: (_) => V2HubDialog(services: v2),
+                      ),
+                    );
+                  },
+                ),
               tile(
                 icon: Icons.health_and_safety_outlined,
                 title: 'Диагностика',

@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lansync_core",
+    "crates/lansync_storage",
+    "crates/lansync_net",
+    "crates/lansync_power",
+    "crates/lansync_tg",
+    "crates/lansync_vision",
+    "crates/lansync_ai",
+    "crates/lansync_agent",
+    "crates/lansync_pro",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+authors = ["LAN Sync"]
+
+[workspace.dependencies]
+blake3 = "1"
+zstd = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rand = "0.8"
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+bip39 = "2"
+ed25519-dalek = "2"
+regex = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

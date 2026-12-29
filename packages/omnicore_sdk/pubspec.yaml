@@ -1,0 +1,7 @@
+name: omnicore_sdk
+description: OmniCore Module SDK — контракты модуля LAN Sync, адаптер к хосту и автономный standalone-хост.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0

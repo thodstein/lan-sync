@@ -34,15 +34,55 @@ void main(List<String> args) {
       'pubspec.yaml содержит dependency_overrides — запрещено политикой',
     );
   }
-  if (RegExp(
-    r'^\s+git:\s*$|^\s+path:\s*(?:\.{1,2}[\\/]|/)',
+  // Локальные path-пакеты разрешены только в каталоге packages/<name>
+  // (OmniCore Module SDK); git-зависимости и произвольные path запрещены.
+  final localPackages = <String>{};
+  final localPackagePaths = <String>[];
+  for (final match in RegExp(
+    r'^    path:\s*(packages/[A-Za-z0-9_]+)\s*$',
     multiLine: true,
-  ).hasMatch(pubspec)) {
+  ).allMatches(pubspec)) {
+    localPackagePaths.add(match.group(1)!);
+  }
+  final allPathValues = RegExp(
+    r'^    path:\s*(\S.*)$',
+    multiLine: true,
+  ).allMatches(pubspec).map((m) => m.group(1)!.trim()).toList();
+  if (RegExp(r'^\s+git:\s*$', multiLine: true).hasMatch(pubspec) ||
+      allPathValues.length != localPackagePaths.length) {
     issues.add(
-      'pubspec.yaml содержит git/path-зависимости — запрещено политикой',
+      'pubspec.yaml содержит git/path-зависимости вне packages/ — запрещено политикой',
     );
   }
+  for (final localPath in localPackagePaths) {
+    if (localPath.contains('..') || localPath.contains('\\')) {
+      issues.add('недопустимый локальный path-пакет: $localPath');
+      continue;
+    }
+    final localPubspec = File('$localPath/pubspec.yaml');
+    if (!localPubspec.existsSync()) {
+      issues.add('локальный пакет $localPath не найден');
+      continue;
+    }
+    final localName = RegExp(
+      r'^\s*name:\s*([A-Za-z0-9_]+)\s*$',
+      multiLine: true,
+    ).firstMatch(localPubspec.readAsStringSync())?.group(1);
+    if (localName == null) {
+      issues.add('локальный пакет $localPath без name');
+      continue;
+    }
+    localPackages.add(localName);
+    final localPubspecText = localPubspec.readAsStringSync();
+    if (RegExp(
+      r'^\s+(?:git|path):\s*|dependency_overrides\s*:',
+      multiLine: true,
+    ).hasMatch(localPubspecText)) {
+      issues.add('локальный пакет $localName содержит запрещённые зависимости');
+    }
+  }
 
+  var localPathCount = 0;
   for (final pkg in packages) {
     if (!seen.add(pkg.name)) {
       issues.add('дубликат пакета в lockfile: ${pkg.name}');
@@ -70,9 +110,11 @@ void main(List<String> args) {
       }
     } else if (pkg.isSdk) {
       sdk++;
+    } else if (pkg.source == 'path' && localPackages.contains(pkg.name)) {
+      localPathCount++;
     } else {
       issues.add(
-        '${pkg.name}: недопустимый источник "${pkg.source}" (разрешены hosted pub.dev и sdk)',
+        '${pkg.name}: недопустимый источник "${pkg.source}" (разрешены hosted pub.dev, sdk и packages/*)',
       );
     }
   }
@@ -83,7 +125,8 @@ void main(List<String> args) {
 
   print(
     'Dependency audit: всего ${packages.length} '
-    '(hosted=$hosted, sdk=$sdk, direct main=$directMain, direct dev=$directDev)',
+    '(hosted=$hosted, sdk=$sdk, local_path=$localPathCount, '
+    'direct main=$directMain, direct dev=$directDev)',
   );
   if (issues.isEmpty) {
     print('Dependency audit: OK — нарушений политики не найдено.');

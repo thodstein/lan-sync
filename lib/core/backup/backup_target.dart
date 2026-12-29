@@ -53,8 +53,13 @@ class BackupTargetSecretFields {
 
   /// Секреты, для которых значимы пробелы и переводы строк (пароли и
   /// парольные фразы): сохраняются и передаются без trim.
-  static bool isRaw(String field) =>
-      field == password || field == privateKeyPassphrase;
+  static bool isRaw(String field) {
+    if (field == password || field == privateKeyPassphrase) {
+      return true;
+    }
+    final lower = field.toLowerCase();
+    return lower.contains('password') || lower.contains('passphrase');
+  }
 }
 
 /// Тип внешней цели: WebDAV, S3-совместимое хранилище или SFTP (SSH).
@@ -66,6 +71,141 @@ enum BackupTargetKind { webdav, s3, sftp }
 /// (логин/пароль SSH) и [privateKey] (приватный ключ SSH). Для S3 не
 /// используется — применяется подпись SigV4.
 enum BackupTargetAuthType { basic, bearer, privateKey }
+
+/// Максимальная длина цепочки ProxyJump (число jump-серверов).
+const int maxSftpJumpHosts = 5;
+
+/// Имена полей секретов jump-серверов по умолчанию (в SecretStore:
+/// `backup.target.<id>.<ref>.v1`). Сами значения в конфигурации не хранятся.
+String defaultSftpJumpPasswordSecretRef(int index) => 'jump${index}Password';
+String defaultSftpJumpPrivateKeySecretRef(int index) =>
+    'jump${index}PrivateKey';
+String defaultSftpJumpPassphraseSecretRef(int index) =>
+    'jump${index}Passphrase';
+
+/// Один jump-сервер (bastion) цепочки SFTP ProxyJump.
+///
+/// Содержит только несекретные параметры подключения и ссылки на поля
+/// SecretStore; пароли/ключи/парольные фразы в конфигурации и JSON не
+/// хранятся. Отпечаток ключа jump-сервера обязателен и проверяется на каждом
+/// прыжке.
+class SftpJumpHost {
+  const SftpJumpHost({
+    required this.host,
+    this.port = 22,
+    required this.username,
+    this.authType = BackupTargetAuthType.basic,
+    this.hostKeyFingerprint = '',
+    this.passwordSecretRef = '',
+    this.privateKeySecretRef = '',
+    this.passphraseSecretRef = '',
+  });
+
+  final String host;
+  final int port;
+  final String username;
+  final BackupTargetAuthType authType;
+  final String hostKeyFingerprint;
+
+  /// Ссылки на поля SecretStore (не значения секретов). Пустое значение —
+  /// поле по умолчанию `jump<index>Password` и т.п.
+  final String passwordSecretRef;
+  final String privateKeySecretRef;
+  final String passphraseSecretRef;
+
+  String passwordRefAt(int index) {
+    final ref = passwordSecretRef.trim();
+    return ref.isEmpty ? defaultSftpJumpPasswordSecretRef(index) : ref;
+  }
+
+  String privateKeyRefAt(int index) {
+    final ref = privateKeySecretRef.trim();
+    return ref.isEmpty ? defaultSftpJumpPrivateKeySecretRef(index) : ref;
+  }
+
+  String passphraseRefAt(int index) {
+    final ref = passphraseSecretRef.trim();
+    return ref.isEmpty ? defaultSftpJumpPassphraseSecretRef(index) : ref;
+  }
+
+  SftpJumpHost copyWith({
+    String? host,
+    int? port,
+    String? username,
+    BackupTargetAuthType? authType,
+    String? hostKeyFingerprint,
+    String? passwordSecretRef,
+    String? privateKeySecretRef,
+    String? passphraseSecretRef,
+  }) {
+    return SftpJumpHost(
+      host: host ?? this.host,
+      port: port ?? this.port,
+      username: username ?? this.username,
+      authType: authType ?? this.authType,
+      hostKeyFingerprint: hostKeyFingerprint ?? this.hostKeyFingerprint,
+      passwordSecretRef: passwordSecretRef ?? this.passwordSecretRef,
+      privateKeySecretRef: privateKeySecretRef ?? this.privateKeySecretRef,
+      passphraseSecretRef: passphraseSecretRef ?? this.passphraseSecretRef,
+    );
+  }
+
+  /// JSON только с несекретными полями и ссылками на SecretStore.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'host': host,
+    'port': port,
+    'username': username,
+    'authType': authType.name,
+    'hostKeyFingerprint': hostKeyFingerprint,
+    if (passwordSecretRef.trim().isNotEmpty)
+      'passwordSecretRef': passwordSecretRef.trim(),
+    if (privateKeySecretRef.trim().isNotEmpty)
+      'privateKeySecretRef': privateKeySecretRef.trim(),
+    if (passphraseSecretRef.trim().isNotEmpty)
+      'passphraseSecretRef': passphraseSecretRef.trim(),
+  };
+
+  factory SftpJumpHost.fromJson(Map<String, dynamic> json) {
+    final rawAuth = _asString(json['authType']).toLowerCase();
+    var authType = BackupTargetAuthType.basic;
+    for (final value in BackupTargetAuthType.values) {
+      if (value.name.toLowerCase() == rawAuth) {
+        authType = value;
+        break;
+      }
+    }
+    final rawPort = json['port'];
+    int port;
+    if (rawPort == null) {
+      port = 22;
+    } else if (rawPort is num) {
+      port = rawPort.toInt();
+    } else {
+      port = int.tryParse('$rawPort'.trim()) ?? 0;
+    }
+    return SftpJumpHost(
+      host: _asString(json['host']).trim(),
+      port: port,
+      username: _asString(json['username']).trim(),
+      authType: authType,
+      hostKeyFingerprint: _asString(json['hostKeyFingerprint']).trim(),
+      passwordSecretRef: _asString(json['passwordSecretRef']).trim(),
+      privateKeySecretRef: _asString(json['privateKeySecretRef']).trim(),
+      passphraseSecretRef: _asString(json['passphraseSecretRef']).trim(),
+    );
+  }
+
+  static SftpJumpHost? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    try {
+      return SftpJumpHost.fromJson(Map<String, dynamic>.from(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+}
 
 /// Шаблон имени файла резервной копии LAN Sync.
 final RegExp backupFileNameRegExp = RegExp(
@@ -160,6 +300,7 @@ class BackupTargetSecrets {
     this.sessionToken,
     this.privateKey,
     this.privateKeyPassphrase,
+    this.jumpSecrets = const <String, String>{},
   });
 
   final String? password;
@@ -170,6 +311,11 @@ class BackupTargetSecrets {
   final String? privateKey;
   final String? privateKeyPassphrase;
 
+  /// Секреты jump-серверов ProxyJump, ключ — ссылка/имя поля из
+  /// конфигурации (`jump0Password`, `jump0PrivateKey` и т.п.). Значения
+  /// загружаются только из SecretStore и не сериализуются в JSON/KV.
+  final Map<String, String> jumpSecrets;
+
   static const BackupTargetSecrets empty = BackupTargetSecrets();
 
   bool get isEmpty =>
@@ -179,7 +325,8 @@ class BackupTargetSecrets {
       (secretAccessKey ?? '').isEmpty &&
       (sessionToken ?? '').isEmpty &&
       (privateKey ?? '').isEmpty &&
-      (privateKeyPassphrase ?? '').isEmpty;
+      (privateKeyPassphrase ?? '').isEmpty &&
+      jumpSecrets.values.every((value) => value.isEmpty);
 
   String? valueOf(String field) {
     switch (field) {
@@ -198,7 +345,7 @@ class BackupTargetSecrets {
       case BackupTargetSecretFields.privateKeyPassphrase:
         return privateKeyPassphrase;
       default:
-        return null;
+        return jumpSecrets[field];
     }
   }
 
@@ -211,6 +358,12 @@ class BackupTargetSecrets {
       }
       map[field] = value;
     }
+    jumpSecrets.forEach((field, value) {
+      if (omitEmpty && value.isEmpty) {
+        return;
+      }
+      map[field] = value;
+    });
     return map;
   }
 
@@ -222,6 +375,7 @@ class BackupTargetSecrets {
     sessionToken,
     privateKey,
     privateKeyPassphrase,
+    ...jumpSecrets.values,
   ];
 }
 
@@ -242,6 +396,7 @@ class BackupTargetConfig {
     this.authType = BackupTargetAuthType.basic,
     this.allowInsecureHttp = false,
     this.hostKeyFingerprint = '',
+    this.jumpHosts = const <SftpJumpHost>[],
   });
 
   /// 16 hex-символов, стабильный идентификатор цели.
@@ -279,6 +434,37 @@ class BackupTargetConfig {
   /// (не секрет). Обязателен для SFTP и проверяется при каждом подключении.
   final String hostKeyFingerprint;
 
+  /// Цепочка jump-серверов (ProxyJump/bastion) для SFTP, от ближайшего к
+  /// клиенту до ближайшего к целевому серверу. Пустой список — прямое
+  /// подключение (обратная совместимость).
+  final List<SftpJumpHost> jumpHosts;
+
+  bool get hasJumpHosts => jumpHosts.isNotEmpty;
+
+  /// Первый jump-сервер (удобные геттеры для одиночного bastion).
+  SftpJumpHost? get jumpHost => jumpHosts.isEmpty ? null : jumpHosts.first;
+  String get jumpHostName => jumpHost?.host ?? '';
+  int get jumpPort => jumpHost?.port ?? 22;
+  String get jumpUsername => jumpHost?.username ?? '';
+  BackupTargetAuthType get jumpAuthType =>
+      jumpHost?.authType ?? BackupTargetAuthType.basic;
+  String get jumpHostKeyFingerprint => jumpHost?.hostKeyFingerprint ?? '';
+  String get jumpPasswordSecretRef => jumpHost?.passwordRefAt(0) ?? '';
+  String get jumpPrivateKeySecretRef => jumpHost?.privateKeyRefAt(0) ?? '';
+  String get jumpPassphraseSecretRef => jumpHost?.passphraseRefAt(0) ?? '';
+
+  /// Все ссылки на секреты jump-серверов (для очистки/чтения SecretStore).
+  List<String> get jumpSecretRefs {
+    final refs = <String>[];
+    for (var i = 0; i < jumpHosts.length; i++) {
+      final jump = jumpHosts[i];
+      refs.add(jump.passwordRefAt(i));
+      refs.add(jump.privateKeyRefAt(i));
+      refs.add(jump.passphraseRefAt(i));
+    }
+    return refs;
+  }
+
   /// Список обязательных секретов для цели.
   static List<String> requiredSecretFields(
     BackupTargetKind kind,
@@ -301,7 +487,20 @@ class BackupTargetConfig {
     }
   }
 
-  List<String> get requiredSecrets => requiredSecretFields(kind, authType);
+  List<String> get requiredSecrets {
+    final fields = List<String>.from(requiredSecretFields(kind, authType));
+    if (kind == BackupTargetKind.sftp) {
+      for (var i = 0; i < jumpHosts.length; i++) {
+        final jump = jumpHosts[i];
+        if (jump.authType == BackupTargetAuthType.basic) {
+          fields.add(jump.passwordRefAt(i));
+        } else if (jump.authType == BackupTargetAuthType.privateKey) {
+          fields.add(jump.privateKeyRefAt(i));
+        }
+      }
+    }
+    return fields;
+  }
 
   /// Все секреты, допустимые для цели (обязательные и необязательные).
   /// Используется, чтобы не удалять парольную фразу приватного ключа SSH.
@@ -330,7 +529,21 @@ class BackupTargetConfig {
     }
   }
 
-  List<String> get allowedSecrets => allowedSecretFields(kind, authType);
+  List<String> get allowedSecrets {
+    final fields = List<String>.from(allowedSecretFields(kind, authType));
+    if (kind == BackupTargetKind.sftp) {
+      for (var i = 0; i < jumpHosts.length; i++) {
+        final jump = jumpHosts[i];
+        if (jump.authType == BackupTargetAuthType.basic) {
+          fields.add(jump.passwordRefAt(i));
+        } else if (jump.authType == BackupTargetAuthType.privateKey) {
+          fields.add(jump.privateKeyRefAt(i));
+          fields.add(jump.passphraseRefAt(i));
+        }
+      }
+    }
+    return fields;
+  }
 
   /// Человекочитаемые подписи полей секретов (в винительном падеже для
   /// сообщений «Укажите …»).
@@ -349,6 +562,18 @@ class BackupTargetConfig {
       case BackupTargetSecretFields.privateKeyPassphrase:
         return 'парольную фразу приватного ключа';
       default:
+        final lower = field.toLowerCase();
+        if (lower.contains('jump')) {
+          if (lower.contains('passphrase')) {
+            return 'парольную фразу приватного ключа jump-сервера';
+          }
+          if (lower.contains('privatekey') || lower.contains('private_key')) {
+            return 'приватный ключ SSH jump-сервера';
+          }
+          if (lower.contains('password')) {
+            return 'пароль SSH jump-сервера';
+          }
+        }
         return field;
     }
   }
@@ -377,6 +602,7 @@ class BackupTargetConfig {
     BackupTargetAuthType? authType,
     bool? allowInsecureHttp,
     String? hostKeyFingerprint,
+    List<SftpJumpHost>? jumpHosts,
   }) {
     return BackupTargetConfig(
       id: id ?? this.id,
@@ -392,10 +618,12 @@ class BackupTargetConfig {
       authType: authType ?? this.authType,
       allowInsecureHttp: allowInsecureHttp ?? this.allowInsecureHttp,
       hostKeyFingerprint: hostKeyFingerprint ?? this.hostKeyFingerprint,
+      jumpHosts: jumpHosts ?? this.jumpHosts,
     );
   }
 
-  /// Толерантная сериализация. Секреты сюда не попадают.
+  /// Толерантная сериализация. Секреты сюда не попадают (только host/port/
+  /// username/отпечатки jump-серверов и ссылки на поля SecretStore).
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'kind': kind.name,
@@ -410,6 +638,8 @@ class BackupTargetConfig {
     'authType': authType.name,
     'allowInsecureHttp': allowInsecureHttp,
     'hostKeyFingerprint': hostKeyFingerprint,
+    if (jumpHosts.isNotEmpty)
+      'jumpHosts': jumpHosts.map((jump) => jump.toJson()).toList(),
   };
 
   /// Толерантный разбор JSON: неизвестные поля игнорируются, отсутствующие
@@ -435,6 +665,29 @@ class BackupTargetConfig {
         break;
       }
     }
+    final jumps = <SftpJumpHost>[];
+    final rawJumpHosts = json['jumpHosts'];
+    if (rawJumpHosts is List) {
+      for (final item in rawJumpHosts) {
+        if (item is Map) {
+          jumps.add(SftpJumpHost.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    } else if (json.containsKey('jumpHost')) {
+      final legacy = <String, dynamic>{
+        'host': json['jumpHost'],
+        'port': json['jumpPort'] ?? 22,
+        'username': json['jumpUsername'] ?? '',
+        'authType': json['jumpAuthType'] ?? 'basic',
+        'hostKeyFingerprint': json['jumpHostKeyFingerprint'] ?? '',
+        'passwordSecretRef': json['jumpPasswordSecretRef'] ?? '',
+        'privateKeySecretRef': json['jumpPrivateKeySecretRef'] ?? '',
+        'passphraseSecretRef': json['jumpPassphraseSecretRef'] ?? '',
+      };
+      if (_asString(legacy['host']).trim().isNotEmpty) {
+        jumps.add(SftpJumpHost.fromJson(legacy));
+      }
+    }
     return BackupTargetConfig(
       id: _asString(json['id']).trim(),
       kind: kind,
@@ -449,6 +702,7 @@ class BackupTargetConfig {
       authType: authType,
       allowInsecureHttp: _asBool(json['allowInsecureHttp'], fallback: false),
       hostKeyFingerprint: _asString(json['hostKeyFingerprint']).trim(),
+      jumpHosts: jumps,
     );
   }
 
@@ -579,9 +833,37 @@ bool isValidBackupHostKeyFingerprint(String raw) {
   }
 }
 
+SftpJumpHost _normalizeSftpJumpHost(SftpJumpHost jump, int index) {
+  final passwordRef = jump.passwordRefAt(index);
+  final privateKeyRef = jump.privateKeyRefAt(index);
+  final passphraseRef = jump.passphraseRefAt(index);
+  return jump.copyWith(
+    host: jump.host.trim(),
+    username: jump.username.trim(),
+    hostKeyFingerprint: normalizeBackupHostKeyFingerprint(
+      jump.hostKeyFingerprint,
+    ),
+    passwordSecretRef: passwordRef,
+    privateKeySecretRef: privateKeyRef,
+    passphraseSecretRef: passphraseRef,
+  );
+}
+
+/// Нормализует список jump-серверов (trim, отпечатки, ссылки на секреты).
+List<SftpJumpHost> normalizeSftpJumpHosts(List<SftpJumpHost> jumpHosts) {
+  return <SftpJumpHost>[
+    for (var i = 0; i < jumpHosts.length; i++)
+      _normalizeSftpJumpHost(jumpHosts[i], i),
+  ];
+}
+
 /// Нормализует конфигурацию (trim, путь папки, регион в нижнем регистре,
-/// префикс/паддинг отпечатка ключа SFTP-сервера).
+/// префикс/паддинг отпечатка ключа SFTP-сервера и jump-хостов).
 BackupTargetConfig normalizeBackupTargetConfig(BackupTargetConfig config) {
+  final isSftp = config.kind == BackupTargetKind.sftp;
+  final jumpHosts = isSftp
+      ? normalizeSftpJumpHosts(config.jumpHosts)
+      : const <SftpJumpHost>[];
   return config.copyWith(
     name: config.name.trim(),
     endpoint: config.endpoint.trim(),
@@ -589,10 +871,96 @@ BackupTargetConfig normalizeBackupTargetConfig(BackupTargetConfig config) {
     username: config.username.trim(),
     region: config.region.trim().toLowerCase(),
     bucket: config.bucket.trim(),
-    hostKeyFingerprint: config.kind == BackupTargetKind.sftp
+    hostKeyFingerprint: isSftp
         ? normalizeBackupHostKeyFingerprint(config.hostKeyFingerprint)
         : '',
+    jumpHosts: jumpHosts,
   );
+}
+
+final RegExp _sftpJumpSecretRefRegExp = RegExp(
+  r'^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$',
+);
+
+/// Проверяет конфигурацию jump-серверов ProxyJump (без сети).
+List<String> validateSftpJumpHosts(List<SftpJumpHost> jumpHosts) {
+  final errors = <String>[];
+  _validateSftpJumpHostsList(jumpHosts, errors);
+  return errors;
+}
+
+void _validateSftpJumpHosts(BackupTargetConfig config, List<String> errors) {
+  _validateSftpJumpHostsList(config.jumpHosts, errors);
+}
+
+void _validateSftpJumpHostsList(List<SftpJumpHost> jumps, List<String> errors) {
+  if (jumps.length > maxSftpJumpHosts) {
+    errors.add('Слишком много jump-серверов (максимум $maxSftpJumpHosts)');
+  }
+  final usedRefs = <String>{...BackupTargetSecretFields.all};
+  for (var i = 0; i < jumps.length; i++) {
+    final jump = jumps[i];
+    final label = 'jump-сервера #${i + 1}';
+    final host = jump.host.trim();
+    if (host.isEmpty) {
+      errors.add('Укажите адрес $label');
+    } else if (host.length > 253 ||
+        _whitespace.hasMatch(host) ||
+        _controlChars.hasMatch(host) ||
+        host.contains('://') ||
+        host.contains('/') ||
+        host.contains('@') ||
+        host.contains('?') ||
+        host.contains('#')) {
+      errors.add(
+        'Некорректный адрес $label (укажите host или IP без схемы и пути)',
+      );
+    }
+    if (jump.port < 1 || jump.port > 65535) {
+      errors.add('Некорректный порт $label (1–65535)');
+    }
+    final user = jump.username.trim();
+    if (user.isEmpty) {
+      errors.add('Укажите логин $label');
+    } else if (_whitespace.hasMatch(user) || _controlChars.hasMatch(user)) {
+      errors.add(
+        'Логин $label не должен содержать пробелы и управляющие символы',
+      );
+    } else if (user.length > 128) {
+      errors.add('Логин $label слишком длинный (максимум 128 символов)');
+    }
+    if (jump.authType == BackupTargetAuthType.bearer) {
+      errors.add(
+        'Для $label выберите авторизацию по паролю или приватному ключу',
+      );
+    }
+    final fingerprint = normalizeBackupHostKeyFingerprint(
+      jump.hostKeyFingerprint,
+    );
+    if (fingerprint.isEmpty) {
+      errors.add(
+        'Укажите отпечаток ключа $label (SHA256:... из known_hosts или ssh-keygen -lf)',
+      );
+    } else if (!isValidBackupHostKeyFingerprint(fingerprint)) {
+      errors.add(
+        'Некорректный отпечаток ключа $label (ожидается SHA256:... в формате OpenSSH)',
+      );
+    }
+    final refs = <String>[
+      jump.passwordRefAt(i),
+      jump.privateKeyRefAt(i),
+      jump.passphraseRefAt(i),
+    ];
+    for (final ref in refs) {
+      if (!_sftpJumpSecretRefRegExp.hasMatch(ref)) {
+        errors.add('Некорректная ссылка на секрет $label: $ref');
+      } else if (!usedRefs.add(ref)) {
+        errors.add(
+          'Ссылки на секреты jump-серверов не должны повторяться: $ref',
+        );
+      }
+    }
+  }
 }
 
 /// Проверяет конфигурацию цели; возвращает список понятных ошибок.
@@ -721,6 +1089,10 @@ List<String> validateBackupTargetConfig(BackupTargetConfig config) {
           'Некорректный отпечаток ключа SFTP-сервера (ожидается SHA256:... в формате OpenSSH)',
         );
       }
+      _validateSftpJumpHosts(config, errors);
+  }
+  if (config.kind != BackupTargetKind.sftp && config.jumpHosts.isNotEmpty) {
+    errors.add('Jump-серверы (ProxyJump) поддерживаются только для SFTP');
   }
   return errors;
 }

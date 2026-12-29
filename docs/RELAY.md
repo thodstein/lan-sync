@@ -428,3 +428,19 @@ Relay **не видит открытый текст**: он пересылает
 - `test/v2_features_test.dart` — туннель `RelayTunnelService` поверх relay;
 - relay не должен логировать содержимое кадров, device ID, `roomKey` и токены —
   только обезличенные события.
+
+## v2.0: транспорт и P2P-адаптеры
+
+- Для v2.0 реализованы чистые функции/контракты Rust-крейта `lansync_net`
+  (BLAKE3/FastCDC/zstd, `.sync-tmp` → atomic rename, `.conflict-copy`, resume,
+  TLS SHA-256 pinning, WoL, token bucket) и Dart `TlsCertificatePinning`
+  (constant-time сравнение, ротация пинов, challenge/response против
+  captive-portal spoofing).
+- HTTP/3 QUIC (`axum`+`quinn`), HTTP/2 TLS 1.3, mDNS `_lansync._tcp.local`
+  (`mdns-sd`) и P2P `iroh` (STUN/DERP hole punching) остаются адаптерами
+  следующего слоя: они требуют нативной сборки/сетевого стенда и в текущем
+  окружении не подключены. Relay/WebSocket v3.10 и E2EE `SecureConnection`
+  продолжают работать без изменений; relay по-прежнему видит только
+  шифрованные кадры. Production TURN/relay-хостинг, домен/TLS и проверка
+  NAT/CGNAT/Wi-Fi↔LTE на реальных устройствах — внешние блокеры
+  (`docs/E2E_CHECKLIST.md`).

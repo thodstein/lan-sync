@@ -140,7 +140,7 @@ CREATE TABLE contact_records (
     try {
       final settings = await db.getSettings();
       expect(settings.batteryThreshold, 20);
-      expect(await _userVersion(db), 11);
+      expect(await _userVersion(db), 12);
 
       final tables =
           (await db
@@ -297,7 +297,7 @@ CREATE TABLE chat_messages (
         'PRAGMA user_version = 5;',
       ]);
       try {
-        expect(await _userVersion(db), 11);
+        expect(await _userVersion(db), 12);
         expect(await _columns(db, 'chat_messages'), contains('edited_at'));
         expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
         final tables =
@@ -334,7 +334,7 @@ CREATE TABLE chat_messages (
       'PRAGMA user_version = 6;',
     ]);
     try {
-      expect(await _userVersion(db), 11);
+      expect(await _userVersion(db), 12);
       expect(await _columns(db, 'paired_devices'), contains('last_sync_at'));
       final tables =
           (await db
@@ -383,7 +383,7 @@ CREATE TABLE chat_messages (
       'PRAGMA user_version = 7;',
     ]);
     try {
-      expect(await _userVersion(db), 11);
+      expect(await _userVersion(db), 12);
       expect(
         await _columns(db, 'transfer_history'),
         contains('remote_relative_path'),
@@ -499,7 +499,7 @@ CREATE TABLE transfer_history (
         'PRAGMA user_version = 10;',
       ]);
       try {
-        expect(await _userVersion(db), 11);
+        expect(await _userVersion(db), 12);
         expect(
           await _columns(db, 'paired_devices'),
           containsAll(<String>[

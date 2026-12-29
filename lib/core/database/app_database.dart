@@ -354,6 +354,231 @@ class ChatMessageListResult {
   final ChatMessageCursor? nextCursor;
 }
 
+/// Медиатека LAN Sync v2.0: локальный Offline-First индекс ассетов с
+/// BLAKE3-идентификацией, уровнями хранения (pinned/hot/cold) и флагами
+/// синхронизации с ПК и Telegram. Координаты хранятся только в SQLCipher-БД.
+@DataClassName('MediaAsset')
+class MediaAssets extends Table {
+  TextColumn get id => text()();
+  TextColumn get blake3 => text().unique()();
+  TextColumn get relativePath => text().withDefault(const Constant(''))();
+  TextColumn get mimeType => text().withDefault(const Constant(''))();
+  IntColumn get sizeBytes => integer().withDefault(const Constant(0))();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get modifiedAtMs => integer().withDefault(const Constant(0))();
+  TextColumn get metadataJson => text().withDefault(const Constant('{}'))();
+  RealColumn get latitude => real().nullable()();
+  RealColumn get longitude => real().nullable()();
+  IntColumn get tierLevel => integer().withDefault(const Constant(2))();
+  BoolColumn get isPinned => boolean().withDefault(const Constant(false))();
+  BoolColumn get syncedLocalPc =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get syncedVerified =>
+      boolean().withDefault(const Constant(false))();
+  BoolColumn get syncedTg => boolean().withDefault(const Constant(false))();
+  BoolColumn get isTrashed => boolean().withDefault(const Constant(false))();
+  TextColumn get privacyOverride => text().nullable()();
+  TextColumn get previewPath => text().nullable()();
+  IntColumn get lastAccessedAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Векторы CLIP/SigLIP в int8-квантовании (128/192 байта = 512/768 dim).
+/// Хранятся в SQLCipher-БД; VectorIndex может зеркалировать их в sqlite-vec.
+@DataClassName('VecClipEmbedding')
+class VecClipEmbeddings extends Table {
+  TextColumn get assetId =>
+      text().references(MediaAssets, #id, onDelete: KeyAction.cascade)();
+  IntColumn get dimensions => integer()();
+  TextColumn get modelId => text().withDefault(const Constant('siglip'))();
+  BlobColumn get vectorInt8 => blob()();
+  RealColumn get scale => real().withDefault(const Constant(1))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {assetId};
+}
+
+/// Кластеры лиц (ArcFace-эмбеддинги, cosine-кластеризация).
+@DataClassName('FaceCluster')
+class FaceClusters extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text().nullable()();
+  BlobColumn get centroid => blob().nullable()();
+  IntColumn get memberCount => integer().withDefault(const Constant(0))();
+  TextColumn get representativeAssetId => text().nullable()();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Детекции лиц: bbox, score и ArcFace-эмбеддинг (L2-нормализованный float32).
+@DataClassName('FaceDetection')
+class FaceDetections extends Table {
+  TextColumn get id => text()();
+  TextColumn get assetId =>
+      text().references(MediaAssets, #id, onDelete: KeyAction.cascade)();
+  TextColumn get clusterId => text().nullable().references(
+    FaceClusters,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  TextColumn get bboxJson => text().withDefault(const Constant('{}'))();
+  RealColumn get score => real().withDefault(const Constant(0))();
+  BlobColumn get embedding => blob()();
+  BoolColumn get eyesOpen => boolean().nullable()();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Провайдеры гибридного AI-роутера (облако, локальные модели, Telegram-боты).
+/// Секретные ключи хранятся только в SecretStore; здесь — ссылка-идентификатор.
+@DataClassName('AiProvider')
+class AiProviders extends Table {
+  TextColumn get id => text()();
+  TextColumn get kind => text()();
+  TextColumn get name => text()();
+  TextColumn get endpoint => text().nullable()();
+  TextColumn get botUsername => text().nullable()();
+  TextColumn get modelId => text().nullable()();
+  TextColumn get encryptedApiKeyRef => text().nullable()();
+  BoolColumn get supportsVision =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get privacyLevel =>
+      text().withDefault(const Constant('SANITIZED_CLOUD'))();
+  IntColumn get priority => integer().withDefault(const Constant(100))();
+  IntColumn get rateLimitPerMinute =>
+      integer().withDefault(const Constant(15))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  TextColumn get lastStatus => text().nullable()();
+  IntColumn get lastLatencyMs => integer().nullable()();
+  TextColumn get lastError => text().nullable()();
+  IntColumn get lastCheckedAtMs => integer().nullable()();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// AI-аннотации ассета: подпись, OCR, категория (DocRadar/SnapVault), JSON.
+@DataClassName('AiAssetAnnotation')
+class AiAssetAnnotations extends Table {
+  TextColumn get id => text()();
+  TextColumn get assetId =>
+      text().references(MediaAssets, #id, onDelete: KeyAction.cascade)();
+  TextColumn get captionRu => text().withDefault(const Constant(''))();
+  TextColumn get extractedText => text().withDefault(const Constant(''))();
+  TextColumn get detectedCategory => text().nullable()();
+  TextColumn get structuredJson => text().withDefault(const Constant('{}'))();
+  RealColumn get qualityScore => real().nullable()();
+  TextColumn get providerId => text().nullable()();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Сессии чата AI-помощника галереи.
+@DataClassName('AiChatSession')
+class AiChatSessions extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get providerId => text().nullable()();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Сообщения AI-чата (стриминг сохраняется по завершении/чанками).
+@DataClassName('AiChatMessage')
+class AiChatMessages extends Table {
+  TextColumn get id => text()();
+  TextColumn get sessionId =>
+      text().references(AiChatSessions, #id, onDelete: KeyAction.cascade)();
+  TextColumn get role => text()();
+  TextColumn get content => text().withDefault(const Constant(''))();
+  TextColumn get providerId => text().nullable()();
+  IntColumn get latencyMs => integer().nullable()();
+  IntColumn get tokens => integer().nullable()();
+  TextColumn get assetIdsJson => text().withDefault(const Constant('[]'))();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Расписания автономного питания ПК (Windows Session 0 / OmniCore PowerHost).
+@DataClassName('PowerSchedule')
+class PowerSchedules extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text().withDefault(const Constant(''))();
+  TextColumn get cronExpression => text().nullable()();
+  IntColumn get intervalMinutes => integer().nullable()();
+  IntColumn get oneTimeAtMs => integer().nullable()();
+  IntColumn get activeDurationMinutes =>
+      integer().withDefault(const Constant(30))();
+  TextColumn get policy =>
+      text().withDefault(const Constant('SMART_SYNC_WITH_CAP'))();
+  TextColumn get targetState =>
+      text().withDefault(const Constant('hibernate'))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get lastTriggeredAtMs => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Очередь E2EE Telegram-моста (чанки, топики, статусы, retry/ошибки).
+@DataClassName('SyncQueueTgRow')
+class SyncQueueTg extends Table {
+  TextColumn get id => text()();
+  TextColumn get assetId => text().nullable()();
+  IntColumn get chunkIndex => integer().withDefault(const Constant(0))();
+  IntColumn get totalChunks => integer().withDefault(const Constant(1))();
+  TextColumn get topic => text().withDefault(const Constant('#inbox_media'))();
+  TextColumn get direction => text().withDefault(const Constant('upload'))();
+  TextColumn get status => text().withDefault(const Constant('PENDING'))();
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+  TextColumn get lastError => text().nullable()();
+  TextColumn get payloadBlake3 => text().nullable()();
+  IntColumn get byteSize => integer().withDefault(const Constant(0))();
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+  IntColumn get completedAtMs => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Аудит Privacy Gate и внешних AI/Telegram-действий: без секретов,
+/// промптов, координат и расшифрованных персональных данных.
+@DataClassName('PrivacyAuditEntry')
+class PrivacyAuditEntries extends Table {
+  TextColumn get id => text()();
+  IntColumn get timestampMs => integer()();
+  TextColumn get action => text()();
+  TextColumn get providerId => text().nullable()();
+  TextColumn get decision => text()();
+  TextColumn get reason => text().withDefault(const Constant(''))();
+  TextColumn get redactedSummary => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// Записи passkeys (WebAuthn-совместимые ключи; приватный ключ шифруется Vault).
 @DataClassName('PasskeyEntry')
 class PasskeyEntries extends Table {
@@ -702,6 +927,35 @@ class KvKeys {
   static const String vaultAutofillOnboarding = 'vault_autofill_onboarding_v1';
   static const String vaultAutofillOriginPolicy =
       'vault_autofill_origin_policy_v1';
+
+  /// LAN Sync v2.0: Offline-First кэш, питание, Telegram-мост, AI и ПРО.
+  /// Секреты (ключи API, Telegram-сессия, BIP-39, парольные фразы) сюда не
+  /// пишутся — только несекретная конфигурация в SecretStore/Keystore.
+  static const String v2OfflineCacheEnabled = 'v2_offline_cache_enabled';
+  static const String v2OfflineQuotaGb = 'v2_offline_quota_gb';
+  static const String v2OfflineCacheUsedBytes = 'v2_offline_cache_used_bytes';
+  static const String v2PowerSetupDone = 'v2_power_setup_done';
+  static const String v2PowerProfiles = 'v2_power_profiles_v1';
+  static const String v2PowerActiveProfile = 'v2_power_active_profile';
+  static const String v2PowerServiceInstalled = 'v2_power_service_installed';
+  static const String v2TelegramConsent = 'v2_telegram_consent';
+  static const String v2TelegramConfig = 'v2_telegram_config_v1';
+  static const String v2TelegramLastSpool = 'v2_telegram_last_spool_v1';
+  static const String v2TelegramDailyBytes = 'v2_telegram_daily_bytes_v1';
+  static const String v2AiActiveProviderId = 'v2_ai_active_provider_id';
+  static const String v2AiRoutingMode = 'v2_ai_routing_mode';
+  static const String v2PrivacyGateConfig = 'v2_privacy_gate_config_v1';
+  static const String v2PrivacyConsentCloud = 'v2_privacy_consent_cloud';
+  static const String v2PrivacyConsentTelegram = 'v2_privacy_consent_telegram';
+  static const String v2VoiceAssistantConfig = 'v2_voice_assistant_config_v1';
+  static const String v2ScreenPrivacyRules = 'v2_screen_privacy_rules_v1';
+  static const String v2ProModulesConfig = 'v2_pro_modules_config_v1';
+  static const String v2SmartCleanupConfig = 'v2_smart_cleanup_config_v1';
+  static const String v2HotFolders = 'v2_hot_folders_v1';
+  static const String v2OemBackgroundConfig = 'v2_oem_background_config_v1';
+  static const String v2LauncherIconStyle = 'v2_launcher_icon_style';
+  static const String v2LocalModelCatalog = 'v2_local_model_catalog_v1';
+  static const String v2SyncIndexSnapshotAt = 'v2_sync_index_snapshot_at';
 }
 
 /// Список шаблонов по умолчанию.
@@ -750,6 +1004,17 @@ const List<String> defaultIgnorePatterns = <String>[
     TransferHistory,
     ChatMessageHistories,
     ChatGroupKeyEnvelopes,
+    MediaAssets,
+    VecClipEmbeddings,
+    FaceClusters,
+    FaceDetections,
+    AiProviders,
+    AiAssetAnnotations,
+    AiChatSessions,
+    AiChatMessages,
+    PowerSchedules,
+    SyncQueueTg,
+    PrivacyAuditEntries,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -802,7 +1067,44 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
+
+  /// Индексы v12 для медиатеки, лиц, AI-аннотаций, очереди Telegram и питания.
+  Future<void> _createV2Indexes() async {
+    const statements = <String>[
+      'CREATE INDEX IF NOT EXISTS idx_media_assets_tier '
+          'ON media_assets (tier_level, last_accessed_at_ms)',
+      'CREATE INDEX IF NOT EXISTS idx_media_assets_created '
+          'ON media_assets (created_at_ms, id)',
+      'CREATE INDEX IF NOT EXISTS idx_media_assets_pinned_trash '
+          'ON media_assets (is_pinned, is_trashed)',
+      'CREATE INDEX IF NOT EXISTS idx_media_assets_sync '
+          'ON media_assets (synced_local_pc, synced_verified, synced_tg)',
+      'CREATE INDEX IF NOT EXISTS idx_face_detections_asset '
+          'ON face_detections (asset_id)',
+      'CREATE INDEX IF NOT EXISTS idx_face_detections_cluster '
+          'ON face_detections (cluster_id)',
+      'CREATE INDEX IF NOT EXISTS idx_ai_annotations_asset '
+          'ON ai_asset_annotations (asset_id)',
+      'CREATE INDEX IF NOT EXISTS idx_ai_annotations_category '
+          'ON ai_asset_annotations (detected_category)',
+      'CREATE INDEX IF NOT EXISTS idx_ai_providers_priority '
+          'ON ai_providers (enabled, priority)',
+      'CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session '
+          'ON ai_chat_messages (session_id, created_at_ms)',
+      'CREATE INDEX IF NOT EXISTS idx_power_schedules_enabled '
+          'ON power_schedules (enabled)',
+      'CREATE INDEX IF NOT EXISTS idx_sync_queue_tg_status '
+          'ON sync_queue_tg (status, topic, created_at_ms)',
+      'CREATE INDEX IF NOT EXISTS idx_sync_queue_tg_asset '
+          'ON sync_queue_tg (asset_id)',
+      'CREATE INDEX IF NOT EXISTS idx_privacy_audit_time '
+          'ON privacy_audit_entries (timestamp_ms)',
+    ];
+    for (final statement in statements) {
+      await customStatement(statement);
+    }
+  }
 
   /// Максимальное число закреплённых сообщений в одной беседе.
   static const int maxChatPinnedMessages = 50;
@@ -812,6 +1114,7 @@ class AppDatabase extends _$AppDatabase {
     return MigrationStrategy(
       onCreate: (m) async {
         await m.createAll();
+        await _createV2Indexes();
       },
       onUpgrade: (m, from, to) async {
         Future<void> ensureTable(
@@ -1092,6 +1395,23 @@ class AppDatabase extends _$AppDatabase {
             'CREATE INDEX IF NOT EXISTS idx_group_keys_group '
             'ON chat_group_key_envelopes (group_id, epoch)',
           );
+        }
+        if (from < 12) {
+          // v12: LAN Sync v2.0 — медиатека Offline-First, int8-векторы,
+          // лица, AI-провайдеры/аннотации/чат, расписания питания, очередь
+          // Telegram-моста и аудит Privacy Gate. Все операции идемпотентны.
+          await ensureTable('media_assets', mediaAssets);
+          await ensureTable('vec_clip_embeddings', vecClipEmbeddings);
+          await ensureTable('face_clusters', faceClusters);
+          await ensureTable('face_detections', faceDetections);
+          await ensureTable('ai_providers', aiProviders);
+          await ensureTable('ai_asset_annotations', aiAssetAnnotations);
+          await ensureTable('ai_chat_sessions', aiChatSessions);
+          await ensureTable('ai_chat_messages', aiChatMessages);
+          await ensureTable('power_schedules', powerSchedules);
+          await ensureTable('sync_queue_tg', syncQueueTg);
+          await ensureTable('privacy_audit_entries', privacyAuditEntries);
+          await _createV2Indexes();
         }
       },
       beforeOpen: (details) async {

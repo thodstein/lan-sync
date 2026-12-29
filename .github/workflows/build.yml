@@ -52,6 +52,9 @@ jobs:
       - name: Localization scan (Text/context.tr)
         run: dart tool/l10n_scan.dart
 
+      - name: Browser extension JS tests (node:test)
+        run: node --test browser_extension/test/autofill_logic.test.mjs browser_extension/test/extension_security.test.mjs
+
       - name: Generate SBOM (CycloneDX 1.5)
         run: dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 
@@ -72,6 +75,30 @@ jobs:
             coverage/lcov.info
             build/lan-sync-sbom.cdx.json
           if-no-files-found: error
+
+  rust-core:
+    name: Rust core (fmt, tests, clippy)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust format check
+        run: cargo fmt --all -- --check
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: Rust clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
   sftp-integration:
     name: SFTP integration (OpenSSH loopback)
