@@ -320,7 +320,7 @@ class MediaV2Bridge(
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
             val component = ComponentName(context, MediaV2JobService::class.java)
             val extras =
-                Bundle().apply {
+                PersistableBundle().apply {
                     putString(KEY_UNIQUE_NAME, uniqueName)
                     putInt(KEY_INTERVAL, interval)
                     putBoolean(KEY_CHARGING, charging)
