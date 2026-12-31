@@ -58,3 +58,8 @@ bool lanSyncReduceMotion(BuildContext context) {
 Duration lanSyncMotion(BuildContext context, Duration duration) {
   return lanSyncReduceMotion(context) ? Duration.zero : duration;
 }
+
+/// Кривая анимации с учётом reduce motion (линейная при уменьшении движения).
+Curve lanSyncCurve(BuildContext context, Curve curve) {
+  return lanSyncReduceMotion(context) ? Curves.linear : curve;
+}

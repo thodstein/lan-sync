@@ -26,11 +26,13 @@ import 'logs/logs_screen.dart';
 import 'providers.dart';
 import 'search/command_palette.dart';
 import 'settings/categories_screen.dart';
+import 'theme.dart';
 import 'settings/devices_security_screen.dart';
 import 'settings/diagnostics_dialog.dart';
 import 'settings/settings_search_dialog.dart';
 import 'settings/update_section.dart';
 import 'vault_ui/passwords_contacts_screen.dart';
+import 'widgets/brand.dart';
 import 'widgets/expressive.dart';
 import 'widgets/hotkeys_help_dialog.dart';
 import 'widgets/onboarding_dialog.dart';
@@ -455,9 +457,11 @@ class _AppShellState extends ConsumerState<AppShell>
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
         final scheme = theme.colorScheme;
+        final tokens = LanSyncThemeTokens.of(sheetContext);
 
         void closeAndRun(VoidCallback action) {
           Navigator.of(sheetContext).pop();
@@ -474,28 +478,72 @@ class _AppShellState extends ConsumerState<AppShell>
           required VoidCallback onTap,
           bool selected = false,
         }) {
-          return ListTile(
-            leading: Icon(icon, color: selected ? scheme.primary : null),
-            title: Text(title),
-            subtitle: Text(subtitle),
-            selected: selected,
-            trailing: selected
-                ? Icon(Icons.check_rounded, color: scheme.primary)
-                : null,
-            onTap: onTap,
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            child: Material(
+              color: selected
+                  ? scheme.secondaryContainer.withValues(alpha: 0.8)
+                  : Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.controlRadius),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 2,
+                ),
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? scheme.secondaryContainer
+                        : scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(tokens.controlRadius),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: selected
+                        ? scheme.onSecondaryContainer
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+                title: Text(
+                  title,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                selected: selected,
+                trailing: selected
+                    ? Icon(Icons.check_rounded, color: scheme.primary)
+                    : null,
+                onTap: onTap,
+              ),
+            ),
           );
         }
 
         return SafeArea(
           child: ListView(
             shrinkWrap: true,
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: 12),
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
                 child: Text(
                   'Ещё разделы и инструменты',
-                  style: theme.textTheme.titleMedium,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               tile(
@@ -581,6 +629,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final services = ref.read(appServicesProvider);
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 760;
@@ -633,74 +682,25 @@ class _AppShellState extends ConsumerState<AppShell>
           body: SafeArea(
             child: Row(
               children: <Widget>[
-                NavigationRail(
-                  selectedIndex: selectedIndex,
-                  onDestinationSelected: _onSelect,
+                _DesktopSidebar(
                   extended: extended,
-                  minWidth: 76,
-                  labelType: extended ? null : NavigationRailLabelType.all,
-                  leading: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        const LanSyncBrandMark(size: 40),
-                        const SizedBox(height: 8),
-                        IconButton(
-                          tooltip: context.tr('Поиск и действия (Ctrl+K)'),
-                          onPressed: () =>
-                              unawaited(showCommandPalette(context, ref)),
-                          icon: const Icon(Icons.search_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
-                  destinations: <NavigationRailDestination>[
-                    for (var i = 0; i < _destinations.length; i++)
-                      NavigationRailDestination(
-                        icon: Tooltip(
-                          message: context.tr(_destinations[i].label),
-                          child: navIcon(_destinations[i].icon, i),
-                        ),
-                        selectedIcon: navIcon(_destinations[i].selectedIcon, i),
-                        label: Text(_destinations[i].label),
-                      ),
-                  ],
-                  // Не оборачиваем trailing в Expanded: NavigationRail уже
-                  // отдаёт остаток высоты списку разделов, а второй flex-
-                  // элемент сжимал его и выталкивал кнопки за экран.
-                  trailing: Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        AutoUpdateRailButton(extended: extended),
-                        IconButton(
-                          tooltip: context.tr(
-                            snapshot.paused ? 'Возобновить' : 'Пауза',
-                          ),
-                          onPressed: _togglePause,
-                          icon: Icon(
-                            snapshot.paused
-                                ? Icons.play_arrow_rounded
-                                : Icons.pause_rounded,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: context.tr('Заблокировать'),
-                          onPressed: _lockNow,
-                          icon: const Icon(Icons.lock_outline_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
+                  selectedIndex: selectedIndex,
+                  destinations: _destinations,
+                  iconBuilder: navIcon,
+                  paused: snapshot.paused,
+                  onSelect: (index) => unawaited(_onSelect(index)),
+                  onSearch: () => unawaited(showCommandPalette(context, ref)),
+                  onTogglePause: _togglePause,
+                  onLock: _lockNow,
                 ),
-                const VerticalDivider(width: 1),
                 Expanded(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1240),
-                      child: screen,
+                  child: ColoredBox(
+                    color: scheme.surface,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1240),
+                        child: screen,
+                      ),
                     ),
                   ),
                 ),
@@ -711,10 +711,30 @@ class _AppShellState extends ConsumerState<AppShell>
       );
     }
 
+    // Высота AppBar растёт вместе с системным масштабом текста, чтобы
+    // заголовок и статус не переполнялись на 320 dp при textScale 2.0.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final toolbarHeight =
+        64.0 + (textScale - 1).clamp(0.0, 2.0).toDouble() * 46.0;
+    final statusColor = snapshot.phase == EnginePhase.error
+        ? scheme.error
+        : snapshot.paused
+        ? scheme.tertiary
+        : scheme.primary;
+    final statusText =
+        '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}';
+
     return withTabShortcuts(
       Scaffold(
         appBar: AppBar(
+          toolbarHeight: toolbarHeight,
+          backgroundColor: scheme.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          titleSpacing: 16,
           title: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
@@ -722,13 +742,29 @@ class _AppShellState extends ConsumerState<AppShell>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              Text(
-                '${snapshot.phase.label}${snapshot.peerName == null ? '' : ' · ${snapshot.peerName}'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+              const SizedBox(height: 2),
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: statusColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      statusText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -753,35 +789,549 @@ class _AppShellState extends ConsumerState<AppShell>
               onPressed: _lockNow,
               icon: const Icon(Icons.lock_outline_rounded),
             ),
+            const SizedBox(width: 4),
           ],
         ),
         body: SafeArea(top: false, bottom: false, child: screen),
-        bottomNavigationBar: NavigationBar(
-          // 5 слотов: Дашборд, Категории, Пароли, Чат и «Ещё». Вкладки 4/5
-          // («Устройства», «Журнал») подсвечивают слот «Ещё».
-          selectedIndex: selectedIndex <= 3 ? selectedIndex : 4,
-          onDestinationSelected: (index) {
-            if (index == 4) {
-              unawaited(_showMoreSheet());
-            } else {
-              unawaited(_onSelect(index));
-            }
-          },
-          destinations: <NavigationDestination>[
-            for (var i = 0; i < 4; i++)
-              NavigationDestination(
-                icon: navIcon(_destinations[i].icon, i),
-                selectedIcon: navIcon(_destinations[i].selectedIcon, i),
-                label: context.tr(_destinations[i].shortLabel),
-                tooltip: context.tr(_destinations[i].label),
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainer,
+            border: Border(
+              top: BorderSide(
+                color: scheme.outlineVariant.withValues(alpha: 0.6),
               ),
-            NavigationDestination(
-              icon: const Icon(Icons.more_horiz_rounded),
-              selectedIcon: const Icon(Icons.more_horiz_rounded),
-              label: context.tr('Ещё'),
-              tooltip: context.tr('Ещё разделы и инструменты'),
             ),
-          ],
+          ),
+          child: NavigationBar(
+            // 5 слотов: Дашборд, Категории, Пароли, Чат и «Ещё». Вкладки 4/5
+            // («Устройства», «Журнал») подсвечивают слот «Ещё».
+            selectedIndex: selectedIndex <= 3 ? selectedIndex : 4,
+            onDestinationSelected: (index) {
+              if (index == 4) {
+                unawaited(_showMoreSheet());
+              } else {
+                unawaited(_onSelect(index));
+              }
+            },
+            destinations: <NavigationDestination>[
+              for (var i = 0; i < 4; i++)
+                NavigationDestination(
+                  icon: navIcon(_destinations[i].icon, i),
+                  selectedIcon: navIcon(_destinations[i].selectedIcon, i),
+                  label: context.tr(_destinations[i].shortLabel),
+                  tooltip: context.tr(_destinations[i].label),
+                ),
+              NavigationDestination(
+                icon: const Icon(Icons.more_horiz_rounded),
+                selectedIcon: const Icon(Icons.more_horiz_rounded),
+                label: context.tr('Ещё'),
+                tooltip: context.tr('Ещё разделы и инструменты'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Современный боковой sidebar для широких экранов (≥760 dp).
+///
+/// В расширенном режиме (≥1080 dp) показывает брендовый блок (логотип,
+/// название, подпись), кнопку поиска, сгруппированные пункты с pill-градиентом
+/// активного раздела и подписанные действия. В компактном режиме (760–1080 dp)
+/// остаются иконки с tooltip/Semantics, чтобы не переполняться.
+class _DesktopSidebar extends StatelessWidget {
+  const _DesktopSidebar({
+    required this.extended,
+    required this.selectedIndex,
+    required this.destinations,
+    required this.iconBuilder,
+    required this.paused,
+    required this.onSelect,
+    required this.onSearch,
+    required this.onTogglePause,
+    required this.onLock,
+  });
+
+  final bool extended;
+  final int selectedIndex;
+  final List<_NavDestination> destinations;
+  final Widget Function(IconData icon, int index) iconBuilder;
+  final bool paused;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onSearch;
+  final VoidCallback onTogglePause;
+  final VoidCallback onLock;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final background = Color.alphaBlend(
+      scheme.primary.withValues(alpha: dark ? 0.10 : 0.045),
+      scheme.surfaceContainerLow,
+    );
+    final searchLabel = context.tr('Поиск и действия (Ctrl+K)');
+    final pauseLabel = context.tr(paused ? 'Возобновить' : 'Пауза');
+    final lockLabel = context.tr('Заблокировать');
+
+    return Container(
+      key: const ValueKey<String>('app-shell-sidebar'),
+      width: extended ? 264 : 88,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[background, scheme.surfaceContainerLow],
+        ),
+        border: Border(
+          right: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.7),
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (extended)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
+                children: <Widget>[
+                  const LanSyncBrandMark(size: 42),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          'LAN Sync',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        Text(
+                          context
+                              .tr(' · локальная сеть, E2EE, без облака')
+                              .replaceFirst('·', '')
+                              .trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.fromLTRB(0, 16, 0, 10),
+              child: Center(child: LanSyncBrandMark(size: 40)),
+            ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: extended ? 12 : 16),
+            child: _SidebarSearchButton(
+              extended: extended,
+              label: searchLabel,
+              onTap: onSearch,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.symmetric(
+                horizontal: extended ? 12 : 12,
+                vertical: 4,
+              ),
+              children: <Widget>[
+                for (var i = 0; i < destinations.length; i++) ...<Widget>[
+                  if (i == 1 || i == 3) const SizedBox(height: 6),
+                  _SidebarDestination(
+                    key: ValueKey<String>('app-shell-nav-$i'),
+                    icon: iconBuilder(destinations[i].icon, i),
+                    selectedIcon: iconBuilder(destinations[i].selectedIcon, i),
+                    label: destinations[i].label,
+                    selected: selectedIndex == i,
+                    extended: extended,
+                    onTap: () => onSelect(i),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Divider(
+                  height: 12,
+                  thickness: 1,
+                  color: scheme.outlineVariant.withValues(alpha: 0.6),
+                ),
+                AutoUpdateRailButton(extended: extended),
+                const SizedBox(height: 4),
+                _SidebarActionButton(
+                  extended: extended,
+                  icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  label: pauseLabel,
+                  tooltip: pauseLabel,
+                  onTap: onTogglePause,
+                ),
+                _SidebarActionButton(
+                  extended: extended,
+                  icon: Icons.lock_outline_rounded,
+                  label: lockLabel,
+                  tooltip: lockLabel,
+                  onTap: onLock,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Кнопка поиска/командной палитры в sidebar: pill-кнопка в расширенном
+/// режиме и IconButton с tooltip в компактном.
+class _SidebarSearchButton extends StatelessWidget {
+  const _SidebarSearchButton({
+    required this.extended,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool extended;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = LanSyncThemeTokens.of(context);
+    if (!extended) {
+      return IconButton(
+        tooltip: label,
+        onPressed: onTap,
+        icon: const Icon(Icons.search_rounded),
+      );
+    }
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: label,
+        child: ExcludeSemantics(
+          child: Material(
+            color: scheme.surfaceContainerHigh.withValues(alpha: 0.65),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.controlRadius),
+              side: BorderSide(
+                color: scheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Пункт навигации sidebar с pill-индикатором активного раздела,
+/// hover/focus-состояниями, рамкой фокуса и Semantics(button/selected).
+class _SidebarDestination extends StatefulWidget {
+  const _SidebarDestination({
+    super.key,
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.extended,
+    required this.onTap,
+  });
+
+  final Widget icon;
+  final Widget selectedIcon;
+  final String label;
+  final bool selected;
+  final bool extended;
+  final VoidCallback onTap;
+
+  @override
+  State<_SidebarDestination> createState() => _SidebarDestinationState();
+}
+
+class _SidebarDestinationState extends State<_SidebarDestination> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = LanSyncThemeTokens.of(context);
+    final dark = scheme.brightness == Brightness.dark;
+    final selected = widget.selected;
+    final duration = lanSyncMotion(context, tokens.motionFast);
+    final radius = BorderRadius.circular(
+      widget.extended ? tokens.controlRadius + 2 : tokens.controlRadius,
+    );
+    final selectedStart = scheme.secondaryContainer;
+    final selectedEnd = Color.alphaBlend(
+      scheme.primary.withValues(alpha: dark ? 0.12 : 0.07),
+      scheme.secondaryContainer,
+    );
+    final Color? background;
+    final Gradient? gradient;
+    if (selected) {
+      background = null;
+      gradient = LinearGradient(colors: <Color>[selectedStart, selectedEnd]);
+    } else if (_focused) {
+      background = scheme.primary.withValues(alpha: 0.10);
+      gradient = null;
+    } else if (_hovered) {
+      background = scheme.onSurface.withValues(alpha: 0.06);
+      gradient = null;
+    } else {
+      background = Colors.transparent;
+      gradient = null;
+    }
+    final foreground = selected
+        ? scheme.onSecondaryContainer
+        : scheme.onSurfaceVariant;
+    final label = context.tr(widget.label);
+
+    final content = widget.extended
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              children: <Widget>[
+                IconTheme.merge(
+                  data: IconThemeData(color: foreground, size: 22),
+                  child: widget.icon,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: foreground,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Center(
+              child: IconTheme.merge(
+                data: IconThemeData(color: foreground, size: 24),
+                child: selected ? widget.selectedIcon : widget.icon,
+              ),
+            ),
+          );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Tooltip(
+        message: label,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Semantics(
+          container: true,
+          button: true,
+          selected: selected,
+          label: label,
+          child: ExcludeSemantics(
+            child: AnimatedContainer(
+              duration: duration,
+              curve: lanSyncCurve(context, tokens.motionCurveStandard),
+              decoration: BoxDecoration(
+                color: background,
+                gradient: gradient,
+                borderRadius: radius,
+                border: Border.all(
+                  color: _focused
+                      ? scheme.primary
+                      : selected
+                      ? scheme.onSecondaryContainer.withValues(alpha: 0.10)
+                      : Colors.transparent,
+                  width: 2,
+                ),
+                boxShadow: selected
+                    ? <BoxShadow>[
+                        BoxShadow(
+                          color: scheme.primary.withValues(
+                            alpha: dark ? 0.22 : 0.12,
+                          ),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(borderRadius: radius),
+                child: InkWell(
+                  onTap: widget.onTap,
+                  onHover: (value) {
+                    if (_hovered != value) {
+                      setState(() {
+                        _hovered = value;
+                      });
+                    }
+                  },
+                  onFocusChange: (value) {
+                    if (_focused != value) {
+                      setState(() {
+                        _focused = value;
+                      });
+                    }
+                  },
+                  hoverColor: scheme.primary.withValues(alpha: 0.05),
+                  focusColor: scheme.primary.withValues(alpha: 0.08),
+                  splashColor: scheme.primary.withValues(alpha: 0.10),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: widget.extended ? 46 : 48,
+                    ),
+                    child: content,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Действие в нижней части sidebar: подписанная pill-строка в расширенном
+/// режиме и IconButton с tooltip в компактном.
+class _SidebarActionButton extends StatelessWidget {
+  const _SidebarActionButton({
+    required this.extended,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final bool extended;
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = LanSyncThemeTokens.of(context);
+    if (!extended) {
+      return IconButton(tooltip: tooltip, onPressed: onTap, icon: Icon(icon));
+    }
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: label,
+        child: ExcludeSemantics(
+          child: Material(
+            type: MaterialType.transparency,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.controlRadius),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              hoverColor: scheme.primary.withValues(alpha: 0.05),
+              focusColor: scheme.primary.withValues(alpha: 0.08),
+              splashColor: scheme.primary.withValues(alpha: 0.10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -3,8 +3,9 @@
 library;
 
 import '../l10n_ui.dart';
+import '../theme.dart';
 
-/// Прямоугольная скелетон-плашка с мягким градиентом.
+/// Прямоугольная скелетон-плашка с мягким градиентом и токен-радиусом.
 class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
     super.key,
@@ -20,6 +21,12 @@ class SkeletonBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final base = scheme.surfaceContainerHigh;
+    final highlight = Color.alphaBlend(
+      scheme.onSurface.withValues(alpha: reducedMotion ? 0.04 : 0.06),
+      base,
+    );
     return ExcludeSemantics(
       child: Container(
         width: width,
@@ -29,11 +36,7 @@ class SkeletonBox extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
-            colors: <Color>[
-              scheme.surfaceContainerHighest,
-              scheme.surfaceContainerHigh,
-              scheme.surfaceContainerHighest,
-            ],
+            colors: <Color>[base, highlight, base],
             stops: const <double>[0.1, 0.5, 0.9],
           ),
         ),
@@ -42,7 +45,8 @@ class SkeletonBox extends StatelessWidget {
   }
 }
 
-/// Карточка-скелетон с несколькими строками.
+/// Карточка-скелетон с несколькими строками. Ширина длинных строк
+/// ограничивается доступной шириной, чтобы не переполняться на 320 dp.
 class SkeletonCard extends StatelessWidget {
   const SkeletonCard({super.key, this.lines = 3});
 
@@ -50,23 +54,38 @@ class SkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = LanSyncThemeTokens.of(context);
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: EdgeInsets.only(bottom: tokens.spacingMd),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(tokens.spacingLg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Row(
+            Row(
               children: <Widget>[
-                SkeletonBox(width: 28, height: 28, radius: 14),
-                SizedBox(width: 12),
-                Expanded(child: SkeletonBox(width: 160, height: 16)),
+                SkeletonBox(
+                  width: 32,
+                  height: 32,
+                  radius: tokens.controlRadius,
+                ),
+                SizedBox(width: tokens.spacingMd),
+                const Expanded(child: SkeletonBox(width: 160, height: 16)),
               ],
             ),
             for (var i = 0; i < lines; i++) ...<Widget>[
-              const SizedBox(height: 10),
-              SkeletonBox(height: 12, width: i.isEven ? double.infinity : 260),
+              SizedBox(height: tokens.spacingSm + 2),
+              if (i.isEven)
+                const SkeletonBox(height: 12)
+              else
+                // Длинная строка занимает ~72% ширины карточки и не
+                // переполняет узкие диалоги/экран 320 dp.
+                const Row(
+                  children: <Widget>[
+                    Expanded(flex: 72, child: SkeletonBox(height: 12)),
+                    Spacer(flex: 28),
+                  ],
+                ),
             ],
           ],
         ),
@@ -80,7 +99,7 @@ class SkeletonList extends StatelessWidget {
   const SkeletonList({
     super.key,
     this.itemCount = 6,
-    this.padding = const EdgeInsets.all(12),
+    this.padding = const EdgeInsets.all(LanSyncSpacing.md),
     this.lines = 2,
   });
 

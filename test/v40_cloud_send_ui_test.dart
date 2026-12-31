@@ -213,6 +213,8 @@ void main() {
         expect(settings.monthlyLimitMb, 250);
 
         // Роуминг/мобильные данные переключаются.
+        await tester.ensureVisible(find.text('Роуминг разрешён'));
+        await tester.pump(const Duration(milliseconds: 100));
         await tester.tap(find.text('Роуминг разрешён'));
         await _settle(tester);
         settings = (await tester.runAsync(() => cloud.loadSettings()))!;

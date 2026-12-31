@@ -42,11 +42,108 @@ class LanSyncIconVariants {
   }
 }
 
+/// Шкала отступов LAN Sync (логические пиксели). Единая сетка 4/8/12/16/24/32.
+class LanSyncSpacing {
+  LanSyncSpacing._();
+
+  static const double xxs = 2;
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 24;
+  static const double xxl = 32;
+  static const double xxxl = 48;
+
+  /// Стандартный внешний отступ экранных секций.
+  static const EdgeInsets screen = EdgeInsets.fromLTRB(16, 12, 16, 4);
+
+  /// Внутренний отступ карточек.
+  static const EdgeInsets card = EdgeInsets.all(20);
+}
+
+/// Токены высот, подъёмов (elevation) и минимальных тач-таргетов.
+class LanSyncElevation {
+  LanSyncElevation._();
+
+  static const double flat = 0;
+  static const double raised = 1;
+  static const double overlay = 3;
+  static const double dialog = 3;
+  static const double minTouchTarget = 44;
+  static const double minNavigationTarget = 48;
+}
+
+/// Токены движения: длительности и кривые (совместимы с reduce motion).
+class LanSyncMotion {
+  LanSyncMotion._();
+
+  static const Duration instant = Duration.zero;
+  static const Duration fast = Duration(milliseconds: 120);
+  static const Duration medium = Duration(milliseconds: 240);
+  static const Duration slow = Duration(milliseconds: 360);
+
+  /// Стандартная кривая Material 3 (плавный выход).
+  static const Curve standard = Cubic(0.2, 0.0, 0.0, 1.0);
+
+  /// Акцентная кривая для hero/бренд-элементов.
+  static const Curve emphasized = Cubic(0.05, 0.7, 0.1, 1.0);
+
+  /// Кривая ухода/сворачивания.
+  static const Curve exit = Cubic(0.3, 0.0, 1.0, 1.0);
+}
+
+/// Типографические токены-помощники поверх [TextTheme] Material 3.
+///
+/// Не задают внешних шрифтов: только вес, трекинг и межстрочный интервал.
+class LanSyncTypography {
+  LanSyncTypography._();
+
+  static const double displaySize = 28;
+  static const double titleSize = 22;
+  static const double sectionSize = 16;
+  static const double bodySize = 14;
+  static const double labelSize = 12;
+
+  /// Крупный заголовок экрана/hero.
+  static TextStyle? display(TextTheme text) => text.headlineMedium?.copyWith(
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.4,
+    height: 1.2,
+  );
+
+  /// Заголовок экрана.
+  static TextStyle? title(TextTheme text) => text.titleLarge?.copyWith(
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.1,
+    height: 1.28,
+  );
+
+  /// Заголовок секции/карточки.
+  static TextStyle? section(TextTheme text) => text.titleMedium?.copyWith(
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.1,
+    height: 1.3,
+  );
+
+  /// Основной читаемый текст.
+  static TextStyle? body(TextTheme text) =>
+      text.bodyMedium?.copyWith(height: 1.45, letterSpacing: 0.1);
+
+  /// Подпись/метка.
+  static TextStyle? label(TextTheme text) => text.labelLarge?.copyWith(
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.15,
+    height: 1.3,
+  );
+}
+
 /// Экспрессивные токены форм/градиентов/движения LAN Sync.
 ///
 /// Подключены как [ThemeExtension] в [buildLanSyncTheme]; значения совпадают
 /// с радиусом и акцентами компонентных тем, чтобы новые экраны и студия темы
-/// использовали единую шкалу.
+/// использовали единую шкалу. Новые поля имеют значения по умолчанию, поэтому
+/// прежние вызовы конструктора остаются совместимыми.
 class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
   const LanSyncThemeTokens({
     required this.cardRadius,
@@ -59,6 +156,35 @@ class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
     required this.brandSeed,
     required this.gradientStart,
     required this.gradientEnd,
+    this.spacingXs = LanSyncSpacing.xs,
+    this.spacingSm = LanSyncSpacing.sm,
+    this.spacingMd = LanSyncSpacing.md,
+    this.spacingLg = LanSyncSpacing.lg,
+    this.spacingXl = LanSyncSpacing.xl,
+    this.spacingXxl = LanSyncSpacing.xxl,
+    this.minTouchTarget = LanSyncElevation.minTouchTarget,
+    this.heroRadius = 24,
+    this.pillRadius = 999,
+    this.sheetRadius = 20,
+    this.elevationCard = LanSyncElevation.flat,
+    this.elevationRaised = LanSyncElevation.raised,
+    this.elevationDialog = LanSyncElevation.dialog,
+    this.elevationOverlay = LanSyncElevation.overlay,
+    this.surfaceLow = const Color(0xFFF1F7F5),
+    this.surfaceContainer = const Color(0xFFEAF2EF),
+    this.surfaceHigh = const Color(0xFFE3ECE9),
+    this.outline = const Color(0xFF6F7976),
+    this.heroGradientStart = const Color(0xFFD5EFE8),
+    this.heroGradientEnd = const Color(0xFFDDE7F8),
+    this.heroGradientHighlight = const Color(0xFFFFFFFF),
+    this.motionSlowMs = 360,
+    this.motionCurveStandard = LanSyncMotion.standard,
+    this.motionCurveEmphasized = LanSyncMotion.emphasized,
+    this.displaySize = LanSyncTypography.displaySize,
+    this.titleSize = LanSyncTypography.titleSize,
+    this.sectionSize = LanSyncTypography.sectionSize,
+    this.bodySize = LanSyncTypography.bodySize,
+    this.labelSize = LanSyncTypography.labelSize,
   });
 
   final double cardRadius;
@@ -72,6 +198,63 @@ class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
   final Color gradientStart;
   final Color gradientEnd;
 
+  /// Шкала отступов (dp).
+  final double spacingXs;
+  final double spacingSm;
+  final double spacingMd;
+  final double spacingLg;
+  final double spacingXl;
+  final double spacingXxl;
+
+  /// Минимальный тач-таргет (dp).
+  final double minTouchTarget;
+
+  /// Радиусы крупных поверхностей.
+  final double heroRadius;
+  final double pillRadius;
+  final double sheetRadius;
+
+  /// Подъёмы слоёв.
+  final double elevationCard;
+  final double elevationRaised;
+  final double elevationDialog;
+  final double elevationOverlay;
+
+  /// Поверхностные уровни текущей схемы.
+  final Color surfaceLow;
+  final Color surfaceContainer;
+  final Color surfaceHigh;
+  final Color outline;
+
+  /// Градиент hero-блока и мягкий блик.
+  final Color heroGradientStart;
+  final Color heroGradientEnd;
+  final Color heroGradientHighlight;
+
+  /// Медленное движение и кривые.
+  final int motionSlowMs;
+  final Curve motionCurveStandard;
+  final Curve motionCurveEmphasized;
+
+  /// Размеры типографической шкалы.
+  final double displaySize;
+  final double titleSize;
+  final double sectionSize;
+  final double bodySize;
+  final double labelSize;
+
+  /// Длительности движения в виде [Duration].
+  Duration get motionFast => Duration(milliseconds: motionFastMs);
+  Duration get motionMedium => Duration(milliseconds: motionMediumMs);
+  Duration get motionSlow => Duration(milliseconds: motionSlowMs);
+
+  /// Внутренний отступ карточки (20 при базовой шкале).
+  EdgeInsets get cardPadding => EdgeInsets.all(spacingLg + spacingXs);
+
+  /// Внешний отступ экранных секций.
+  EdgeInsets get screenPadding =>
+      EdgeInsets.fromLTRB(spacingLg, spacingMd, spacingLg, spacingXs);
+
   static LanSyncThemeTokens of(BuildContext context) {
     final theme = Theme.of(context);
     return theme.extension<LanSyncThemeTokens>() ??
@@ -84,17 +267,55 @@ class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
     ColorScheme scheme, {
     required bool dark,
   }) {
+    final surfaceLow = scheme.surfaceContainerLow;
+    final heroStart = Color.alphaBlend(
+      scheme.primary.withValues(alpha: dark ? 0.24 : 0.11),
+      surfaceLow,
+    );
+    final heroEnd = Color.alphaBlend(
+      scheme.tertiary.withValues(alpha: dark ? 0.20 : 0.08),
+      surfaceLow,
+    );
     return LanSyncThemeTokens(
       cardRadius: 16,
       dialogRadius: 20,
       controlRadius: 12,
       chipRadius: 10,
       focusRingWidth: 2,
-      motionFastMs: 120,
-      motionMediumMs: 240,
+      motionFastMs: LanSyncMotion.fast.inMilliseconds,
+      motionMediumMs: LanSyncMotion.medium.inMilliseconds,
       brandSeed: scheme.primary,
       gradientStart: scheme.primaryContainer,
       gradientEnd: scheme.tertiaryContainer,
+      spacingXs: LanSyncSpacing.xs,
+      spacingSm: LanSyncSpacing.sm,
+      spacingMd: LanSyncSpacing.md,
+      spacingLg: LanSyncSpacing.lg,
+      spacingXl: LanSyncSpacing.xl,
+      spacingXxl: LanSyncSpacing.xxl,
+      minTouchTarget: LanSyncElevation.minTouchTarget,
+      heroRadius: 24,
+      pillRadius: 999,
+      sheetRadius: 20,
+      elevationCard: LanSyncElevation.flat,
+      elevationRaised: LanSyncElevation.raised,
+      elevationDialog: LanSyncElevation.dialog,
+      elevationOverlay: LanSyncElevation.overlay,
+      surfaceLow: surfaceLow,
+      surfaceContainer: scheme.surfaceContainer,
+      surfaceHigh: scheme.surfaceContainerHigh,
+      outline: scheme.outline,
+      heroGradientStart: heroStart,
+      heroGradientEnd: heroEnd,
+      heroGradientHighlight: scheme.onPrimaryContainer.withValues(alpha: 0.10),
+      motionSlowMs: LanSyncMotion.slow.inMilliseconds,
+      motionCurveStandard: LanSyncMotion.standard,
+      motionCurveEmphasized: LanSyncMotion.emphasized,
+      displaySize: LanSyncTypography.displaySize,
+      titleSize: LanSyncTypography.titleSize,
+      sectionSize: LanSyncTypography.sectionSize,
+      bodySize: LanSyncTypography.bodySize,
+      labelSize: LanSyncTypography.labelSize,
     );
   }
 
@@ -110,6 +331,35 @@ class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
     Color? brandSeed,
     Color? gradientStart,
     Color? gradientEnd,
+    double? spacingXs,
+    double? spacingSm,
+    double? spacingMd,
+    double? spacingLg,
+    double? spacingXl,
+    double? spacingXxl,
+    double? minTouchTarget,
+    double? heroRadius,
+    double? pillRadius,
+    double? sheetRadius,
+    double? elevationCard,
+    double? elevationRaised,
+    double? elevationDialog,
+    double? elevationOverlay,
+    Color? surfaceLow,
+    Color? surfaceContainer,
+    Color? surfaceHigh,
+    Color? outline,
+    Color? heroGradientStart,
+    Color? heroGradientEnd,
+    Color? heroGradientHighlight,
+    int? motionSlowMs,
+    Curve? motionCurveStandard,
+    Curve? motionCurveEmphasized,
+    double? displaySize,
+    double? titleSize,
+    double? sectionSize,
+    double? bodySize,
+    double? labelSize,
   }) {
     return LanSyncThemeTokens(
       cardRadius: cardRadius ?? this.cardRadius,
@@ -122,6 +372,37 @@ class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
       brandSeed: brandSeed ?? this.brandSeed,
       gradientStart: gradientStart ?? this.gradientStart,
       gradientEnd: gradientEnd ?? this.gradientEnd,
+      spacingXs: spacingXs ?? this.spacingXs,
+      spacingSm: spacingSm ?? this.spacingSm,
+      spacingMd: spacingMd ?? this.spacingMd,
+      spacingLg: spacingLg ?? this.spacingLg,
+      spacingXl: spacingXl ?? this.spacingXl,
+      spacingXxl: spacingXxl ?? this.spacingXxl,
+      minTouchTarget: minTouchTarget ?? this.minTouchTarget,
+      heroRadius: heroRadius ?? this.heroRadius,
+      pillRadius: pillRadius ?? this.pillRadius,
+      sheetRadius: sheetRadius ?? this.sheetRadius,
+      elevationCard: elevationCard ?? this.elevationCard,
+      elevationRaised: elevationRaised ?? this.elevationRaised,
+      elevationDialog: elevationDialog ?? this.elevationDialog,
+      elevationOverlay: elevationOverlay ?? this.elevationOverlay,
+      surfaceLow: surfaceLow ?? this.surfaceLow,
+      surfaceContainer: surfaceContainer ?? this.surfaceContainer,
+      surfaceHigh: surfaceHigh ?? this.surfaceHigh,
+      outline: outline ?? this.outline,
+      heroGradientStart: heroGradientStart ?? this.heroGradientStart,
+      heroGradientEnd: heroGradientEnd ?? this.heroGradientEnd,
+      heroGradientHighlight:
+          heroGradientHighlight ?? this.heroGradientHighlight,
+      motionSlowMs: motionSlowMs ?? this.motionSlowMs,
+      motionCurveStandard: motionCurveStandard ?? this.motionCurveStandard,
+      motionCurveEmphasized:
+          motionCurveEmphasized ?? this.motionCurveEmphasized,
+      displaySize: displaySize ?? this.displaySize,
+      titleSize: titleSize ?? this.titleSize,
+      sectionSize: sectionSize ?? this.sectionSize,
+      bodySize: bodySize ?? this.bodySize,
+      labelSize: labelSize ?? this.labelSize,
     );
   }
 
@@ -130,21 +411,64 @@ class LanSyncThemeTokens extends ThemeExtension<LanSyncThemeTokens> {
     if (other is! LanSyncThemeTokens) {
       return this;
     }
+    double mix(double a, double b) => a + (b - a) * t;
+    int mixInt(int a, int b) => (a + (b - a) * t).round();
     return LanSyncThemeTokens(
-      cardRadius: cardRadius + (other.cardRadius - cardRadius) * t,
-      dialogRadius: dialogRadius + (other.dialogRadius - dialogRadius) * t,
-      controlRadius: controlRadius + (other.controlRadius - controlRadius) * t,
-      chipRadius: chipRadius + (other.chipRadius - chipRadius) * t,
-      focusRingWidth:
-          focusRingWidth + (other.focusRingWidth - focusRingWidth) * t,
-      motionFastMs: (motionFastMs + (other.motionFastMs - motionFastMs) * t)
-          .round(),
-      motionMediumMs:
-          (motionMediumMs + (other.motionMediumMs - motionMediumMs) * t)
-              .round(),
+      cardRadius: mix(cardRadius, other.cardRadius),
+      dialogRadius: mix(dialogRadius, other.dialogRadius),
+      controlRadius: mix(controlRadius, other.controlRadius),
+      chipRadius: mix(chipRadius, other.chipRadius),
+      focusRingWidth: mix(focusRingWidth, other.focusRingWidth),
+      motionFastMs: mixInt(motionFastMs, other.motionFastMs),
+      motionMediumMs: mixInt(motionMediumMs, other.motionMediumMs),
       brandSeed: Color.lerp(brandSeed, other.brandSeed, t)!,
       gradientStart: Color.lerp(gradientStart, other.gradientStart, t)!,
       gradientEnd: Color.lerp(gradientEnd, other.gradientEnd, t)!,
+      spacingXs: mix(spacingXs, other.spacingXs),
+      spacingSm: mix(spacingSm, other.spacingSm),
+      spacingMd: mix(spacingMd, other.spacingMd),
+      spacingLg: mix(spacingLg, other.spacingLg),
+      spacingXl: mix(spacingXl, other.spacingXl),
+      spacingXxl: mix(spacingXxl, other.spacingXxl),
+      minTouchTarget: mix(minTouchTarget, other.minTouchTarget),
+      heroRadius: mix(heroRadius, other.heroRadius),
+      pillRadius: mix(pillRadius, other.pillRadius),
+      sheetRadius: mix(sheetRadius, other.sheetRadius),
+      elevationCard: mix(elevationCard, other.elevationCard),
+      elevationRaised: mix(elevationRaised, other.elevationRaised),
+      elevationDialog: mix(elevationDialog, other.elevationDialog),
+      elevationOverlay: mix(elevationOverlay, other.elevationOverlay),
+      surfaceLow: Color.lerp(surfaceLow, other.surfaceLow, t)!,
+      surfaceContainer: Color.lerp(
+        surfaceContainer,
+        other.surfaceContainer,
+        t,
+      )!,
+      surfaceHigh: Color.lerp(surfaceHigh, other.surfaceHigh, t)!,
+      outline: Color.lerp(outline, other.outline, t)!,
+      heroGradientStart: Color.lerp(
+        heroGradientStart,
+        other.heroGradientStart,
+        t,
+      )!,
+      heroGradientEnd: Color.lerp(heroGradientEnd, other.heroGradientEnd, t)!,
+      heroGradientHighlight: Color.lerp(
+        heroGradientHighlight,
+        other.heroGradientHighlight,
+        t,
+      )!,
+      motionSlowMs: mixInt(motionSlowMs, other.motionSlowMs),
+      motionCurveStandard: t < 0.5
+          ? motionCurveStandard
+          : other.motionCurveStandard,
+      motionCurveEmphasized: t < 0.5
+          ? motionCurveEmphasized
+          : other.motionCurveEmphasized,
+      displaySize: mix(displaySize, other.displaySize),
+      titleSize: mix(titleSize, other.titleSize),
+      sectionSize: mix(sectionSize, other.sectionSize),
+      bodySize: mix(bodySize, other.bodySize),
+      labelSize: mix(labelSize, other.labelSize),
     );
   }
 }
@@ -432,20 +756,22 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
   final tokens = LanSyncThemeTokens.forScheme(scheme, dark: isDark);
 
   const inputRadius = BorderRadius.all(Radius.circular(12));
-  const cardRadius = BorderRadius.all(Radius.circular(16));
-  const dialogRadius = BorderRadius.all(Radius.circular(20));
   const chipRadius = BorderRadius.all(Radius.circular(10));
   const controlRadius = BorderRadius.all(Radius.circular(12));
 
   final mutedText = scheme.onSurface.withValues(alpha: 0.38);
   final subtleBorder = scheme.onSurface.withValues(alpha: 0.12);
+  final buttonMinSize = Size(64, tokens.minTouchTarget);
+  final iconMinSize = Size(tokens.minTouchTarget, tokens.minTouchTarget);
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
+    canvasColor: scheme.surface,
     visualDensity: VisualDensity.standard,
     textTheme: textTheme,
+    primaryTextTheme: textTheme,
     extensions: <ThemeExtension<dynamic>>[statusColors, tokens],
     focusColor: scheme.primary.withValues(alpha: 0.16),
     hoverColor: scheme.onSurface.withValues(alpha: 0.06),
@@ -471,6 +797,7 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
       foregroundColor: scheme.onSurface,
       elevation: 0,
       scrolledUnderElevation: 2,
+      shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
       titleTextStyle: textTheme.titleLarge?.copyWith(
@@ -481,21 +808,26 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
       actionsIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
+      elevation: tokens.elevationCard,
       color: scheme.surfaceContainerLow,
+      shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
-        borderRadius: cardRadius,
+        borderRadius: BorderRadius.all(Radius.circular(tokens.cardRadius)),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: scheme.surfaceContainerHigh,
       surfaceTintColor: Colors.transparent,
-      elevation: 3,
-      shape: const RoundedRectangleBorder(borderRadius: dialogRadius),
+      elevation: tokens.elevationDialog,
+      shadowColor: Colors.black.withValues(alpha: 0.28),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(tokens.dialogRadius)),
+      ),
       iconColor: scheme.primary,
       titleTextStyle: textTheme.headlineSmall?.copyWith(
         fontWeight: FontWeight.w700,
@@ -511,6 +843,10 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
       filled: true,
       fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
       isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      prefixIconColor: scheme.onSurfaceVariant,
+      suffixIconColor: scheme.onSurfaceVariant,
+      errorMaxLines: 3,
       labelStyle: WidgetStateTextStyle.resolveWith((states) {
         final Color color;
         if (states.contains(WidgetState.disabled)) {
@@ -575,16 +911,17 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        minimumSize: const Size(64, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        minimumSize: buttonMinSize,
         textStyle: buttonTextStyle,
+        elevation: 0,
         shape: const RoundedRectangleBorder(borderRadius: controlRadius),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        minimumSize: const Size(64, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        minimumSize: buttonMinSize,
         textStyle: buttonTextStyle,
         shape: const RoundedRectangleBorder(borderRadius: controlRadius),
       ),
@@ -592,6 +929,7 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        minimumSize: Size(48, tokens.minTouchTarget),
         textStyle: buttonTextStyle,
         shape: const RoundedRectangleBorder(borderRadius: controlRadius),
       ),
@@ -599,8 +937,8 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         elevation: 1,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        minimumSize: const Size(64, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        minimumSize: buttonMinSize,
         textStyle: buttonTextStyle,
         shape: const RoundedRectangleBorder(borderRadius: controlRadius),
       ),
@@ -611,6 +949,8 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
           RoundedRectangleBorder(borderRadius: controlRadius),
         ),
         visualDensity: VisualDensity.standard,
+        minimumSize: WidgetStatePropertyAll<Size>(iconMinSize),
+        tapTargetSize: MaterialTapTargetSize.padded,
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
@@ -620,10 +960,13 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
         ),
         textStyle: WidgetStatePropertyAll<TextStyle?>(buttonTextStyle),
         visualDensity: VisualDensity.standard,
+        minimumSize: WidgetStatePropertyAll<Size>(
+          Size(48, tokens.minTouchTarget),
+        ),
       ),
     ),
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: scheme.surface,
+      backgroundColor: scheme.surfaceContainer,
       elevation: 0,
       useIndicator: true,
       indicatorColor: scheme.secondaryContainer,
@@ -638,7 +981,7 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
       ),
       selectedLabelTextStyle: textTheme.labelMedium?.copyWith(
         color: scheme.onSurface,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
       ),
       unselectedLabelTextStyle: textTheme.labelMedium?.copyWith(
         color: scheme.onSurfaceVariant,
@@ -646,8 +989,9 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: scheme.surface,
+      backgroundColor: scheme.surfaceContainer,
       surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
       elevation: 0,
       indicatorColor: scheme.secondaryContainer,
       indicatorShape: const RoundedRectangleBorder(borderRadius: controlRadius),
@@ -655,7 +999,7 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
         final selected = states.contains(WidgetState.selected);
         return textTheme.labelMedium?.copyWith(
           color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith<IconThemeData?>((states) {
@@ -667,14 +1011,31 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
           size: 24,
         );
       }),
+      overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.pressed)) {
+          return scheme.primary.withValues(alpha: 0.12);
+        }
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return scheme.primary.withValues(alpha: 0.08);
+        }
+        return null;
+      }),
     ),
     chipTheme: ChipThemeData(
       shape: const RoundedRectangleBorder(borderRadius: chipRadius),
       side: BorderSide(color: scheme.outlineVariant),
-      backgroundColor: Colors.transparent,
+      backgroundColor: scheme.surfaceContainerLow,
       selectedColor: scheme.secondaryContainer,
       disabledColor: scheme.onSurface.withValues(alpha: 0.08),
       checkmarkColor: scheme.onSecondaryContainer,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      pressElevation: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      iconTheme: IconThemeData(size: 18, color: scheme.onSurfaceVariant),
       labelStyle: textTheme.labelLarge?.copyWith(
         fontWeight: FontWeight.w500,
         color: WidgetStateColor.resolveWith((states) {
@@ -883,6 +1244,118 @@ ThemeData buildLanSyncTheme(Brightness brightness, {String accent = 'teal'}) {
       circularTrackColor: scheme.primary.withValues(alpha: 0.12),
       linearMinHeight: 4,
       borderRadius: const BorderRadius.all(Radius.circular(4)),
+    ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.black.withValues(alpha: 0.28),
+      elevation: tokens.elevationDialog,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(tokens.dialogRadius)),
+      ),
+      headerBackgroundColor: Colors.transparent,
+      headerForegroundColor: scheme.onSurface,
+      dividerColor: scheme.outlineVariant,
+      dayStyle: textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w500,
+        color: scheme.onSurface,
+      ),
+      dayForegroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.disabled)) return mutedText;
+        if (states.contains(WidgetState.selected)) return scheme.onPrimary;
+        return scheme.onSurface;
+      }),
+      dayBackgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.selected)) return scheme.primary;
+        return Colors.transparent;
+      }),
+      dayOverlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused)) {
+          return scheme.primary.withValues(alpha: 0.08);
+        }
+        return null;
+      }),
+      todayForegroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.selected)) return scheme.onPrimary;
+        return scheme.primary;
+      }),
+      todayBorder: BorderSide(color: scheme.primary),
+      yearStyle: textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+      yearForegroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.disabled)) return mutedText;
+        if (states.contains(WidgetState.selected)) return scheme.onPrimary;
+        return scheme.onSurface;
+      }),
+      yearBackgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.selected)) return scheme.primary;
+        return Colors.transparent;
+      }),
+      cancelButtonStyle: TextButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: Size(48, tokens.minTouchTarget),
+      ),
+      confirmButtonStyle: TextButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: Size(48, tokens.minTouchTarget),
+      ),
+    ),
+    timePickerTheme: TimePickerThemeData(
+      backgroundColor: scheme.surfaceContainerHigh,
+      elevation: tokens.elevationDialog,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(tokens.dialogRadius)),
+      ),
+      dialBackgroundColor: scheme.surfaceContainerHighest,
+      dialHandColor: scheme.primary,
+      dialTextColor: scheme.onSurface,
+      entryModeIconColor: scheme.onSurfaceVariant,
+      helpTextStyle: textTheme.labelMedium?.copyWith(
+        color: scheme.onSurfaceVariant,
+        fontWeight: FontWeight.w600,
+      ),
+      hourMinuteColor: WidgetStateColor.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return scheme.primaryContainer;
+        }
+        return scheme.surfaceContainerHighest;
+      }),
+      hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return scheme.onPrimaryContainer;
+        }
+        return scheme.onSurface;
+      }),
+      hourMinuteShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(tokens.controlRadius)),
+      ),
+      dayPeriodColor: WidgetStateColor.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return scheme.secondaryContainer;
+        }
+        return Colors.transparent;
+      }),
+      dayPeriodTextColor: WidgetStateColor.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return scheme.onSecondaryContainer;
+        }
+        return scheme.onSurfaceVariant;
+      }),
+      dayPeriodBorderSide: BorderSide(color: scheme.outlineVariant),
+      dayPeriodShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(tokens.controlRadius)),
+      ),
+      cancelButtonStyle: TextButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: Size(48, tokens.minTouchTarget),
+      ),
+      confirmButtonStyle: TextButton.styleFrom(
+        foregroundColor: scheme.primary,
+        minimumSize: Size(48, tokens.minTouchTarget),
+      ),
     ),
     badgeTheme: BadgeThemeData(
       backgroundColor: scheme.error,

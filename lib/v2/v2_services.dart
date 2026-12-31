@@ -26,6 +26,7 @@ import 'ai/ai_gallery_service.dart';
 import 'ai/ai_router_engine.dart';
 import 'ai/hashing_text_embedder.dart';
 import 'ai/privacy_gate.dart';
+import 'donors/donor_feature_service.dart';
 import 'media/android_media_collector.dart';
 import 'media/media_derivatives_service.dart';
 import 'media/offline_media_repository.dart';
@@ -64,6 +65,7 @@ class V2Services {
     required this.voiceAgent,
     required this.proModules,
     required this.smartCleanup,
+    required this.donors,
     required this.platformBridge,
     required this.omnicore,
   });
@@ -92,6 +94,7 @@ class V2Services {
   final VoiceScreenAgent voiceAgent;
   final ProModulesController proModules;
   final SmartCleanupService smartCleanup;
+  final DonorFeatureService donors;
   final PlatformV2Bridge platformBridge;
   final OmniCoreContainer omnicore;
 
@@ -106,6 +109,7 @@ class V2Services {
     required bool isAndroid,
     required bool isWindows,
     DateTime Function()? clock,
+    PlatformV2Bridge? platformBridge,
   }) async {
     final now = clock ?? DateTime.now;
     final paired = await db.getPairedDevices();
@@ -310,6 +314,11 @@ class V2Services {
       deleter: _DbMediaDeleter(db, now),
       clock: now,
     );
+    final donors = DonorFeatureService(
+      db,
+      offlineMedia: offlineMedia,
+      clock: now,
+    );
 
     final omnicore = OmniCoreContainer(
       mode: ModuleHostMode.standalone,
@@ -341,7 +350,8 @@ class V2Services {
       voiceAgent: voiceAgent,
       proModules: proModules,
       smartCleanup: smartCleanup,
-      platformBridge: PlatformV2Bridge.shared,
+      donors: donors,
+      platformBridge: platformBridge ?? PlatformV2Bridge.shared,
       omnicore: omnicore,
     );
   }

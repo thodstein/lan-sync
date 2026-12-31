@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../core/database/app_database.dart' show MediaAsset;
+import '../../v2/donors/donor_feature_service.dart';
 import '../../v2/media/android_media_collector.dart';
 import '../../v2/media/offline_media_repository.dart';
 import '../../v2/media/tiered_storage_manager.dart';
@@ -15,9 +16,16 @@ import '../l10n_ui.dart';
 import 'v2_common.dart';
 
 class OfflineGallerySection extends StatefulWidget {
-  const OfflineGallerySection({super.key, required this.services});
+  const OfflineGallerySection({
+    super.key,
+    required this.services,
+    this.initialAlbum,
+  });
 
   final V2Services services;
+
+  /// Умный альбом, открытый из донорского раздела (фильтр по альбому).
+  final SmartAlbum? initialAlbum;
 
   @override
   State<OfflineGallerySection> createState() => _OfflineGallerySectionState();
@@ -29,6 +37,12 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
   MediaTypeFilter _type = MediaTypeFilter.all;
   bool _includeTrashed = false;
   String _tierFilter = 'all';
+  SmartAlbum? _album;
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  String _search = '';
+  int _offset = 0;
+  List<SmartAlbum> _albums = const <SmartAlbum>[];
 
   List<MediaAsset> _items = const <MediaAsset>[];
   MediaTimelineCursor? _cursor;
@@ -56,8 +70,17 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
   @override
   void initState() {
     super.initState();
+    _album = widget.initialAlbum;
     unawaited(_loadReport());
+    unawaited(_loadAlbums());
     unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
   }
 
   TimelineQuery _query({MediaTimelineCursor? cursor}) {
@@ -87,6 +110,76 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
     );
   }
 
+  int? _tierLevelForFilter() {
+    switch (_tierFilter) {
+      case 'pinned':
+        return TieredStorageManager.tierPinned;
+      case 'hot':
+        return TieredStorageManager.tierHot;
+      case 'cold':
+        return TieredStorageManager.tierCold;
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _loadAlbums() async {
+    try {
+      final albums = await _services.donors.smartAlbums(limit: 8);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _albums = albums);
+    } catch (_) {
+      // Умные альбомы — дополнение к таймлайну; ошибка не ломает галерею.
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) {
+        return;
+      }
+      final next = value.trim();
+      if (next == _search) {
+        return;
+      }
+      setState(() {
+        _search = next;
+        _album = null;
+      });
+      unawaited(_reload());
+    });
+  }
+
+  void _applySearch() {
+    _searchDebounce?.cancel();
+    final next = _searchController.text.trim();
+    setState(() {
+      _search = next;
+      _album = null;
+    });
+    unawaited(_reload());
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    setState(() => _search = '');
+    unawaited(_reload());
+  }
+
+  void _openAlbum(SmartAlbum? album) {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    setState(() {
+      _album = album;
+      _search = '';
+    });
+    unawaited(_reload());
+  }
+
   Future<void> _reload() async {
     final request = ++_requestId;
     if (mounted) {
@@ -97,6 +190,49 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
       });
     }
     try {
+      final album = _album;
+      final search = _search.trim();
+      if (album != null) {
+        final page = await _services.donors.albumAssets(
+          album,
+          limit: _pageSize,
+          offset: 0,
+        );
+        if (!mounted || request != _requestId) {
+          return;
+        }
+        setState(() {
+          _items = page.items;
+          _cursor = null;
+          _offset = page.items.length;
+          _hasMore = page.hasMore;
+          _total = page.total;
+          _loading = false;
+        });
+        return;
+      }
+      if (search.isNotEmpty) {
+        final page = await _services.offlineMedia.search(
+          search,
+          limit: _pageSize,
+          offset: 0,
+          type: _type,
+          includeTrashed: _includeTrashed,
+          tierLevel: _tierLevelForFilter(),
+        );
+        if (!mounted || request != _requestId) {
+          return;
+        }
+        setState(() {
+          _items = page.items;
+          _cursor = null;
+          _offset = page.items.length;
+          _hasMore = page.hasMore;
+          _total = page.total;
+          _loading = false;
+        });
+        return;
+      }
       final page = await _services.offlineMedia.loadTimeline(_query());
       if (!mounted || request != _requestId) {
         return;
@@ -104,6 +240,7 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
       setState(() {
         _items = page.items;
         _cursor = page.nextCursor;
+        _offset = 0;
         _hasMore = page.hasMore;
         _total = page.total;
         _loading = false;
@@ -126,9 +263,42 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
     final request = _requestId;
     setState(() => _loadingMore = true);
     try {
-      final page = await _services.offlineMedia.loadTimeline(
-        _query(cursor: _cursor),
-      );
+      final album = _album;
+      final search = _search.trim();
+      List<MediaAsset> nextItems;
+      int nextTotal;
+      bool nextHasMore;
+      MediaTimelineCursor? nextCursor;
+      if (album != null) {
+        final page = await _services.donors.albumAssets(
+          album,
+          limit: _pageSize,
+          offset: _offset,
+        );
+        nextItems = page.items;
+        nextTotal = page.total;
+        nextHasMore = page.hasMore;
+      } else if (search.isNotEmpty) {
+        final page = await _services.offlineMedia.search(
+          search,
+          limit: _pageSize,
+          offset: _offset,
+          type: _type,
+          includeTrashed: _includeTrashed,
+          tierLevel: _tierLevelForFilter(),
+        );
+        nextItems = page.items;
+        nextTotal = page.total;
+        nextHasMore = page.hasMore;
+      } else {
+        final page = await _services.offlineMedia.loadTimeline(
+          _query(cursor: _cursor),
+        );
+        nextItems = page.items;
+        nextTotal = page.total;
+        nextHasMore = page.hasMore;
+        nextCursor = page.nextCursor;
+      }
       if (!mounted || request != _requestId) {
         return;
       }
@@ -136,11 +306,15 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
       setState(() {
         _items = <MediaAsset>[
           ..._items,
-          ...page.items.where((item) => known.add(item.id)),
+          ...nextItems.where((item) => known.add(item.id)),
         ];
-        _cursor = page.nextCursor;
-        _hasMore = page.hasMore;
-        _total = page.total;
+        if (album != null || search.isNotEmpty) {
+          _offset += nextItems.length;
+        } else {
+          _cursor = nextCursor;
+        }
+        _hasMore = nextHasMore;
+        _total = nextTotal;
         _loadingMore = false;
       });
     } catch (error) {
@@ -384,140 +558,307 @@ class _OfflineGallerySectionState extends State<OfflineGallerySection> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final estimate = OfflineMediaRepository.estimateFor30kAssets();
-    return CustomScrollView(
-      key: const Key('v2-offline-scroll'),
-      slivers: <Widget>[
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                const V2InfoBanner(
-                  message:
-                      'Offline-First: таймлайн и метаданные читаются из '
-                      'локального SQLCipher-кэша — галерея доступна без ПК и '
-                      'сети.',
-                  icon: Icons.offline_bolt_outlined,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${context.tr('Оценка кэша для 30 000 ассетов')}: '
-                  '~${estimate.totalMegabytes.toStringAsFixed(0)} ${context.tr('МБ')} '
-                  '(${context.tr('метаданные')} ${v2FormatBytes(estimate.metadataBytes)}, '
-                  '${context.tr('лица/векторы')} ${v2FormatBytes(estimate.facesVectorsBytes)}, '
-                  '${context.tr('превью')} ${v2FormatBytes(estimate.previewsBytes)})',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: _buildSearchField(context),
+        ),
+        Expanded(
+          child: CustomScrollView(
+            key: const Key('v2-offline-scroll'),
+            slivers: <Widget>[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      const V2InfoBanner(
+                        message:
+                            'Offline-First: таймлайн и метаданные читаются из '
+                            'локального SQLCipher-кэша — галерея доступна без ПК и '
+                            'сети.',
+                        icon: Icons.offline_bolt_outlined,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${context.tr('Оценка кэша для 30 000 ассетов')}: '
+                        '~${estimate.totalMegabytes.toStringAsFixed(0)} ${context.tr('МБ')} '
+                        '(${context.tr('метаданные')} ${v2FormatBytes(estimate.metadataBytes)}, '
+                        '${context.tr('лица/векторы')} ${v2FormatBytes(estimate.facesVectorsBytes)}, '
+                        '${context.tr('превью')} ${v2FormatBytes(estimate.previewsBytes)})',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _buildAlbumsSection(context),
+                      const SizedBox(height: 8),
+                      _buildStorageCard(context),
+                      const SizedBox(height: 4),
+                      if (_album == null) _buildFilters(context),
+                      const SizedBox(height: 8),
+                      if (_services.isAndroid)
+                        _buildAndroidCard(context)
+                      else
+                        const V2InfoBanner(
+                          message:
+                              'Сбор медиа из MediaStore доступен на '
+                              'Android-устройстве (READ_MEDIA_IMAGES/VIDEO и '
+                              'частичный доступ READ_MEDIA_VISUAL_USER_SELECTED).',
+                          icon: Icons.android_rounded,
+                        ),
+                      const SizedBox(height: 10),
+                      if (_error != null && _items.isNotEmpty) ...<Widget>[
+                        V2ErrorBanner(
+                          message: _error!,
+                          onRetry: () => unawaited(_reload()),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      Text(
+                        '${context.tr('Ассетов по фильтру')}: $_total',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                _buildStorageCard(context),
-                const SizedBox(height: 4),
-                _buildFilters(context),
-                const SizedBox(height: 8),
-                if (_services.isAndroid)
-                  _buildAndroidCard(context)
-                else
-                  const V2InfoBanner(
-                    message:
-                        'Сбор медиа из MediaStore доступен на '
-                        'Android-устройстве (READ_MEDIA_IMAGES/VIDEO и '
-                        'частичный доступ READ_MEDIA_VISUAL_USER_SELECTED).',
-                    icon: Icons.android_rounded,
-                  ),
-                const SizedBox(height: 10),
-                if (_error != null && _items.isNotEmpty) ...<Widget>[
-                  V2ErrorBanner(
+              ),
+              if (_loading && _items.isEmpty)
+                const SliverToBoxAdapter(
+                  child: V2LoadingState(label: 'Загрузка таймлайна…'),
+                )
+              else if (_error != null && _items.isEmpty)
+                SliverToBoxAdapter(
+                  child: V2ErrorState(
                     message: _error!,
                     onRetry: () => unawaited(_reload()),
                   ),
-                  const SizedBox(height: 8),
-                ],
-                Text(
-                  '${context.tr('Ассетов по фильтру')}: $_total',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                )
+              else if (_items.isEmpty)
+                SliverToBoxAdapter(
+                  child: V2EmptyState(
+                    key: const Key('v2-offline-empty'),
+                    icon: _album != null
+                        ? Icons.photo_album_outlined
+                        : (_search.trim().isNotEmpty
+                              ? Icons.search_off_rounded
+                              : Icons.photo_library_outlined),
+                    title: _album != null
+                        ? 'В альбоме нет ассетов'
+                        : (_search.trim().isNotEmpty
+                              ? 'Ничего не найдено'
+                              : 'Ассетов пока нет'),
+                    subtitle: _album != null
+                        ? 'Попробуйте открыть другой умный альбом или сбросьте фильтр.'
+                        : (_search.trim().isNotEmpty
+                              ? 'Измените запрос или сбросьте фильтры типа и уровня.'
+                              : (_includeTrashed
+                                    ? 'В корзине пусто.'
+                                    : 'Импортируйте фото/видео с Android или добавьте ассеты '
+                                          'в офлайн-кэш, чтобы увидеть таймлайн.')),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.builder(
+                    itemCount: _items.length,
+                    itemBuilder: (context, index) =>
+                        _buildAssetTile(context, _items[index]),
                   ),
                 ),
-                const SizedBox(height: 6),
+              if (_items.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        if (_hasMore)
+                          OutlinedButton.icon(
+                            key: const Key('v2-offline-load-more'),
+                            onPressed: _loadingMore
+                                ? null
+                                : () => unawaited(_loadMore()),
+                            icon: _loadingMore
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.expand_more_rounded),
+                            label: Text(
+                              _loadingMore
+                                  ? context.tr('Загрузка…')
+                                  : '${context.tr('Загрузить ещё')} '
+                                        '(${_items.length}/$_total)',
+                            ),
+                          )
+                        else
+                          Text(
+                            context.tr('Загружены все ассеты по фильтру'),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSearchField(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _searchController,
+      builder: (context, value, _) {
+        final hasText = value.text.trim().isNotEmpty;
+        return TextField(
+          key: const Key('v2-offline-search'),
+          controller: _searchController,
+          onChanged: _onSearchChanged,
+          onSubmitted: (_) => _applySearch(),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: context.tr('Поиск по имени, метаданным и OCR'),
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (hasText)
+                  IconButton(
+                    key: const Key('v2-offline-search-clear'),
+                    tooltip: context.tr('Очистить поиск'),
+                    onPressed: _clearSearch,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                IconButton(
+                  key: const Key('v2-offline-search-apply'),
+                  tooltip: context.tr('Найти'),
+                  onPressed: _applySearch,
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                ),
               ],
             ),
           ),
-        ),
-        if (_loading && _items.isEmpty)
-          const SliverToBoxAdapter(
-            child: V2LoadingState(label: 'Загрузка таймлайна…'),
-          )
-        else if (_error != null && _items.isEmpty)
-          SliverToBoxAdapter(
-            child: V2ErrorState(
-              message: _error!,
-              onRetry: () => unawaited(_reload()),
-            ),
-          )
-        else if (_items.isEmpty)
-          SliverToBoxAdapter(
-            child: V2EmptyState(
-              key: const Key('v2-offline-empty'),
-              icon: Icons.photo_library_outlined,
-              title: 'Ассетов пока нет',
-              subtitle: _includeTrashed
-                  ? 'В корзине пусто.'
-                  : 'Импортируйте фото/видео с Android или добавьте ассеты '
-                        'в офлайн-кэш, чтобы увидеть таймлайн.',
-            ),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverList.builder(
-              itemCount: _items.length,
-              itemBuilder: (context, index) =>
-                  _buildAssetTile(context, _items[index]),
+        );
+      },
+    );
+  }
+
+  Widget _buildAlbumsSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final style = V2Style.of(context);
+    final album = _album;
+    final hasSearch = _search.trim().isNotEmpty;
+    if (album == null && _albums.isEmpty && !hasSearch) {
+      return const SizedBox.shrink();
+    }
+    return V2SectionCard(
+      icon: Icons.auto_awesome_mosaic_outlined,
+      title: 'Умные альбомы и поиск',
+      subtitle: 'Immich-style: фильтр по альбому и полнотекстовый поиск',
+      children: <Widget>[
+        if (hasSearch) ...<Widget>[
+          Text(
+            '${context.tr('Поиск')}: «${_search.trim()}» · ${context.tr('Найдено')}: $_total',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
           ),
-        if (_items.isNotEmpty)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  if (_hasMore)
-                    OutlinedButton.icon(
-                      key: const Key('v2-offline-load-more'),
-                      onPressed: _loadingMore
-                          ? null
-                          : () => unawaited(_loadMore()),
-                      icon: _loadingMore
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.expand_more_rounded),
-                      label: Text(
-                        _loadingMore
-                            ? context.tr('Загрузка…')
-                            : '${context.tr('Загрузить ещё')} '
-                                  '(${_items.length}/$_total)',
-                      ),
-                    )
-                  else
-                    Text(
-                      context.tr('Загружены все ассеты по фильтру'),
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+          const SizedBox(height: 6),
+        ],
+        if (album != null) ...<Widget>[
+          Container(
+            key: const Key('v2-offline-album-banner'),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(style.controlRadius),
+              border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Icon(
+                  Icons.photo_album_outlined,
+                  size: 18,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${context.tr('Альбом')}: ${_albumLabel(context, album)} · '
+                    '${context.tr('Ассетов')}: ${album.count}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                ],
-              ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                TextButton(
+                  key: const Key('v2-offline-album-clear'),
+                  onPressed: () => _openAlbum(null),
+                  child: const Text('Сбросить'),
+                ),
+              ],
             ),
           ),
+          const SizedBox(height: 8),
+        ],
+        if (_albums.isNotEmpty) ...<Widget>[
+          Text(
+            context.tr('Умные альбомы'),
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final item in _albums)
+                ChoiceChip(
+                  key: Key('v2-offline-album-${item.id}'),
+                  label: Text('${_albumLabel(context, item)} · ${item.count}'),
+                  selected: _album?.id == item.id,
+                  onSelected: (_) =>
+                      _openAlbum(_album?.id == item.id ? null : item),
+                ),
+            ],
+          ),
+        ],
       ],
     );
+  }
+
+  String _albumLabel(BuildContext context, SmartAlbum album) {
+    switch (album.kind) {
+      case SmartAlbumKind.year:
+        return '${context.tr('Год')} ${album.period ?? album.title}';
+      case SmartAlbumKind.month:
+        final period = album.period ?? '';
+        final year = period.length >= 4 ? period.substring(0, 4) : '';
+        return '${context.tr(album.titleKey)} $year'.trim();
+      default:
+        return context.tr(album.titleKey);
+    }
   }
 
   Widget _buildStorageCard(BuildContext context) {

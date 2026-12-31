@@ -170,6 +170,12 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Периодический MediaStore-коллектор Offline-First (v2.0) -->
+        <service
+            android:name=".MediaV2JobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Восстановление OEM-задачи после перезагрузки/обновления -->
         <receiver
             android:name=".OemBootReceiver"

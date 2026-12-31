@@ -64,8 +64,8 @@ jobs:
       - name: Coverage summary
         run: dart tool/coverage_summary.dart coverage/lcov.info
 
-      - name: Coverage gate (source without *.g.dart >= 75% and business logic >= 85%)
-        run: dart tool/coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75
+      - name: Coverage gate (source without *.g.dart >= 80% and business logic >= 90%)
+        run: dart tool/coverage_gate.dart coverage/lcov.info --min 90 --min-overall 80
 
       - name: Upload coverage and SBOM
         uses: actions/upload-artifact@v7

@@ -1636,6 +1636,12 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('remote-load-more')));
           await _flushUi(tester);
           expect(find.text('third.txt'), findsOneWidget);
+          await tester.scrollUntilVisible(
+            find.text('fourth.txt'),
+            120,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await _flushUi(tester);
           expect(find.text('fourth.txt'), findsOneWidget);
           expect(find.text('Показано 4 из 4'), findsOneWidget);
           expect(fake.browseCalls.last.offset, 2);

@@ -22,6 +22,7 @@ import '../../sync/clipboard/lan_clipboard_service.dart';
 import '../../sync/device/paired_devices_service.dart';
 import '../providers.dart';
 import '../search/command_palette.dart';
+import '../theme.dart';
 import '../media/media_gallery_dialog.dart';
 import '../settings/backup_chain_dialog.dart';
 import '../settings/diagnostics_dialog.dart';
@@ -700,86 +701,106 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 1100;
         if (!wide) {
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: <Widget>[
-              const UpdateBanner(),
-              _buildHeroCard(context, theme, snapshot),
-              _buildQuickActionsCard(context, theme, updateState),
-              _buildStatusCard(context, theme, snapshot),
-              _buildTransfersCard(context, theme, transfers, snapshot),
-              _buildDevicesCard(context, theme, pairedDevices, statusCache),
-              _buildRecentActivityCard(context, theme, logs),
-              _buildLimitsCard(context, theme, settings, snapshot),
-              _buildClipboardCard(context, theme, settings, snippets),
-              _buildRemoteBrowserCard(context, theme),
-              if (services.isAndroid)
-                _buildCleanerCard(context, theme)
-              else
-                _buildDesktopCleanerHint(context, theme),
-              _buildDuplicatesCard(context, theme),
-              _buildClipboardHistoryCard(context, theme, history),
-            ],
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1360),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                children: <Widget>[
+                  const UpdateBanner(),
+                  _buildHeroCard(context, theme, snapshot),
+                  _buildQuickActionsCard(context, theme, updateState),
+                  _buildStatusCard(context, theme, snapshot),
+                  _buildTransfersCard(context, theme, transfers, snapshot),
+                  _buildDevicesCard(context, theme, pairedDevices, statusCache),
+                  _buildRecentActivityCard(context, theme, logs),
+                  _buildLimitsCard(context, theme, settings, snapshot),
+                  _buildClipboardCard(context, theme, settings, snippets),
+                  _buildRemoteBrowserCard(context, theme),
+                  if (services.isAndroid)
+                    _buildCleanerCard(context, theme)
+                  else
+                    _buildDesktopCleanerHint(context, theme),
+                  _buildDuplicatesCard(context, theme),
+                  _buildClipboardHistoryCard(context, theme, history),
+                ],
+              ),
+            ),
           );
         }
         // Двухпанельная раскладка для широких экранов: hero и быстрые
         // действия во всю ширину, ниже — статус/передачи слева и
         // лимиты/буфер/проводник справа.
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const UpdateBanner(),
-              _buildHeroCard(context, theme, snapshot),
-              _buildQuickActionsCard(context, theme, updateState),
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1360),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        _buildStatusCard(context, theme, snapshot),
-                        _buildTransfersCard(
-                          context,
-                          theme,
-                          transfers,
-                          snapshot,
+                  const UpdateBanner(),
+                  _buildHeroCard(context, theme, snapshot),
+                  _buildQuickActionsCard(context, theme, updateState),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            _buildStatusCard(context, theme, snapshot),
+                            _buildTransfersCard(
+                              context,
+                              theme,
+                              transfers,
+                              snapshot,
+                            ),
+                            _buildDevicesCard(
+                              context,
+                              theme,
+                              pairedDevices,
+                              statusCache,
+                            ),
+                            _buildRecentActivityCard(context, theme, logs),
+                            _buildDuplicatesCard(context, theme),
+                          ],
                         ),
-                        _buildDevicesCard(
-                          context,
-                          theme,
-                          pairedDevices,
-                          statusCache,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            _buildLimitsCard(
+                              context,
+                              theme,
+                              settings,
+                              snapshot,
+                            ),
+                            _buildClipboardCard(
+                              context,
+                              theme,
+                              settings,
+                              snippets,
+                            ),
+                            _buildRemoteBrowserCard(context, theme),
+                            if (services.isAndroid)
+                              _buildCleanerCard(context, theme)
+                            else
+                              _buildDesktopCleanerHint(context, theme),
+                            _buildClipboardHistoryCard(context, theme, history),
+                          ],
                         ),
-                        _buildRecentActivityCard(context, theme, logs),
-                        _buildDuplicatesCard(context, theme),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    flex: 2,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        _buildLimitsCard(context, theme, settings, snapshot),
-                        _buildClipboardCard(context, theme, settings, snippets),
-                        _buildRemoteBrowserCard(context, theme),
-                        if (services.isAndroid)
-                          _buildCleanerCard(context, theme)
-                        else
-                          _buildDesktopCleanerHint(context, theme),
-                        _buildClipboardHistoryCard(context, theme, history),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         );
       },
@@ -792,6 +813,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     SyncEngineSnapshot snapshot,
   ) {
     final scheme = theme.colorScheme;
+    final tokens = LanSyncThemeTokens.of(context);
     final services = ref.read(appServicesProvider);
     final indexEntries =
         ref.watch(indexEntriesProvider).asData?.value ??
@@ -817,159 +839,255 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ? 'сегодня'
         : '$backupAgeDays дн. назад';
     final backupOk = lastBackup != null && backupAgeDays! <= 7;
-    return Semantics(
-      container: true,
-      label:
-          'Обзор LAN Sync: файлов ${activeFiles.length}, устройств $pairedCount, '
-          'записей Vault $vaultCount, резервная копия $backupText',
-      child: ExcludeSemantics(
-        child: ExpressiveSurface(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const LanSyncBrandMark(size: 48),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'LAN Sync',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        Text(
-                          '${services.deviceName} · локальная сеть, E2EE, без облака',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildStatusPill(theme, snapshot),
-                ],
-              ),
-              const SizedBox(height: 18),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth >= 620
-                      ? 4
-                      : constraints.maxWidth >= 420
-                      ? 2
-                      : 1;
-                  final width =
-                      (constraints.maxWidth - (columns - 1) * 10) / columns;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: <Widget>[
-                      SizedBox(
-                        width: width,
-                        child: _OverviewMetric(
-                          icon: Icons.folder_copy_outlined,
-                          label: 'Файлов в индексе',
-                          value: '${activeFiles.length}',
-                          hint: formatBytes(indexedBytes),
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _OverviewMetric(
-                          icon: Icons.devices_other_rounded,
-                          label: 'Устройств',
-                          value: '$pairedCount',
-                          hint: pairedCount == 0
-                              ? 'ожидают сопряжения'
-                              : 'доверенные',
-                          accentIndex: 1,
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _OverviewMetric(
-                          icon: Icons.key_rounded,
-                          label: 'Записей Vault',
-                          value: '$vaultCount',
-                          hint: vaultCount == 0
-                              ? 'хранилище пусто'
-                              : 'зашифровано',
-                          accentIndex: 2,
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _OverviewMetric(
-                          icon: Icons.backup_outlined,
-                          label: 'Резервная копия',
-                          value: backupText,
-                          hint: backupOk
-                              ? '3-2-1 актуальна'
-                              : 'нужен свежий бэкап',
-                          emphasize: !backupOk && lastBackup != null,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  FilledButton.icon(
-                    onPressed: snapshot.isBusy ? null : _syncNow,
-                    icon: Icon(
-                      snapshot.isBusy
-                          ? Icons.hourglass_top_rounded
-                          : Icons.sync_rounded,
-                    ),
-                    label: Text(
-                      snapshot.isBusy
-                          ? 'Синхронизация…'
-                          : 'Синхронизировать сейчас',
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _sendingFiles ? null : _sendFiles,
-                    icon: Icon(
-                      _sendingFiles
-                          ? Icons.hourglass_top_rounded
-                          : Icons.upload_file_rounded,
-                    ),
-                    label: const Text('Отправить файлы'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        unawaited(showCommandPalette(context, ref)),
-                    icon: const Icon(Icons.search_rounded),
-                    label: const Text('Поиск и действия · Ctrl+K'),
-                  ),
-                ],
-              ),
-              if (services.isWindows) ...<Widget>[
-                const SizedBox(height: 10),
-                Text(
-                  'Горячие клавиши: Ctrl+K — поиск · Ctrl+R — синхронизация · '
-                  'Ctrl+P — пауза · Ctrl+L — блокировка',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+    final overviewLabel =
+        'Обзор LAN Sync: файлов ${activeFiles.length}, устройств $pairedCount, '
+        'записей Vault $vaultCount, резервная копия $backupText';
+    final titleInfo = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          'LAN Sync',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
+        Text(
+          '${services.deviceName} · локальная сеть, E2EE, без облака',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(tokens.heroRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            tokens.heroGradientStart,
+            tokens.surfaceLow,
+            tokens.heroGradientEnd,
+          ],
+          stops: const <double>[0.0, 0.55, 1.0],
+        ),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.55),
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: scheme.primary.withValues(alpha: 0.14),
+            blurRadius: 26,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.heroRadius),
+        child: Stack(
+          children: <Widget>[
+            Positioned(
+              right: -50,
+              top: -60,
+              child: IgnorePointer(
+                child: Container(
+                  width: 190,
+                  height: 190,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: scheme.primary.withValues(alpha: 0.10),
                   ),
                 ),
-              ],
-            ],
-          ),
+              ),
+            ),
+            Positioned(
+              left: -60,
+              bottom: -80,
+              child: IgnorePointer(
+                child: Container(
+                  width: 220,
+                  height: 220,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: scheme.tertiary.withValues(alpha: 0.08),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Semantics(
+                    container: true,
+                    label: overviewLabel,
+                    child: ExcludeSemantics(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final compactHeader = constraints.maxWidth < 360;
+                              if (compactHeader) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Row(
+                                      children: <Widget>[
+                                        const LanSyncBrandMark(size: 44),
+                                        const SizedBox(width: 12),
+                                        Expanded(child: titleInfo),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    _buildStatusPill(theme, snapshot),
+                                  ],
+                                );
+                              }
+                              return Row(
+                                children: <Widget>[
+                                  const LanSyncBrandMark(size: 48),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: titleInfo),
+                                  const SizedBox(width: 8),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 200,
+                                    ),
+                                    child: _buildStatusPill(theme, snapshot),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final columns = constraints.maxWidth >= 620
+                                  ? 4
+                                  : constraints.maxWidth >= 420
+                                  ? 2
+                                  : 1;
+                              final width =
+                                  (constraints.maxWidth - (columns - 1) * 10) /
+                                  columns;
+                              return Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: <Widget>[
+                                  SizedBox(
+                                    width: width,
+                                    child: ExpressiveMetricCard(
+                                      icon: Icons.folder_copy_outlined,
+                                      label: 'Файлов в индексе',
+                                      value: '${activeFiles.length}',
+                                      hint: formatBytes(indexedBytes),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: width,
+                                    child: ExpressiveMetricCard(
+                                      icon: Icons.devices_other_rounded,
+                                      label: 'Устройств',
+                                      value: '$pairedCount',
+                                      hint: pairedCount == 0
+                                          ? 'ожидают сопряжения'
+                                          : 'доверенные',
+                                      accentIndex: 1,
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: width,
+                                    child: ExpressiveMetricCard(
+                                      icon: Icons.key_rounded,
+                                      label: 'Записей Vault',
+                                      value: '$vaultCount',
+                                      hint: vaultCount == 0
+                                          ? 'хранилище пусто'
+                                          : 'зашифровано',
+                                      accentIndex: 2,
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: width,
+                                    child: ExpressiveMetricCard(
+                                      icon: Icons.backup_outlined,
+                                      label: 'Резервная копия',
+                                      value: backupText,
+                                      hint: backupOk
+                                          ? '3-2-1 актуальна'
+                                          : 'нужен свежий бэкап',
+                                      emphasize:
+                                          !backupOk && lastBackup != null,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: snapshot.isBusy ? null : _syncNow,
+                        icon: Icon(
+                          snapshot.isBusy
+                              ? Icons.hourglass_top_rounded
+                              : Icons.sync_rounded,
+                        ),
+                        label: Text(
+                          snapshot.isBusy
+                              ? 'Синхронизация…'
+                              : 'Синхронизировать сейчас',
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _sendingFiles ? null : _sendFiles,
+                        icon: Icon(
+                          _sendingFiles
+                              ? Icons.hourglass_top_rounded
+                              : Icons.upload_file_rounded,
+                        ),
+                        label: const Text('Отправить файлы'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            unawaited(showCommandPalette(context, ref)),
+                        icon: const Icon(Icons.search_rounded),
+                        label: const Text('Поиск и действия · Ctrl+K'),
+                      ),
+                    ],
+                  ),
+                  if (services.isWindows) ...<Widget>[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Горячие клавиши: Ctrl+K — поиск · Ctrl+R — синхронизация · '
+                      'Ctrl+P — пауза · Ctrl+L — блокировка',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1006,26 +1124,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       leading = Icon(Icons.verified_user_rounded, size: 14, color: foreground);
       label = 'Защищено';
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          leading,
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
+    return ExpressiveStatusPill(
+      label: label,
+      background: background,
+      foreground: foreground,
+      leading: leading,
     );
   }
 
@@ -1466,7 +1569,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: scheme.errorContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: scheme.error.withValues(alpha: 0.22),
+                  ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1489,27 +1595,38 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             if (snapshot.pauseReason != null &&
                 snapshot.pauseReason != snapshot.lastError) ...<Widget>[
               const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Icon(
-                    snapshot.phase == EnginePhase.waitingForCharge
-                        ? Icons.battery_alert_rounded
-                        : snapshot.phase == EnginePhase.lowDisk
-                        ? Icons.sd_storage_rounded
-                        : Icons.pause_circle_outline_rounded,
-                    size: 18,
-                    color: scheme.tertiary,
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.5),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      snapshot.pauseReason!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      snapshot.phase == EnginePhase.waitingForCharge
+                          ? Icons.battery_alert_rounded
+                          : snapshot.phase == EnginePhase.lowDisk
+                          ? Icons.sd_storage_rounded
+                          : Icons.pause_circle_outline_rounded,
+                      size: 18,
+                      color: scheme.tertiary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        snapshot.pauseReason!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
             const SizedBox(height: 16),
@@ -1715,10 +1832,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             if (devices.isEmpty)
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      scheme.surfaceContainerHigh.withValues(alpha: 0.6),
+                      scheme.surfaceContainerLow,
+                    ],
+                  ),
                   borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1729,7 +1856,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     FilledButton.tonalIcon(
                       onPressed: () => unawaited(_openDevicesHub()),
                       icon: const Icon(Icons.add_link_rounded),
@@ -1806,12 +1933,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
       );
     }
-    final statusColor = online ? scheme.primary : scheme.onSurfaceVariant;
+    final statusBackground = online
+        ? scheme.primaryContainer
+        : scheme.surfaceContainerHighest;
+    final statusColor = online
+        ? scheme.onPrimaryContainer
+        : scheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: scheme.surfaceContainerHigh.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: online
+                ? scheme.primary.withValues(alpha: 0.28)
+                : scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => unawaited(_openDevicesHub()),
@@ -1856,14 +1995,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
+                              horizontal: 8,
+                              vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: Color.alphaBlend(
-                                statusColor.withValues(alpha: 0.14),
-                                scheme.surface,
-                              ),
+                              color: statusBackground,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
@@ -1924,13 +2060,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 6),
             if (top.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Событий пока нет — журнал заполнится после первых действий.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.timeline_rounded,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Событий пока нет — журнал заполнится после первых действий.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               )
             else ...<Widget>[
@@ -2061,10 +2214,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 6),
             if (transfers.isEmpty)
-              Text(
-                'Пока нет передач. Здесь появится очередь файлов, скорость, история и ошибки с возможностью отмены и повтора.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Пока нет передач. Здесь появится очередь файлов, скорость, история и ошибки с возможностью отмены и повтора.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               )
             else
@@ -2749,8 +2910,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
+                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2796,7 +2960,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(Icons.phone_android_rounded, color: scheme.primary),
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                Icons.phone_android_rounded,
+                size: 20,
+                color: scheme.onPrimaryContainer,
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -2900,18 +3076,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              'История LAN Clipboard',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            const ExpressiveSectionTitle(
+              icon: Icons.history_rounded,
+              title: 'История LAN Clipboard',
+              accentIndex: 1,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             if (history.isEmpty)
-              Text(
-                'История пуста. Отправленные и полученные элементы появятся здесь и хранятся 24 часа.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'История пуста. Отправленные и полученные элементы появятся здесь и хранятся 24 часа.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               )
             else
@@ -3006,103 +3189,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 }
 
-class _OverviewMetric extends StatelessWidget {
-  const _OverviewMetric({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.hint,
-    this.emphasize = false,
-    this.accentIndex = 0,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final String hint;
-  final bool emphasize;
-  final int accentIndex;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final Color container;
-    final Color onContainer;
-    switch (accentIndex % 3) {
-      case 1:
-        container = scheme.tertiaryContainer;
-        onContainer = scheme.onTertiaryContainer;
-      case 2:
-        container = scheme.secondaryContainer;
-        onContainer = scheme.onSecondaryContainer;
-      default:
-        container = scheme.primaryContainer;
-        onContainer = scheme.onPrimaryContainer;
-    }
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-          scheme.surfaceContainerLow.withValues(alpha: 0.72),
-          scheme.surfaceContainerHigh,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: container,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 20, color: onContainer),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: emphasize ? scheme.error : scheme.onSurface,
-                  ),
-                ),
-                Text(
-                  hint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _StatItem extends StatelessWidget {
   const _StatItem({required this.icon, required this.text});
 
@@ -3117,7 +3203,14 @@ class _StatItem extends StatelessWidget {
       children: <Widget>[
         Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
         const SizedBox(width: 6),
-        Text(text, style: theme.textTheme.bodySmall),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
       ],
     );
   }
@@ -3138,17 +3231,29 @@ class _LimitChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final activeForeground = scheme.onTertiaryContainer;
+    final idleForeground = scheme.onSurfaceVariant;
     return Chip(
       avatar: Icon(
         icon,
         size: 16,
-        color: active ? scheme.onTertiaryContainer : scheme.onSurfaceVariant,
+        color: active ? activeForeground : idleForeground,
       ),
-      label: Text(label),
+      label: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: active ? activeForeground : idleForeground,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
       backgroundColor: active
           ? scheme.tertiaryContainer
-          : scheme.surfaceContainerHighest,
-      side: BorderSide.none,
+          : scheme.surfaceContainerHigh.withValues(alpha: 0.6),
+      side: BorderSide(
+        color: active
+            ? scheme.tertiary.withValues(alpha: 0.24)
+            : scheme.outlineVariant.withValues(alpha: 0.45),
+      ),
       visualDensity: VisualDensity.compact,
     );
   }

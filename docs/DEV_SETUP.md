@@ -36,7 +36,7 @@ dart tool/secret_scan.dart                                # сканер уте�
 dart tool/generate_sbom.dart --output=build/lan-sync-sbom.cdx.json
 ```
 
-CI-гейт покрытия v4.0.0: `dart tool/coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75`
+CI-гейт покрытия v6.0.0: `dart tool/coverage_gate.dart coverage/lcov.info --min 90 --min-overall 80`
 (бизнес-логика ≥85%, исходный код без `*.g.dart` ≥75%). Для видеозвонков
 можно задать TURN через окружение: `LAN_SYNC_TURN_URL` (несколько URL через
 запятую), `LAN_SYNC_TURN_USERNAME`, `LAN_SYNC_TURN_CREDENTIAL`; без них
@@ -67,10 +67,13 @@ cargo clippy --workspace --all-targets --manifest-path rust/Cargo.toml -- -D war
 `dart tool/coverage_summary.dart` печатает три показателя по `lcov.info`:
 покрытие исходного кода без сгенерированных `*.g.dart`, сырой lcov (включая
 `app_database.g.dart`) и покрытие бизнес-логики без `lib/ui` и `*.g.dart`.
-CI-гейт `tool/coverage_gate.dart` требует не менее 85% **бизнес-логики** и
-не менее 75% **исходного кода без `*.g.dart`** (`--min 85 --min-overall 75`);
+CI-гейт `tool/coverage_gate.dart` требует не менее 90% **бизнес-логики** и
+не менее 80% **исходного кода без `*.g.dart`** (`--min 90 --min-overall 80`);
 сырой процент включая сгенерированный Drift-код выводится справочно.
-Фактические значения v4.0.0 (CI, SQLCipher-hooks включены): 76.8% исходный код
+Фактические значения v6.0.0 (локальный полный прогон): **82.6%** исходный код
+(70443/85248), **90.2%** бизнес-логика (47183/52285), сырой lcov 75.8%
+(74680/98566), 1745 passed / 4 skipped / 0 failed. Для истории v4.0.0
+(CI, SQLCipher-hooks включены): 76.8% исходный код
 (45030/58669), 87.0% бизнес-логика (29464/33860), сырой lcov 71.3%,
 1098 passed / 4 skipped / 0 failed; локально без MSVC (SQLCipher-hooks временно
 отключены): 1095 passed / 5 skipped / 2 ожидаемых падения `ci_v36`/`ci_v39`
@@ -138,6 +141,10 @@ SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspe
 - `docs/ADR-002-lansync-v2-native-core.md` — архитектура v2.0: Rust-ядро,
   OmniCore SDK, int8-векторы, Privacy Gate, миграция schema v12.
 - `docs/DONORS.md` — доноры/аналоги на GitHub и их лицензии.
+- `docs/DONOR_INTEGRATION.md` — реально включённые донорские фичи/UX v6.0.0
+  и матрица `implemented/adapter/external`.
+- `docs/DESIGN_SYSTEM.md` — дизайн-система v6.0.0: токены, типографика,
+  компоненты, адаптив 320dp–4K, доступность и редизайн.
 - `docs/PRIVACY_CLOUD.md` — приватность, метаданные relay и стоимость мобильного трафика.
 - `docs/BACKUP.md` — 3-2-1, потоковый SFTP и инкрементальная цепочка.
 - `docs/RELAY.md` — relay, токены Ed25519, TURN/облачный режим.

@@ -421,6 +421,56 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## LAN Sync v6.0.0 (31.12.2026): полный редизайн, донорские фичи, нативные MediaStore-мосты и покрытие 80/90
+
+- **Редизайн UI/UX:** расширенные дизайн-токены `LanSyncThemeTokens`
+  (spacing/elevation/motion/typography/surface/hero-gradient), современные
+  компонентные темы Material 3 (Card/Dialog/Input/Button/Chip/Navigation/
+  SnackBar/PopupMenu/DatePicker/TimePicker/Switch/Checkbox/Radio/Slider),
+  новый адаптивный `AppShell` (кастомный sidebar 88/264 dp с бренд-блоком,
+  pill-индикатором и поиском; мобильный AppBar/NavigationBar), обновлённые
+  бренд-маркер, `QuickActionTile`, `ExpressiveSurface`/`ExpressiveSectionTitle`,
+  `SyncGauge`, скелетоны; hero-дашборд с градиентным статус-блоком,
+  метриками и современной сеткой быстрых действий; редизайн V2-хаба
+  (`V2HeroCard`, `V2ActionTile`, `V2MetricTile`, плавные переходы с reduce
+  motion, Semantics, 320dp–4K). Документ — `docs/DESIGN_SYSTEM.md`.
+- **Доноры реально в продукте:** `DonorFeatureService` + раздел «Доноры» в
+  V2-хабе — умные альбомы Immich-style (годы/месяцы/типы/избранное/гео/
+  синхронизация), инсайты и health медиатеки, здоровье сопряжённых устройств
+  (Syncthing/KDE Connect-style), библиотека шаблонов промптов (Open WebUI/
+  LibreChat/Jan-style) с переходом в AI-помощник, Nearby/быстрые действия
+  LocalSend-style, матрица донор→фича→статус (`docs/DONOR_INTEGRATION.md`).
+  В Offline-галерее — поиск по метаданным/OCR и фильтр по умным альбомам;
+  в AI-помощнике — чипы шаблонов; в Telegram/ПРО — карточки метрик/бейджи.
+- **Системные остатки v2.0/v4.0:** новый раздел «Система» — динамическая
+  launcher-иконка Android `classic/teal/dark` (`activity-alias`) с
+  подтверждением и обработкой ошибок; OEM-фон (JobScheduler 15–1440 мин,
+  charging/unmetered, статус, отмена, подсказки по бренду, автозапуск/
+  батарея/exemption); статус FGS звонка; загрузка локальных моделей по
+  пользовательскому URL (`HttpModelDownloader`, прогресс/отмена/валидация,
+  KV `v2_local_model_urls_v1`), проверка Ollama/LM Studio. Нативный Android
+  MediaStore-мост `MediaV2Bridge.kt` + `MediaV2JobService.kt` (каналы
+  `lan_sync/media_v2`, `/events`: permissions/partial access Android 14+,
+  cursor-запрос MediaStore.Images/Video, потоковое чтение с лимитом,
+  ContentObserver, JobScheduler) зарегистрирован в `MainActivity`/манифесте.
+- **Качество и покрытие:** расширены тесты (новые `test/v6_*`): покрытие
+  поднято до цели ТЗ v2.0 — **82.6%** исходного кода без `*.g.dart`
+  (70443/85248), **90.2%** бизнес-логики (47183/52285), сырой lcov **75.8%**
+  (74680/98566); CI-гейт `--min 90 --min-overall 80`. Полный прогон:
+  **1745 passed, 4 skipped, 0 failed** (после удаления 3 нестабильных
+  дублирующих UI-тестов правил). `flutter analyze --no-pub` — 0 issues,
+  `l10n_scan` — 0 замечаний (ru/en/de/es), `secret_scan`/`dependency_audit`/
+  `osv_audit`/SBOM — OK; Rust — 283 теста, clippy/fmt зелёные.
+- **Документация:** `docs/DESIGN_SYSTEM.md`, `docs/DONOR_INTEGRATION.md`,
+  обновлены `docs/PLAN.md`, `docs/DONORS.md`, `docs/THREAT_MODEL.md`,
+  `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, README.
+- **Честные ограничения v6.0.0:** реальные grammers MTProto, flutter_rust_bridge/
+  cargokit, ort DirectML/CUDA, iroh/QUIC, WASAPI/NVENC/whisper/Piper/WinRT,
+  Windows Session 0/ITaskService и физическая приёмка остаются внешними
+  слоями/блокерами; Android MediaStore-мост проверяется сборкой/CI и требует
+  ручного прогона на устройстве; лицензии доноров требуют повторной сверки
+  перед публикацией.
+
 ## LAN Sync v2.0 (30.12.2026, версия 5.0.0+34): личное облако, Offline-First кэш, питание ПК, E2EE Telegram-мост, гибридный AI и Экосистема ПРО
 
 - **Нативное ядро Rust 2021** (`rust/`, 9 крейтов: `lansync_core`, `lansync_storage`,

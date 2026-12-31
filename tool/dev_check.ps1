@@ -52,7 +52,7 @@ if (Get-Command cl.exe -ErrorAction SilentlyContinue) {
     flutter test --coverage --no-pub
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if (Test-Path 'coverage/lcov.info') {
-        dart tool/coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75
+        dart tool/coverage_gate.dart coverage/lcov.info --min 90 --min-overall 80
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 }

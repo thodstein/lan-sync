@@ -302,6 +302,11 @@ class _ProModuleCardState extends State<_ProModuleCard> {
           runSpacing: 6,
           children: <Widget>[
             V2Pill(
+              label: _moduleBadgeLabel(context, widget.id),
+              icon: Icons.workspace_premium_outlined,
+              color: scheme.secondary,
+            ),
+            V2Pill(
               label: status.enabled
                   ? context.tr('Включён')
                   : context.tr('Выключен'),
@@ -2473,6 +2478,25 @@ String moduleLabel(BuildContext context, ProModuleId id) {
       return 'Trip Guard';
     case ProModuleId.selfUpdater:
       return 'Self-Updater';
+  }
+}
+
+String _moduleBadgeLabel(BuildContext context, ProModuleId id) {
+  switch (id) {
+    case ProModuleId.screenRecall:
+      return context.tr('Запись экрана');
+    case ProModuleId.meetingScribe:
+      return context.tr('Встречи');
+    case ProModuleId.kvm:
+      return context.tr('Удалённый доступ');
+    case ProModuleId.continuityClipboard:
+      return context.tr('Буфер');
+    case ProModuleId.visualRpa:
+      return context.tr('RPA');
+    case ProModuleId.tripGuard:
+      return context.tr('Безопасность');
+    case ProModuleId.selfUpdater:
+      return context.tr('Обновления');
   }
 }
 

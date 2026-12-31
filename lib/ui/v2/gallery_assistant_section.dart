@@ -17,9 +17,17 @@ import '../l10n_ui.dart';
 import 'v2_common.dart';
 
 class GalleryAssistantSection extends StatefulWidget {
-  const GalleryAssistantSection({super.key, required this.services});
+  const GalleryAssistantSection({
+    super.key,
+    required this.services,
+    this.initialPrompt,
+  });
 
   final V2Services services;
+
+  /// Промпт из библиотеки шаблонов (донорский раздел), подставляется в поле
+  /// вопроса при открытии.
+  final String? initialPrompt;
 
   @override
   State<GalleryAssistantSection> createState() =>
@@ -66,11 +74,34 @@ class _GalleryAssistantSectionState extends State<GalleryAssistantSection> {
 
   V2Services get _services => widget.services;
 
+  bool _initialPromptApplied = false;
+
   @override
   void initState() {
     super.initState();
     unawaited(_loadSessions());
     unawaited(_loadAnnotationCounts());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialPromptApplied) {
+      _initialPromptApplied = true;
+      final prompt = widget.initialPrompt?.trim() ?? '';
+      if (prompt.isNotEmpty) {
+        _questionController.text = context.tr(prompt);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant GalleryAssistantSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final prompt = widget.initialPrompt?.trim() ?? '';
+    if (prompt.isNotEmpty && widget.initialPrompt != oldWidget.initialPrompt) {
+      _questionController.text = context.tr(prompt);
+    }
   }
 
   @override
@@ -606,127 +637,171 @@ class _GalleryAssistantSectionState extends State<GalleryAssistantSection> {
 
   Widget _buildChatTab(BuildContext context) {
     final sessionValue = _sessionId ?? '';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final headerMax = (constraints.maxHeight * 0.30).clamp(72.0, 280.0);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: headerMax),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: V2Dropdown<String>(
+                              key: const Key('v2-chat-session'),
+                              value: sessionValue,
+                              label: context.tr('Диалог'),
+                              items: <(String, String)>[
+                                ('', context.tr('Новый диалог')),
+                                for (final session in _sessions)
+                                  (session.id, _sessionTitle(session)),
+                              ],
+                              onChanged: _sending
+                                  ? null
+                                  : (value) => unawaited(_selectSession(value)),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('v2-chat-new'),
+                            tooltip: context.tr('Новый диалог'),
+                            onPressed: _sending ? null : _newChat,
+                            icon: const Icon(Icons.add_comment_outlined),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Обновить'),
+                            onPressed: _sending
+                                ? null
+                                : () => unawaited(_loadSessions()),
+                            icon: const Icon(Icons.refresh_rounded),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      V2Dropdown<String>(
+                        key: const Key('v2-chat-privacy'),
+                        value: _privacyWire,
+                        label: context.tr('Приватность вопроса'),
+                        items: <(String, String)>[
+                          ('', context.tr('Как у провайдера')),
+                          (
+                            AiPrivacyLevel.strictLocal.wireName,
+                            '${AiPrivacyLevel.strictLocal.wireName} · '
+                                '${context.tr('Строго локально')}',
+                          ),
+                          (
+                            AiPrivacyLevel.sanitizedCloud.wireName,
+                            '${AiPrivacyLevel.sanitizedCloud.wireName} · '
+                                '${context.tr('Облако после очистки')}',
+                          ),
+                          (
+                            AiPrivacyLevel.fullCloud.wireName,
+                            '${AiPrivacyLevel.fullCloud.wireName} · '
+                                '${context.tr('Полное облако')}',
+                          ),
+                        ],
+                        onChanged: _sending
+                            ? null
+                            : (value) => setState(() => _privacyWire = value),
+                      ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        key: const Key('v2-chat-templates'),
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: <Widget>[
+                            for (final template
+                                in _services.donors.promptTemplates())
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ActionChip(
+                                  key: Key('v2-chat-template-${template.id}'),
+                                  avatar: Icon(
+                                    _templateIcon(template.category),
+                                    size: 16,
+                                  ),
+                                  label: Text(context.tr(template.titleKey)),
+                                  tooltip: context.tr(template.titleKey),
+                                  onPressed: _sending
+                                      ? null
+                                      : () {
+                                          setState(() {
+                                            _questionController.text = context
+                                                .tr(template.prompt);
+                                            _chatError = null;
+                                          });
+                                        },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: _buildChatMessages(context)),
+            if (_chatError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: V2ErrorBanner(
+                  message: _chatError!,
+                  onRetry: _lastQuestion == null
+                      ? null
+                      : () => unawaited(_sendQuestion(_lastQuestion)),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
                   Expanded(
-                    child: V2Dropdown<String>(
-                      key: const Key('v2-chat-session'),
-                      value: sessionValue,
-                      label: context.tr('Диалог'),
-                      items: <(String, String)>[
-                        ('', context.tr('Новый диалог')),
-                        for (final session in _sessions)
-                          (session.id, _sessionTitle(session)),
-                      ],
-                      onChanged: _sending
-                          ? null
-                          : (value) => unawaited(_selectSession(value)),
+                    child: TextField(
+                      key: const Key('v2-chat-input'),
+                      controller: _questionController,
+                      minLines: 1,
+                      maxLines: 3,
+                      enabled: !_sending,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => unawaited(_sendQuestion()),
+                      decoration: InputDecoration(
+                        hintText: context.tr(
+                          'Спросите о фото, людях, документах…',
+                        ),
+                        prefixIcon: const Icon(Icons.auto_awesome_rounded),
+                        isDense: true,
+                      ),
                     ),
                   ),
-                  IconButton(
-                    key: const Key('v2-chat-new'),
-                    tooltip: context.tr('Новый диалог'),
-                    onPressed: _sending ? null : _newChat,
-                    icon: const Icon(Icons.add_comment_outlined),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('Обновить'),
-                    onPressed: _sending
-                        ? null
-                        : () => unawaited(_loadSessions()),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
+                  const SizedBox(width: 6),
+                  if (_sending)
+                    IconButton.filledTonal(
+                      key: const Key('v2-chat-cancel'),
+                      tooltip: context.tr('Остановить генерацию'),
+                      onPressed: () => _token?.cancel(),
+                      icon: const Icon(Icons.stop_rounded),
+                    )
+                  else
+                    IconButton.filled(
+                      key: const Key('v2-chat-send'),
+                      tooltip: context.tr('Отправить вопрос'),
+                      onPressed: () => unawaited(_sendQuestion()),
+                      icon: const Icon(Icons.send_rounded),
+                    ),
                 ],
               ),
-              const SizedBox(height: 6),
-              V2Dropdown<String>(
-                key: const Key('v2-chat-privacy'),
-                value: _privacyWire,
-                label: context.tr('Приватность вопроса'),
-                items: <(String, String)>[
-                  ('', context.tr('Как у провайдера')),
-                  (
-                    AiPrivacyLevel.strictLocal.wireName,
-                    '${AiPrivacyLevel.strictLocal.wireName} · '
-                        '${context.tr('Строго локально')}',
-                  ),
-                  (
-                    AiPrivacyLevel.sanitizedCloud.wireName,
-                    '${AiPrivacyLevel.sanitizedCloud.wireName} · '
-                        '${context.tr('Облако после очистки')}',
-                  ),
-                  (
-                    AiPrivacyLevel.fullCloud.wireName,
-                    '${AiPrivacyLevel.fullCloud.wireName} · '
-                        '${context.tr('Полное облако')}',
-                  ),
-                ],
-                onChanged: _sending
-                    ? null
-                    : (value) => setState(() => _privacyWire = value),
-              ),
-            ],
-          ),
-        ),
-        Expanded(child: _buildChatMessages(context)),
-        if (_chatError != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: V2ErrorBanner(
-              message: _chatError!,
-              onRetry: _lastQuestion == null
-                  ? null
-                  : () => unawaited(_sendQuestion(_lastQuestion)),
             ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
-              Expanded(
-                child: TextField(
-                  key: const Key('v2-chat-input'),
-                  controller: _questionController,
-                  minLines: 1,
-                  maxLines: 3,
-                  enabled: !_sending,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => unawaited(_sendQuestion()),
-                  decoration: InputDecoration(
-                    hintText: context.tr('Спросите о фото, людях, документах…'),
-                    prefixIcon: const Icon(Icons.auto_awesome_rounded),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              if (_sending)
-                IconButton.filledTonal(
-                  key: const Key('v2-chat-cancel'),
-                  tooltip: context.tr('Остановить генерацию'),
-                  onPressed: () => _token?.cancel(),
-                  icon: const Icon(Icons.stop_rounded),
-                )
-              else
-                IconButton.filled(
-                  key: const Key('v2-chat-send'),
-                  tooltip: context.tr('Отправить вопрос'),
-                  onPressed: () => unawaited(_sendQuestion()),
-                  icon: const Icon(Icons.send_rounded),
-                ),
-            ],
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -734,7 +809,9 @@ class _GalleryAssistantSectionState extends State<GalleryAssistantSection> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     if (_chatLoading) {
-      return const V2LoadingState(label: 'Загрузка истории…');
+      return const SingleChildScrollView(
+        child: V2LoadingState(label: 'Загрузка истории…'),
+      );
     }
     final hasStream = _sending && _streamText.isNotEmpty;
     final showEmpty = _messages.isEmpty && !_sending && _cards.isEmpty;
@@ -1495,6 +1572,25 @@ String _cleanupCategoryLabel(
       return context.tr('Тёмные');
     case sc.CleanupCategory.timerScreenshot:
       return context.tr('Скриншоты с таймерами');
+  }
+}
+
+IconData _templateIcon(String category) {
+  switch (category) {
+    case 'photo':
+      return Icons.photo_outlined;
+    case 'documents':
+      return Icons.receipt_long_outlined;
+    case 'meeting':
+      return Icons.groups_outlined;
+    case 'duplicates':
+      return Icons.copy_all_rounded;
+    case 'screenshot':
+      return Icons.screenshot_outlined;
+    case 'video':
+      return Icons.videocam_outlined;
+    default:
+      return Icons.auto_awesome_rounded;
   }
 }
 

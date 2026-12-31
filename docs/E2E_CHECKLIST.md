@@ -227,7 +227,24 @@
      Loopback, KVM <150 мс + Privacy Curtain, clipboard-фильтр/затирание 30 с,
      Visual RPA 2 с/0 токенов, Trip Guard/hot folders, Self-Updater Ed25519 +
      атомарная замена Windows/APK.
-- Внешние блокеры v3.10.0–v4.0.0 и v2.0 (честно): физические устройства/
+- v6.0.0: автоматизация — `test/v6_redesign_theme_test.dart`/`v6_redesign_ui_test.dart`
+  (токены/темы/контраст AA/навигация/дашборд, 320dp/1280px, reduce motion),
+  `v6_donors_service_test.dart` + `v6_v2_ui_donors_test.dart`/`v6_v2_ui_system_test.dart`/
+  `v6_v2_ui_models_test.dart` (умные альбомы/инсайты/health/шаблоны/матрица
+  доноров, launcher/OEM/FGS через mock-каналы, загрузка моделей по URL,
+  l10n en/de/es, 320dp), `v6_cov_*` (core/sync/backup/chat/voice/update/SFTP/
+  vector/face, v2 AI/agent/pro/Telegram/MediaStore-контракты, UI vault/
+  settings/chat/dashboard/devices/remote browser). Нативный Android
+  `MediaV2Bridge.kt`/`MediaV2JobService.kt` компилируется в Android-сборке CI;
+  ручной прогон MediaStore на Android 14–16 (частичные права, WorkManager/
+  JobScheduler, Keystore) — в списке ниже.
+- v6.0.0: ручные сценарии на оборудовании: Android 10–16 — запрос
+  `READ_MEDIA_IMAGES/VIDEO/VISUAL_USER_SELECTED`, частичный доступ, импорт
+  MediaStore в Offline-галерею, фоновая JobScheduler-задача; переключение
+  launcher-иконки classic/teal/dark и возврат; OEM-фон на Xiaomi/Huawei/Samsung;
+  визуальный QA редизайна на 320dp–4K, тёмная/светлая тема, textScale 2.0;
+  проверка донорских разделов (умные альбомы, шаблоны промптов, health).
+- Внешние блокеры v3.10.0–v4.0.0, v2.0 и v6.0.0 (честно): физические устройства/
   камеры/микрофоны и Android 14–16, GPU 6 ГБ VRAM/32 ГБ RAM/NVMe, Windows
   Session 0 admin-сессия, внешний TURN/relay-хостинг и домен/TLS, Windows
   Code Signing сертификат, магазины расширений/реальные сайты для passkeys,

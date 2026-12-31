@@ -6,6 +6,40 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`,
 `docs/BACKUP.md`.
 
+## Доведение v6.0.0 (31.12.2026): редизайн, доноры, нативные MediaStore-мосты и покрытие 80/90
+
+- ✅ **Редизайн (R3):** `LanSyncThemeTokens`/`LanSyncSpacing`/`LanSyncElevation`/
+  `LanSyncMotion`/`LanSyncTypography`, компонентные темы Material 3, новый
+  адаптивный `AppShell` (sidebar 88/264 dp, pill-индикатор, поиск, мобильный
+  AppBar/NavigationBar), обновлённые бренд/`QuickActionTile`/`ExpressiveSurface`/
+  `SyncGauge`/скелетоны, hero-дашборд, редизайн V2-хаба; `docs/DESIGN_SYSTEM.md`.
+- ✅ **Доноры (R2):** `DonorFeatureService` (умные альбомы Immich-style,
+  инсайты/health медиатеки, здоровье устройств, шаблоны промптов, Nearby/
+  быстрые действия, матрица доноров), раздел «Доноры» в V2-хабе, поиск/альбомы
+  в Offline-галерее, чипы промптов в AI-помощнике, карточки метрик Telegram/
+  бейджи ПРО; `docs/DONOR_INTEGRATION.md` + `docs/DONORS.md`.
+- ✅ **Остатки (R1):** раздел «Система» (launcher-иконка classic/teal/dark,
+  OEM-фон 15–1440 мин/charging/unmetered/подсказки/настройки, статус FGS
+  звонка); загрузка локальных моделей по URL через `HttpModelDownloader`
+  (валидация/прогресс/отмена), проверка Ollama/LM Studio; нативный Android
+  `MediaV2Bridge.kt` + `MediaV2JobService.kt` (permissions/partial access,
+  MediaStore-запрос/чтение/ContentObserver/JobScheduler) в `MainActivity`/
+  манифесте.
+- ✅ **Покрытие/тесты (R4):** новые `test/v6_*` (редизайн, доноры, V2-UI,
+  core/sync/backup, v2 AI/agent/pro, UI vault/chat/devices) — покрытие
+  **82.6%** исходного кода без `*.g.dart` (70443/85248), **90.2%**
+  бизнес-логики (47183/52285), сырой lcov **75.8%**; CI-гейт
+  `--min 90 --min-overall 80`; полный прогон **1745 passed, 4 skipped,
+  0 failed**; `flutter analyze --no-pub` — 0 issues; `l10n_scan`/`secret_scan`
+  — 0; `dependency_audit`/`osv_audit` — OK; Rust — 283 теста, clippy/fmt.
+- ✅ **Guardrails (R5):** без Python/Node/Electron/Docker/WSL2 в продукте;
+  E2EE/PathSanitizer/SHA-256/BLAKE3/SecretStore/AES-256-GCM/AAD/Ed25519 не
+  ослаблены; секреты не логируются.
+- ✅ **Документация (R6):** README, PLAN, THREAT_MODEL, E2E_CHECKLIST,
+  DEV_SETUP, DONORS, DONOR_INTEGRATION, DESIGN_SYSTEM, профильные docs.
+- ⏳ **Релиз/CI (R7):** версия `6.0.0+35`, коммит/push, зелёный CI, тег
+  `v6.0.0`, 8 ассетов — контроль в процессе выполнения.
+
 ## Доведение v3.10.0 → v3.11.0 → v4.0.0 (29.12.2026): полный остаток плана
 
 - [x] **v3.10.0 · Потоковый SFTP (п. 1.5)**: `BackupTargetAdapterStreaming` и

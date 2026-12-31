@@ -68,6 +68,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var ringVibrator: Vibrator? = null
     private var clipboardReadCacheKey: String? = null
     private var clipboardReadCachePayload: Map<String, Any?>? = null
+    private var mediaV2Bridge: MediaV2Bridge? = null
 
     // PCM-плеер голосового звонка (AudioTrack в отдельном потоке).
     private val pcmLock = Any()
@@ -328,6 +329,27 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        val mediaBridge = MediaV2Bridge(this)
+        mediaV2Bridge = mediaBridge
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MediaV2Bridge.METHOD_CHANNEL,
+        ).setMethodCallHandler(mediaBridge)
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MediaV2Bridge.EVENT_CHANNEL,
+        ).setStreamHandler(mediaBridge)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (mediaV2Bridge?.onRequestPermissionsResult(requestCode, grantResults) == true) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     override fun onDestroy() {
@@ -340,6 +362,8 @@ class MainActivity : FlutterFragmentActivity() {
         }
         wifiDirectManager?.dispose()
         wifiDirectManager = null
+        mediaV2Bridge?.dispose()
+        mediaV2Bridge = null
         super.onDestroy()
     }
 

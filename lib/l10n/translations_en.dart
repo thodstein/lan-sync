@@ -5118,4 +5118,309 @@ const Map<String, String> translationsRuToEn = <String, String>{
   'Профиль': 'Profile',
   'Скрыть мнемонику': 'Hide mnemonic',
   'Показать мнемонику': 'Show mnemonic',
+  // v6: доноры, система и локальные модели.
+  'Android-функции доступны': 'Android features available',
+  'FGS звонка запущена': 'Call FGS running',
+  'FGS звонка не запущена': 'Call FGS not running',
+  'FGS типов camera|microphone — только во время видеозвонка':
+      'camera|microphone FGS — only during a video call',
+  'Foreground-служба звонка': 'Call foreground service',
+  'Immich-style: фильтр по альбому и полнотекстовый поиск':
+      'Immich-style: album filter and full-text search',
+  'Immich-подобная группировка по годам, месяцам, типам и статусу':
+      'Immich-like grouping by year, month, type and status',
+  'JobScheduler каждые 15–1440 минут, подсказки по бренду и исключения из оптимизации батареи': 'JobScheduler every 15–1440 minutes, brand hints and battery optimization exemptions',
+  'Launcher-иконка, OEM-фон, батарея и foreground-служба звонка на Android. Управление только реальными платформенными вызовами.': 'Launcher icon, OEM background, battery and call foreground service on Android. Only real platform calls.',
+  'LocalSend и KDE Connect: быстрый обмен рядом с устройством':
+      'LocalSend and KDE Connect: quick exchange nearby',
+  'OEM-фон и батарея': 'OEM background and battery',
+  'Open WebUI / LibreChat / Jan: безопасные заготовки для AI-помощника':
+      'Open WebUI / LibreChat / Jan: safe presets for the AI assistant',
+  'Syncthing/Immich-style статистика и здоровье офлайн-кэша':
+      'Syncthing/Immich-style statistics and offline cache health',
+  'URL загрузки модели': 'Model download URL',
+  'URL загрузки не задан — нажмите «Указать URL» и вставьте прямую ссылку на GGUF-файл.': 'Download URL is not set — tap "Set URL" and paste a direct link to the GGUF file.',
+  'URL загрузки не указан': 'Download URL is not set',
+  'URL загрузки не указан — укажите ссылку':
+      'Download URL is not set — specify a link',
+  'Адаптер': 'Adapter',
+  'Активно': 'Active',
+  'Активные передачи': 'Active transfers',
+  'Активных': 'Active',
+  'Альбом': 'Album',
+  'Ассетов': 'Assets',
+  'Буфер': 'Clipboard',
+  'Владелец': 'Owner',
+  'Внешний слой': 'External layer',
+  'Все файлы в корзине': 'All files in trash',
+  'Встречи': 'Meetings',
+  'Год': 'Year',
+  'Гость': 'Guest',
+  'Давно не синхронизировалось': 'Not synced for a long time',
+  'Дано': 'Granted',
+  'Динамическая иконка лаунчера, OEM-фон и foreground-служба звонка работают на Android 10–15.': 'Dynamic launcher icon, OEM background and call foreground service work on Android 10–15.',
+  'Динамическая смена через activity-alias (classic/teal/dark)':
+      'Dynamic switching via activity-alias (classic/teal/dark)',
+  'Добавьте фото, видео или документы в офлайн-медиатеку — альбомы появятся автоматически.': 'Add photos, videos or documents to the offline library — albums will appear automatically.',
+  'Доверенное': 'Trusted',
+  'Донор → фича/UX → файлы/сервисы → честный статус':
+      'Donor → feature/UX → files/services → honest status',
+  'Доноров в матрице': 'Donors in matrix',
+  'Доноры и возможности': 'Donors and capabilities',
+  'Доступ отозван': 'Access revoked',
+  'Доступно на Android': 'Available on Android',
+  'Доступно только на Android': 'Available only on Android',
+  'Другие устройства': 'Other devices',
+  'Загрузка данных доноров…': 'Loading donor data…',
+  'Замечание': 'Note',
+  'Запись экрана': 'Screen recording',
+  'Запланирован': 'Scheduled',
+  'Запланировать': 'Schedule',
+  'Запущена': 'Running',
+  'Здоровье': 'Health',
+  'Здоровье в норме': 'Healthy',
+  'Здоровье устройств': 'Device health',
+  'Идеи открытых проектов, встроенные в реальные данные LAN Sync: альбомы, инсайты, здоровье устройств, промпты и матрица.': 'Open-source project ideas built on real LAN Sync data: albums, insights, device health, prompts and matrix.',
+  'Измените запрос или сбросьте фильтр статуса.':
+      'Change the query or reset the status filter.',
+  'Изменить URL': 'Change URL',
+  'Иконка лаунчера': 'Launcher icon',
+  'Инсайты медиатеки': 'Library insights',
+  'Интервал, минут (15–1440)': 'Interval, minutes (15–1440)',
+  'Интервал: целое число от 15 до 1440 минут':
+      'Interval: integer from 15 to 1440 minutes',
+  'Исключение из оптимизации': 'Optimization exemption',
+  'Использовать': 'Use',
+  'Классическая': 'Classic',
+  'Критическое состояние': 'Critical state',
+  'Лаунчер может перезапуститься, а ярлык LAN Sync на рабочем столе — обновиться. Продолжить?': 'The launcher may restart and the LAN Sync shortcut on the home screen may refresh. Continue?',
+  'Локальные серверы Ollama и LM Studio не найдены':
+      'Local Ollama and LM Studio servers not found',
+  'Маршрут': 'Route',
+  'Маршрут не определён': 'Route not determined',
+  'Матрица доноров': 'Donor matrix',
+  'Минимум 15 минут, максимум 1440 минут':
+      'Minimum 15 minutes, maximum 1440 minutes',
+  'На этой платформе Android-настройки не применяются. Питание ПК доступно в разделе «Питание ПК», AI и медиатека работают на всех платформах.': 'Android settings do not apply on this platform. PC power is available in the "PC power" section; AI and the library work on all platforms.',
+  'Найдено': 'Found',
+  'Найдено серверов': 'Servers found',
+  'Настройки батареи': 'Battery settings',
+  'Нативный плагин недоступен': 'Native plugin unavailable',
+  'Не запланирован': 'Not scheduled',
+  'Не запущена': 'Not running',
+  'Не удалось запланировать OEM-фон': 'Failed to schedule OEM background',
+  'Не удалось отменить OEM-фон': 'Failed to cancel OEM background',
+  'Не удалось скопировать': 'Copy failed',
+  'Не удалось сохранить URL': 'Failed to save URL',
+  'Недоступно': 'Unavailable',
+  'Некорректный ответ платформы': 'Invalid platform response',
+  'Нет проверенной копии': 'No verified copy',
+  'Нет резервной копии': 'No backup copy',
+  'Объём медиатеки': 'Library size',
+  'Ожидают синхронизации': 'Pending sync',
+  'Онлайн': 'Online',
+  'Открыть в галерее': 'Open in gallery',
+  'Отозвано': 'Revoked',
+  'Очистить поиск': 'Clear search',
+  'Ошибка платформы': 'Platform error',
+  'Ошибки журнала': 'Log errors',
+  'Ошибки передач': 'Transfer errors',
+  'Платформа не указана': 'Platform not specified',
+  'Платформенный мост подтвердил: Android не обнаружен.':
+      'Platform bridge confirmed: Android not detected.',
+  'Поддерживаемые стили: классическая, Teal и тёмная. Смена не затрагивает данные приложения.': 'Supported styles: classic, Teal and dark. Switching does not affect app data.',
+  'Поддерживается': 'Supported',
+  'Подсказки Nearby': 'Nearby hints',
+  'Подсказки по бренду': 'Brand hints',
+  'Поиск по донорам и фичам': 'Search donors and features',
+  'Поиск по имени, метаданным и OCR': 'Search by name, metadata and OCR',
+  'Политика сети': 'Network policy',
+  'Пользовательский URL сохранён в KV': 'Custom URL saved in KV',
+  'Последний журнал': 'Last log',
+  'Последний запуск': 'Last run',
+  'Последняя активность': 'Last activity',
+  'Последняя синхронизация': 'Last sync',
+  'При смене иконки лаунчер может перезапуститься, а ярлык на рабочем столе — обновиться. Это нормальное поведение Android.': 'When changing the icon, the launcher may restart and the home screen shortcut may refresh. This is normal Android behavior.',
+  'Проверить Ollama / LM Studio': 'Check Ollama / LM Studio',
+  'Проверка платформенных сервисов…': 'Checking platform services…',
+  'Прямая ссылка на GGUF-файл': 'Direct link to a GGUF file',
+  'Реализовано': 'Implemented',
+  'Реальные переходы, диалоги и копирование — без заглушек':
+      'Real navigation, dialogs and copying — no stubs',
+  'С геолокацией': 'Geolocated',
+  'Сбросить URL': 'Reset URL',
+  'Сервис недоступен': 'Service unavailable',
+  'Синхронизировано': 'Synced',
+  'Система и платформа': 'System and platform',
+  'Система отклонила планирование': 'System rejected scheduling',
+  'Служба запускается только при активном видеозвонке. Ручной запуск без звонка не выполняется — здесь доступен только просмотр статуса.': 'The service starts only during an active video call. Manual start without a call is not performed — only status viewing is available here.',
+  'Смена иконки не поддерживается этой сборкой':
+      'Icon switching is not supported by this build',
+  'Сменить иконку лаунчера?': 'Change launcher icon?',
+  'Сопрягите телефон или ПК — здесь появится онлайн, последняя синхронизация, очередь и ошибки передач.': 'Pair a phone or PC — online status, last sync, queue and transfer errors will appear here.',
+  'Сопряжённые устройства, передачи и журнал синхронизации без ключей и адресов':
+      'Paired devices, transfers and sync log without keys or addresses',
+  'Состояние платформы проверено без обращения к Android-каналу.':
+      'Platform state checked without calling the Android channel.',
+  'Ссылка хранится в локальном KV без секретов. Оставьте поле пустым и сохраните, чтобы сбросить пользовательский URL.': 'The link is stored in local KV without secrets. Leave the field empty and save to reset the custom URL.',
+  'Статус читается из нативного канала lan_sync/native без запуска новой службы.': 'Status is read from the lan_sync/native channel without starting a new service.',
+  'Текущая': 'Current',
+  'Только безлимитная сеть': 'Unmetered network only',
+  'Удалённый доступ': 'Remote access',
+  'Указать URL': 'Set URL',
+  'Умные альбомы': 'Smart albums',
+  'Умные альбомы и поиск': 'Smart albums and search',
+  'Умных альбомов пока нет': 'No smart albums yet',
+  'Устройства не сопряжены': 'No paired devices',
+  'Файлы в корзине': 'Files in trash',
+  'Шаблонов промптов': 'Prompt templates',
+  'Шаблоны промптов': 'Prompt templates',
+  'Доноры': 'Donors',
+  'Опиши фото': 'Describe photo',
+  'Найди документы и квитанции': 'Find documents and receipts',
+  'Составь протокол встречи': 'Draft meeting minutes',
+  'Найди дубликаты и серии': 'Find duplicates and bursts',
+  'Что на скриншоте?': 'What is on the screenshot?',
+  'Суммаризируй видео': 'Summarize video',
+  'Опиши, что изображено на этом фото, и выдели ключевые детали.':
+      'Describe what is shown in this photo and highlight key details.',
+  'Найди в галерее документы, квитанции и чеки за последний месяц.':
+      'Find documents, receipts and bills from the last month in the gallery.',
+  'Составь краткий протокол встречи: решения, задачи и сроки.':
+      'Draft brief meeting minutes: decisions, tasks and deadlines.',
+  'Найди дубликаты и похожие серии снимков в галерее.':
+      'Find duplicates and similar photo bursts in the gallery.',
+  'Что изображено на скриншоте? Извлеки основной текст и смысл.':
+      'What is shown in the screenshot? Extract the main text and meaning.',
+  'Кратко перескажи содержание видео и выдели главные моменты.':
+      'Briefly summarize the video content and highlight key moments.',
+  'Быстрая отправка файлов': 'Quick file send',
+  'Отправьте выбранные файлы соседнему устройству по LAN без настройки.':
+      'Send selected files to a nearby device over LAN without setup.',
+  'Буфер между устройствами': 'Clipboard across devices',
+  'Синхронизируйте текст и ссылки с ПК и смартфоном через E2EE.':
+      'Sync text and links with PC and phone via E2EE.',
+  'Доверенные устройства': 'Trusted devices',
+  'Проверьте роли, сетевые политики и здоровье сопряжённых устройств.':
+      'Check roles, network policies and paired device health.',
+  'Открыть медиатеку': 'Open library',
+  'Таймлайн, поиск и умные альбомы офлайн.':
+      'Timeline, search and smart albums offline.',
+  'Спросить AI о галерее': 'Ask AI about the gallery',
+  'Шаблоны промптов и ответы с Privacy Gate.':
+      'Prompt templates and answers with Privacy Gate.',
+  'Проверить Ollama и LM Studio': 'Check Ollama and LM Studio',
+  'Найти локальные AI-серверы на 127.0.0.1.':
+      'Find local AI servers on 127.0.0.1.',
+  'Онлайн, ошибки передач и доверие устройств.':
+      'Online status, transfer errors and device trust.',
+  'Скопировать сводку медиатеки': 'Copy library summary',
+  'Текстовая сводка инсайтов в буфер обмена.':
+      'Text summary of insights to the clipboard.',
+  'Системные остатки': 'System extras',
+  'Launcher-иконка, OEM-фон и FGS звонка.':
+      'Launcher icon, OEM background and call FGS.',
+  'Сводка медиатеки скопирована': 'Library summary copied',
+  'Иконка лаунчера обновлена': 'Launcher icon updated',
+  'OEM-фон запланирован': 'OEM background scheduled',
+  'OEM-фон отменён': 'OEM background cancelled',
+  'Открыты настройки автозапуска': 'Autostart settings opened',
+  'Не удалось открыть настройки автозапуска':
+      'Failed to open autostart settings',
+  'Открыты настройки батареи': 'Battery settings opened',
+  'Не удалось открыть настройки батареи': 'Failed to open battery settings',
+  'Запрос исключения из оптимизации отправлен':
+      'Optimization exemption request sent',
+  'Не удалось запросить исключение из оптимизации':
+      'Failed to request optimization exemption',
+  'URL загрузки сброшен': 'Download URL reset',
+  'URL загрузки модели сохранён': 'Model download URL saved',
+  'Укажите корректный URL http(s):// с доменом и путём к файлу модели':
+      'Enter a valid http(s):// URL with a domain and model file path',
+  'URL загрузки не указан — нажмите «Указать URL»':
+      'Download URL is not set — tap "Set URL"',
+  'В альбоме нет ассетов': 'No assets in the album',
+  'Попробуйте открыть другой умный альбом или сбросьте фильтр.':
+      'Try another smart album or reset the filter.',
+  'Измените запрос или сбросьте фильтры типа и уровня.':
+      'Change the query or reset type and tier filters.',
+  'Январь': 'January',
+  'Февраль': 'February',
+  'Март': 'March',
+  'Апрель': 'April',
+  'Май': 'May',
+  'Июнь': 'June',
+  'Июль': 'July',
+  'Август': 'August',
+  'Сентябрь': 'September',
+  'Октябрь': 'October',
+  'Ноябрь': 'November',
+  'Декабрь': 'December',
+  'Умные альбомы, инсайты медиатеки и поиск по галерее':
+      'Smart albums, library insights and gallery search',
+  'Код AGPL не заимствован — только UX-идеи':
+      'No AGPL code borrowed — UX ideas only',
+  'Докачка, конфликтные копии и health медиатеки':
+      'Resume, conflict copies and library health',
+  'Быстрая отправка файлов и подсказки Nearby':
+      'Quick file sending and Nearby hints',
+  'Протокол LocalSend не встроен; действия ведут к LAN-передаче':
+      'LocalSend protocol is not embedded; actions lead to LAN transfer',
+  'Буфер обмена, уведомления и здоровье устройств':
+      'Clipboard, notifications and device health',
+  'Только идеи и UX; транспорт — собственный E2EE':
+      'Ideas and UX only; transport is own E2EE',
+  'AI-центр, шаблоны промптов и провайдеры':
+      'AI center, prompt templates and providers',
+  'SSE-стриминг, fallback-цепочка и шаблоны':
+      'SSE streaming, fallback chain and templates',
+  'Локальный AI-хаб, подбор моделей и проверка серверов':
+      'Local AI hub, model selection and server checks',
+  'Zero-knowledge Vault, passkeys и автозаполнение':
+      'Zero-knowledge Vault, passkeys and autofill',
+  'Идеи модели; исходный код не копировался':
+      'Model ideas; source code not copied',
+  'Автоочистка буфера и защита окон с паролями':
+      'Clipboard auto-clear and password window protection',
+  'Автообнаружение и проверка 127.0.0.1:11434':
+      'Autodiscovery and check 127.0.0.1:11434',
+  'Проверка локального сервера 127.0.0.1:1234':
+      'Local server check 127.0.0.1:1234',
+  'Закрытый внешний продукт; проверка только по HTTP':
+      'Closed external product; HTTP check only',
+  'Каталог GGUF Q4_K_M, план VRAM/RAM и загрузка по URL':
+      'GGUF Q4_K_M catalog, VRAM/RAM plan and URL download',
+  'Инференс-рантайм не встроен; доступен локальный сервер':
+      'Inference runtime not embedded; local server available',
+  'Провайдер и бюджет VRAM': 'Provider and VRAM budget',
+  'Внешний локальный сервер, код не заимствовался':
+      'External local server, code not borrowed',
+  'Векторный индекс и int8-эмбеддинги': 'Vector index and int8 embeddings',
+  'При отсутствии расширения — точный int8-fallback':
+      'Exact int8 fallback when the extension is absent',
+  'Видео-превью и извлечение кадров': 'Video previews and frame extraction',
+  'Внешний бинарник не входит в поставку': 'External binary is not bundled',
+  'WebP-превью 360px и дедупликация': 'WebP 360px previews and deduplication',
+  'Контракт производных; libvips-адаптер — следующий слой':
+      'Derivative contract; libvips adapter is the next layer',
+  'Поиск по OCR и истории Screen Recall':
+      'OCR search and Screen Recall history',
+  'Self-updater: Ed25519, SHA-256 и атомарная замена':
+      'Self-updater: Ed25519, SHA-256 and atomic replacement',
+  'OS-адаптер замены бинарника — следующий слой':
+      'OS binary replacement adapter is the next layer',
+  'E2EE Telegram-мост: очередь, топики и крипто':
+      'E2EE Telegram bridge: queue, topics and crypto',
+  'Реальный MTProto-транспорт — контракт NativeTelegramTransport':
+      'Real MTProto transport is the NativeTelegramTransport contract',
+  'P2P-транспорт для Clipboard и KVM': 'P2P transport for Clipboard and KVM',
+  'Локальный STT голосового агента': 'Local STT for the voice agent',
+  'Автономное питание ПК и пробуждение по расписанию':
+      'Autonomous PC power and scheduled wake',
+  'ChaCha20-Poly1305, HKDF и BLAKE3': 'ChaCha20-Poly1305, HKDF and BLAKE3',
+  'Безопасность': 'Security',
+  'Обновления': 'Updates',
+  'Автозапуск': 'Autostart',
+  'Все модели каталога уже показаны в рекомендациях.':
+      'All catalog models are already shown in recommendations.',
 };

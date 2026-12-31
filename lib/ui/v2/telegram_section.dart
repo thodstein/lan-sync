@@ -746,6 +746,50 @@ class _TelegramSectionState extends State<TelegramSection> {
             ),
             children: <Widget>[
               if (status != null) ...<Widget>[
+                V2TileGrid(
+                  minTileWidth: 132,
+                  maxColumns: 4,
+                  children: <Widget>[
+                    V2MetricTile(
+                      key: const Key('v2-telegram-status-consent'),
+                      icon: status.consentGranted
+                          ? Icons.verified_user_outlined
+                          : Icons.lock_outline_rounded,
+                      label: context.tr('Согласие'),
+                      value: status.consentGranted
+                          ? context.tr('Дано')
+                          : context.tr('Нет'),
+                      color: status.consentGranted
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.error,
+                    ),
+                    V2MetricTile(
+                      key: const Key('v2-telegram-status-pending'),
+                      icon: Icons.queue_rounded,
+                      label: context.tr('Очередь'),
+                      value: '${status.pendingUploads}',
+                      color: status.pendingUploads > 0
+                          ? Theme.of(context).colorScheme.tertiary
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                    V2MetricTile(
+                      key: const Key('v2-telegram-status-failed'),
+                      icon: Icons.error_outline_rounded,
+                      label: context.tr('Ошибки'),
+                      value: '${status.failedUploads}',
+                      color: status.failedUploads > 0
+                          ? Theme.of(context).colorScheme.error
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                    V2MetricTile(
+                      key: const Key('v2-telegram-status-completed'),
+                      icon: Icons.task_alt_rounded,
+                      label: context.tr('Завершено'),
+                      value: '${status.completedUploads}',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -1289,8 +1333,23 @@ class _TelegramSectionState extends State<TelegramSection> {
                 )
               else
                 for (final row in _queue.take(30))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                  Container(
+                    key: Key('v2-telegram-queue-${row.id}'),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest
+                          .withValues(alpha: 0.30),
+                      borderRadius: BorderRadius.circular(
+                        V2Style.of(context).controlRadius,
+                      ),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant
+                            .withValues(alpha: 0.32),
+                      ),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -1306,6 +1365,12 @@ class _TelegramSectionState extends State<TelegramSection> {
                             ),
                             V2Pill(
                               label: row.status,
+                              icon: switch (row.status) {
+                                'COMPLETED' =>
+                                  Icons.check_circle_outline_rounded,
+                                'FAILED' => Icons.error_outline_rounded,
+                                _ => Icons.sync_rounded,
+                              },
                               color: switch (row.status) {
                                 'COMPLETED' => Theme.of(
                                   context,
@@ -1324,6 +1389,16 @@ class _TelegramSectionState extends State<TelegramSection> {
                             ),
                           ],
                         ),
+                        if (row.status == 'UPLOADING' &&
+                            row.totalChunks > 0) ...<Widget>[
+                          const SizedBox(height: 6),
+                          LinearProgressIndicator(
+                            value: ((row.chunkIndex + 1) / row.totalChunks)
+                                .clamp(0.0, 1.0),
+                            minHeight: 5,
+                          ),
+                        ],
+                        const SizedBox(height: 4),
                         Text(
                           '${row.assetId ?? '—'} · ${v2FormatBytes(row.byteSize)}'
                           '${row.lastError == null || row.lastError!.isEmpty ? '' : ' · ${row.lastError}'}',

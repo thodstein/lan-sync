@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -18,16 +19,29 @@ import '../l10n_ui.dart';
 import 'v2_common.dart';
 
 class AiCenterSection extends StatefulWidget {
-  const AiCenterSection({super.key, required this.services});
+  const AiCenterSection({
+    super.key,
+    required this.services,
+    this.initialTab = 0,
+    this.downloaderFactory,
+  });
 
   final V2Services services;
+
+  /// Начальная вкладка: 0 — провайдеры, 1 — локальные модели, 2 — Privacy Gate.
+  final int initialTab;
+
+  /// Фабрика загрузчика моделей (по умолчанию [HttpModelDownloader]).
+  final ModelArtifactDownloader Function()? downloaderFactory;
 
   @override
   State<AiCenterSection> createState() => _AiCenterSectionState();
 }
 
 class _AiCenterSectionState extends State<AiCenterSection> {
-  int _tab = 0;
+  static const String _modelUrlsKvKey = 'v2_local_model_urls_v1';
+
+  late int _tab;
 
   // Провайдеры.
   List<AiProviderConfig> _providers = const <AiProviderConfig>[];
@@ -56,16 +70,101 @@ class _AiCenterSectionState extends State<AiCenterSection> {
   String? _downloadErrorModelId;
   ModelDownloadProgress? _downloadProgress;
   String? _downloadError;
-  HttpModelDownloader? _downloader;
+  ModelArtifactDownloader? _downloader;
   final Set<String> _addingDiscovered = <String>{};
+  final Map<String, String> _modelUrls = <String, String>{};
+  bool _localCheckDone = false;
 
   AiRouterEngine get _router => widget.services.aiRouter;
 
   @override
   void initState() {
     super.initState();
+    _tab = widget.initialTab.clamp(0, 2);
+    unawaited(_loadModelUrls());
     unawaited(_loadProviders());
     unawaited(_loadPrivacy());
+  }
+
+  // -------------------------------------------------------------------------
+  // URL загрузки локальных моделей (KV, без секретов)
+  // -------------------------------------------------------------------------
+
+  Future<void> _loadModelUrls() async {
+    try {
+      final raw = await widget.services.db.getKv(_modelUrlsKvKey);
+      final loaded = <String, String>{};
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final key = '${entry.key}'.trim();
+            final value = '${entry.value}'.trim();
+            if (key.isNotEmpty && value.isNotEmpty) {
+              loaded[key] = value;
+            }
+          }
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _modelUrls
+          ..clear()
+          ..addAll(loaded);
+      });
+    } catch (_) {
+      // Повреждённый KV с URL не ломает раздел: используются URL каталога.
+    }
+  }
+
+  Future<void> _persistModelUrls() async {
+    await widget.services.db.setKv(_modelUrlsKvKey, jsonEncode(_modelUrls));
+  }
+
+  String _resolvedModelUrl(LocalModelInfo model) {
+    final custom = _modelUrls[model.id]?.trim() ?? '';
+    if (custom.isNotEmpty) {
+      return custom;
+    }
+    return model.downloadUrl?.trim() ?? '';
+  }
+
+  Future<void> _editModelUrl(LocalModelInfo model) async {
+    final initial = _modelUrls[model.id] ?? model.downloadUrl ?? '';
+    final result = await showDialog<_ModelUrlEditResult>(
+      context: context,
+      builder: (_) =>
+          _ModelUrlDialog(modelName: model.displayName, initialUrl: initial),
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+    final url = result.url.trim();
+    setState(() {
+      if (url.isEmpty) {
+        _modelUrls.remove(model.id);
+      } else {
+        _modelUrls[model.id] = url;
+      }
+    });
+    try {
+      await _persistModelUrls();
+      if (mounted) {
+        v2Snack(
+          context,
+          url.isEmpty ? 'URL загрузки сброшен' : 'URL загрузки модели сохранён',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        v2Snack(
+          context,
+          '${context.tr('Не удалось сохранить URL')}: ${v2ErrorText(error)}',
+        );
+      }
+    }
   }
 
   @override
@@ -266,6 +365,7 @@ class _AiCenterSectionState extends State<AiCenterSection> {
     setState(() {
       _discovering = true;
       _discoveryError = null;
+      _localCheckDone = false;
     });
     try {
       final servers = await _router.discoverLocalProviders();
@@ -275,6 +375,7 @@ class _AiCenterSectionState extends State<AiCenterSection> {
       setState(() {
         _discoveredServers = servers;
         _discovering = false;
+        _localCheckDone = true;
       });
     } catch (error) {
       if (!mounted) {
@@ -283,6 +384,7 @@ class _AiCenterSectionState extends State<AiCenterSection> {
       setState(() {
         _discovering = false;
         _discoveryError = v2ErrorText(error);
+        _localCheckDone = true;
       });
     }
   }
@@ -467,8 +569,13 @@ class _AiCenterSectionState extends State<AiCenterSection> {
     if (_downloadingModelId != null) {
       return;
     }
-    final url = model.downloadUrl?.trim() ?? '';
+    final url = _resolvedModelUrl(model);
     if (url.isEmpty) {
+      setState(() {
+        _downloadError = 'URL загрузки не указан — нажмите «Указать URL»';
+        _downloadErrorModelId = model.id;
+      });
+      v2Snack(context, context.tr('URL загрузки не указан — укажите ссылку'));
       return;
     }
     setState(() {
@@ -477,7 +584,8 @@ class _AiCenterSectionState extends State<AiCenterSection> {
       _downloadError = null;
       _downloadErrorModelId = null;
     });
-    final downloader = HttpModelDownloader();
+    final downloader =
+        widget.downloaderFactory?.call() ?? HttpModelDownloader();
     _downloader = downloader;
     try {
       final base = await getApplicationSupportDirectory();
@@ -487,6 +595,7 @@ class _AiCenterSectionState extends State<AiCenterSection> {
       await for (final progress in downloader.download(
         model,
         destinationPath: destination,
+        urlOverride: url,
       )) {
         if (!mounted) {
           return;
@@ -494,12 +603,18 @@ class _AiCenterSectionState extends State<AiCenterSection> {
         setState(() => _downloadProgress = progress);
       }
       if (mounted) {
+        setState(() {
+          _downloadError = null;
+          _downloadErrorModelId = null;
+        });
         v2Snack(context, 'Модель загружена: ${model.displayName}');
       }
     } on ModelDownloadException catch (error) {
       if (mounted) {
         setState(() {
-          _downloadError = error.message;
+          _downloadError = error.code == 'cancelled'
+              ? 'Загрузка отменена'
+              : error.message;
           _downloadErrorModelId = model.id;
         });
       }
@@ -1052,12 +1167,20 @@ class _AiCenterSectionState extends State<AiCenterSection> {
             title: 'Каталог локальных моделей',
             icon: Icons.view_list_outlined,
           ),
-          for (final model in catalog)
-            _buildModelCard(
-              context,
-              model,
-              manager.checkFit(model, budget: budget),
-              recommended: recommendedIds.contains(model.id),
+          if (catalog.any((model) => !recommendedIds.contains(model.id)))
+            for (final model in catalog.where(
+              (model) => !recommendedIds.contains(model.id),
+            ))
+              _buildModelCard(
+                context,
+                model,
+                manager.checkFit(model, budget: budget),
+                recommended: false,
+              )
+          else
+            const V2InfoBanner(
+              message: 'Все модели каталога уже показаны в рекомендациях.',
+              icon: Icons.info_outline_rounded,
             ),
           const SizedBox(height: 8),
           V2SectionCard(
@@ -1069,19 +1192,22 @@ class _AiCenterSectionState extends State<AiCenterSection> {
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
-                  OutlinedButton.icon(
+                  KeyedSubtree(
                     key: const Key('v2-ai-discover-models'),
-                    onPressed: _discovering
-                        ? null
-                        : () => unawaited(_discoverLocalServers()),
-                    icon: _discovering
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.radar_rounded, size: 18),
-                    label: const Text('Сканировать серверы'),
+                    child: FilledButton.tonalIcon(
+                      key: const Key('v2-ai-check-local-servers'),
+                      onPressed: _discovering
+                          ? null
+                          : () => unawaited(_discoverLocalServers()),
+                      icon: _discovering
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.radar_rounded, size: 18),
+                      label: const Text('Проверить Ollama / LM Studio'),
+                    ),
                   ),
                 ],
               ),
@@ -1089,45 +1215,98 @@ class _AiCenterSectionState extends State<AiCenterSection> {
                 const SizedBox(height: 8),
                 V2ErrorBanner(message: _discoveryError!),
               ],
-              if (_discoveredServers.isNotEmpty) ...<Widget>[
+              if (_localCheckDone && _discovering == false) ...<Widget>[
                 const SizedBox(height: 8),
-                for (final server in _discoveredServers)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        Text(
-                          '${_kindLabel(context, server.kind)} · '
-                          '${server.endpoint}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                        V2Pill(
-                          label: server.reachable
-                              ? context.tr('Доступен')
-                              : context.tr('Недоступен'),
-                          color: server.reachable
-                              ? scheme.primary
-                              : scheme.error,
-                        ),
-                        if (server.reachable)
-                          V2Pill(
-                            label: server.models.isEmpty
-                                ? context.tr('Модели не найдены')
-                                : '${context.tr('Модели')}: '
-                                      '${server.models.length}',
-                          ),
-                        if (server.reachable)
-                          TextButton(
-                            onPressed: () =>
-                                unawaited(_addDiscoveredServer(server)),
-                            child: const Text('Добавить'),
-                          ),
-                      ],
+                Container(
+                  key: const Key('v2-ai-local-check-result'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(
+                      alpha: 0.32,
+                    ),
+                    borderRadius: BorderRadius.circular(
+                      V2Style.of(context).controlRadius,
+                    ),
+                    border: Border.all(
+                      color: scheme.outlineVariant.withValues(alpha: 0.3),
                     ),
                   ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _discoveredServers.isEmpty
+                            ? context.tr(
+                                'Локальные серверы Ollama и LM Studio не найдены',
+                              )
+                            : '${context.tr('Найдено серверов')}: '
+                                  '${_discoveredServers.length} · '
+                                  '${context.tr('Доступно')}: '
+                                  '${_discoveredServers.where((s) => s.reachable).length}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (_discoveredServers.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 8),
+                        for (final server in _discoveredServers)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: <Widget>[
+                                Text(
+                                  '${_kindLabel(context, server.kind)} · '
+                                  '${server.endpoint}',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                V2Pill(
+                                  label: server.reachable
+                                      ? context.tr('Доступен')
+                                      : context.tr('Недоступен'),
+                                  icon: server.reachable
+                                      ? Icons.check_circle_outline_rounded
+                                      : Icons.cancel_outlined,
+                                  color: server.reachable
+                                      ? scheme.primary
+                                      : scheme.error,
+                                ),
+                                if (server.latencyMs != null)
+                                  V2Pill(
+                                    label:
+                                        '${server.latencyMs} ${context.tr('мс')}',
+                                  ),
+                                if (server.reachable)
+                                  V2Pill(
+                                    label: server.models.isEmpty
+                                        ? context.tr('Модели не найдены')
+                                        : '${context.tr('Модели')}: '
+                                              '${server.models.length}',
+                                  ),
+                                if (server.reachable)
+                                  TextButton(
+                                    onPressed: () =>
+                                        unawaited(_addDiscoveredServer(server)),
+                                    child: const Text('Добавить'),
+                                  ),
+                                if (!server.reachable &&
+                                    server.error != null &&
+                                    server.error!.trim().isNotEmpty)
+                                  Text(
+                                    server.error!,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.error,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
               ],
             ],
           ),
@@ -1152,7 +1331,10 @@ class _AiCenterSectionState extends State<AiCenterSection> {
       LocalModelRunMode.impossible => scheme.error,
     };
     final downloading = _downloadingModelId == model.id;
-    final hasUrl = (model.downloadUrl?.trim() ?? '').isNotEmpty;
+    final customUrl = _modelUrls[model.id]?.trim() ?? '';
+    final resolvedUrl = _resolvedModelUrl(model);
+    final hasUrl = resolvedUrl.isNotEmpty;
+    final hasCustomUrl = customUrl.isNotEmpty;
     return V2SectionCard(
       key: ValueKey<String>('v2-model-${model.id}'),
       padding: const EdgeInsets.all(12),
@@ -1259,6 +1441,88 @@ class _AiCenterSectionState extends State<AiCenterSection> {
             ),
           ),
         ],
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.30),
+            borderRadius: BorderRadius.circular(
+              V2Style.of(context).controlRadius,
+            ),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.3),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(
+                    hasUrl ? Icons.link_rounded : Icons.link_off_rounded,
+                    size: 17,
+                    color: hasUrl ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      hasUrl
+                          ? resolvedUrl
+                          : context.tr('URL загрузки не указан'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: hasUrl
+                            ? scheme.onSurface
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (hasCustomUrl) ...<Widget>[
+                const SizedBox(height: 3),
+                Text(
+                  context.tr('Пользовательский URL сохранён в KV'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: <Widget>[
+                  OutlinedButton.icon(
+                    key: Key('v2-model-url-${model.id}'),
+                    onPressed: _downloadingModelId == null
+                        ? () => unawaited(_editModelUrl(model))
+                        : null,
+                    icon: const Icon(
+                      Icons.edit_location_alt_outlined,
+                      size: 17,
+                    ),
+                    label: Text(
+                      hasUrl
+                          ? context.tr('Изменить URL')
+                          : context.tr('Указать URL'),
+                    ),
+                  ),
+                  if (hasCustomUrl)
+                    TextButton(
+                      key: Key('v2-model-url-clear-${model.id}'),
+                      onPressed: _downloadingModelId == null
+                          ? () => unawaited(_clearModelUrl(model))
+                          : null,
+                      child: const Text('Сбросить URL'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
         if (hasUrl || downloading) ...<Widget>[
           const SizedBox(height: 8),
           if (downloading) ...<Widget>[
@@ -1311,7 +1575,10 @@ class _AiCenterSectionState extends State<AiCenterSection> {
         ] else ...<Widget>[
           const SizedBox(height: 6),
           Text(
-            context.tr('URL загрузки не задан в каталоге'),
+            context.tr(
+              'URL загрузки не задан — нажмите «Указать URL» и вставьте '
+              'прямую ссылку на GGUF-файл.',
+            ),
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -1319,6 +1586,26 @@ class _AiCenterSectionState extends State<AiCenterSection> {
         ],
       ],
     );
+  }
+
+  Future<void> _clearModelUrl(LocalModelInfo model) async {
+    if (_downloadingModelId != null) {
+      return;
+    }
+    setState(() => _modelUrls.remove(model.id));
+    try {
+      await _persistModelUrls();
+      if (mounted) {
+        v2Snack(context, 'URL загрузки сброшен');
+      }
+    } catch (error) {
+      if (mounted) {
+        v2Snack(
+          context,
+          '${context.tr('Не удалось сохранить URL')}: ${v2ErrorText(error)}',
+        );
+      }
+    }
   }
 
   // --- Privacy Gate -------------------------------------------------------
@@ -2160,5 +2447,116 @@ String _fitHint(BuildContext context, LocalModelFit fit) {
       return context.tr('Модель полностью помещается в VRAM GPU.');
     default:
       return context.tr('Модель запускается на CPU (медленнее, но без OOM).');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Диалог URL загрузки модели
+// ---------------------------------------------------------------------------
+
+class _ModelUrlEditResult {
+  const _ModelUrlEditResult(this.url);
+
+  final String url;
+}
+
+class _ModelUrlDialog extends StatefulWidget {
+  const _ModelUrlDialog({required this.modelName, required this.initialUrl});
+
+  final String modelName;
+  final String initialUrl;
+
+  @override
+  State<_ModelUrlDialog> createState() => _ModelUrlDialogState();
+}
+
+class _ModelUrlDialogState extends State<_ModelUrlDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialUrl);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) {
+      Navigator.of(context).pop(const _ModelUrlEditResult(''));
+      return;
+    }
+    final uri = Uri.tryParse(raw);
+    final valid =
+        !raw.contains(RegExp(r'\s')) &&
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+    if (!valid) {
+      setState(() {
+        _error = 'Укажите корректный URL http(s):// с доменом и путём к файлу модели';
+      });
+      return;
+    }
+    Navigator.of(context).pop(_ModelUrlEditResult(raw));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return V2FormDialog(
+      title: 'URL загрузки модели',
+      icon: Icons.link_rounded,
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton.icon(
+          key: const Key('v2-model-url-save'),
+          onPressed: _save,
+          icon: const Icon(Icons.save_outlined, size: 18),
+          label: const Text('Сохранить'),
+        ),
+      ],
+      children: <Widget>[
+        Text(
+          widget.modelName,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('v2-model-url-input'),
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          enableSuggestions: false,
+          onSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            labelText: context.tr('Прямая ссылка на GGUF-файл'),
+            hintText: 'https://example.com/model.gguf',
+            prefixIcon: const Icon(Icons.link_rounded),
+            errorText: _error,
+            errorMaxLines: 3,
+          ),
+        ),
+        const SizedBox(height: 10),
+        const V2InfoBanner(
+          message:
+              'Ссылка хранится в локальном KV без секретов. Оставьте поле '
+              'пустым и сохраните, чтобы сбросить пользовательский URL.',
+          icon: Icons.info_outline_rounded,
+        ),
+      ],
+    );
   }
 }
