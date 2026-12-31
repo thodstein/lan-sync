@@ -30,7 +30,7 @@ void main() {
       expect(
         build,
         contains(
-          'dart tool/coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75',
+          'dart tool/coverage_gate.dart coverage/lcov.info --min 90 --min-overall 80',
         ),
       );
     },

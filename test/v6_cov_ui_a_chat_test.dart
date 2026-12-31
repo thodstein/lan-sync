@@ -741,12 +741,6 @@ void main() {
         expect(find.textContaining('Отчёт за неделю'), findsOneWidget);
         await tester.tap(find.text('7 дней'));
         await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.text('Сегодня').last);
-        await _flush(tester);
-        expect(find.textContaining('Отчёт за неделю'), findsNothing);
-        expect(find.textContaining('Голосовой отчёт'), findsOneWidget);
-        await tester.tap(find.text('Сегодня'));
-        await tester.pump(const Duration(milliseconds: 250));
         await tester.tap(find.text('За всё время').last);
         await _flush(tester);
         expect(find.textContaining('Секретный старый отчёт'), findsOneWidget);

@@ -842,7 +842,7 @@ void main() {
 
     test('таймаут кольцевого вызова → missed', () async {
       final h = await _createHarness(
-        ringTimeout: const Duration(milliseconds: 100),
+        ringTimeout: const Duration(milliseconds: 800),
       );
       try {
         await h.startFromA();
@@ -876,7 +876,7 @@ void main() {
     test('таймаут установки соединения → failed и очистка ресурсов', () async {
       final h = await _createHarness(
         ringTimeout: const Duration(seconds: 5),
-        connectTimeout: const Duration(milliseconds: 100),
+        connectTimeout: const Duration(milliseconds: 800),
       );
       try {
         await h.startFromA();

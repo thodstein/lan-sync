@@ -8,7 +8,7 @@ import 'package:lan_sync/l10n/translations_es.dart';
 String _read(String path) => File(path).readAsStringSync();
 
 void main() {
-  test('CI v3.9+: OSV/SCA, парольный SFTP IT, backpressure и гейт 75/85', () {
+  test('CI v3.9+: OSV/SCA, парольный SFTP IT, backpressure и гейт 80/90', () {
     final build = _read('.github/workflows/build.yml');
     expect(build, contains('sftp-integration:'));
     expect(build, contains('PasswordAuthentication yes'));
@@ -19,7 +19,7 @@ void main() {
     expect(
       build,
       contains(
-        'coverage_gate.dart coverage/lcov.info --min 85 --min-overall 75',
+        'coverage_gate.dart coverage/lcov.info --min 90 --min-overall 80',
       ),
     );
     expect(
@@ -129,7 +129,7 @@ void main() {
 
     final devSetup = _read('docs/DEV_SETUP.md');
     expect(devSetup, contains('osv_audit.dart'));
-    expect(devSetup, contains('--min 85 --min-overall 75'));
+    expect(devSetup, contains('--min 90 --min-overall 80'));
     expect(devSetup, contains('LAN_SYNC_SFTP_IT_PASSWORD'));
 
     final e2e = _read('docs/E2E_CHECKLIST.md');
