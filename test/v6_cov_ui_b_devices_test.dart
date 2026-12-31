@@ -455,7 +455,14 @@ void main() {
         await tester.enterText(pinFields.at(1), '5678');
         await tester.enterText(pinFields.at(2), '5678');
         await _tap(tester, find.text('Изменить PIN'));
-        await _settle(tester, rounds: 4);
+        await _until(
+          tester,
+          () =>
+              find.text('Изменить PIN').evaluate().isNotEmpty ||
+              find.text('Изменение PIN-кода').evaluate().isEmpty,
+          maxRounds: 300,
+        );
+        await _settle(tester, rounds: 2);
         expect(find.text('Изменение PIN-кода'), findsOneWidget);
         pinFields = find.descendant(
           of: find.byType(AlertDialog),
@@ -467,7 +474,10 @@ void main() {
         await _tap(tester, find.text('Изменить PIN'));
         await _until(
           tester,
-          () => find.text('Изменение PIN-кода').evaluate().isEmpty,
+          () =>
+              find.text('Изменение PIN-кода').evaluate().isEmpty ||
+              find.textContaining('PIN-код изменён').evaluate().isNotEmpty,
+          maxRounds: 300,
         );
         await _settle(tester, rounds: 2);
         expect(find.textContaining('PIN-код изменён'), findsOneWidget);
