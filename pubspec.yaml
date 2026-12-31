@@ -63,7 +63,7 @@ dependencies:
   flutter_webrtc: ^1.8.0
   pointycastle: ^4.0.0
   archive: ^4.0.9
-  xml: ^7.2.0
+  xml: ^7.4.0
   # Генерация самоподписанных TLS-сертификатов для HTTPS веб-кабинета (X509Utils).
   basic_utils: ^5.8.2
   image: ^4.15.1
