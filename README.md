@@ -454,11 +454,10 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   cursor-запрос MediaStore.Images/Video, потоковое чтение с лимитом,
   ContentObserver, JobScheduler) зарегистрирован в `MainActivity`/манифесте.
 - **Качество и покрытие:** расширены тесты (новые `test/v6_*`): покрытие
-  поднято до цели ТЗ v2.0 — **82.6%** исходного кода без `*.g.dart`
-  (70443/85248), **90.2%** бизнес-логики (47183/52285), сырой lcov **75.8%**
-  (74680/98566); CI-гейт `--min 90 --min-overall 80`. Полный прогон:
-  **1745 passed, 4 skipped, 0 failed** (после удаления 3 нестабильных
-  дублирующих UI-тестов правил). `flutter analyze --no-pub` — 0 issues,
+  поднято до цели ТЗ v2.0 — **84.7%** исходного кода без `*.g.dart`
+  (72228/85248), **90.3%** бизнес-логики (47220/52285); CI-гейт
+  `--min 90 --min-overall 80`. Полный прогон в CI:
+  **1755 passed, 4 skipped, 0 failed**. `flutter analyze --no-pub` — 0 issues,
   `l10n_scan` — 0 замечаний (ru/en/de/es), `secret_scan`/`dependency_audit`/
   `osv_audit`/SBOM — OK; Rust — 283 теста, clippy/fmt зелёные.
 - **Документация:** `docs/DESIGN_SYSTEM.md`, `docs/DONOR_INTEGRATION.md`,

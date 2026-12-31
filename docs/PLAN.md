@@ -26,10 +26,10 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
   MediaStore-запрос/чтение/ContentObserver/JobScheduler) в `MainActivity`/
   манифесте.
 - ✅ **Покрытие/тесты (R4):** новые `test/v6_*` (редизайн, доноры, V2-UI,
-  core/sync/backup, v2 AI/agent/pro, UI vault/chat/devices) — покрытие
-  **82.6%** исходного кода без `*.g.dart` (70443/85248), **90.2%**
-  бизнес-логики (47183/52285), сырой lcov **75.8%**; CI-гейт
-  `--min 90 --min-overall 80`; полный прогон **1745 passed, 4 skipped,
+  core/sync/backup, v2 AI/agent/pro, UI vault/chat/devices/настроек/правил) —
+  покрытие в CI **84.7%** исходного кода без `*.g.dart` (72228/85248),
+  **90.3%** бизнес-логики (47220/52285); CI-гейт
+  `--min 90 --min-overall 80`; полный прогон **1755 passed, 4 skipped,
   0 failed**; `flutter analyze --no-pub` — 0 issues; `l10n_scan`/`secret_scan`
   — 0; `dependency_audit`/`osv_audit` — OK; Rust — 283 теста, clippy/fmt.
 - ✅ **Guardrails (R5):** без Python/Node/Electron/Docker/WSL2 в продукте;
