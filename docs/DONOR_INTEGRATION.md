@@ -22,6 +22,29 @@ UX-паттерны; лицензии доноров указаны для пр�
 | Визуальная система V2  | Градиентный hero-заголовок хаба, `V2HeroCard`, `V2ActionTile`, `V2MetricTile`/`V2TileGrid`, токены из `LanSyncThemeTokens` с fallback, плавные переходы с reduce motion, Semantics, адаптив 320dp–4K                                                                                                            | `lib/ui/v2/v2_common.dart`, `lib/ui/v2/v2_hub_dialog.dart`            |
 | Тесты                  | Сервис: `test/v6_donors_service_test.dart`; UI: `test/v6_v2_ui_donors_test.dart`, `test/v6_v2_ui_system_test.dart`, `test/v6_v2_ui_models_test.dart`                                                                                                                                                            | `test/v6_*`                                                           |
 
+## 1.1. Нативные донорские крейты v7.0.0 (реально скопированы и скомпилированы)
+
+`rust/crates/lansync_native` — cdylib, который компилирует исходники донорских
+крейтов и подключается к Flutter через `dart:ffi`
+(`lib/v2/native/native_donor_bridge.dart`):
+
+- `arboard 3.7.0` (1Password/arboard, MIT OR Apache-2.0) — буфер обмена
+  (`readClipboardText`/`writeClipboardText`, C ABI `lansync_native_clipboard_*`);
+- `sysinfo 0.30.13` (GuillaumeGomez/sysinfo, MIT) — телеметрия
+  (`lansync_native_telemetry_json`, `DonorFeatureService.nativeTelemetry()`):
+  CPU/RAM/диски/процессы;
+- `notify 6.1.1` (notify-rs/notify, CC0-1.0/MIT) — горячие папки
+  (`HotFolderWatcher`/`SharedWatcher`, реальные события ФС);
+- `self-replace 1.5.1` (mitsuhiko/self-replace, Apache-2.0) — атомарная замена
+  бинарника (`replace_current_executable`).
+
+Сборка: `cargo build --release -p lansync-native`; в CI DLL собирается в
+`Analyze & tests`, `Windows x64` и `Release`, копируется рядом с
+`lan_sync.exe` и попадает в ZIP/установщик/MSIX. Тесты:
+`cargo test -p lansync-native` (7), `test/v7_native_donor_bridge_test.dart`
+(реальная загрузка DLL, телеметрия, clipboard, fallback). Исходники крейтов
+не переписывались — используются как есть через Cargo.lock.
+
 ## 2. Матрица доноров
 
 Статусы честные:

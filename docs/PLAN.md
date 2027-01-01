@@ -6,6 +6,25 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`,
 `docs/BACKUP.md`.
 
+## Доведение v7.0.0 (01.01.2027): нативные донорские Rust-крейты и FFI
+
+- ✅ **R1/R2 (реальные доноры):** `rust/crates/lansync_native` (cdylib) —
+  скомпилированы исходники донорских крейтов `arboard 3.7.0`,
+  `sysinfo 0.30.13`, `notify 6.1.1`, `self-replace 1.5.1` (Cargo.lock
+  зафиксирован; лицензии/источники в `docs/DONORS.md` §6.1 и
+  `docs/DONOR_INTEGRATION.md` §1.1): буфер обмена, телеметрия, горячие папки,
+  атомарная замена бинарника. `lib/v2/native/native_donor_bridge.dart`
+  (`dart:ffi`, `ffi ^2.1.0`) + интеграция в `DonorFeatureService`/`V2Services`.
+- ✅ **R4:** `cargo test -p lansync-native` — 7 тестов (реальные
+  `notify`-события, `sysinfo`-метрики, FFI-контракт); `test/v7_native_donor_bridge_test.dart`
+  — реальная загрузка DLL; `flutter analyze` — 0; полный CI/покрытие — в
+  отчёте/README.
+- ✅ **R7:** CI собирает `lansync-native` перед тестами и упаковывает DLL в
+  Windows ZIP/установщик/MSIX (`build.yml`/`release.yml`); версия `7.0.0+36`.
+- ⛔ **Остальные внешние слои** (grammers, ort, iroh/quinn, WASAPI/NVENC,
+  whisper/Piper, Windows Session 0, Android NDK-сборка native-крейта,
+  физическая приёмка) остаются честными блокерами/адаптерами.
+
 ## Доведение v6.0.0 (31.12.2026): редизайн, доноры, нативные MediaStore-мосты и покрытие 80/90
 
 - ✅ **Редизайн (R3):** `LanSyncThemeTokens`/`LanSyncSpacing`/`LanSyncElevation`/

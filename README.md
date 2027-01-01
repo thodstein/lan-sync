@@ -421,6 +421,39 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## LAN Sync v7.0.0 (01.01.2027): нативные донорские Rust-крейты и FFI-мост
+
+- **Реально использованы доноры с GitHub (не только документация):** добавлен
+  Rust-крейт `rust/crates/lansync_native` (cdylib), который компилирует
+  исходники донорских крейтов `arboard 3.7.0` (1Password/arboard —
+  системный буфер обмена), `sysinfo 0.30.13` (GuillaumeGomez/sysinfo —
+  реальная телеметрия CPU/RAM/дисков/процессов), `notify 6.1.1`
+  (notify-rs/notify — горячие папки, реальные события ФС) и
+  `self-replace 1.5.1` (mitsuhiko/self-replace — атомарная замена
+  бинарника). Cargo.lock фиксирует версии и хеши; исходники не
+  переписывались. Лицензии и источники — в `docs/DONORS.md` (раздел 6.1).
+- **FFI-мост во Flutter:** `lib/v2/native/native_donor_bridge.dart` на
+  `dart:ffi` загружает `lansync_native.dll`/`liblansync_native.so`, читает
+  версию, JSON-телеметрию (`lansync_native_telemetry_json`), буфер обмена
+  (`lansync_native_clipboard_read/write`); при отсутствии библиотеки
+  возвращает `null` без имитации. `DonorFeatureService` получил
+  `nativeDonors`, `nativeDonorVersion`, `nativeTelemetry()`,
+  `nativeClipboardRead/Write`. Тесты: `cargo test -p lansync-native` (7,
+  включая реальные `notify`-события) и `test/v7_native_donor_bridge_test.dart`
+  (реальная загрузка DLL).
+- **Сборка/упаковка:** CI-job `Analyze & tests` собирает
+  `cargo build --release -p lansync-native` до unit-тестов; `Windows x64` и
+  `Release` собирают библиотеку и кладут `lansync_native.dll` рядом с
+  `lan_sync.exe` (ZIP/установщик/MSIX). Добавлена зависимость `ffi ^2.1.0`.
+- **Проверки v7.0.0:** `flutter analyze --no-pub` — 0 issues; CI `Analyze &
+tests` — полный набор тестов и покрытие (гейт `--min 90 --min-overall 80`);
+  Rust `cargo test --workspace`/`clippy`/`fmt`; релиз `v7.0.0` с 8 ассетами.
+- **Честные ограничения:** остальные тяжёлые донорские/платформенные слои
+  (grammers MTProto, ort DirectML/CUDA, iroh/QUIC, WASAPI/NVENC/whisper/Piper,
+  Windows Session 0, Android NDK-сборка `lansync_native`) остаются
+  адаптерами/внешними блокерами; ручная приёмка на устройствах — в
+  `docs/E2E_CHECKLIST.md`.
+
 ## LAN Sync v6.0.0 (31.12.2026): полный редизайн, донорские фичи, нативные MediaStore-мосты и покрытие 80/90
 
 - **Редизайн UI/UX:** расширенные дизайн-токены `LanSyncThemeTokens`

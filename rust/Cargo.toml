@@ -10,6 +10,7 @@ members = [
     "crates/lansync_ai",
     "crates/lansync_agent",
     "crates/lansync_pro",
+    "crates/lansync_native",
 ]
 
 [workspace.package]

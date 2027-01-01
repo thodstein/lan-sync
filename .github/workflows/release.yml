@@ -170,11 +170,21 @@ jobs:
       - name: Generate Drift code
         run: dart run build_runner build --delete-conflicting-outputs
 
+      - name: Set up Rust toolchain (native donor FFI)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native donor library (Rust FFI)
+        run: cargo build --release -p lansync-native --manifest-path rust/Cargo.toml
+
       - name: Build Windows release
         run: >-
           flutter build windows --release
           --dart-define=APP_VERSION=${{ steps.version.outputs.version }}
           --dart-define=APP_BUILD=${{ steps.version.outputs.build }}
+
+      - name: Stage native donor library next to lan_sync.exe
+        shell: pwsh
+        run: Copy-Item rust/target/release/lansync_native.dll build/windows/x64/runner/Release/lansync_native.dll -Force
 
       - name: Sign Windows executable (optional code signing certificate)
         if: env.WINDOWS_CERT_PFX_BASE64 != ''

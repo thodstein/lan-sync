@@ -1,7 +1,7 @@
 name: lan_sync
 description: "LAN Sync — автоматическая локальная синхронизация файлов, контактов и паролей между Windows и Android без облака."
 publish_to: "none"
-version: 6.0.0+35
+version: 7.0.0+36
 
 environment:
   sdk: ^3.14.3
@@ -67,6 +67,9 @@ dependencies:
   # Генерация самоподписанных TLS-сертификатов для HTTPS веб-кабинета (X509Utils).
   basic_utils: ^5.8.2
   image: ^4.15.1
+
+  # Нативный FFI-мост к донорским Rust-адаптерам (arboard/sysinfo/notify/self_replace).
+  ffi: ^2.1.0
 
   # LAN Sync v2.0: контракты OmniCore Module SDK (host-адаптер + standalone).
   omnicore_sdk:

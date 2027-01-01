@@ -1,0 +1,18 @@
+[package]
+name = "lansync-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LAN Sync native donor adapters: arboard clipboard, sysinfo telemetry, notify hot folders, self_replace updater"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arboard = "3"
+sysinfo = "0.30"
+notify = "6"
+self-replace = "1"
+serde.workspace = true
+serde_json.workspace = true

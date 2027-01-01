@@ -103,6 +103,28 @@ Rust-ядра LAN Sync v2.0 (`rust/`) и модулей v2.0. Фактическ
 - `lansync_agent`: идеи xcap/enigo/uiautomation-rs/rdev (Set-of-Mark, координаты, RPA), KeePassXC/банковские окна (Privacy Gate), openWakeWord (PTT-триггеры).
 - `lansync_pro`: идеи Immich (Screen Recall/производные), Tantivy (поиск OCR), WASAPI (Scribe), NVENC/MF (KVM), KDE Connect/KeePassXC (Clipboard), `tauri-plugin-updater`/`self_replace` (Self-Updater), `notify`/`sysinfo` (hot folders/телеметрия).
 
+## 6.1. Реально скопированные и скомпилированные донорские крейты (v7.0.0)
+
+В v7.0.0 добавлен нативный Rust-крейт `rust/crates/lansync_native` (cdylib
+`lansync_native.dll` / `liblansync_native.so`), который **реально компилирует
+и включает исходный код донорских open-source крейтов** (Cargo.lock
+фиксирует версии и хеши; исходники не переписывались):
+
+| Донор        | GitHub / crates.io                                                                        | Лицензия          | Что реально включено в продукт                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| arboard      | [1Password/arboard](https://github.com/1Password/arboard), `arboard 3.7.0`                | MIT OR Apache-2.0 | Системный буфер обмена: `lansync_native_clipboard_read/write`, `NativeDonorBridge.readClipboardText/writeClipboardText` |
+| sysinfo      | [GuillaumeGomez/sysinfo](https://github.com/GuillaumeGomez/sysinfo), `sysinfo 0.30.13`    | MIT               | Реальная телеметрия CPU/RAM/дисков/процессов: `lansync_native_telemetry_json`, `DonorFeatureService.nativeTelemetry()`  |
+| notify       | [notify-rs/notify](https://github.com/notify-rs/notify), `notify 6.1.1`                   | CC0-1.0 / MIT     | Наблюдение за горячими папками (реальные события ФС): `HotFolderWatcher`, `SharedWatcher`                               |
+| self-replace | [mitsuhiko/self-replace](https://github.com/mitsuhiko/self-replace), `self-replace 1.5.1` | Apache-2.0        | Атомарная замена исполняемого файла: `replace_current_executable`                                                       |
+
+Дополнительно подключён `ffi 2.x` (Dart) для загрузки cdylib через
+`dart:ffi`. Сборка/упаковка: `cargo build --release -p lansync-native` в CI
+(`build.yml`/`release.yml`), DLL кладётся рядом с `lan_sync.exe` и в
+Windows-архивы/установщик; на платформах без собственной сборки мост
+возвращает `null` без имитации. Проверка: `cargo test -p lansync-native`
+(7 тестов, включая реальные `notify`-события и FFI-контракт),
+`test/v7_native_donor_bridge_test.dart` (реальная загрузка DLL/телеметрия).
+
 ## 7. Политика лицензий
 
 - Код LAN Sync v2.0 (`rust/`) — MIT; все крейты workspace используют только

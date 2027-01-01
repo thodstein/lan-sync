@@ -32,6 +32,7 @@ import 'media/media_derivatives_service.dart';
 import 'media/offline_media_repository.dart';
 import 'media/tiered_storage_manager.dart';
 import 'media/vector_index.dart';
+import 'native/native_donor_bridge.dart';
 import 'omnicore/omnicore_container.dart';
 import 'power/power_management_service.dart';
 import 'power/power_models.dart';
@@ -66,6 +67,7 @@ class V2Services {
     required this.proModules,
     required this.smartCleanup,
     required this.donors,
+    required this.nativeDonors,
     required this.platformBridge,
     required this.omnicore,
   });
@@ -95,6 +97,7 @@ class V2Services {
   final ProModulesController proModules;
   final SmartCleanupService smartCleanup;
   final DonorFeatureService donors;
+  final NativeDonorBridge? nativeDonors;
   final PlatformV2Bridge platformBridge;
   final OmniCoreContainer omnicore;
 
@@ -314,10 +317,12 @@ class V2Services {
       deleter: _DbMediaDeleter(db, now),
       clock: now,
     );
+    final nativeDonors = NativeDonorBridge.tryOpen();
     final donors = DonorFeatureService(
       db,
       offlineMedia: offlineMedia,
       clock: now,
+      nativeDonors: nativeDonors,
     );
 
     final omnicore = OmniCoreContainer(
@@ -351,6 +356,7 @@ class V2Services {
       proModules: proModules,
       smartCleanup: smartCleanup,
       donors: donors,
+      nativeDonors: nativeDonors,
       platformBridge: platformBridge ?? PlatformV2Bridge.shared,
       omnicore: omnicore,
     );

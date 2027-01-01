@@ -19,6 +19,7 @@ import 'package:drift/drift.dart';
 import '../../core/database/app_database.dart';
 import '../media/offline_media_repository.dart'
     show MediaCounts, OfflineMediaRepository;
+import '../native/native_donor_bridge.dart';
 
 // ---------------------------------------------------------------------------
 // Умные альбомы (Immich-inspired)
@@ -408,6 +409,7 @@ class DonorFeatureService {
     DateTime Function()? clock,
     this.onlineWindow = const Duration(minutes: 5),
     this.staleSyncAfter = const Duration(days: 7),
+    this.nativeDonors,
   }) : _offlineMedia =
            offlineMedia ?? OfflineMediaRepository(_db, clock: clock),
        _clock = clock ?? DateTime.now;
@@ -415,6 +417,22 @@ class DonorFeatureService {
   final AppDatabase _db;
   final OfflineMediaRepository _offlineMedia;
   final DateTime Function() _clock;
+
+  /// Нативный FFI-мост к донорским Rust-крейтам (arboard/sysinfo/notify/
+  /// self_replace); `null`, если библиотека не собрана для платформы.
+  final NativeDonorBridge? nativeDonors;
+
+  /// Версия нативной донорской библиотеки или `null`.
+  String? get nativeDonorVersion => nativeDonors?.version;
+
+  /// Телеметрия ОС из Rust `sysinfo` (CPU/RAM/диски/процессы) или `null`.
+  NativeTelemetry? nativeTelemetry() => nativeDonors?.telemetry();
+
+  /// Чтение/запись системного буфера обмена через Rust `arboard`.
+  String? nativeClipboardRead() => nativeDonors?.readClipboardText();
+
+  bool nativeClipboardWrite(String text) =>
+      nativeDonors?.writeClipboardText(text) ?? false;
 
   /// Окно «устройство онлайн» по `lastSeenAt`.
   final Duration onlineWindow;
