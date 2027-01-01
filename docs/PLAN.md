@@ -6,6 +6,327 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`,
 `docs/BACKUP.md`.
 
+## План оставшихся работ после v7.0.0 (01.01.2027): трек LAN Sync, трек OmniCore и сопряжение
+
+Составлен 01.01.2027 по ревизии `v7.0.0+36` (`adca60e`, зелёный CI, 8 ассетов,
+1755 тестов, покрытие CI 84.7% / 90.3%) и сверке с родительским репозиторием
+OmniCore. Обозначения: ✅ выполнено, ⬜ запланировано/в работе, ⛔ внешний
+блокер (нужны ресурсы вне среды агента).
+
+**Границы:** этот план — только LAN Sync. OmniCore (`D:\OmniCore`,
+`github.com/thodstein/OmniCore`) — основная программа-интегратор всех проектов
+экосистемы с общими дополнительными функциями (единый DEK/идентичность, служба
+Session 0, VRAM-оркестратор, AI-роутер, голосовой агент, Telegram-транспорт,
+общий буфер, ПРО-модули, обновления); его план ведётся в его репозитории.
+**LAN Sync обязан полностью работать без OmniCore** (Standalone — основной,
+полнофункциональный режим: собственные служба питания, AI-роутер, Telegram,
+голосовой агент, ПРО-модули и т.д.); режим модуля (`omnicore_host`) —
+опциональная надстройка, которая при наличии OmniCore подключает его общие
+функции и не отнимает standalone-возможности. Живое сопряжение LAN Sync ↔
+OmniCore — отдельный отложенный этап (§1.1, L4) после готовности обеих сторон.
+
+### 1. OmniCore: проверенное состояние, граница ответственности и трек LAN Sync
+
+#### 1.0.0 Принципы (обязательны для всех этапов)
+
+- **Standalone-first:** каждая функция LAN Sync (питание, AI, Telegram, голос,
+  ПРО, медиатека, синхронизация, чат/звонки, Vault) реализуется и тестируется
+  в Standalone без OmniCore; отсутствие OmniCore не деградирует продукт и не
+  является ошибкой или блокером.
+- **OmniCore — интегратор:** при наличии хоста LAN Sync работает модулем
+  (`omnicore_host`) и использует его общие функции (единый DEK/крипто-контекст,
+  Session 0 служба питания, VRAM-оркестратор, AiRouterEngine, голосовой
+  агент/экран, Telegram-транспорт, буфер обмена, ПРО-модули, центр обновлений,
+  общие настройки/уведомления), но не запускает дублирующие службы и не
+  захватывает эксклюзивно VRAM/микрофон/экран.
+- **Один код, два режима:** переключение режима — через `OmniCoreModeResolver`
+  (probe живого хоста); недоступность хоста или потеря соединения →
+  автоматический возврат в полноценный Standalone без потери данных и функций.
+- **Сопряжение — потом:** L1–L3 (контракт/клиент/адаптеры) готовятся на стороне
+  LAN Sync без хоста; L4 (живой E2E, переключение `v2_services.dart`,
+  Session 0-служба) — после готовности OmniCore-трека.
+
+#### 1.0 Проверено 01.01.2027 (`D:\OmniCore`, `origin/main` = `c254551`, дерево чистое)
+
+- ✅ 25 Rust-крейтов, `packages/omnicore_sdk` (Contract Freeze v1.0),
+  `packages/omnicore_theme`, `apps/omnicore_hub`; `cargo test --workspace
+  --all-features` — 68/68 passed; Flutter-тесты 4/6/1; `cargo build -p
+  omnicore_host_service` собирается; `--print-contract-hashes` совпадают с
+  `docs/CONTRACTS.md` (`bfa31a…`, `7b23d2…`, `c505f8…`, `cc544a…`).
+- ✅ Живой IPC-прогон `OmniCoreHostService --foreground` (pipe
+  `\\.\pipe\OmniCoreHost_v1`, 4-байтная **big-endian** длина + JSON-RPC 2.0,
+  лимит 16 МиБ; в `CONTRACTS.md` ошибка «little-endian»):
+  - доступные методы: `core.heartbeat`, `core.registerModule`,
+    `core.unregisterModule`, `core.listModules`, `core.requestCryptoKey`,
+    `core.events.publish`, `core.panicLock`, `core.keymap.list`,
+    `core.vram.acquireLock`, `core.vram.releaseLock`, `core.vram.status`,
+    `core.notify.broadcast`;
+  - манифест хоста snake_case: `crypto_namespace = "omnicore-mod-lansync"`,
+    `privacy_default` — скаляр (`AirgappedLocalOnly | StrictLocal |
+    PiiRedactedCloud | OpenCloudAllowed`), `risk_level` — `READ_ONLY…`
+    (SCREAMING_SNAKE), `telegram_topics` — объекты `{topic_tag, description}`,
+    обязательны `display_name`, `tools`, `hot_folders`, `voice_intents`,
+    `rpa_macros`; `ModuleManifest` из `packages/omnicore_sdk` проходит только
+    через маппер;
+  - `core.registerModule` с маппингом → `{"registered":"lansync"}`;
+    `core.requestCryptoKey` → только `key_fingerprint` (ключевой материал не
+    отдаётся); VRAM: lease 256 МиБ, `available_mb` 5068, `working_limit_mb`
+    5324, `reserved_dwm_mb` 820; `core.panicLock` → `master_dek_cleared:true`,
+    broadcast `core.notify.broadcast {alert:"PANIC_LOCK"}`, далее heartbeat
+    `unlocked:false`;
+  - `omnicore_host_service` стартует с `MasterDek::generate_random()` —
+    persistent unlock (BIP-39 + Argon2id) в хосте не подключён; Dart SDK
+    OmniCore: `OmniCoreClient.connect()` всегда mock; `omnicore_ffi` — 6 функций.
+- ✅ Вывод: блокер «нет OmniCore SDK/служб» снят; LAN Sync в `omnicore_host`
+  пока не переключается — нет моста и части IPC-методов; на полноценный
+  Standalone без OmniCore это не влияет.
+
+#### 1.0.1 Граница: делает OmniCore (их трек, их репозиторий; `D:\OmniCore` не меняем)
+
+- ⬜ Методы `OmniCoreHostService` (обратно совместимо с Contract Freeze v1.0):
+  KV/секреты модуля (`core.kv.*`, `core.secret.*`), выдача ключевого материала
+  или host-side AEAD API (`core.crypto.seal/open`) вместо fingerprint-only,
+  `core.power.*` (capabilities/listSchedules/upsertSchedule/deleteSchedule/
+  armWake/cancelWake/setExecutionState/transition/status/runSetup),
+  `core.ai.*` (providers/route/stream), `core.telegram.*`
+  (topics/send/edit/uploadChunk/downloadChunk/incoming), `core.voice.*`
+  (PTT/transcribe/synthesize/captureScreen), `core.clipboard.*`
+  (history/putText/current/clearSensitive/changes), `core.pro.*`
+  (modules/setEnabled/execute), события VRAM (`core.vram.*` notify).
+- ⬜ Persistent MasterDek/unlock в хосте (BIP-39 24 слова + Argon2id из
+  `omnicore_crypto`) и реальный Dart IPC-клиент/FFI в их SDK.
+- ⬜ Триггер сопряжения (L4): методы доступны на `\\.\pipe\OmniCoreHost_v1`; до
+  этого LAN Sync их не требует и остаётся в Standalone.
+
+#### 1.1 Трек L — мост LAN Sync к OmniCore (наш объём, делаем без хоста)
+
+- ⬜ **L1. Контрактные фикстуры и мапперы** — `packages/omnicore_sdk/lib/src/`:
+  `omnicore_contract_v1.dart` (wire-формат хоста snake_case, namespace
+  `omnicore-mod-lansync`, privacy 3→4: `STRICT_LOCAL→StrictLocal`
+  (`AirgappedLocalOnly` — только для sensitive-категорий по согласованию),
+  `SANITIZED_CLOUD→PiiRedactedCloud`, `FULL_CLOUD→OpenCloudAllowed`,
+  `risk_level`, topics-объекты, tools/hot_folders/voice_intents/rpa_macros/
+  keymap/ai_slot_request `{P2Background, 512, 30}`); мапперы
+  `HostEvent↔OmniEvent`, VRAM lease/status; golden-фикстуры реальных ответов
+  хоста в `test/fixtures/omnicore_host_v1/`. DoD: unit-тесты round-trip и
+  негативов (namespace, enum, дубликаты, лимит 16 МиБ), манифест LAN Sync
+  проходит валидацию OmniCore `ModuleManifest::validate` (эталон — JSON из
+  `listModules`).
+- ⬜ **L2. Dart IPC-клиент named pipe** — `lib/v2/omnicore/omnicore_ipc_client.dart`:
+  Windows `\\.\pipe\OmniCoreHost_v1`, big-endian 4-байтная длина, ≤16 МиБ,
+  JSON-RPC 2.0 (id-корреляция, поток notifications, типизированные ошибки
+  `-32xxx`), таймауты, heartbeat, реконнект с backoff, секреты не логируются,
+  инъекция транспорта. DoD: тесты фрейминга (частичные чтения, len=0, >16 МиБ,
+  невалидный JSON), корреляция при интерливинге broadcast-уведомлений, ошибки,
+  реконнект/таймаут.
+- ⬜ **L3. IPC-адаптеры хостов LAN Sync SDK** — `lib/v2/omnicore/ipc_hosts.dart`:
+  `CoreHost` (register/heartbeat/panicLock/events; `readValue/writeValue/
+  readSecret/writeSecret/deriveNamespaceKey` — честная ошибка
+  `HostMethodUnavailable` до появления методов хоста), `VramOrchestrator`
+  (requestLease/releaseLease/availableMb; events), `OmniCoreModeResolver`
+  (probe pipe → `omnicore_host` только если доступны все 8 хостов, иначе
+  полноценный `standalone` + диагностика в разделе «Система»; ни одна функция
+  LAN Sync не остаётся доступной только в режиме хоста). DoD: тесты с in-memory
+  fake-транспортом; никакой имитации успеха для отсутствующих методов;
+  standalone-поведение не меняется.
+- ⬜ **L4. Сопряжение (отложено — «потом»)** — после готовности OmniCore-трека:
+  E2E с реальным `OmniCoreHostService --foreground` (Windows CI job), установка
+  Session 0-службы (admin), переключение `lib/v2/v2_services.dart`
+  (`mode: ModuleHostMode.standalone` → resolver), проверка инвариантов
+  `OmniCoreModuleAdapter.verifyHostInvariants()`, `docs/OMNICORE_INTEGRATION.md`,
+  E2E-чек-лист.
+
+### 2. Трек N — нативные слои и доноры (Rust/FFI/Android, standalone-путь)
+
+- ⬜ **N1. Rust ↔ Flutter:** сборка `lansync_native` под Android ARM64
+  (NDK/cargo-ndk, jniLibs, упаковка в APK) + CI job; расширение FFI
+  (BLAKE3/FastCDC/zstd потоково, int8-поиск, Privacy Gate PII,
+  Telegram-конверты, power-решения, Screen Recall/OCR, Self-Updater-план);
+  `flutter_rust_bridge` v2/cargokit для всех крейтов либо расширение текущего
+  C ABI; тесты загрузки библиотек Windows и Android.
+- ⬜ **N2. Telegram MTProto:** реальный клиент на `grammers` + `rustls`
+  (пользовательский аккаунт, чанки 2–4 ГБ, `FLOOD_WAIT`/ретраи, 5 топиков,
+  сессия только в SecretStore, ротация/восстановление) в `lansync_tg` +
+  `lansync_native` + Dart; интеграция `#inbox_media`, `#index_sync`,
+  `#on_demand`, `#control`, `#ai_chat`. ⛔ нужны API ID/hash и аккаунт.
+- ⬜ **N3. Сетевой транспорт:** Rust-сервер по требованию (0% CPU/RAM,
+  подъём <100 мс, IPC с Session 0), HTTP/3 QUIC (`axum`+`quinn`), HTTP/2
+  TLS 1.3 + pinning, mDNS `_lansync._tcp.local` (`mdns-sd`), P2P `iroh`;
+  интеграция с Android-клиентом и центром передач; soak 10 ГБ LAN с BLAKE3.
+- ⬜ **N4. Локальный CV/AI:** `ort` DirectML/CUDA/CPU (FP16/INT8, rayon
+  fallback), модели SigLIP/SCRFD 640/NMS 0.4/ArcFace 512/DBSCAN 0.62;
+  `sqlite-vec` как реальная таблица `vec0`; FFmpeg-превью/4-с клипы
+  (NVDEC/DXVA2), AVIF/libvips; менеджер моделей (URL/лицензии/размеры/VRAM/
+  RAM/NVMe, докачка, OOM/CPU-fallback); бенчмарки ≤35 мс и <50 мс на 30k.
+- ⬜ **N5. Голосовой/экранный агент:** `xcap` DXGI (<15 мс, мультимониторы),
+  `uiautomation-rs`, Set-of-Mark, VLM (Gemini Computer Use/OpenRouter/
+  UI-TARS-1.5-7B/Qwen2.5-VL-7B), `enigo`, `openWakeWord`, Silero VAD,
+  `whisper-rs`/`sherpa-rs`, Piper/WinRT TTS; Kill-Switch, подтверждения,
+  Privacy Gate экрана, удалённое управление Android (iroh/`#control`) — E2E.
+- ⬜ **N6. Питание Windows Session 0:** Rust-служба `LanSyncPowerService`
+  (`windows-service`, LocalSystem, Session 0, <10 МБ ОЗУ), `OneClickPowerSetup`
+  (установка/запуск, `PowrProf.dll` RTCWAKE, `powercfg /hibernate on`,
+  `ITaskService WakeToRun`, диагностика `PowerPlatformRole`/ACPI S0/S4/WoWLAN),
+  триггеры Cron/Calendar/interval/one-time/WoL, лимит 5 мин–16 ч, политики
+  `SMART_SYNC_WITH_CAP`/`FIXED_WINDOW`/`STAY_AWAKE`, S4/S0/S3/S5, тихий wake,
+  `UserActivityGuard`, `BatteryGuard` <20%, журнал без секретов.
+- ⬜ **N7. Экосистема ПРО — реальные адаптеры:** Screen Recall (xcap/OCR/
+  Tantivy/`sqlite-vec`, кольцо 7–14 дней, blacklist, Panic Lock); Meeting
+  Scribe (WASAPI Loopback/cpal 2 канала + STT, протокол, DocRadar-экспорт);
+  Zero-Lag KVM (NVENC/Media Foundation → iroh QUIC → Android MediaCodec,
+  <150 мс, Privacy Curtain, ввод enigo); Continuity Clipboard (Win32
+  `AddClipboardFormatListener`/arboard + Android ClipboardManager, E2EE,
+  фильтр секретов/30 с, история 200); Visual RPA (`rdev` + UIA запись,
+  `enigo` воспроизведение, JSON v1, ≤2 с/шаг, 0 токенов LLM); Trip Guard/
+  hot folders (`sysinfo`/`notify` уже в `lansync_native` — довести тревоги
+  `#control`/Panic Lock); Self-Updater (`self-replace` + Ed25519, журнал,
+  откат, Android APK install).
+- ⬜ **N8. Android:** MediaStore-фон до конца (реальная фоновая обработка
+  WorkManager/JobScheduler + извещение Dart), Keystore, MediaCodec,
+  ClipboardManager, `READ_MEDIA_VISUAL_USER_SELECTED`, launcher-иконка/OEM-фон/
+  FGS звонка на устройстве, instrumented-тесты, in-app APK-обновления,
+  OEM-подсказки автозапуска/battery exemption.
+
+### 3. Трек U — редизайн остальных экранов и доступность
+
+Редизайн ядра (тема/токены/AppShell/дашборд/V2-хаб) выполнен в v6.0.0;
+распространить на остальные экраны:
+
+- ⬜ **U1. Чат и звонки:** `lib/ui/chat/chat_screen.dart`,
+  `call_screen.dart`, `video_call_screen.dart`, `chat_threads_dialog.dart` —
+  единые карточки/бабблы/панели/анимации/тёмная тема.
+- ⬜ **U2. Vault:** вкладки паролей/TOTP/контактов/заметок/passkeys, редакторы,
+  генераторы, импорт/экспорт, диалоги подтверждения.
+- ⬜ **U3. Настройки:** `devices_security_screen.dart` и секции,
+  `automation_rules_section.dart` (конструктор правил), `categories_screen.dart`,
+  `backup_*`, `update_section.dart`, `trash_dialog.dart`,
+  `battery_diagnostics_dialog.dart`.
+- ⬜ **U4. Устройства/дашборд:** `remote_browser_dialog.dart`,
+  `transfer_center_dialog.dart`, `quick_share_dialog.dart`,
+  `share_links_dialog.dart`, `cloud_mode_dialog.dart`, раздел «Система».
+- ⬜ **U5. Медиа/поиск/логи/онбординг:** `media_gallery_dialog.dart`,
+  `command_palette.dart`, `logs_screen.dart`, онбординг, экран блокировки.
+- ⬜ **U6. Доступность/локализация/визуальный QA:** состояния
+  loading/empty/error/skeleton, `Semantics`, контраст AA, 320dp–4K,
+  textScale 2.0, reduce motion, иконки/плотность, скриншоты, `l10n_scan`=0
+  (ru/en/de/es).
+
+### 4. Трек F — функциональные фичи сверх ТЗ
+
+- ⬜ **F1. Медиатека:** пользовательские и совместные альбомы, карта
+  геолокаций, HEIC/RAW/live, редактирование/поворот/обрезка, шаринг альбомов,
+  «воспоминания», дедупликация с выбором лучшего кадра.
+- ⬜ **F2. Syncthing-style:** health/статус устройств, pause/resume по
+  устройству, версии файлов, конфликт-центр, granular folder sync, метрики
+  скорости/очереди.
+- ⬜ **F3. LocalSend-style:** Nearby-приём без сопряжения (PIN/QR), быстрая
+  отправка на несколько устройств, прогресс/отмена, clipboard-каналы.
+- ⬜ **F4. KDE Connect-style:** уведомления с ответами, медиа-контроль, поиск
+  устройства, презентационный пульт, общий буфер/файлы.
+- ⬜ **F5. Vault/Bitwarden/KeePassXC-style:** создание/управление passkeys,
+  папки/иконки TOTP, экспорт KDBX/1PUX, аудит слабых/повторных/утечек,
+  emergency access/recovery, автозаполнение карт/адресов/identities.
+- ⬜ **F6. AI-центр/Open WebUI/LibreChat/Jan-style:** мультимодальный чат с
+  вложениями/историей/папками/шаблонами, сравнение моделей, токены/стоимость,
+  локальный менеджер моделей (скачивание/удаление/квантование/VRAM), RAG по
+  галерее/документам, агентные сценарии, экспорт чатов.
+- ⬜ **F7. Telegram-мост:** 5 топиков, очередь/метрики, статус/ошибки
+  `FLOOD_WAIT`, ротация ключей, восстановление, AI-бот в `#ai_chat`
+  (после N2 и реальных ключей).
+- ⬜ **F8. Питание/Session 0:** `OneClickPowerSetup`, расписания/профили,
+  журнал, диагностика ACPI/WoWLAN, отмена/продление сна, battery guard.
+- ⬜ **F9. Агент/ПРО:** голосовые сценарии, запись/воспроизведение RPA,
+  Screen Recall с поиском/OCR, Scribe с протоколом/экспортом, KVM/Privacy
+  Curtain, Trip Guard/тревоги, hot folders, Self-Updater.
+- ⬜ **F10. Android/Windows-интеграции:** share target, App Shortcuts/плитки/
+  виджеты, контекстное меню Проводника, deep links, tray/autostart, in-app
+  обновления, биометрия/PIN, OEM-подсказки.
+
+### 5. Трек Q — качество, тесты, покрытие, CI и бенчмарки
+
+- ⬜ **Q1. Покрытие:** держать гейт ≥80% исходного кода / ≥90% бизнес-логики
+  (факт CI v7: 84.7% / 90.3%) и поднять до **90% / 95%**; добить
+  `voice_screen_agent.dart`, `ai_router_engine.dart`,
+  `telegram_bridge_service.dart`, `trip_guard_service.dart`,
+  `self_updater_service.dart`, `visual_rpa_service.dart`,
+  `meeting_scribe_service.dart`, `continuity_clipboard_service.dart`,
+  `kvm_service.dart`, `screen_recall_service.dart`; глубокие ветки
+  `sync_engine.dart` (`_runSync`, worker-пути, конфликты, pull-control,
+  watchdog), `app_database.dart` (`open/openWithEncryption` с SQLCipher),
+  `sftp_target.dart`; UI: `chat_screen`, `vault_passwords_tab`,
+  `vault_totp_tab`, `automation_rules_section`, `devices_security_screen`,
+  `app_shell`, `call_screen`, `remote_browser_dialog`, `media_gallery_dialog`,
+  V2-секции.
+- ⬜ **Q2. Rust:** property/fuzz для BLAKE3/FastCDC/zstd, crypto-векторы
+  HKDF/ChaCha20-Poly1305/BIP-39, SQLCipher+`sqlite-vec` (без ключа — ошибка),
+  anti-replay/rate-limit, миграции, FFI-тесты Windows/Android.
+- ⬜ **Q3. Платформы:** Android instrumented-тесты (permissions/FGS/notification/
+  autostart/MediaStore/Keystore), Windows smoke на чистом профиле,
+  nightly/hardware-тесты (GPU/Session 0/камеры/устройства) с фиксацией в
+  `docs/E2E_CHECKLIST.md`; JS-тесты расширения в CI уже есть — держать.
+- ⬜ **Q4. Бенчмарки/soak:** 30k таймлайн/поиск, 10 ГБ LAN, 2 ГБ Telegram,
+  OCR/лица/видео, VRAM/RAM/питание.
+- ⬜ **Q5. CI/релиз:** Android NDK-сборка `lansync_native`, проверка подписи
+  DLL, подпись EXE+DLL+установщик+MSIX при наличии сертификата, `verify_release`,
+  авто-релиз после зелёного CI.
+
+### 6. Трек D — документация и релизы
+
+- ⬜ Обновлять по мере закрытия этапов: `README.md`, `docs/PLAN.md`,
+  `docs/THREAT_MODEL.md` (новые активы/угрозы: нативные доноры, медиатека, AI,
+  Telegram, агент, ПРО, OmniCore-мост), `docs/E2E_CHECKLIST.md`,
+  `docs/DEV_SETUP.md`, `docs/ADR-002-lansync-v2-native-core.md`,
+  `docs/DONORS.md`, `docs/DONOR_INTEGRATION.md`, `docs/DESIGN_SYSTEM.md`,
+  `docs/RELAY.md`, `docs/BACKUP.md`, `docs/UPDATES.md`, `docs/PRIVACY_CLOUD.md`,
+  `docs/OMNICORE_INTEGRATION.md` (при L4).
+- ⬜ Релиз `v8.0.0` после закрытия этапов: версия в `pubspec.yaml`,
+  `AppVersion` (`update_service.dart`), `installer/lan_sync.iss`, README;
+  коммиты/теги в `origin/main`, `git status` чистый, 8 ассетов, зелёный CI.
+
+### 7. Внешние блокеры (честно; не закрываются кодом в текущей среде)
+
+- ⛔ Windows Authenticode/MSIX-сертификат (`WINDOWS_CERT_PFX_BASE64`,
+  `WINDOWS_CERT_PASSWORD`, Publisher для MSIX) — подпись EXE/DLL/установщика/
+  MSIX, SmartScreen.
+- ⛔ Физический E2E: 3+ устройства, Android 14–16, камеры/микрофоны, OEM
+  Xiaomi/Huawei/Samsung, реальный NAS, in-app обновления, заполнение
+  `docs/E2E_CHECKLIST.md`.
+- ⛔ Production TURN/relay (домен/TLS/деплой, NAT/CGNAT, Wi-Fi↔LTE) и
+  публикация браузерного расширения в Chrome Web Store/Edge Add-ons.
+- ⛔ Telegram API ID/hash и пользовательский аккаунт (ToS, `FLOOD_WAIT`,
+  передача 2 ГБ).
+- ⛔ Реальные AI-ключи и целевое железо 6 ГБ VRAM/32 ГБ RAM/NVMe (Qwen2.5-VL-7B
+  Q4_K_M без OOM, ≤35 мс инференс, <50 мс поиск 30k).
+- ⛔ Windows Session 0 admin-сессия (установка/запуск `LanSyncPowerService`,
+  S4 → RTC wake → синхронизация → Hibernate).
+- ⛔ MSVC Build Tools локально (локальный `flutter test` с SQLCipher-hooks).
+- ⛔ Нативные донорские Tensor/ONNX/FFmpeg-бинари и Android NDK требуют целевой
+  сборки/загрузки; без внешних ключей часть сценариев проверяется только
+  контрактными/фикстурными тестами.
+- ⬜ OmniCore-сторона — не блокер LAN Sync: отдельный трек в `thodstein/OmniCore`
+  (§1.0.1), сопряжение (L4) — после готовности их IPC-методов. LAN Sync
+  полностью работает без OmniCore (Standalone), OmniCore — основная
+  программа-интегратор экосистемы с общими функциями.
+
+### 8. Приоритетный порядок выполнения
+
+1. **P0-код без внешних зависимостей (сейчас):** L1–L3 (фикстуры/мапперы,
+   IPC-клиент, адаптеры на нашей стороне), N1 (Android NDK-сборка
+   `lansync_native` + FFI), Q1 (рост покрытия к 90/95), U1–U6 (редизайн
+   остальных экранов), документация/CI — всё это не требует OmniCore и железа.
+2. **P1-нативные слои (standalone):** N3 (Rust-сервер/QUIC/iroh/mDNS), N4
+   (ort/FFmpeg/AVIF/sqlite-vec), N6 (служба Session 0), N2 (каркас grammers +
+   тесты без аккаунта), N5/N7 (реальные адаптеры агента и ПРО), N8 (Android
+   фон/Keystore/обновления), Q2–Q4.
+3. **P2-фичи сверх ТЗ:** F1–F10 после соответствующих нативных слоёв.
+4. **P0-внешние (по мере появления ресурсов):** сертификат, relay/TURN,
+   Telegram API ID/аккаунт, AI-ключи/GPU, Session 0 admin, устройства,
+   MSVC, публикация расширения.
+5. **Сопряжение с OmniCore (L4, опция):** после готовности обоих треков —
+   живой E2E, Session 0-служба, переключение `v2_services.dart` на resolver;
+   Standalone остаётся полноценным основным режимом без OmniCore.
+6. **Релиз v8.0.0:** версии, документация, зелёный CI, 8 ассетов, чистый git.
+
 ## Доведение v7.0.0 (01.01.2027): нативные донорские Rust-крейты и FFI
 
 - ✅ **R1/R2 (реальные доноры):** `rust/crates/lansync_native` (cdylib) —
@@ -728,10 +1049,23 @@ ES_SYSTEM_REQUIRED)`, без `ES_DISPLAY_REQUIRED`.
   14–16, Windows Session 0 admin-сессии, камер/микрофонов, второго ПК и
   внешнего TURN/relay — соответствующие Stop-Gate проверяются на целевом
   оборудовании, автотестами покрывается максимум достижимого.
-- ⛔ Нет родительского репозитория/пакета OmniCore SDK и его служб
-  (`OmniCoreHostService`, VRAM Orchestrator, AiRouterEngine, голосовой агент,
-  ПРО-модули) — сначала контракт/адаптеры + standalone-реализации, интеграция
-  после появления SDK.
+- ✅ **Родительский репозиторий OmniCore найден (01.01.2027):** `D:\OmniCore` =
+  `github.com/thodstein/OmniCore` (`c254551`): 25 Rust-крейтов, 68 Rust-тестов,
+  Flutter SDK/theme/hub 6/4/1, `OmniCoreHostService` собирается; живой
+  IPC-прогон (pipe `\\.\pipe\OmniCoreHost_v1`) подтвердил регистрацию модуля
+  `lansync`, VRAM-аренды, `requestCryptoKey` (только fingerprint), `panicLock`
+  и broadcast-уведомления. Блокер «нет OmniCore» снят; подробности —
+  «План оставшихся работ после v7.0.0» §1.
+- ⬜ **Сопряжение LAN Sync ↔ OmniCore:** OmniCore-сторона (KV/секреты, key
+  material или host-side AEAD, `core.power.*`, `core.ai.*`, `core.telegram.*`,
+  `core.voice.*`, `core.clipboard.*`, `core.pro.*`, события VRAM, persistent
+  DEK/unlock, реальный Dart-клиент) — отдельный трек в репозитории OmniCore;
+  LAN Sync-сторона (фикстуры/мапперы контракта v1.0, Dart IPC-клиент named
+  pipe, адаптеры хостов, resolver режима) — трек L плана после v7.0.0; живой
+  E2E и переключение `v2_services.dart` — отложено на «потом», после готовности
+  обеих сторон. LAN Sync полностью работает без OmniCore (Standalone — основной
+  полнофункциональный режим); при наличии OmniCore подключаются его общие
+  функции экосистемы.
 - ⛔ Telegram MTProto требует API ID/hash, пользовательского аккаунта и
   соблюдения ToS; риск FLOOD_WAIT/блокировки аккаунта, хранение сессии и
   резервное копирование ключей — обязательные тесты и предупреждения.
