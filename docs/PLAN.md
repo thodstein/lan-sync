@@ -158,9 +158,12 @@ readSecret/writeSecret/deriveNamespaceKey` — честная ошибка
   `build.yml`/`release.yml`, `.so` в `android/app/src/main/jniLibs/<abi>/`,
   загрузка по имени `liblansync_native.so` в `NativeDonorBridge`);
   `arboard`/`self-replace` ограничены десктопом (cfg в Cargo.toml, на Android —
-  платформенные каналы), `sysinfo`/`notify` собираются для Android; ⬜
-  расширение набора FFI-функций (BLAKE3/FastCDC/zstd/int8/PII/Telegram/power/
-  OCR/updater) остаётся.
+  платформенные каналы), `sysinfo`/`notify` собираются для Android; на Windows
+  телеметрия не зависит от блокирующих `sysinfo::Disks`/`refresh_processes`:
+  диски — `GetDiskFreeSpaceExW` с таймаутом 200 мс на том и запоминанием
+  зависших корней, процессы — Toolhelp-снимок; ⬜ расширение набора
+  FFI-функций (BLAKE3/FastCDC/zstd/int8/PII/Telegram/power/OCR/updater)
+  остаётся.
 - ⬜ **N2. Telegram MTProto:** реальный клиент на `grammers` + `rustls`
   (пользовательский аккаунт, чанки 2–4 ГБ, `FLOOD_WAIT`/ретраи, 5 топиков,
   сессия только в SecretStore, ротация/восстановление) в `lansync_tg` +

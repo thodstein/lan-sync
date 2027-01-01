@@ -15,7 +15,195 @@ use std::sync::{Arc, Mutex};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use sysinfo::{Disks, System};
+#[cfg(not(windows))]
+use sysinfo::Disks;
+use sysinfo::System;
+
+/// Суммарные объём и свободное место на локальных дисках без блокирующих
+/// IOCTL: на Windows используется `GetDiskFreeSpaceExW` по списку
+/// `GetLogicalDriveStringsW` (sysinfo `Disks` на проблемных/зашифрованных
+/// томах может зависнуть), на остальных ОС — `sysinfo::Disks`.
+#[cfg(windows)]
+fn disk_space_totals() -> (u64, u64) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDriveStringsW(n_buffer_length: u32, lp_buffer: *mut u16) -> u32;
+        fn GetDriveTypeW(lp_root_path_name: *const u16) -> u32;
+        fn GetDiskFreeSpaceExW(
+            lp_directory_name: *const u16,
+            lp_free_bytes_available_to_caller: *mut u64,
+            lp_total_number_of_bytes: *mut u64,
+            lp_total_number_of_free_bytes: *mut u64,
+        ) -> i32;
+    }
+    const DRIVE_REMOVABLE: u32 = 2;
+    const DRIVE_FIXED: u32 = 3;
+
+    /// Корни дисков, чей опрос завис (например, зашифрованный/недоступный том):
+    /// запоминаем и больше не трогаем, чтобы не плодить заблокированные потоки.
+    static STUCK_ROOTS: OnceLock<Mutex<HashSet<Vec<u16>>>> = OnceLock::new();
+
+    fn probe_drive(root: Vec<u16>) -> (u64, u64) {
+        unsafe {
+            let drive_type = GetDriveTypeW(root.as_ptr());
+            if drive_type != DRIVE_FIXED && drive_type != DRIVE_REMOVABLE {
+                return (0, 0);
+            }
+            let mut available = 0u64;
+            let mut total_bytes = 0u64;
+            let mut free_bytes = 0u64;
+            if GetDiskFreeSpaceExW(
+                root.as_ptr(),
+                &mut available,
+                &mut total_bytes,
+                &mut free_bytes,
+            ) != 0
+            {
+                (total_bytes, free_bytes)
+            } else {
+                (0, 0)
+            }
+        }
+    }
+
+    unsafe {
+        let needed = GetLogicalDriveStringsW(0, std::ptr::null_mut());
+        if needed == 0 {
+            return (0, 0);
+        }
+        let mut buffer = vec![0u16; needed as usize + 1];
+        let written = GetLogicalDriveStringsW(buffer.len() as u32, buffer.as_mut_ptr());
+        if written == 0 {
+            return (0, 0);
+        }
+        let stuck_lock = STUCK_ROOTS.get_or_init(|| Mutex::new(HashSet::new()));
+        let mut total: u64 = 0;
+        let mut free: u64 = 0;
+        let mut start = 0usize;
+        let written = written as usize;
+        while start < written {
+            let Some(offset) = buffer[start..written].iter().position(|&unit| unit == 0) else {
+                break;
+            };
+            let end = start + offset;
+            if end == start {
+                break;
+            }
+            let mut root: Vec<u16> = buffer[start..end].to_vec();
+            root.push(0);
+            let already_stuck = stuck_lock
+                .lock()
+                .map(|set| set.contains(&root))
+                .unwrap_or(false);
+            if !already_stuck {
+                let (sender, receiver) = mpsc::channel();
+                let thread_root = root.clone();
+                std::thread::spawn(move || {
+                    let _ = sender.send(probe_drive(thread_root));
+                });
+                match receiver.recv_timeout(Duration::from_millis(200)) {
+                    Ok((drive_total, drive_free)) => {
+                        total = total.saturating_add(drive_total);
+                        free = free.saturating_add(drive_free);
+                    }
+                    Err(_) => {
+                        if let Ok(mut set) = stuck_lock.lock() {
+                            set.insert(root.clone());
+                        }
+                    }
+                }
+            }
+            start = end + 1;
+        }
+        (total, free)
+    }
+}
+
+#[cfg(not(windows))]
+fn disk_space_totals() -> (u64, u64) {
+    let disks = Disks::new_with_refreshed_list();
+    let total: u64 = disks.iter().map(|disk| disk.total_space()).sum();
+    let free: u64 = disks.iter().map(|disk| disk.available_space()).sum();
+    (total, free)
+}
+
+/// Число процессов Windows через Toolhelp-снимок (без полного перечисления
+/// sysinfo `refresh_processes`, которое может зависать на отдельных системах).
+#[cfg(windows)]
+fn process_count() -> usize {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> isize;
+        fn Process32FirstW(h_snapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(h_snapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(h_object: isize) -> i32;
+    }
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == 0 || snapshot == -1 {
+            return 0;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        let mut count = 0usize;
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                count += 1;
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+        count
+    }
+}
+
+/// CPU/RAM/процессы: на Windows без `System::new_all()` (его полное
+/// перечисление процессов может зависнуть), процессы — через Toolhelp.
+#[cfg(windows)]
+fn collect_system_metrics() -> (f32, u64, u64, usize) {
+    let mut system = System::new();
+    system.refresh_memory();
+    system.refresh_cpu_usage();
+    (
+        system.global_cpu_info().cpu_usage(),
+        system.total_memory(),
+        system.used_memory(),
+        process_count(),
+    )
+}
+
+#[cfg(not(windows))]
+fn collect_system_metrics() -> (f32, u64, u64, usize) {
+    let mut system = System::new_all();
+    system.refresh_memory();
+    system.refresh_cpu_usage();
+    (
+        system.global_cpu_info().cpu_usage(),
+        system.total_memory(),
+        system.used_memory(),
+        system.processes().len(),
+    )
+}
 
 const VERSION: &[u8] = b"lansync-native/1.0.0\0";
 
@@ -33,33 +221,27 @@ pub struct Telemetry {
 
 /// Собирает снимок телеметрии через `sysinfo` (реальные данные ОС).
 pub fn collect_telemetry() -> Telemetry {
-    let mut system = System::new_all();
-    system.refresh_memory();
-    system.refresh_cpu_usage();
-    let total_mem = system.total_memory();
-    let used_mem = system.used_memory();
+    let (cpu_usage, total_mem, used_mem, processes) = collect_system_metrics();
     let used_percent = if total_mem > 0 {
         (used_mem as f64 / total_mem as f64 * 100.0) as f32
     } else {
         0.0
     };
-    let disks = Disks::new_with_refreshed_list();
-    let disk_total: u64 = disks.iter().map(|disk| disk.total_space()).sum();
-    let disk_free: u64 = disks.iter().map(|disk| disk.available_space()).sum();
+    let (disk_total, disk_free) = disk_space_totals();
     let disk_free_percent = if disk_total > 0 {
         (disk_free as f64 / disk_total as f64 * 100.0) as f32
     } else {
         0.0
     };
     Telemetry {
-        cpu_usage_percent: system.global_cpu_info().cpu_usage(),
+        cpu_usage_percent: cpu_usage,
         memory_total_bytes: total_mem,
         memory_used_bytes: used_mem,
         memory_used_percent: used_percent,
         disk_free_bytes: disk_free,
         disk_total_bytes: disk_total,
         disk_free_percent,
-        process_count: system.processes().len(),
+        process_count: processes,
     }
 }
 
@@ -293,6 +475,8 @@ mod tests {
         assert!(telemetry.memory_used_bytes <= telemetry.memory_total_bytes);
         assert!(telemetry.memory_used_percent >= 0.0 && telemetry.memory_used_percent <= 100.0);
         assert!(telemetry.process_count > 0);
+        assert!(telemetry.disk_total_bytes > 0);
+        assert!(telemetry.disk_free_bytes <= telemetry.disk_total_bytes);
     }
 
     #[test]

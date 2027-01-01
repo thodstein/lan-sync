@@ -434,16 +434,20 @@ class _SystemSectionState extends State<SystemSection> {
       icon: Icons.hub_outlined,
       title: 'Интеграция с OmniCore',
       subtitle: 'Необязательный режим модуля: LAN Sync полностью работает без OmniCore (Standalone).',
-      trailing: V2Pill(
-        label: modeLabel,
-        icon: availability.isHostMode
-            ? Icons.hub_rounded
-            : Icons.public_off_rounded,
-        color: availability.isHostMode
-            ? scheme.primary
-            : scheme.onSurfaceVariant,
-      ),
       children: <Widget>[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: V2Pill(
+            label: modeLabel,
+            icon: availability.isHostMode
+                ? Icons.hub_rounded
+                : Icons.public_off_rounded,
+            color: availability.isHostMode
+                ? scheme.primary
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
         V2InfoBanner(
           message: availability.summary,
           icon: Icons.info_outline_rounded,
