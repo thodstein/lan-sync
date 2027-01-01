@@ -413,8 +413,93 @@ class _SystemSectionState extends State<SystemSection> {
             _buildOemCard(context),
             _buildFgsCard(context),
           ],
+          _buildOmniCoreCard(context),
         ],
       ),
+    );
+  }
+
+  Widget _buildOmniCoreCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final availability = widget.services.omnicoreAvailability;
+    final support = availability.hostSupport;
+    final supportedCount = availability.supportedHostCount;
+    final hostWord = context.tr('Хост');
+    final modeLabel = availability.isHostMode
+        ? context.tr('Модуль OmniCore')
+        : context.tr('Автономный режим (Standalone)');
+    return V2SectionCard(
+      key: const Key('v2-system-omnicore'),
+      icon: Icons.hub_outlined,
+      title: 'Интеграция с OmniCore',
+      subtitle: 'Необязательный режим модуля: LAN Sync полностью работает без OmniCore (Standalone).',
+      trailing: V2Pill(
+        label: modeLabel,
+        icon: availability.isHostMode
+            ? Icons.hub_rounded
+            : Icons.public_off_rounded,
+        color: availability.isHostMode
+            ? scheme.primary
+            : scheme.onSurfaceVariant,
+      ),
+      children: <Widget>[
+        V2InfoBanner(
+          message: availability.summary,
+          icon: Icons.info_outline_rounded,
+        ),
+        const SizedBox(height: 8),
+        V2MetaRow(label: context.tr('Режим OmniCore'), value: modeLabel),
+        V2MetaRow(
+          label: context.tr('Named pipe'),
+          value: availability.pipeName,
+        ),
+        V2MetaRow(
+          label: context.tr('Хост доступен'),
+          value: availability.reachable ? context.tr('Да') : context.tr('Нет'),
+        ),
+        V2MetaRow(
+          label: context.tr('Хосты OmniCore'),
+          value: '$supportedCount / ${support.length}',
+        ),
+        if (availability.unlocked != null)
+          V2MetaRow(
+            label: context.tr('Ключ хоста разблокирован'),
+            value: availability.unlocked!
+                ? context.tr('Да')
+                : context.tr('Нет'),
+          ),
+        if (availability.probeDurationMs != null)
+          V2MetaRow(
+            label: context.tr('Проверка'),
+            value: '${availability.probeDurationMs} ${context.tr('мс')}',
+          ),
+        for (final entry in support.entries)
+          V2MetaRow(
+            label: '$hostWord: ${entry.key}',
+            value: entry.value
+                ? context.tr('Доступен')
+                : context.tr('Нет в IPC v1.0'),
+          ),
+        if (availability.reasons.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            context.tr('Почему не выбран режим OmniCore:'),
+            style: theme.textTheme.labelLarge,
+          ),
+          const SizedBox(height: 4),
+          for (final reason in availability.reasons)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                reason,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 

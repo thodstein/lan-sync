@@ -10,9 +10,14 @@ description = "LAN Sync native donor adapters: arboard clipboard, sysinfo teleme
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-arboard = "3"
 sysinfo = "0.30"
 notify = "6"
-self-replace = "1"
 serde.workspace = true
 serde_json.workspace = true
+
+# Десктопные доноры (arboard/self-replace) не поддерживают Android:
+# на Android буфер обмена и установка обновлений идут через платформенные
+# каналы (ClipboardManager / package installer), см. src/lib.rs.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = "3"
+self-replace = "1"

@@ -8,4 +8,5 @@ library;
 export 'src/adapter.dart';
 export 'src/contracts.dart';
 export 'src/manifest.dart';
+export 'src/omnicore_contract_v1.dart';
 export 'src/standalone_host.dart';

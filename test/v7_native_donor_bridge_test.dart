@@ -22,6 +22,14 @@ void main() {
       return;
     }
     expect(bridge.version, startsWith('lansync-native/'));
+    // Тяжёлые пробы (sysinfo-телеметрия: опрос всех дисков/процессов, и
+    // arboard: OpenClipboard) в заблокированной/headless-сессии Windows могут
+    // блокироваться (например, на съёмном/зашифрованном томе). CI проверяет их
+    // полностью; локальный прогон может выставить
+    // LAN_SYNC_SKIP_NATIVE_FFI_PROBES=1 (проверка загрузки DLL и версии остаётся).
+    if (Platform.environment['LAN_SYNC_SKIP_NATIVE_FFI_PROBES'] == '1') {
+      return;
+    }
     final telemetry = bridge.telemetry();
     expect(telemetry, isNotNull);
     expect(telemetry!.memoryTotalBytes, greaterThan(0));
@@ -31,11 +39,21 @@ void main() {
     );
     expect(telemetry.memoryUsedPercent, inInclusiveRange(0, 100));
     expect(telemetry.processCount, greaterThan(0));
-    // Запись/чтение буфера обмена может быть недоступна в headless-сессии CI;
-    // проверяем, что API возвращает согласованный bool/строку без исключений.
     final written = bridge.writeClipboardText('lan-sync-native-donor-test');
     if (written) {
       expect(bridge.readClipboardText(), 'lan-sync-native-donor-test');
+    }
+  });
+
+  test('defaultSearchPaths: пути десктопа и jniLibs-имя Android', () {
+    final paths = NativeDonorBridge.defaultSearchPaths();
+    expect(paths, isNotEmpty);
+    if (Platform.isAndroid) {
+      expect(paths, contains('liblansync_native.so'));
+    } else if (Platform.isWindows) {
+      expect(paths.first, endsWith('lansync_native.dll'));
+    } else {
+      expect(paths.first, endsWith('liblansync_native.so'));
     }
   });
 

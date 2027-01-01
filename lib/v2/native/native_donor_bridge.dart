@@ -113,13 +113,19 @@ class NativeDonorBridge {
         return null;
       }
     }
-    for (final path in searchPaths ?? _defaultSearchPaths()) {
+    for (final path in searchPaths ?? defaultSearchPaths()) {
       try {
-        final file = File(path);
-        if (!file.existsSync()) {
-          continue;
+        // Android: системный загрузчик находит .so в lib/<abi>/ APK по имени
+        // (jniLibs), поэтому для голого имени проверка File не нужна.
+        final isBareName = !path.contains('/') && !path.contains('\\');
+        if (!isBareName) {
+          final file = File(path);
+          if (!file.existsSync()) {
+            continue;
+          }
+          return NativeDonorBridge._(DynamicLibrary.open(file.absolute.path));
         }
-        return NativeDonorBridge._(DynamicLibrary.open(file.absolute.path));
+        return NativeDonorBridge._(DynamicLibrary.open(path));
       } catch (_) {
         // Пробуем следующее место; ошибка загрузки не должна ронять приложение.
       }
@@ -127,7 +133,14 @@ class NativeDonorBridge {
     return null;
   }
 
+  /// Стандартные места поиска нативной библиотеки (для диагностики/тестов).
+  static List<String> defaultSearchPaths() => _defaultSearchPaths();
+
   static List<String> _defaultSearchPaths() {
+    if (Platform.isAndroid) {
+      // Библиотека упаковывается в APK (src/main/jniLibs/<abi>/liblansync_native.so).
+      return const <String>['liblansync_native.so'];
+    }
     final separator = Platform.pathSeparator;
     final exeDir = File(Platform.resolvedExecutable).parent.path;
     final cwd = Directory.current.path;

@@ -1,0 +1,9 @@
+{
+  "receipt": {
+    "elapsed_micros": 16,
+    "master_dek_cleared": true,
+    "reason": "lansync_smoke",
+    "subscribers_notified": 1,
+    "zeroized_keys": 1
+  }
+}

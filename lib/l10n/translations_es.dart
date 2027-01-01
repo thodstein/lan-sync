@@ -4310,6 +4310,18 @@ const Map<String, String> translationsRuToEs = <String, String>{
   'Сервис недоступен': 'Servicio no disponible',
   'Синхронизировано': 'Sincronizado',
   'Система и платформа': 'Sistema y plataforma',
+  'Интеграция с OmniCore': 'Integración con OmniCore',
+  'Необязательный режим модуля: LAN Sync полностью работает без OmniCore (Standalone).': 'Modo de módulo opcional: LAN Sync funciona completamente sin OmniCore (Standalone).',
+  'Модуль OmniCore': 'Módulo OmniCore',
+  'Автономный режим (Standalone)': 'Modo autónomo (Standalone)',
+  'Режим OmniCore': 'Modo OmniCore',
+  'Хост доступен': 'Host disponible',
+  'Хосты OmniCore': 'Hosts de OmniCore',
+  'Ключ хоста разблокирован': 'Clave del host desbloqueada',
+  'Нет в IPC v1.0': 'No en IPC v1.0',
+  'Почему не выбран режим OmniCore:':
+      'Por qué no se seleccionó el modo OmniCore:',
+  'Хост': 'Host',
   'Система отклонила планирование': 'El sistema rechazó la programación',
   'Служба запускается только при активном видеозвонке. Ручной запуск без звонка не выполняется — здесь доступен только просмотр статуса.': 'El servicio solo se inicia durante una videollamada activa. No se inicia manualmente sin llamada: aquí solo se puede ver el estado.',
   'Смена иконки не поддерживается этой сборкой':

@@ -128,6 +128,44 @@ SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspe
 сборки и SQLCipher-тесты требуют SQLCipher. Установка MSVC Build Tools
 описана в начале файла; без неё Android/Windows артефакты собираются в CI.
 
+Если Build Tools установлены (например, `D:\BuildTools`), локальный
+`flutter test --no-pub` собирает SQLCipher через native-assets hooks с помощью
+`vcvars64.bat`. Если `powershell.exe` на машине зависает, зависают и hooks
+(`VsDevCmd.bat` вызывает PowerShell для телеметрии и `vcpkg-init.cmd`), поэтому
+для локального прогона нужен рабочий PowerShell либо запуск с
+`VSCMD_SKIP_SENDTELEMETRY=1` и PATH без `WindowsPowerShell` (в CI GitHub
+Windows PowerShell исправен). При проблемах с sysinfo/arboard-пробами в
+заблокированной сессии Windows можно выставить
+`LAN_SYNC_SKIP_NATIVE_FFI_PROBES=1` (проверка загрузки DLL/версии остаётся;
+CI проверяет телеметрию и буфер обмена полностью).
+
+## Нативная библиотека lansync_native для Android
+
+Донорский Rust-крейт `rust/crates/lansync_native` (arboard/sysinfo/notify/
+self-replace, `arboard`/`self-replace` — только десктоп) собирается под
+Android ARM64/ARMv7/x86_64 скриптом:
+
+```bash
+bash scripts/build_android_native.sh   # NDK берётся из ANDROID_NDK_LATEST_HOME / ANDROID_NDK_HOME / SDK
+```
+
+Скрипт раскладывает `liblansync_native.so` в
+`android/app/src/main/jniLibs/<abi>/` (каталог в `.gitignore`); CI-шаги
+добавлены в `build.yml`/`release.yml` (`build-android`). `NativeDonorBridge`
+на Android загружает библиотеку по имени `liblansync_native.so`; если `.so`
+нет, мост возвращает `null` и приложение использует Dart-реализацию.
+На Windows библиотека собирается `cargo build --release -p lansync-native
+--manifest-path rust/Cargo.toml` и кладётся рядом с `lan_sync.exe` (CI).
+
+## Интеграция с OmniCore (Contract Freeze v1.0)
+
+Контракт, маппинги и ограничения — `docs/OMNICORE_INTEGRATION.md`.
+Тесты `test/v8_omnicore_*.dart` гоняются локально и в CI; живой интеграционный
+тест `test/v8_omnicore_live_host_test.dart` поднимает реальный
+`OmniCoreHostService`, если найден бинарь (`OMNICORE_HOST_EXE` или
+`D:\OmniCore\target\debug\omnicore_host_service.exe`), иначе пропускается.
+Быстрая диагностика хоста: `dart run tool/omnicore_probe.dart`.
+
 ## Полезные документы
 
 - `AGENTS.md` — правила проекта и качества.
@@ -140,6 +178,9 @@ SQLite (убрать `hooks.user_defines.sqlite3.source: sqlcipher` из `pubspe
 - `docs/ADR-001-multidevice-cloud-call.md` — архитектурные решения v3.10–v4.0.
 - `docs/ADR-002-lansync-v2-native-core.md` — архитектура v2.0: Rust-ядро,
   OmniCore SDK, int8-векторы, Privacy Gate, миграция schema v12.
+- `docs/OMNICORE_INTEGRATION.md` — мост LAN Sync ↔ OmniCore Host IPC
+  (Contract Freeze v1.0): контракт, маппинги, адаптеры, резолвер режима,
+  живой интеграционный тест и что осталось на стороне OmniCore.
 - `docs/DONORS.md` — доноры/аналоги на GitHub и их лицензии.
 - `docs/DONOR_INTEGRATION.md` — реально включённые донорские фичи/UX v6.0.0
   и матрица `implemented/adapter/external`.

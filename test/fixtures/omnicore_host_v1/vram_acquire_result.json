@@ -1,0 +1,11 @@
+{
+  "lease": {
+    "acquired_at_ms": 1798807952079,
+    "allocated_mb": 256,
+    "last_used_at_ms": 1798807952079,
+    "lease_id": "afec3efa-d975-4295-84e9-46bce16bd06a",
+    "module_id": "lansync",
+    "priority": "P2Background",
+    "purpose": "lansync_smoke"
+  }
+}

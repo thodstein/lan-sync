@@ -50,8 +50,8 @@ OmniCore — отдельный отложенный этап (§1.1, L4) пос
 
 - ✅ 25 Rust-крейтов, `packages/omnicore_sdk` (Contract Freeze v1.0),
   `packages/omnicore_theme`, `apps/omnicore_hub`; `cargo test --workspace
-  --all-features` — 68/68 passed; Flutter-тесты 4/6/1; `cargo build -p
-  omnicore_host_service` собирается; `--print-contract-hashes` совпадают с
+--all-features` — 68/68 passed; Flutter-тесты 4/6/1; `cargo build -p
+omnicore_host_service` собирается; `--print-contract-hashes` совпадают с
   `docs/CONTRACTS.md` (`bfa31a…`, `7b23d2…`, `c505f8…`, `cc544a…`).
 - ✅ Живой IPC-прогон `OmniCoreHostService --foreground` (pipe
   `\\.\pipe\OmniCoreHost_v1`, 4-байтная **big-endian** длина + JSON-RPC 2.0,
@@ -63,7 +63,7 @@ OmniCore — отдельный отложенный этап (§1.1, L4) пос
     `core.notify.broadcast`;
   - манифест хоста snake_case: `crypto_namespace = "omnicore-mod-lansync"`,
     `privacy_default` — скаляр (`AirgappedLocalOnly | StrictLocal |
-    PiiRedactedCloud | OpenCloudAllowed`), `risk_level` — `READ_ONLY…`
+PiiRedactedCloud | OpenCloudAllowed`), `risk_level` — `READ_ONLY…`
     (SCREAMING_SNAKE), `telegram_topics` — объекты `{topic_tag, description}`,
     обязательны `display_name`, `tools`, `hot_folders`, `voice_intents`,
     `rpa_macros`; `ModuleManifest` из `packages/omnicore_sdk` проходит только
@@ -100,7 +100,7 @@ OmniCore — отдельный отложенный этап (§1.1, L4) пос
 
 #### 1.1 Трек L — мост LAN Sync к OmniCore (наш объём, делаем без хоста)
 
-- ⬜ **L1. Контрактные фикстуры и мапперы** — `packages/omnicore_sdk/lib/src/`:
+- ✅ **L1. Контрактные фикстуры и мапперы** — `packages/omnicore_sdk/lib/src/`:
   `omnicore_contract_v1.dart` (wire-формат хоста snake_case, namespace
   `omnicore-mod-lansync`, privacy 3→4: `STRICT_LOCAL→StrictLocal`
   (`AirgappedLocalOnly` — только для sensitive-категорий по согласованию),
@@ -112,16 +112,16 @@ OmniCore — отдельный отложенный этап (§1.1, L4) пос
   негативов (namespace, enum, дубликаты, лимит 16 МиБ), манифест LAN Sync
   проходит валидацию OmniCore `ModuleManifest::validate` (эталон — JSON из
   `listModules`).
-- ⬜ **L2. Dart IPC-клиент named pipe** — `lib/v2/omnicore/omnicore_ipc_client.dart`:
+- ✅ **L2. Dart IPC-клиент named pipe** — `lib/v2/omnicore/omnicore_ipc_client.dart`:
   Windows `\\.\pipe\OmniCoreHost_v1`, big-endian 4-байтная длина, ≤16 МиБ,
   JSON-RPC 2.0 (id-корреляция, поток notifications, типизированные ошибки
   `-32xxx`), таймауты, heartbeat, реконнект с backoff, секреты не логируются,
   инъекция транспорта. DoD: тесты фрейминга (частичные чтения, len=0, >16 МиБ,
   невалидный JSON), корреляция при интерливинге broadcast-уведомлений, ошибки,
   реконнект/таймаут.
-- ⬜ **L3. IPC-адаптеры хостов LAN Sync SDK** — `lib/v2/omnicore/ipc_hosts.dart`:
+- ✅ **L3. IPC-адаптеры хостов LAN Sync SDK** — `lib/v2/omnicore/ipc_hosts.dart`:
   `CoreHost` (register/heartbeat/panicLock/events; `readValue/writeValue/
-  readSecret/writeSecret/deriveNamespaceKey` — честная ошибка
+readSecret/writeSecret/deriveNamespaceKey` — честная ошибка
   `HostMethodUnavailable` до появления методов хоста), `VramOrchestrator`
   (requestLease/releaseLease/availableMb; events), `OmniCoreModeResolver`
   (probe pipe → `omnicore_host` только если доступны все 8 хостов, иначе
@@ -129,6 +129,15 @@ OmniCore — отдельный отложенный этап (§1.1, L4) пос
   LAN Sync не остаётся доступной только в режиме хоста). DoD: тесты с in-memory
   fake-транспортом; никакой имитации успеха для отсутствующих методов;
   standalone-поведение не меняется.
+- ✅ **Статус L1–L3 на 02.01.2027:** реализовано и покрыто тестами
+  (`test/v8_omnicore_contract_test.dart`, `v8_omnicore_ipc_client_test.dart`,
+  `v8_omnicore_ipc_hosts_test.dart`, `v8_omnicore_live_host_test.dart`,
+  фикстуры `test/fixtures/omnicore_host_v1/`): контракт v1.0 и мапперы,
+  Dart IPC-клиент с переподключением/уведомлениями, Windows FFI-транспорт
+  named pipe, адаптеры `CoreHost`/`VramOrchestrator`, резолвер режима,
+  карточка «Интеграция с OmniCore» в разделе «Система», документация
+  `docs/OMNICORE_INTEGRATION.md`. Живой интеграционный тест с
+  `OmniCoreHostService` запускается при наличии бинаря хоста.
 - ⬜ **L4. Сопряжение (отложено — «потом»)** — после готовности OmniCore-трека:
   E2E с реальным `OmniCoreHostService --foreground` (Windows CI job), установка
   Session 0-службы (admin), переключение `lib/v2/v2_services.dart`
@@ -144,6 +153,14 @@ OmniCore — отдельный отложенный этап (§1.1, L4) пос
   Telegram-конверты, power-решения, Screen Recall/OCR, Self-Updater-план);
   `flutter_rust_bridge` v2/cargokit для всех крейтов либо расширение текущего
   C ABI; тесты загрузки библиотек Windows и Android.
+- ⬜ **Статус N1 на 02.01.2027:** ✅ `lansync-native` собирается под Android
+  ARM64/ARMv7/x86_64 (`scripts/build_android_native.sh`, шаги в
+  `build.yml`/`release.yml`, `.so` в `android/app/src/main/jniLibs/<abi>/`,
+  загрузка по имени `liblansync_native.so` в `NativeDonorBridge`);
+  `arboard`/`self-replace` ограничены десктопом (cfg в Cargo.toml, на Android —
+  платформенные каналы), `sysinfo`/`notify` собираются для Android; ⬜
+  расширение набора FFI-функций (BLAKE3/FastCDC/zstd/int8/PII/Telegram/power/
+  OCR/updater) остаётся.
 - ⬜ **N2. Telegram MTProto:** реальный клиент на `grammers` + `rustls`
   (пользовательский аккаунт, чанки 2–4 ГБ, `FLOOD_WAIT`/ретраи, 5 топиков,
   сессия только в SecretStore, ротация/восстановление) в `lansync_tg` +

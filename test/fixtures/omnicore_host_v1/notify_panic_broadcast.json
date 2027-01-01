@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "method": "core.notify.broadcast",
+  "params": {
+    "alert": "PANIC_LOCK",
+    "reason": "lansync_smoke",
+    "triggered_at_ms": 1798807952081
+  }
+}

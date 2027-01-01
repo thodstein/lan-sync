@@ -13,7 +13,6 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:omnicore_sdk/omnicore_sdk.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -33,6 +32,7 @@ import 'media/offline_media_repository.dart';
 import 'media/tiered_storage_manager.dart';
 import 'media/vector_index.dart';
 import 'native/native_donor_bridge.dart';
+import 'omnicore/ipc_hosts.dart';
 import 'omnicore/omnicore_container.dart';
 import 'power/power_management_service.dart';
 import 'power/power_models.dart';
@@ -69,7 +69,7 @@ class V2Services {
     required this.donors,
     required this.nativeDonors,
     required this.platformBridge,
-    required this.omnicore,
+    required this.omnicoreStartup,
   });
 
   final AppDatabase db;
@@ -99,7 +99,13 @@ class V2Services {
   final DonorFeatureService donors;
   final NativeDonorBridge? nativeDonors;
   final PlatformV2Bridge platformBridge;
-  final OmniCoreContainer omnicore;
+  final OmniCoreStartup omnicoreStartup;
+
+  /// Контейнер OmniCore (в текущем Contract Freeze v1.0 — Standalone).
+  OmniCoreContainer get omnicore => omnicoreStartup.container;
+
+  /// Диагностика доступности OmniCore-хоста (раздел «Система»).
+  OmniCoreAvailability get omnicoreAvailability => omnicoreStartup.availability;
 
   Timer? _powerTimer;
   bool _started = false;
@@ -325,11 +331,10 @@ class V2Services {
       nativeDonors: nativeDonors,
     );
 
-    final omnicore = OmniCoreContainer(
-      mode: ModuleHostMode.standalone,
-      clock: now,
-    );
-    omnicore.resolve();
+    // Probe OmniCore named pipe (Windows): режим omnicore_host выбирается
+    // только если доступны все 8 хостов, иначе полноценный Standalone.
+    final omnicoreStartup = await OmniCoreModeResolver(clock: now)
+        .resolveStartup();
 
     return V2Services._(
       db: db,
@@ -358,7 +363,7 @@ class V2Services {
       donors: donors,
       nativeDonors: nativeDonors,
       platformBridge: platformBridge ?? PlatformV2Bridge.shared,
-      omnicore: omnicore,
+      omnicoreStartup: omnicoreStartup,
     );
   }
 
@@ -423,6 +428,7 @@ class V2Services {
     _disposed = true;
     _powerTimer?.cancel();
     _powerTimer = null;
+    await omnicoreStartup.dispose();
     await proModules.stopAll();
     await telegram.dispose();
     voiceAgent.dispose();

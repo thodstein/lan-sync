@@ -63,7 +63,8 @@ pub fn collect_telemetry() -> Telemetry {
     }
 }
 
-/// Читает текст из системного буфера обмена через `arboard`.
+/// Читает текст из системного буфера обмена через `arboard` (десктоп).
+#[cfg(not(target_os = "android"))]
 pub fn clipboard_read_text() -> Result<String, String> {
     let mut clipboard =
         arboard::Clipboard::new().map_err(|error| format!("clipboard open: {error}"))?;
@@ -72,7 +73,15 @@ pub fn clipboard_read_text() -> Result<String, String> {
         .map_err(|error| format!("clipboard read: {error}"))
 }
 
-/// Записывает текст в системный буфер обмена через `arboard`.
+/// На Android буфер обмена принадлежит приложению (ClipboardManager через
+/// платформенный канал), донорский `arboard` платформу не поддерживает.
+#[cfg(target_os = "android")]
+pub fn clipboard_read_text() -> Result<String, String> {
+    Err("arboard clipboard is not available on Android; use platform channel".to_string())
+}
+
+/// Записывает текст в системный буфер обмена через `arboard` (десктоп).
+#[cfg(not(target_os = "android"))]
 pub fn clipboard_write_text(text: &str) -> Result<(), String> {
     if text.len() > 16 * 1024 * 1024 {
         return Err("clipboard text is too large".to_string());
@@ -82,6 +91,15 @@ pub fn clipboard_write_text(text: &str) -> Result<(), String> {
     clipboard
         .set_text(text.to_string())
         .map_err(|error| format!("clipboard write: {error}"))
+}
+
+/// На Android запись в буфер обмена выполняется приложением (ClipboardManager).
+#[cfg(target_os = "android")]
+pub fn clipboard_write_text(text: &str) -> Result<(), String> {
+    if text.len() > 16 * 1024 * 1024 {
+        return Err("clipboard text is too large".to_string());
+    }
+    Err("arboard clipboard is not available on Android; use platform channel".to_string())
 }
 
 /// Наблюдатель за горячей папкой на базе `notify` (реальные события ФС).
@@ -132,12 +150,24 @@ impl Drop for HotFolderWatcher {
     }
 }
 
-/// Безопасная замена текущего исполняемого файла через `self_replace`.
+/// Безопасная замена текущего исполняемого файла через `self_replace`
+/// (Windows/Linux/macOS; на Android обновление APK идёт через установщик).
+#[cfg(not(target_os = "android"))]
 pub fn replace_current_executable(new_binary: &Path) -> Result<(), String> {
     if !new_binary.is_file() {
         return Err("new binary does not exist".to_string());
     }
     self_replace::self_replace(new_binary).map_err(|error| format!("self replace: {error}"))
+}
+
+/// На Android `self-replace` не поддерживается: APK обновляется пакетным
+/// установщиком с проверкой подписи.
+#[cfg(target_os = "android")]
+pub fn replace_current_executable(new_binary: &Path) -> Result<(), String> {
+    if !new_binary.is_file() {
+        return Err("new binary does not exist".to_string());
+    }
+    Err("self-replace is not supported on Android; use the package installer".to_string())
 }
 
 /// Потокобезопасный наблюдатель для FFI-обёртки.
