@@ -6,6 +6,30 @@ v3.5.0, v3.6.0, v3.7.0, v3.8.0, v3.9.0) и в `docs/THREAT_MODEL.md`,
 `docs/E2E_CHECKLIST.md`, `docs/DEV_SETUP.md`, `docs/WINDOWS_SIGNING.md`,
 `docs/BACKUP.md`.
 
+## Доведение v8.0.0 (02.01.2027): OmniCore IPC-мост, Android-сборка lansync_native, физический E2E
+
+- ✅ **L1–L3 (OmniCore IPC, сторона LAN Sync):** контракт v1.0 и маппинги
+  (`omnicore_contract_v1.dart`), Dart IPC-клиент named pipe, Windows FFI-транспорт,
+  адаптеры `CoreHost`/`VramOrchestrator`, резолвер режима (Standalone — основной),
+  карточка «Интеграция с OmniCore» в «Системе», `tool/omnicore_probe.dart`,
+  `docs/OMNICORE_INTEGRATION.md`, golden-фикстуры и живой тест с
+  `OmniCoreHostService` (7 тестовых файлов `test/v8_omnicore_*`, 99+ тестов).
+- ✅ **N1 (частично):** `lansync-native` собирается под Android ARM64/ARMv7/x86_64
+  (`scripts/build_android_native.sh`, шаги в `build.yml`/`release.yml`, `.so` в
+  APK — проверено на артефакте CI), загрузка по имени в `NativeDonorBridge`;
+  телеметрия Windows переведена на `GetDiskFreeSpaceExW` с таймаутом на проблемных
+  томах и Toolhelp-счётчик процессов (устранено зависание `sysinfo`); ⬜ расширение
+  набора FFI-функций остаётся.
+- ✅ **Физический E2E Android 16 (CPH2725):** установка/обновление APK поверх,
+  онбординг, PIN (Argon2id), мастер настройки, дашборд, блокировка/вход, V2-хаб и
+  карточка OmniCore — подробно в `docs/E2E_CHECKLIST.md`.
+- ✅ **Проверки:** CI `Analyze & tests` — 1835 passed / 7 skipped / 0 failed;
+  покрытие 84.6% исходный код (72732/85978) и 90.0% бизнес-логика (47676/52959);
+  `cargo test --workspace` (10 крейтов), clippy/fmt; `flutter analyze` — 0 issues.
+- ⬜ **Остаётся по плану ниже:** L4-сопряжение (после IPC-методов OmniCore),
+  N2–N8, U1–U6, F1–F10, Q2–Q5 (покрытие к 90/95, бенчмарки, hardware-тесты),
+  внешние блокеры — без изменений.
+
 ## План оставшихся работ после v7.0.0 (01.01.2027): трек LAN Sync, трек OmniCore и сопряжение
 
 Составлен 01.01.2027 по ревизии `v7.0.0+36` (`adca60e`, зелёный CI, 8 ассетов,

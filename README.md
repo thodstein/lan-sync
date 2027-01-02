@@ -421,6 +421,44 @@ password,note`), экспорт/импорт `.lsyncvault` (обёртка ма�
   изменён с `lan_sync` на `LAN Sync`.
 - **Стабильность:** все изменения проходят `flutter analyze`, 44 теста и полные CI-сборки Android/Windows.
 
+## LAN Sync v8.0.0 (02.01.2027): OmniCore IPC-мост (Contract Freeze v1.0), Android-сборка lansync_native и физический E2E Android 16
+
+- **OmniCore IPC (L1–L3):** `packages/omnicore_sdk/lib/src/omnicore_contract_v1.dart` —
+  проводной контракт `OmniCoreHostService` (named pipe `\\.\pipe\OmniCoreHost_v1`,
+  4-байтная big-endian длина + JSON-RPC 2.0, лимит 16 МиБ): маппинг манифеста
+  LAN Sync (`crypto_namespace = omnicore-mod-lansync`, privacy 3→4, слоты →
+  `VramPriority`), парсеры heartbeat/lease/status/fingerprint/panic receipt,
+  мапперы событий и потоковый декодер кадров; `lib/v2/omnicore/omnicore_ipc_client.dart`
+  (корреляция по `id`, уведомления, таймауты, переподключение), Windows
+  FFI-транспорт `omnicore_windows_pipe.dart` (`CreateFileW` + `PeekNamedPipe`-опрос +
+  `WriteFile`), адаптеры `ipc_hosts.dart` (`CoreHost`/`VramOrchestrator` + честные
+  `OmniCoreHostUnavailable` для отсутствующих методов), `OmniCoreModeResolver`
+  (Standalone — основной режим, `omnicore_host` — только при всех 8 хостах) и
+  карточка «Интеграция с OmniCore» в разделе «Система»; `tool/omnicore_probe.dart`,
+  `docs/OMNICORE_INTEGRATION.md`, golden-фикстуры реального хоста и живой
+  интеграционный тест с `OmniCoreHostService`.
+- **Android-сборка lansync_native (N1):** `scripts/build_android_native.sh` собирает
+  крейт под ARM64/ARMv7/x86_64 (NDK), CI (`build.yml`/`release.yml`) кладёт
+  `liblansync_native.so` в `jniLibs` APK; `NativeDonorBridge` загружает библиотеку
+  по имени на Android; `arboard`/`self-replace` — только десктоп (на Android —
+  платформенные каналы).
+- **Надёжность телеметрии:** на Windows `lansync_native` больше не вызывает
+  зависающие `sysinfo::Disks`/`refresh_processes`: диски — `GetDiskFreeSpaceExW`
+  с таймаутом 200 мс на том и запоминанием зависших корней, процессы — Toolhelp.
+- **Физический E2E (Android 16, CPH2725):** установка/обновление `adb install -r`,
+  онбординг и мастер настройки, создание PIN (Argon2id), дашборд, блокировка/вход
+  по PIN, раздел «Система» с карточкой OmniCore, APK содержит
+  `lib/arm64-v8a/liblansync_native.so` (см. `docs/E2E_CHECKLIST.md`).
+- **Проверки v8.0.0:** `flutter analyze --no-pub` — 0 issues; CI `Analyze & tests` —
+  **1835 passed, 7 skipped, 0 failed**; покрытие **84.6%** исходный код
+  (72732/85978) и **90.0%** бизнес-логика (47676/52959), гейт `--min 90 --min-overall 80`;
+  Rust: `cargo test --workspace` (10 крейтов, включая 7 тестов `lansync-native`),
+  clippy/fmt; живой OmniCore-тест (Windows).
+- **Остаётся (честно):** L4-сопряжение (после IPC-методов OmniCore), N2–N8
+  (grammers/QUIC/ort/FFI-расширение/ПК-служба/ПРО-адаптеры/Android-фон), U1–U6
+  редизайн экранов, F1–F10, покрытие 90/95, внешние блокеры — по плану
+  `docs/PLAN.md`.
+
 ## LAN Sync v7.0.0 (01.01.2027): нативные донорские Rust-крейты и FFI-мост
 
 - **Реально использованы доноры с GitHub (не только документация):** добавлен
